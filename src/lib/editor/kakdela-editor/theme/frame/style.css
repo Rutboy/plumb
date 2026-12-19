@@ -1,0 +1,30 @@
+.kakdela-editor .milkdown {
+  --kakdela-editor-color-background: #ffffff;
+  --kakdela-editor-color-on-background: #000000;
+  --kakdela-editor-color-surface: #f7f7f7;
+  --kakdela-editor-color-surface-low: #ededed;
+  --kakdela-editor-color-on-surface: #1c1c1c;
+  --kakdela-editor-color-on-surface-variant: #4d4d4d;
+  --kakdela-editor-color-outline: #a8a8a8;
+  --kakdela-editor-color-primary: #333333;
+  --kakdela-editor-color-secondary: #cfcfcf;
+  --kakdela-editor-color-on-secondary: #000000;
+  --kakdela-editor-color-inverse: #f0f0f0;
+  --kakdela-editor-color-on-inverse: #1a1a1a;
+  --kakdela-editor-color-code-block: #ba1a1a;
+  --kakdela-editor-color-error: #ba1a1a;
+  --kakdela-editor-color-hover: #e0e0e0;
+  --kakdela-editor-color-selected: #d5d5d5;
+  --kakdela-editor-color-inline-area: #cacaca;
+
+  --kakdela-editor-base-font-size: 16px;
+  --kakdela-editor-font-title: 'Noto Serif', Cambria, 'Times New Roman', Times, serif;
+  --kakdela-editor-font-default: 'Noto Sans', Arial, Helvetica, sans-serif;
+  --kakdela-editor-font-code:
+    'Space Mono', Fira Code, Menlo, Monaco, 'Courier New', Courier, monospace;
+
+  --kakdela-editor-shadow-1:
+    0px 1px 3px 1px rgba(0, 0, 0, 0.15), 0px 1px 2px 0px rgba(0, 0, 0, 0.3);
+  --kakdela-editor-shadow-2:
+    0px 2px 6px 2px rgba(0, 0, 0, 0.15), 0px 1px 2px 0px rgba(0, 0, 0, 0.3);
+}

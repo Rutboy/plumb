@@ -1,0 +1,145 @@
+.kakdela-editor .milkdown {
+  .milkdown-list-item-block {
+    display: block;
+    padding: 0;
+    /* A task move is a presentation collapse, like an accordion. Height is
+       measured once in the NodeView; content/identity stay in ProseMirror. */
+    transition: opacity 70ms ease-out, height 150ms 70ms cubic-bezier(0.23, 1, 0.32, 1);
+
+    &[data-task-move="pending"] {
+      opacity: 0;
+      overflow: clip;
+      pointer-events: none;
+    }
+
+    & > .list-item {
+      position: relative;
+      display: flex;
+      align-items: baseline;
+    }
+
+    & > .list-item > .children {
+      min-width: 0;
+      flex: 1;
+    }
+
+    & > .list-item:has(> .label-wrapper > .label:is(.checked, .canceled))
+      > .children
+      > .content-dom
+      > p {
+      text-decoration-line: line-through;
+      text-decoration-thickness: from-font;
+    }
+
+    li {
+      gap: 10px;
+      .label-wrapper {
+        color: var(--kakdela-editor-color-outline);
+        svg {
+          fill: var(--kakdela-editor-color-outline);
+        }
+        min-width: 24px;
+        width: max-content;
+        flex: 0 0 auto;
+        display: flex;
+        justify-content: center;
+        align-items: baseline;
+        line-height: inherit;
+        white-space: nowrap;
+        .label {
+          width: 24px;
+          line-height: inherit;
+          text-align: right;
+        }
+        .label.ordered {
+          min-width: 24px;
+          width: max-content;
+          flex: 0 0 auto;
+          white-space: nowrap;
+        }
+        .label:is(.bullet, .checked, .unchecked, .canceled) {
+          line-height: 1.5;
+        }
+        /* Prevent flex from synthesizing the label baseline from the SVG bottom edge. */
+        .label:is(.bullet, .checked, .unchecked, .canceled)::before {
+          width: 0;
+          content: "\200b";
+        }
+        .checked,
+        .unchecked,
+        .canceled {
+          cursor: pointer;
+        }
+        .readonly {
+          cursor: not-allowed;
+        }
+        &:focus-visible {
+          outline: 2px solid var(--kakdela-editor-color-primary);
+          outline-offset: 2px;
+          border-radius: var(--radius-sm);
+        }
+        .canceled svg {
+          opacity: .5;
+        }
+      }
+    }
+  }
+  .kakdela-task-menu-host {
+    position: absolute;
+    inset-inline-end: 0;
+    top: 0;
+    display: flex;
+    align-items: center;
+    /* Centre controls on the first line, independent of wrapped text or
+       descendants. The larger touch button may extend beyond this band. */
+    line-height: var(--kakdela-editor-paragraph-line-height);
+    height: calc(1lh + var(--kakdela-editor-paragraph-block-padding) + var(--kakdela-editor-paragraph-block-padding));
+  }
+  /* Only text reserves the control column. Nested lists extend to the same
+     right edge, instead of losing another menu width at each ancestor. */
+  .list-item:has(> .kakdela-task-menu-host) > .children > .content-dom > :not(ul, ol) {
+    padding-inline-end: 38px;
+  }
+  .kakdela-task-menu-button {
+    width: 28px;
+    height: 28px;
+    color: var(--kakdela-editor-color-outline);
+    opacity: 0;
+  }
+  .list-item[data-task-menu-active]::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    height: var(--task-row-height);
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--brand) 5%, transparent);
+    pointer-events: none;
+  }
+  .list-item[data-task-menu-active] > .kakdela-task-menu-host .kakdela-task-menu-button {
+    opacity: 1;
+  }
+  .list-item:has(> .label-wrapper:focus-visible) > .kakdela-task-menu-host .kakdela-task-menu-button {
+    opacity: 1;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .milkdown-list-item-block:hover:not(:has(.milkdown-list-item-block:hover)) > .list-item > .kakdela-task-menu-host .kakdela-task-menu-button {
+      opacity: 1;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .milkdown-list-item-block { transition: none; }
+  }
+  @media (hover: none), (pointer: coarse) {
+    .list-item:has(> .kakdela-task-menu-host) {
+      min-height: 44px;
+    }
+    .kakdela-task-menu-button {
+      width: 44px;
+      height: 44px;
+      opacity: 1;
+    }
+    .list-item:has(> .kakdela-task-menu-host) > .children > .content-dom > :not(ul, ol) {
+      padding-inline-end: 54px;
+    }
+  }
+}

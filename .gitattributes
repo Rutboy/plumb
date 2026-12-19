@@ -1,0 +1,3 @@
+* text=auto eol=lf
+public/fonts/OFL.inter.txt -whitespace
+public/licenses/** -whitespace

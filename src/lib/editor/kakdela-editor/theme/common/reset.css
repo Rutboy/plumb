@@ -1,0 +1,259 @@
+.kakdela-editor .milkdown {
+  --kakdela-editor-paragraph-line-height: 1.5;
+  --kakdela-editor-paragraph-block-padding: 4px;
+  position: relative;
+
+  /* Shared media primitives own their spacing and interaction states. */
+  *:not(:where(.kakdela-audio, .kakdela-audio *, .editor-note-file, .editor-note-file *)) {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+  }
+
+  button:not(:where(.kakdela-audio *, .editor-note-file *)),
+  input:not(:where(.kakdela-audio *, .editor-note-file *)) {
+    border: none;
+    background: none;
+    box-shadow: none;
+    &:focus {
+      outline: none;
+    }
+  }
+
+  :focus-visible:not(:where(.kakdela-audio *, .editor-note-file *)) {
+    outline: none;
+  }
+
+  font-family: var(--kakdela-editor-font-default);
+  font-size: var(--kakdela-editor-base-font-size, 16px);
+  color: var(--kakdela-editor-color-on-background);
+  background: var(--kakdela-editor-color-background);
+
+  .milkdown-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .ProseMirror-focused {
+    outline: none;
+  }
+
+  .ProseMirror {
+    padding: 60px 120px;
+
+    *::selection {
+      background: var(--kakdela-editor-color-selected);
+    }
+
+    li.ProseMirror-selectednode {
+      background: var(--kakdela-editor-color-selected);
+      outline: none;
+      ::selection {
+        background: transparent;
+      }
+      &::selection {
+        background: transparent;
+      }
+    }
+    li.ProseMirror-selectednode:after {
+      all: unset;
+    }
+
+    .ProseMirror-selectednode {
+      background: var(--kakdela-editor-color-selected);
+      outline: none;
+      background: color-mix(
+        in srgb,
+        var(--kakdela-editor-color-selected),
+        transparent 60%
+      );
+      ::selection {
+        background: transparent;
+      }
+      &::selection {
+        background: transparent;
+      }
+    }
+
+    &[data-dragging='true'] {
+      .ProseMirror-selectednode,
+      &::selection,
+      *::selection {
+        background: transparent;
+      }
+
+      input::selection {
+        background: var(--kakdela-editor-color-selected);
+      }
+    }
+
+    img {
+      vertical-align: bottom;
+      max-width: 100%;
+
+      &.ProseMirror-selectednode {
+        background: none;
+        outline: 2px solid var(--kakdela-editor-color-primary);
+      }
+    }
+
+    h1:not(:where(.kakdela-audio *)),
+    h2:not(:where(.kakdela-audio *)),
+    h3:not(:where(.kakdela-audio *)),
+    h4:not(:where(.kakdela-audio *)),
+    h5:not(:where(.kakdela-audio *)),
+    h6:not(:where(.kakdela-audio *)) {
+      font-family: var(--kakdela-editor-font-title);
+      font-weight: 400;
+      padding: 2px 0;
+    }
+
+    h1:not(:where(.kakdela-audio *)) {
+      font-size: 2.625em;
+      line-height: 1.1905;
+      margin-top: 32px;
+    }
+
+    h2:not(:where(.kakdela-audio *)) {
+      font-size: 2.25em;
+      line-height: 1.2222;
+      margin-top: 28px;
+    }
+
+    h3:not(:where(.kakdela-audio *)) {
+      font-size: 2em;
+      line-height: 1.25;
+      margin-top: 24px;
+    }
+
+    h4:not(:where(.kakdela-audio *)) {
+      font-size: 1.75em;
+      line-height: 1.2857;
+      margin-top: 20px;
+    }
+
+    h5:not(:where(.kakdela-audio *)) {
+      font-size: 1.5em;
+      line-height: 1.3333;
+      margin-top: 16px;
+    }
+
+    h6:not(:where(.kakdela-audio *)) {
+      font-size: 1.125em;
+      font-weight: 700;
+      line-height: 1.5556;
+      margin-top: 16px;
+    }
+
+    p:not(:where(.kakdela-audio *)) {
+      font-size: 1em;
+      line-height: var(--kakdela-editor-paragraph-line-height);
+      padding: var(--kakdela-editor-paragraph-block-padding) 0;
+    }
+
+    code:not(pre code):not(:where(.kakdela-audio *)) {
+      color: inherit;
+      background: var(--kakdela-editor-color-selected);
+      font-family: var(--kakdela-editor-font-code);
+      padding: .1em .3em;
+      border-radius: 4px;
+      font-size: inherit;
+      /* Keep monospace ascent/descent from expanding the surrounding line box. */
+      line-height: 1;
+      box-decoration-break: clone;
+      -webkit-box-decoration-break: clone;
+    }
+
+    a:not(:where(.kakdela-audio *)) {
+      color: var(--kakdela-editor-color-primary);
+      text-decoration: underline;
+    }
+
+    pre:not(:where(.kakdela-audio *)) {
+      background: color-mix(
+        in srgb,
+        var(--kakdela-editor-color-inline-area),
+        transparent 40%
+      );
+      padding: 10px;
+      border-radius: 4px;
+      code {
+        color: var(--kakdela-editor-color-code-block);
+        font-family: var(--kakdela-editor-font-code);
+        font-size: 87.5%;
+        display: inline-block;
+        line-height: 1.4286;
+        border-radius: 4px;
+        padding: 0;
+        background: transparent;
+      }
+    }
+
+    blockquote:not(:where(.kakdela-audio *)) {
+      position: relative;
+      padding-left: 40px;
+      padding-top: 0;
+      padding-bottom: 0;
+      box-sizing: content-box;
+      margin: 4px 0;
+
+      &::before {
+        content: '';
+        width: 4px;
+        left: 0;
+        top: 4px;
+        bottom: 4px;
+        position: absolute;
+        background: var(--kakdela-editor-color-selected);
+        border-radius: 100px;
+      }
+
+      hr {
+        margin-bottom: 16px;
+      }
+    }
+
+    hr:not(:where(.kakdela-audio *)) {
+      border: none;
+      background-color: color-mix(
+        in srgb,
+        var(--kakdela-editor-color-outline),
+        transparent 80%
+      );
+      background-clip: content-box;
+      padding: 6px 0;
+      height: 13px;
+      position: relative;
+
+      &.ProseMirror-selectednode {
+        outline: none;
+        background-color: color-mix(
+          in srgb,
+          var(--kakdela-editor-color-outline),
+          transparent 20%
+        );
+        background-clip: content-box;
+        &::before {
+          content: '';
+          position: absolute;
+          left: 0;
+          top: 0;
+          bottom: 0;
+          right: 0;
+          background-color: color-mix(
+            in srgb,
+            var(--kakdela-editor-color-outline),
+            transparent 80%
+          );
+          pointer-events: none;
+        }
+      }
+    }
+
+    ul:not(:where(.kakdela-audio *)),
+    ol:not(:where(.kakdela-audio *)) {
+      padding: 0;
+    }
+  }
+}

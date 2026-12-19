@@ -1,0 +1,57 @@
+# Build and test
+
+Use Node.js 24, npm and stable Rust with `rustfmt` and `clippy`. Commit and use both lockfiles. The first dependency and packaging tool download requires access to the package registries and vendor download hosts.
+
+```sh
+npm ci
+npm run dev
+npm run typecheck
+npm test
+npm run rust:fmt -- --check
+npm run rust:check
+npm run rust:test
+npm run build
+```
+
+`npm run build` generates frontend assets. It does not create an installer.
+
+## Windows x64
+
+Install Visual Studio Build Tools with **Desktop development with C++**, the Windows SDK, and Microsoft Edge WebView2 Runtime for development. Use the x64 MSVC Rust toolchain.
+
+```powershell
+rustup target add x86_64-pc-windows-msvc
+npm run build:desktop -- --target x86_64-pc-windows-msvc --bundles nsis -- --locked
+```
+
+The bundle is an EXE under `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`. The installer embeds the WebView2 offline installer. The local artifact can be unsigned. Public distribution should use the release owner’s signing identity. [Tauri Windows installer guide](https://v2.tauri.app/distribute/windows-installer/)
+
+## macOS Apple Silicon and Intel
+
+Run on macOS with the Xcode command-line tools. Build both architectures into one universal app, or substitute one of the two target triples for a single-architecture build.
+
+```sh
+xcode-select --install
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+npm run build:desktop -- --target universal-apple-darwin --bundles app,dmg -- --locked
+```
+
+An `.app` and `.dmg` are written under `src-tauri/target/universal-apple-darwin/release/bundle/`. Use the owner’s Developer ID, notarize and staple the DMG for public distribution. Verify it on both architectures. [Tauri macOS bundle guide](https://v2.tauri.app/distribute/macos-application-bundle/) · [Tauri DMG guide](https://v2.tauri.app/distribute/dmg/)
+
+## Installed-product checks
+
+1. Use a disposable OS account or empty library. Install the release package and launch it with networking disabled. Verify that first launch opens a personal workspace.
+2. Create and reopen a note and a dated journal entry. Check Markdown and rich editing, history, trash, search, tags, folder navigation and workspace isolation.
+3. Try a native file selection, file drag and drop, clipboard image, image download, audio upload, playback and microphone recording. Check native dialogs and the OS microphone prompt on each target.
+4. Create a board and local tasks, toggle a Markdown checklist, create an event and import an ICS with time zones, recurrence and exceptions.
+5. Switch English/Russian, verify menus and keyboard shortcuts, test light/dark themes, and close/reopen the app with an unsaved edit.
+6. Create a backup, restore it into the test library, and verify that the contents, media and history match the snapshot. Open an HTTP(S) link explicitly and verify that the system browser receives it.
+
+The Windows automated smoke script connects to a disposable installed app’s WebView2 for frontend and IPC checks. It is complementary to the native dialog, OS-offline and macOS checks above.
+
+```powershell
+$env:PLUMB_TEST_INSTALL = 'C:\path\to\installed\plumb.exe'
+npm run test:desktop
+```
+
+Use an empty Plumb data directory or a profile created by this smoke script. It writes fixtures through the installed app and refuses an existing library it did not create. The script uses a temporary WebView2 profile, blocks external DNS resolution for the test process and records external HTTP requests attempted by the page.

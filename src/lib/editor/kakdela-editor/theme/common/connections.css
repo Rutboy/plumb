@@ -1,0 +1,66 @@
+.kakdela-editor .kakdela-wiki-link,
+.kakdela-editor .kakdela-member-mention,
+.kakdela-editor .kakdela-connection-tag {
+  color: var(--primary);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--primary) 45%, transparent);
+  text-underline-offset: .18em;
+  cursor: pointer;
+}
+.kakdela-editor [role="link"][data-kakdela-wiki]:focus-visible,
+.kakdela-editor [role="link"][data-kakdela-mention]:focus-visible,
+.kakdela-editor [role="link"][data-kakdela-tag]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+.kakdela-editor .kakdela-wiki-link[data-kakdela-resolved="false"] {
+  text-decoration-style: dashed;
+}
+.kakdela-editor.kakdela-connection-popup {
+  position: fixed;
+  z-index: 70;
+  width: min(320px, calc(100vw - 16px));
+  max-height: min(280px, 45dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  border-radius: var(--radius-md);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--foreground) 12%, transparent);
+  font-family: inherit;
+  font-size: 14px;
+}
+.kakdela-connection-popup .kakdela-connection-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1, 4px);
+  width: 100%;
+  min-height: 44px;
+  padding: 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+.kakdela-connection-popup .kakdela-connection-option[aria-selected="true"],
+.kakdela-connection-popup .kakdela-connection-option:hover {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+.kakdela-connection-popup .kakdela-connection-option:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.kakdela-connection-popup small,
+.kakdela-connection-popup .kakdela-connection-status {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.kakdela-connection-popup .kakdela-connection-status { padding: 8px; }

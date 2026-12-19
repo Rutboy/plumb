@@ -1,0 +1,25 @@
+{
+  "identifier": "main",
+  "description": "Plumb's local application window",
+  "windows": ["main"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-bootstrap",
+    "allow-snapshot",
+    "allow-search",
+    "allow-history",
+    "allow-mutate",
+    "allow-pick-attachments",
+    "allow-import-drop",
+    "allow-read-calendar",
+    "allow-paste-attachment",
+    "allow-save-attachment",
+    "allow-attachment-src",
+    "allow-media-root",
+    "allow-open-external",
+    "allow-create-backup",
+    "allow-restore-backup",
+    "allow-arm-close"
+  ]
+}

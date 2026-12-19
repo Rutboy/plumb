@@ -1,0 +1,85 @@
+.kakdela-editor .milkdown {
+  /* Only an explicit link-edit interaction takes over from formatting. */
+  &:has(.milkdown-link-edit[data-show='true']) .milkdown-toolbar {
+    display: none;
+  }
+
+  /* The selected range stays intact during an owned block move. Keep its
+     floating controls out of the preview and the browser's drop hit test. */
+  &:has(> .ProseMirror[data-dragging='true']) .milkdown-toolbar {
+    visibility: hidden;
+  }
+
+  .milkdown-toolbar {
+    &[data-show='false'] {
+      display: none;
+    }
+    z-index: 32;
+    position: absolute;
+    display: flex;
+    align-items: center;
+    gap: var(--space-1, 4px);
+    padding: var(--space-1, 4px);
+    background: var(--kakdela-editor-color-surface);
+    box-shadow: var(--kakdela-editor-shadow-1);
+    border-radius: 8px;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+
+    .divider {
+      width: 1px;
+      background: color-mix(
+        in srgb,
+        var(--kakdela-editor-color-outline),
+        transparent 80%
+      );
+      height: 24px;
+      margin: 0 var(--space-1, 4px);
+    }
+
+    .toolbar-item {
+      width: var(--control-compact-height, 32px);
+      height: var(--control-compact-height, 32px);
+      flex-shrink: 0;
+      margin: 0;
+      padding: 4px;
+      cursor: pointer;
+      border-radius: 4px;
+
+      &:hover {
+        background: var(--kakdela-editor-color-hover);
+      }
+
+      &:active {
+        background: var(--kakdela-editor-color-selected);
+      }
+
+      svg {
+        height: 24px;
+        width: 24px;
+        color: var(--kakdela-editor-color-outline);
+        fill: var(--kakdela-editor-color-outline);
+      }
+
+      svg.lucide {
+        fill: none;
+        stroke: currentColor;
+      }
+
+      &.active {
+        svg {
+          color: var(--kakdela-editor-color-primary);
+          fill: var(--kakdela-editor-color-primary);
+        }
+
+        svg.lucide {
+          fill: none;
+        }
+      }
+    }
+  }
+}
+
+.kakdela-editor .milkdown .milkdown-toolbar[data-bottom-overlay-exclusive='true'] {
+  display: none;
+}

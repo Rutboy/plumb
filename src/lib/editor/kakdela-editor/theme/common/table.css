@@ -1,0 +1,243 @@
+@import '@milkdown/kit/prose/tables/style/tables.css';
+
+.kakdela-editor .milkdown {
+  .milkdown-table-block {
+    display: block;
+    margin: 4px 0;
+
+    th,
+    td {
+      border: 1px solid
+        color-mix(in srgb, var(--kakdela-editor-color-outline), transparent 80%);
+      padding: 4px 16px;
+      .ProseMirror-selectednode {
+        background-color: transparent !important;
+      }
+      &:has(.ProseMirror-selectednode) {
+        outline: 1px solid var(--kakdela-editor-color-primary);
+        outline-offset: -1px;
+      }
+    }
+
+    .selectedCell {
+      &::after {
+        background-color: var(--kakdela-editor-color-selected);
+        opacity: 0.4;
+      }
+
+      ::selection {
+        background: transparent;
+      }
+    }
+
+    .drag-preview {
+      background-color: var(--kakdela-editor-color-surface);
+      opacity: 0.4;
+      position: absolute;
+      z-index: 100;
+      display: flex;
+      flex-direction: column;
+      outline: 1px solid var(--kakdela-editor-color-primary);
+      outline-offset: -1px;
+      &[data-show='false'] {
+        display: none;
+      }
+      th,
+      td {
+        &:has(.ProseMirror-selectednode) {
+          outline: none;
+        }
+      }
+    }
+
+    .handle {
+      position: absolute;
+      font-size: calc(var(--kakdela-editor-base-font-size, 16px) * 0.875);
+      transition: opacity ease-in-out 0.2s;
+    }
+
+    .handle[data-show='false'] {
+      opacity: 0;
+      visibility: hidden;
+    }
+
+    .handle:focus-within { opacity: 1; }
+
+    .cell-handle-trigger {
+      position: absolute;
+      inset: 50% auto auto 50%;
+      transform: translate(-50%, -50%);
+      width: 100%;
+      height: 100%;
+      min-width: 0;
+      min-height: 0;
+      padding: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: grab;
+      border-radius: 8px;
+    }
+
+    button:focus-visible {
+      outline: 2px solid var(--kakdela-editor-color-primary);
+      outline-offset: 2px;
+    }
+
+    svg {
+      fill: var(--kakdela-editor-color-outline);
+    }
+
+    .cell-handle {
+      z-index: 50;
+      left: -999px;
+      top: -999px;
+      cursor: grab;
+      background-color: var(--kakdela-editor-color-surface);
+      color: var(--kakdela-editor-color-outline);
+      border-radius: 100px;
+      box-shadow: var(--kakdela-editor-shadow-1);
+      transition: background-color 0.2s ease-in-out;
+
+      &:hover {
+        background-color: var(--kakdela-editor-color-hover);
+      }
+      &:has(.button-group:hover) {
+        background-color: var(--kakdela-editor-color-surface);
+      }
+
+      &[data-role='col-drag-handle'] {
+        padding: 0 6px;
+        width: 28px;
+        height: 16px;
+      }
+      &[data-role='row-drag-handle'] {
+        padding: 6px 0;
+        width: 16px;
+        height: 28px;
+      }
+
+      .button-group {
+        position: absolute;
+        left: 0;
+        top: 0;
+        display: flex;
+        background-color: var(--kakdela-editor-color-surface);
+        border-radius: 8px;
+        box-shadow: var(--kakdela-editor-shadow-1);
+        &[data-layout='vertical'] { flex-direction: column; }
+
+        &::after {
+          content: '';
+          position: absolute;
+          bottom: -8px;
+          height: 8px;
+          background-color: transparent;
+          width: 100%;
+        }
+
+        &[data-show='false'] {
+          display: none;
+        }
+
+        button {
+          min-width: max(40px, var(--control-height));
+          min-height: max(40px, var(--control-height));
+          cursor: pointer;
+          margin: 0;
+          padding: 8px;
+          display: flex;
+          justify-content: center;
+          align-items: center;
+          border-radius: 4px;
+          svg {
+            width: 24px;
+            height: 24px;
+          }
+          .insert-direction {
+            width: 12px;
+            height: 12px;
+            flex: none;
+            fill: none;
+          }
+          &:hover {
+            border-radius: 8px;
+            background-color: var(--kakdela-editor-color-hover);
+          }
+          &:active {
+            background: var(--kakdela-editor-color-selected);
+          }
+          &[hidden] { display: none; }
+        }
+      }
+
+      &:hover {
+        opacity: 1;
+      }
+    }
+
+    .line-handle {
+      z-index: 20;
+      background-color: var(--kakdela-editor-color-primary);
+      &:hover {
+        opacity: 1;
+      }
+      .add-button {
+        min-width: 0;
+        min-height: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0;
+        cursor: pointer;
+        background-color: var(--kakdela-editor-color-surface);
+        color: var(--kakdela-editor-color-outline);
+        border-radius: 100px;
+        box-shadow: var(--kakdela-editor-shadow-1);
+        transition: background-color 0.2s ease-in-out;
+
+        svg {
+          flex: none;
+          width: 16px;
+          height: 16px;
+        }
+
+        &:hover {
+          background-color: var(--kakdela-editor-color-hover);
+        }
+        &:active {
+          background: var(--kakdela-editor-color-selected);
+        }
+      }
+      &[data-role='x-line-drag-handle'] {
+        height: 1px;
+        z-index: 2;
+        .add-button {
+          position: absolute;
+          transform: translateX(-50%) translateY(-50%);
+          width: 16px;
+          height: 28px;
+        }
+      }
+      &[data-role='y-line-drag-handle'] {
+        width: 1px;
+        z-index: 1;
+        .add-button {
+          position: absolute;
+          transform: translateY(-50%) translateX(-50%);
+          width: 28px;
+          height: 16px;
+        }
+      }
+      &[data-display-type='indicator'] {
+        .add-button {
+          display: none;
+        }
+      }
+    }
+
+    &.readonly .handle {
+      display: none;
+    }
+  }
+}

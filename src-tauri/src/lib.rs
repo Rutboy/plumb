@@ -1,0 +1,295 @@
+mod media;
+mod model;
+mod store;
+#[cfg(test)]
+mod tests;
+
+use model::{Attachment, Error, Mutation, Result};
+use serde_json::Value;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Mutex, MutexGuard,
+};
+use std::{collections::HashMap, path::PathBuf};
+use store::Store;
+use tauri::{Emitter, Manager, State};
+use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_opener::OpenerExt;
+
+struct AppState {
+    store: Mutex<Store>,
+    close_guard: AtomicBool,
+    dropped_files: Mutex<HashMap<String, Vec<PathBuf>>>,
+}
+
+impl AppState {
+    fn store(&self) -> Result<MutexGuard<'_, Store>> {
+        self.store.lock().map_err(|_| Error::Database)
+    }
+}
+
+#[tauri::command]
+fn bootstrap(state: State<AppState>, language: String) -> Result<Value> {
+    state.store()?.bootstrap(&language)
+}
+
+#[tauri::command]
+fn snapshot(state: State<AppState>, workspace: String) -> Result<Value> {
+    state.store()?.snapshot(&workspace)
+}
+
+#[tauri::command]
+fn search(state: State<AppState>, workspace: String, query: String) -> Result<Value> {
+    state.store()?.search(&workspace, &query)
+}
+
+#[tauri::command]
+fn history(state: State<AppState>, workspace: String, id: String) -> Result<Value> {
+    state.store()?.history(&workspace, &id)
+}
+
+#[tauri::command]
+fn mutate(state: State<AppState>, workspace: String, mutation: Mutation) -> Result<Value> {
+    state.store()?.mutate(&workspace, mutation)
+}
+
+#[tauri::command]
+async fn pick_attachments(app: tauri::AppHandle, kind: Option<String>) -> Result<Vec<Attachment>> {
+    let mut dialog = app.dialog().file();
+    dialog = match kind.as_deref() {
+        Some("image") => dialog.add_filter(
+            "Image",
+            &["png", "jpg", "jpeg", "gif", "webp", "bmp", "avif"],
+        ),
+        Some("audio") => dialog.add_filter(
+            "Audio",
+            &["mp3", "m4a", "aac", "wav", "ogg", "opus", "webm", "flac"],
+        ),
+        _ => dialog,
+    };
+    let Some(paths) = dialog.blocking_pick_files() else {
+        return Ok(Vec::new());
+    };
+    let state = app.state::<AppState>();
+    let store = state.store()?;
+    paths
+        .into_iter()
+        .map(|path| store.import_file(&path.into_path().map_err(|_| Error::Invalid)?))
+        .collect()
+}
+
+#[tauri::command]
+async fn import_drop(app: tauri::AppHandle, ticket: String) -> Result<Vec<Attachment>> {
+    let state = app.state::<AppState>();
+    let paths = state
+        .dropped_files
+        .lock()
+        .map_err(|_| Error::Database)?
+        .remove(&ticket)
+        .ok_or(Error::Missing)?;
+    let store = state.store()?;
+    paths.iter().map(|path| store.import_file(path)).collect()
+}
+
+#[tauri::command]
+async fn read_calendar(app: tauri::AppHandle) -> Result<Option<String>> {
+    let Some(path) = app
+        .dialog()
+        .file()
+        .add_filter("iCalendar", &["ics"])
+        .blocking_pick_file()
+    else {
+        return Ok(None);
+    };
+    Ok(Some(media::read_ics(
+        &path.into_path().map_err(|_| Error::Invalid)?,
+    )?))
+}
+
+#[tauri::command]
+fn paste_attachment(
+    state: State<AppState>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<Attachment> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err(Error::Invalid);
+    };
+    let length = bytes.get(..4).ok_or(Error::Invalid)?;
+    let length = u32::from_le_bytes(length.try_into().map_err(|_| Error::Invalid)?) as usize;
+    if length > 4096 || length > bytes.len() - 4 {
+        return Err(Error::Invalid);
+    }
+    let name = std::str::from_utf8(&bytes[4..4 + length]).map_err(|_| Error::Invalid)?;
+    state.store()?.import_bytes(name, &bytes[4 + length..])
+}
+
+#[tauri::command]
+fn attachment_src(state: State<AppState>, id: String) -> Result<Attachment> {
+    state.store()?.attachment(&id)
+}
+
+#[tauri::command]
+fn media_root(state: State<AppState>) -> Result<String> {
+    let store = state.store()?;
+    Ok(store.root.join("media").to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+async fn save_attachment(app: tauri::AppHandle, id: String) -> Result<bool> {
+    let state = app.state::<AppState>();
+    let attachment = state.store()?.attachment(&id)?;
+    let Some(path) = app
+        .dialog()
+        .file()
+        .set_file_name(attachment.name)
+        .blocking_save_file()
+    else {
+        return Ok(false);
+    };
+    state
+        .store()?
+        .export_file(&id, &path.into_path().map_err(|_| Error::Invalid)?)?;
+    Ok(true)
+}
+
+#[tauri::command]
+fn open_external(app: tauri::AppHandle, url: String) -> Result<()> {
+    let parsed = tauri::Url::parse(&url).map_err(|_| Error::Invalid)?;
+    if !matches!(parsed.scheme(), "https" | "http") || parsed.host_str().is_none() {
+        return Err(Error::Invalid);
+    }
+    app.opener()
+        .open_url(parsed.as_str(), None::<&str>)
+        .map_err(|_| Error::File)
+}
+
+#[tauri::command]
+async fn create_backup(app: tauri::AppHandle) -> Result<Option<String>> {
+    let Some(parent) = app.dialog().file().blocking_pick_folder() else {
+        return Ok(None);
+    };
+    let path = app
+        .state::<AppState>()
+        .store()?
+        .backup(&parent.into_path().map_err(|_| Error::Invalid)?)?;
+    Ok(Some(path.to_string_lossy().into_owned()))
+}
+
+#[tauri::command]
+async fn restore_backup(app: tauri::AppHandle) -> Result<bool> {
+    let Some(path) = app.dialog().file().blocking_pick_folder() else {
+        return Ok(false);
+    };
+    app.state::<AppState>()
+        .store()?
+        .restore(&path.into_path().map_err(|_| Error::Invalid)?)?;
+    Ok(true)
+}
+
+#[tauri::command]
+fn arm_close(app: tauri::AppHandle, state: State<AppState>, armed: bool) {
+    state.close_guard.store(armed, Ordering::SeqCst);
+    if !armed {
+        app.exit(0);
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let builder = tauri::Builder::default();
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.show();
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+        }
+    }));
+
+    builder
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(
+            tauri_plugin_opener::Builder::new()
+                .open_js_links_on_click(false)
+                .build(),
+        )
+        .plugin(
+            tauri::plugin::Builder::<_, ()>::new("local-navigation")
+                .on_navigation(|_, url| {
+                    (url.scheme() == "tauri" && url.host_str() == Some("localhost"))
+                        || url.as_str() == "about:blank"
+                        || (url.scheme() == "http"
+                            && (url.host_str() == Some("tauri.localhost")
+                                || (cfg!(debug_assertions)
+                                    && url.host_str() == Some("127.0.0.1")
+                                    && url.port() == Some(1420))))
+                })
+                .build(),
+        )
+        .setup(|app| {
+            let root = app.path().app_data_dir()?;
+            let store =
+                Store::open(root).map_err(|error| std::io::Error::other(format!("{error:?}")))?;
+            app.manage(AppState {
+                store: Mutex::new(store),
+                close_guard: AtomicBool::new(false),
+                dropped_files: Mutex::new(HashMap::new()),
+            });
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window
+                    .state::<AppState>()
+                    .close_guard
+                    .load(Ordering::SeqCst)
+                {
+                    api.prevent_close();
+                    let _ = window.emit("plumb-close-request", ());
+                }
+            }
+        })
+        .on_webview_event(|view, event| {
+            if let tauri::WebviewEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+                let ticket = uuid::Uuid::new_v4().to_string();
+                let state = view.state::<AppState>();
+                if let Ok(mut pending) = state.dropped_files.lock() {
+                    if pending.len() >= 32 {
+                        pending.clear();
+                    }
+                    pending.insert(ticket.clone(), paths.clone());
+                    let _ = view.emit("plumb-file-drop", ticket);
+                };
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            bootstrap,
+            snapshot,
+            search,
+            history,
+            mutate,
+            pick_attachments,
+            import_drop,
+            read_calendar,
+            paste_attachment,
+            save_attachment,
+            attachment_src,
+            media_root,
+            open_external,
+            create_backup,
+            restore_backup,
+            arm_close
+        ])
+        .build(tauri::generate_context!())
+        .expect("Plumb could not start")
+        .run(|app, event| {
+            if let tauri::RunEvent::ExitRequested { api, .. } = event {
+                if app.state::<AppState>().close_guard.load(Ordering::SeqCst) {
+                    if let Some(window) = app.get_webview_window("main") {
+                        api.prevent_exit();
+                        let _ = window.emit("plumb-close-request", ());
+                    }
+                }
+            }
+        });
+}

@@ -1,0 +1,91 @@
+.kakdela-editor .editor-note-file-host {
+  container-type: inline-size;
+  print-color-adjust: exact;
+}
+
+.kakdela-editor .editor-note-file-host + .editor-note-file-host {
+  margin-block-start: var(--space-2);
+}
+
+.kakdela-editor .editor-note-file {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: center;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  color: var(--card-foreground);
+}
+
+.kakdela-editor .editor-note-file-icon {
+  display: grid;
+  place-items: center;
+  width: var(--space-8);
+  height: var(--space-8);
+  border-radius: var(--radius-md);
+  background: var(--muted);
+  color: var(--muted-foreground);
+}
+
+.kakdela-editor .editor-note-file-description {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.kakdela-editor .editor-note-file-name {
+  display: flex;
+  white-space: nowrap;
+}
+
+.kakdela-editor .editor-note-file-name > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kakdela-editor .editor-note-file-name > span:last-child {
+  flex: none;
+}
+
+.kakdela-editor .editor-note-file-actions,
+.kakdela-editor .editor-note-file-progress {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.kakdela-editor .editor-note-file-actions {
+  justify-content: flex-end;
+}
+
+.kakdela-editor .editor-note-file[data-upload-error] .editor-note-file-description {
+  grid-column: 2 / -1;
+}
+
+.kakdela-editor .editor-note-file[data-upload-error] .editor-note-file-actions,
+.kakdela-editor .editor-note-file-error {
+  grid-column: 1 / -1;
+}
+
+.kakdela-editor .editor-note-file-error {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  color: var(--destructive);
+}
+
+.kakdela-editor .editor-note-file-error > svg {
+  flex: none;
+}
+
+@container (max-width: 380px) {
+  .kakdela-editor .editor-note-file:not([data-ready]) {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .kakdela-editor .editor-note-file:not([data-ready]) .editor-note-file-actions:not(:empty) {
+    grid-column: 1 / -1;
+  }
+}

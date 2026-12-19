@@ -1,0 +1,269 @@
+.kakdela-editor .milkdown {
+  .milkdown-top-bar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    display: block;
+    min-height: var(--control-touch-height);
+    align-items: center;
+    padding-inline: var(--space-1, 4px);
+    border-bottom: 1px solid var(--border);
+    background: var(--background);
+    color: var(--foreground);
+    box-sizing: border-box;
+
+    .top-bar-inner {
+      display: flex;
+      width: 100%;
+      min-width: 0;
+      flex-wrap: nowrap;
+      align-items: center;
+      justify-content: flex-start;
+      gap: var(--space-1, 4px);
+    }
+
+    .top-bar-tools {
+      flex: 1 1 auto;
+      min-width: 0;
+      overflow-x: auto;
+      overflow-y: hidden;
+      overscroll-behavior-inline: contain;
+      scrollbar-width: none;
+      -webkit-overflow-scrolling: touch;
+
+      &::-webkit-scrollbar {
+        display: none;
+      }
+    }
+
+    .top-bar-tools-row {
+      display: flex;
+      width: max-content;
+      flex-wrap: nowrap;
+      align-items: center;
+      justify-content: flex-start;
+      gap: var(--space-1, 4px);
+    }
+
+    .top-bar-heading-selector {
+      position: relative;
+      flex-shrink: 0;
+    }
+
+    .top-bar-heading-button,
+    .top-bar-item {
+      min-width: var(--control-touch-height);
+      height: var(--control-touch-height);
+      display: inline-flex;
+      flex: 0 0 auto;
+      align-items: center;
+      justify-content: center;
+      border: 0;
+      border-radius: var(--radius-sm, 6px);
+      color: var(--muted-foreground);
+      background: transparent;
+      cursor: pointer;
+      outline: none;
+      -webkit-tap-highlight-color: transparent;
+      transition:
+        color var(--transition-fast, 140ms ease),
+        background var(--transition-fast, 140ms ease);
+    }
+
+    .top-bar-heading-button {
+      justify-content: center;
+      gap: var(--space-1, 4px);
+      width: var(--control-touch-height);
+      min-width: var(--control-touch-height);
+      padding: 0;
+      text-align: left;
+
+      &[aria-expanded='true'] {
+        background: var(--accent);
+        color: var(--accent-foreground);
+      }
+    }
+
+    .top-bar-heading-icon {
+      width: 18px;
+      height: 18px;
+      flex: 0 0 18px;
+      pointer-events: none;
+    }
+
+    .top-bar-chevron {
+      width: 12px;
+      height: 12px;
+      display: grid;
+      flex: 0 0 12px;
+      place-items: center;
+      color: inherit;
+      pointer-events: none;
+
+      svg {
+        width: 12px;
+        height: 12px;
+        transition: transform var(--transition-fast, 140ms ease);
+      }
+    }
+
+    .top-bar-heading-button[aria-expanded='true'] .top-bar-chevron svg {
+      transform: rotate(180deg);
+    }
+
+    .top-bar-item {
+      width: var(--control-touch-height);
+      padding: 0;
+
+      svg {
+        width: 18px;
+        height: 18px;
+        flex: 0 0 18px;
+        stroke-width: 2;
+        pointer-events: none;
+      }
+
+      &.active,
+      &[aria-pressed='true'],
+      &[aria-expanded='true'] {
+        color: var(--accent-foreground);
+        background: var(--accent);
+      }
+    }
+
+    /* History is a paired action: remove only its inter-button gap while
+       retaining both full-size, non-overlapping pointer targets. */
+    .top-bar-item[data-top-bar-action='undo'] + .top-bar-item[data-top-bar-action='redo'] {
+      margin-inline-start: calc(-1 * var(--space-1, 4px));
+    }
+
+    /* Lucide Plus uses 14 of 24 viewBox units; the text-formatting icons use
+       16 vertically. Compensate optically without changing the button target. */
+    .top-bar-item[data-top-bar-action='add-block'] svg {
+      width: 20px;
+      height: 20px;
+      flex-basis: 20px;
+    }
+
+    .top-bar-heading-button:active,
+    .top-bar-item:not(:disabled):active {
+      color: var(--accent-foreground);
+      background: var(--accent);
+      transition-duration: 0ms;
+    }
+
+    .top-bar-heading-button:focus-visible,
+    .top-bar-item:focus-visible {
+      color: var(--foreground);
+      outline: 2px solid var(--ring);
+      outline-offset: -2px;
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      .top-bar-heading-button:hover,
+      .top-bar-item:not(:disabled):hover {
+        color: var(--foreground);
+        background: var(--accent);
+      }
+    }
+
+    .top-bar-item:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+  }
+}
+
+.kakdela-editor.top-bar-heading-dropdown {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1, 4px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-1, 4px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg, 10px);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--foreground) 12%, transparent);
+  box-sizing: border-box;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.kakdela-editor.top-bar-heading-dropdown .top-bar-heading-option {
+  width: 100%;
+  min-height: var(--control-height, 40px);
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-2, 8px);
+  padding: 0 var(--space-3, 12px);
+  border: 0;
+  border-radius: var(--radius-sm, 6px);
+  color: var(--popover-foreground);
+  background: transparent;
+  cursor: pointer;
+  font-family: var(--kakdela-editor-font-default);
+  font-size: 14px;
+  font-weight: 450;
+  line-height: 20px;
+  text-align: left;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    color var(--transition-fast, 140ms ease),
+    background var(--transition-fast, 140ms ease);
+}
+
+.kakdela-editor.top-bar-heading-dropdown .top-bar-heading-option > span {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.kakdela-editor.top-bar-heading-dropdown .top-bar-heading-option svg {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  stroke-width: 2;
+  pointer-events: none;
+}
+
+.kakdela-editor.top-bar-heading-dropdown .top-bar-heading-option .top-bar-heading-option-check {
+  width: 16px;
+  height: 16px;
+  flex-basis: 16px;
+}
+
+.kakdela-editor.top-bar-heading-dropdown .top-bar-heading-option.active,
+.kakdela-editor.top-bar-heading-dropdown .top-bar-heading-option[data-selected='true'],
+.kakdela-editor.top-bar-heading-dropdown .top-bar-heading-option:active {
+  color: var(--accent-foreground);
+  background: var(--accent);
+}
+
+.kakdela-editor.top-bar-heading-dropdown .top-bar-heading-option:focus-visible {
+  color: var(--accent-foreground);
+  background: var(--accent);
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .kakdela-editor.top-bar-heading-dropdown .top-bar-heading-option:hover {
+    color: var(--accent-foreground);
+    background: var(--accent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kakdela-editor .milkdown .milkdown-top-bar :is(.top-bar-heading-button, .top-bar-item, svg),
+  .kakdela-editor.top-bar-heading-dropdown .top-bar-heading-option {
+    transition: none;
+  }
+}

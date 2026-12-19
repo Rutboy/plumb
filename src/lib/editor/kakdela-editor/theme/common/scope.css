@@ -1,0 +1,11 @@
+/* Shared document-scope presentation, independent of the feature owning it. */
+.kakdela-editor .ProseMirror :is(.kakdela-ai-scope-document, .kakdela-block-transform-preview, .kakdela-block-actions-scope) {
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--brand) 5%, transparent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--brand) 5%, transparent);
+}
+.kakdela-editor .ProseMirror .kakdela-block-actions-candidate {
+  outline: 1px solid var(--border-strong);
+  outline-offset: 3px;
+  border-radius: 4px;
+}

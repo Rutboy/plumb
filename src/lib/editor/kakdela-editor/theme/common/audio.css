@@ -1,0 +1,73 @@
+/* Audio owns its React UI; editor prose and reset rules stop at this boundary. */
+.kakdela-editor .kakdela-audio-node { margin-block: 16px; min-width: 0; max-width: 100%; container: audio / inline-size; }
+.kakdela-editor .kakdela-audio { min-width: 0; max-width: 100%; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); color: var(--foreground); font-family: var(--font-sans); font-size: 14px; line-height: 1.5; white-space: normal; }
+.kakdela-editor .kakdela-audio-file { display: none; }
+.kakdela-editor .kakdela-audio-player { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 12px; padding: 16px; }
+.kakdela-editor .kakdela-audio-timeline { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; min-width: 0; }
+.kakdela-editor .kakdela-audio-timeline [data-slot="slider"] { min-width: 0; height: var(--control-height); cursor: pointer; }
+.kakdela-editor .kakdela-audio-timeline [data-slot="slider-track"] { background: var(--border-strong); }
+.kakdela-editor .kakdela-audio-time { display: flex; gap: 4px; color: var(--muted-foreground); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.kakdela-editor .kakdela-audio-speed { min-width: var(--control-compact-height); font-variant-numeric: tabular-nums; }
+.kakdela-editor .kakdela-audio-more { color: var(--muted-foreground); }
+.kakdela-editor .kakdela-audio-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-width: 0; min-height: calc(var(--control-compact-height) + 16px); padding: 8px 16px; border-top: 1px solid var(--border); color: var(--muted-foreground); }
+.kakdela-editor .kakdela-audio-actions > button { max-width: 100%; }
+.kakdela-editor .kakdela-audio-summary { color: var(--foreground); }
+.kakdela-editor .kakdela-audio-progress { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; padding-inline: 8px; }
+.kakdela-editor .kakdela-audio-progress > svg { width: 16px; height: 16px; flex: none; }
+.kakdela-editor .kakdela-audio-progress > span { min-width: 0; overflow-wrap: anywhere; }
+.kakdela-editor .kakdela-audio-failure { color: var(--destructive); }
+.kakdela-editor .kakdela-audio-failure > span { flex: 1 1 200px; min-width: 0; padding-inline: 8px; overflow-wrap: anywhere; }
+.kakdela-editor .kakdela-audio-empty { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px; padding: 16px; }
+.kakdela-editor .kakdela-audio-heading { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.kakdela-editor .kakdela-audio-heading > svg { width: 24px; height: 24px; flex: none; color: var(--muted-foreground); }
+.kakdela-editor .kakdela-audio-intro { display: grid; gap: 4px; min-width: 0; }
+.kakdela-editor .kakdela-audio-intro strong { font-weight: 500; }
+.kakdela-editor .kakdela-audio-hint { color: var(--muted-foreground); font-size: 12px; }
+.kakdela-editor .kakdela-audio-empty-actions, .kakdela-editor .kakdela-audio-recorder-controls { display: flex; align-items: center; gap: 8px; }
+.kakdela-editor .kakdela-audio-status { display: flex; align-items: center; gap: 12px; min-height: calc(var(--control-height) + 32px); padding: 16px; }
+.kakdela-editor .kakdela-audio-status > svg { width: 20px; height: 20px; flex: none; color: var(--muted-foreground); }
+.kakdela-editor .kakdela-audio-recorder { display: flex; align-items: center; gap: 12px; padding: 16px; font-variant-numeric: tabular-nums; }
+.kakdela-editor .kakdela-audio-recording-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--destructive); }
+.kakdela-editor .kakdela-audio-recording-dot[data-paused="true"] { background: var(--muted-foreground); }
+.kakdela-editor .kakdela-audio-recorder output { font-size: 16px; font-weight: 500; }
+.kakdela-editor .kakdela-audio-recorder-controls { margin-left: auto; }
+.kakdela-editor .kakdela-audio-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 16px; }
+.kakdela-editor .kakdela-audio-error { margin: 0; color: var(--destructive); overflow-wrap: anywhere; }
+.kakdela-editor .kakdela-audio-chevron { transition: transform var(--transition-fast); }
+.kakdela-editor .kakdela-audio-result [data-state="open"] .kakdela-audio-chevron { transform: rotate(180deg); }
+.kakdela-editor .kakdela-audio-transcript { padding: 12px 24px 16px; }
+/* Native overflow avoids Radix's intrinsic display:table content wrapper and its
+   inline style; long transcripts/code need no !important escape hatch. */
+.kakdela-editor .kakdela-audio-transcript-text { min-width: 0; max-height: 240px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; overflow-wrap: anywhere; font-size: 16px; line-height: 1.6; }
+.kakdela-editor .kakdela-audio-transcript-text :where(p, pre, blockquote, ul, ol) { margin: 0 0 12px; }
+.kakdela-editor .kakdela-audio-transcript-text > :last-child { margin-bottom: 0; }
+.kakdela-editor .kakdela-audio-transcript-text :where(ul, ol) { padding-left: 24px; }
+.kakdela-editor .kakdela-audio-transcript-text :where(h1, h2, h3, h4, h5, h6) { margin: 16px 0 8px; font-size: 16px; font-weight: 600; }
+.kakdela-editor .kakdela-audio-transcript-text pre { max-width: 100%; overflow-x: auto; }
+.kakdela-editor .kakdela-audio-transcript-text a { color: var(--primary); text-decoration: underline; }
+.kakdela-editor .kakdela-audio-transcript-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; }
+.kakdela-editor .kakdela-audio-transcript-actions button { max-width: 100%; white-space: normal; }
+@container audio (max-width: 560px) {
+  .kakdela-editor .kakdela-audio-empty { grid-template-columns: minmax(0, 1fr) auto; }
+  .kakdela-editor .kakdela-audio-empty-actions { grid-row: 2; grid-column: 1 / -1; }
+}
+@container audio (max-width: 460px) {
+  .kakdela-editor .kakdela-audio-actions:not(.kakdela-audio-failure) { flex-wrap: nowrap; }
+  .kakdela-editor .kakdela-audio-summary { min-width: 0; flex-shrink: 1; white-space: normal; }
+  .kakdela-editor .kakdela-audio-timeline { display: block; position: relative; }
+  .kakdela-editor .kakdela-audio-timeline [data-slot="slider"] { padding-bottom: 16px; }
+  .kakdela-editor .kakdela-audio-time { position: absolute; inset: auto 0 0; justify-content: space-between; line-height: 16px; pointer-events: none; }
+  .kakdela-editor .kakdela-audio-time-separator { display: none; }
+}
+@container audio (max-width: 340px) {
+  .kakdela-editor .kakdela-audio-player { gap: 8px; padding-inline: 12px; }
+  .kakdela-editor .kakdela-audio-actions { gap: 8px; padding-inline: 12px; }
+  .kakdela-editor .kakdela-audio-progress { padding-inline: 4px; }
+  .kakdela-editor .kakdela-audio-actions > button > svg:not(.kakdela-audio-chevron) { display: none; }
+  .kakdela-editor .kakdela-audio-recorder { flex-wrap: wrap; }
+  .kakdela-editor .kakdela-audio-recorder-controls { justify-content: flex-end; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kakdela-editor .kakdela-audio-chevron { transition: none; }
+}
+.kakdela-editor .kakdela-audio-actions.kakdela-audio-recovery-actions { flex-wrap: wrap; }

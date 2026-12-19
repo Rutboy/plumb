@@ -1,0 +1,23 @@
+# Data model and backups
+
+Tauri resolves the standard application data directory for identifier `app.plumb.desktop`. On Windows this is normally `%APPDATA%\app.plumb.desktop`. On macOS it is normally `~/Library/Application Support/app.plumb.desktop`.
+
+| Tables | Contents |
+| --- | --- |
+| `settings`, `workspaces` | Theme, persisted language and personal workspace metadata |
+| `folders`, `notes` | Folder hierarchy, saved-search folders, regular notes, journal date keys, archive, templates and trash |
+| `note_versions` | Earlier note Markdown and titles, tied to the note revision |
+| `references_index`, `note_search` | Local tag/wiki projections and Unicode title/body FTS index |
+| `boards`, `tasks` | Standalone board items, status, due dates and simple repeat schedules |
+| `calendars`, `events` | Calendars, all-day dates, timed events, attached notes and external ICS occurrence identifiers |
+| `attachments` | Original display name, app-owned filename, class and byte length |
+
+The canonical note body is Markdown text. The inherited `/api/images/<id>`, `/api/note-files/<id>` and `/api/audio/<id>` spellings are document identifiers. A local adapter resolves them without HTTP. Copying an individual Markdown document to another library does not copy its media. Use a Plumb backup for the complete library.
+
+Journal entries have at most one active record per workspace and civil day. All-day event end dates are exclusive. Timed events are instants displayed in the device time zone. Database triggers maintain the title/body search index. TypeScript parses document tags and links, and Rust commits the projections, revision and canonical Markdown in one transaction. Board checklist status is written back to the original Markdown.
+
+SQLite uses foreign keys, WAL and full synchronization. Each migration runs in a transaction and advances `user_version`. Binary imports are staged, flushed and renamed before the database references them. A crash or interrupted import can leave an unreferenced file, which can still be retained by note history, trash or a backup. This release does not reclaim media automatically.
+
+**Create backup** makes a new `Plumb-<id>` directory beneath the selected folder. It contains a consistent SQLite snapshot and the managed attachment files. Keep the two together. **Restore backup** checks the schema and file inventory, stages media, and replaces the database contents in a transaction. The current schema is supported for restore. A foreign or incomplete backup fails without replacing live database rows. Make a separate backup before replacing your live library.
+
+Storage inherits the operating system account’s filesystem permissions. Its SQLite file, attachments and backups are readable as local files by that account.

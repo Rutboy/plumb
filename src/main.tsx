@@ -1,0 +1,9 @@
+import { createRoot } from "react-dom/client";
+import { App } from "./app";
+import { setLanguage } from "./i18n";
+import { systemLanguage } from "./platform";
+import "./styles.css";
+import "./lib/editor/kakdela-editor/theme/style.css";
+
+setLanguage(systemLanguage());
+createRoot(document.getElementById("root")!).render(<App />);

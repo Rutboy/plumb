@@ -1,0 +1,135 @@
+.kakdela-editor,
+.kakdela-editor .milkdown { min-width: 0; max-width: 100%; }
+
+.kakdela-editor .milkdown {
+  --kakdela-editor-color-background: var(--background);
+  --kakdela-editor-color-on-background: var(--text);
+  --kakdela-editor-color-surface: var(--background);
+  --kakdela-editor-color-surface-low: var(--surface);
+  --kakdela-editor-color-on-surface: var(--text);
+  --kakdela-editor-color-on-surface-variant: var(--text-secondary);
+  --kakdela-editor-color-outline: var(--text-secondary);
+  --kakdela-editor-color-primary: var(--brand);
+  --kakdela-editor-color-secondary: var(--brand-soft);
+  --kakdela-editor-color-on-secondary: var(--brand-hover);
+  --kakdela-editor-color-inverse: var(--text);
+  --kakdela-editor-color-on-inverse: var(--background);
+  --kakdela-editor-color-code-block: var(--danger);
+  --kakdela-editor-color-marker: var(--marker-background);
+  --kakdela-editor-color-on-marker: var(--marker-foreground);
+  --kakdela-editor-color-error: var(--danger);
+  --kakdela-editor-color-hover: var(--surface-hover);
+  --kakdela-editor-color-selected: var(--surface-active);
+  --kakdela-editor-color-inline-area: var(--surface);
+  --kakdela-editor-font-title: var(--font-sans);
+  --kakdela-editor-font-default: var(--font-sans);
+  --kakdela-editor-base-font-size: 17px;
+  --kakdela-editor-shadow-1: 0 8px 24px rgba(24,24,27,.12), 0 0 0 1px rgba(24,24,27,.07);
+  --kakdela-editor-shadow-2: 0 12px 32px rgba(24,24,27,.16);
+  background: transparent;
+  box-shadow: none;
+}
+
+.kakdela-editor .milkdown .ProseMirror { min-width: 0; max-width: 100%; min-height: 55vh; padding: 0; color: var(--text); font-family: var(--font-sans); font-size: 17px; font-weight: 400; line-height: 1.72; overflow-wrap: anywhere; caret-color: var(--text); }
+.kakdela-editor .milkdown .ProseMirror ::selection { color: var(--text); background: color-mix(in srgb, var(--brand) 35%, transparent); }
+.kakdela-editor .milkdown .ProseMirror mark { padding-inline: .08em; border-radius: 2px; color: var(--kakdela-editor-color-on-marker); background: var(--kakdela-editor-color-marker); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.kakdela-editor .milkdown .ProseMirror :where(p, li, h1, h2, h3, h4, h5, h6, blockquote, a, code) { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.kakdela-editor .milkdown .ProseMirror :where(pre, .milkdown-code-block) { max-width: 100%; overflow-x: auto; overscroll-behavior-inline: contain; }
+/* Review 7: adjacent code blocks share one editor-owned spacing contract. */
+.kakdela-editor .milkdown .ProseMirror > :is(pre, .milkdown-code-block, [data-code-block]) + :is(pre, .milkdown-code-block, [data-code-block]) { margin-block-start: var(--space-4); }
+.kakdela-editor .milkdown .kakdela-slash-placeholder { position: relative; }
+.kakdela-editor .milkdown .kakdela-slash-placeholder::before { position: absolute; top: 0; left: 0; width: min(100%, 32rem); height: 0; color: var(--text-tertiary); overflow: hidden; pointer-events: none; text-overflow: ellipsis; white-space: nowrap; content: attr(data-placeholder); }
+.kakdela-editor .milkdown .journal-hashtag { color: var(--brand); text-decoration: none; cursor: text; }
+.kakdela-editor .milkdown .image-upload-placeholder { display: inline-flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); color: var(--text-secondary); background: var(--surface); font-size: 13px; }
+.kakdela-editor .milkdown .ProseMirror p:not(:where(.kakdela-audio *)) { margin-top: .8em; margin-bottom: .8em; }
+.kakdela-editor .milkdown .ProseMirror h1:not(:where(.kakdela-audio *)) { margin: 1.35em 0 .45em; padding: 0; font-size: 28px; font-weight: 650; line-height: 1.25; letter-spacing: -.025em; }
+.kakdela-editor .milkdown .ProseMirror h2:not(:where(.kakdela-audio *)) { margin: 1.3em 0 .45em; padding: 0; font-size: 23px; font-weight: 650; line-height: 1.3; letter-spacing: -.02em; }
+.kakdela-editor .milkdown .ProseMirror h3:not(:where(.kakdela-audio *)) { margin: 1.25em 0 .4em; padding: 0; font-size: 19px; font-weight: 650; line-height: 1.4; }
+.kakdela-editor .milkdown .ProseMirror a:not(:where(.kakdela-audio *)) { color: var(--brand); }
+.kakdela-editor .milkdown .ProseMirror ul:not(:where(.kakdela-audio *)),
+.kakdela-editor .milkdown .ProseMirror ol:not(:where(.kakdela-audio *)) { margin: .7em 0; }
+.kakdela-editor .milkdown .ProseMirror .milkdown-list-item-block li { gap: var(--space-2); }
+.kakdela-editor .milkdown .ProseMirror .milkdown-list-item-block p { margin: 0; }
+.kakdela-editor .milkdown .ProseMirror .milkdown-list-item-block .label-wrapper svg { width: 20px; height: 20px; }
+.kakdela-editor .milkdown .ProseMirror blockquote:not(:where(.kakdela-audio *)) { box-sizing: border-box; margin: 1em 0; padding-left: var(--space-5); color: var(--text-secondary); }
+.kakdela-editor .milkdown .ProseMirror blockquote:not(:where(.kakdela-audio *))::before { width: 3px; background: var(--border-strong); }
+.kakdela-editor .milkdown .ProseMirror .kakdela-callout { box-sizing: border-box; min-width: 0; max-width: 100%; margin: 1em 0; padding: var(--space-3) var(--space-4); border-left: 3px solid color-mix(in srgb, var(--marker-background) 72%, var(--border-strong)); border-radius: var(--radius-md); background: color-mix(in srgb, var(--marker-background) 24%, var(--background)); overflow-wrap: anywhere; }
+.kakdela-editor .milkdown .ProseMirror .kakdela-callout > :first-child { margin-top: 0; }
+.kakdela-editor .milkdown .ProseMirror .kakdela-callout > :last-child { margin-bottom: 0; }
+
+.kakdela-editor .milkdown .milkdown-table-block { min-width: 0; max-width: 100%; contain: inline-size; }
+.kakdela-editor .milkdown .milkdown-table-block .table-wrapper { box-sizing: border-box; position: relative; max-width: 100%; overflow-x: auto; overflow-y: hidden; padding: 20px; overscroll-behavior-inline: contain; }
+.kakdela-editor .milkdown .milkdown-table-block table.children { width: max-content; min-width: 0; table-layout: auto; border-collapse: collapse; }
+.kakdela-editor .milkdown .milkdown-table-block table.children :is(th, td) { min-width: 3rem; width: auto; padding: 6px 12px; vertical-align: top; border: 1px solid var(--border); background: var(--background); color: var(--text); }
+.kakdela-editor .milkdown .milkdown-table-block table.children td { font-weight: 400; }
+.kakdela-editor .milkdown .milkdown-table-block table.children tr:nth-child(odd) td { background: color-mix(in srgb, var(--surface) 55%, var(--background)); }
+.kakdela-editor .milkdown .milkdown-table-block table.children th { background: var(--surface); font-weight: 600; }
+/* Constrain the intrinsic content contribution, not a shared column width.
+   The paragraph cap also bounds unbroken URLs in the auto table algorithm. */
+.kakdela-editor .milkdown .milkdown-table-block table.children :is(th, td) > p { width: auto; min-width: 1.5rem; max-width: min(24rem, 65vw); margin: 0; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.kakdela-editor .milkdown .milkdown-table-block table.children :is(th, td) code { white-space: break-spaces; overflow-wrap: anywhere; }
+.kakdela-editor .milkdown .milkdown-table-block table.children :is(th, td).selectedCell { border-color: color-mix(in srgb, var(--brand), var(--border) 54%); outline: 1px solid color-mix(in srgb, var(--brand), transparent 58%); outline-offset: -1px; color: var(--text); background: color-mix(in srgb, var(--brand-soft) 72%, var(--background)); }
+.kakdela-editor .milkdown .milkdown-table-block .selectedCell::after { content: none; }
+.kakdela-editor .milkdown .milkdown-table-block .selectedCell :where(p, strong, em, a, code) { opacity: 1; }
+
+.kakdela-editor .milkdown .milkdown-toolbar,
+.kakdela-editor .milkdown .milkdown-slash-menu,
+.kakdela-editor .milkdown .milkdown-link-preview,
+.kakdela-editor .milkdown .milkdown-link-edit { max-width: calc(100vw - var(--space-8)); border-radius: var(--radius-md); }
+.kakdela-editor .milkdown :where(.milkdown-block-handle, .milkdown-toolbar, .milkdown-slash-menu, .milkdown-link-preview, .milkdown-link-edit) { top: 0; left: 0; }
+.kakdela-editor .milkdown .editor-block-handle { z-index: 15; gap: var(--space-1); padding: var(--space-1); border: 1px solid color-mix(in srgb, var(--border), transparent 28%); border-radius: var(--radius-md); background: color-mix(in srgb, var(--background) 96%, transparent); box-shadow: 0 4px 14px rgba(24,24,27,.08); }
+.kakdela-editor .milkdown .editor-block-handle[data-compact="true"] { padding: 0; border: 0; }
+.kakdela-editor .milkdown .editor-block-handle .editor-block-handle-button { border: 0; color: var(--text-secondary); background: transparent; box-shadow: none; }
+.kakdela-editor .milkdown .editor-block-handle .editor-block-handle-button:hover { color: var(--text); background: var(--surface-hover); }
+.kakdela-editor .milkdown .editor-block-handle .editor-block-handle-button:focus-visible { color: var(--text); background: var(--surface-hover); outline: 1px solid var(--border-strong); outline-offset: 1px; }
+.kakdela-editor .milkdown .editor-block-handle .editor-block-handle-button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; }
+.kakdela-editor .milkdown .editor-block-handle .editor-block-drag-handle { cursor: grab; }
+.kakdela-editor .milkdown .editor-block-handle .editor-block-drag-handle:active { cursor: grabbing; }
+.kakdela-editor .milkdown .ProseMirror[data-dragging='true'] .ProseMirror-selectednode { opacity: .24; }
+.kakdela-editor .milkdown .kakdela-block-drag-preview { position: fixed; top: 0; left: 0; z-index: 12; overflow: hidden; padding: var(--space-1) var(--space-2); border: 1px solid var(--brand); border-radius: var(--radius-md); background: var(--popover); color: var(--popover-foreground); font-size: var(--ui-meta-size, 0.75rem); white-space: nowrap; text-overflow: ellipsis; pointer-events: none; }
+.kakdela-editor .milkdown .kakdela-block-drag-line { position: fixed; top: 0; left: 0; z-index: 12; height: 2px; background: var(--brand); pointer-events: none; }
+.kakdela-editor .milkdown .kakdela-block-drag-line::before { content: ""; position: absolute; inset-inline-start: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--brand); }
+.kakdela-editor.editor-block-type-menu { width: min(272px, calc(100vw - var(--space-8))); min-width: min(272px, calc(100vw - var(--space-8))); }
+.kakdela-editor .editor-block-type-menu-item svg { color: var(--text-secondary); }
+.kakdela-editor .editor-block-type-menu-item .editor-block-premium-marker { width: 16px; height: 16px; margin-left: auto; flex-shrink: 0; color: var(--primary); }
+.kakdela-editor .editor-control-label { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); border: 0; white-space: nowrap; }
+.kakdela-editor .milkdown .milkdown-toolbar { overflow-x: auto; overscroll-behavior-inline: contain; }
+.kakdela-editor .milkdown .milkdown-link-preview > .link-preview,
+.kakdela-editor .milkdown .milkdown-link-edit > .link-edit { max-width: calc(100vw - var(--space-8)); }
+.kakdela-editor .milkdown .milkdown-link-preview > .link-preview > .link-display { min-width: 0; max-width: min(240px, calc(100vw - 120px)); }
+.kakdela-editor .milkdown .milkdown-link-edit > .link-edit > .input-area { min-width: 0; max-width: calc(100vw - 120px); }
+
+@media (max-width: 520px) {
+  .kakdela-editor .milkdown .ProseMirror { padding-inline: max(var(--space-2), env(safe-area-inset-left)) max(var(--space-2), env(safe-area-inset-right)); font-size: 16px; line-height: 1.7; }
+  .kakdela-editor .milkdown .ProseMirror h1:not(:where(.kakdela-audio *)) { font-size: 25px; }
+  .kakdela-editor .milkdown .ProseMirror h2:not(:where(.kakdela-audio *)) { font-size: 21px; }
+  .kakdela-editor .milkdown .ProseMirror .kakdela-callout { padding: var(--space-3); }
+
+}
+
+.kakdela-editor.is-mobile-experience .milkdown .milkdown-block-handle { display: none; }
+.kakdela-editor.is-mobile-experience .milkdown .milkdown-top-bar { position: sticky; z-index: 20; top: var(--editor-sticky-top, var(--mobile-app-bar-offset, 0px)); width: calc(100% + 2 * var(--editor-top-bar-bleed, 0px)); max-width: calc(100% + 2 * var(--editor-top-bar-bleed, 0px)); margin-inline: calc(-1 * var(--editor-top-bar-bleed, 0px)); min-height: var(--control-touch-height); padding: 0 max(var(--space-1), env(safe-area-inset-right)) 0 max(var(--space-1), env(safe-area-inset-left)); min-width: 0; border-color: var(--border); background: var(--background); box-sizing: border-box; touch-action: auto; scroll-margin-top: var(--control-touch-height); }
+
+
+/* Owned controls share the product's quiet keyboard focus. Selection and
+   document accents keep their separate semantics. */
+.kakdela-editor .milkdown :is(button, [role="button"], [role="menuitem"], summary):not(:where(.kakdela-audio *)):focus-visible {
+  background-color: var(--surface-hover);
+  outline: 1px solid var(--border-strong);
+  outline-offset: -1px;
+}
+.kakdela-editor .milkdown :is(input, textarea):not(:where(.kakdela-audio *)):focus-visible {
+  background-color: var(--surface-hover);
+  outline: 1px solid var(--border-strong);
+  outline-offset: -1px;
+}
+.kakdela-editor .milkdown a:focus-visible {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+}
+@media (forced-colors: active) {
+  .kakdela-editor .milkdown :is(button, input, textarea, a, [tabindex], [contenteditable="true"]):focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
