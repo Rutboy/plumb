@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { editorViewCtx, parserCtx } from "@milkdown/kit/core";
-import { listenerCtx } from "@milkdown/kit/plugin/listener";
 import { Code, History, MoreHorizontal, Paperclip, Trash2 } from "lucide-react";
 import { Autosave, type SaveStatus } from "./autosave";
 import { Control, dateFormat, Modal } from "./components";
@@ -8,6 +7,7 @@ import { tFor, type Translate } from "./i18n";
 import { normalizePastedHtml } from "./components/clipboard-normalization";
 import { KakDelaEditor } from "./lib/editor/kakdela-editor";
 import { prepareMarkdownForMilkdown } from "./lib/editor/markdown-compat";
+import { observeMarkdown } from "./lib/editor/markdown-observer";
 import type { NoteFileResponse } from "./lib/note-files/contract";
 import { normalizeWikiLinkTarget } from "./lib/wiki-links";
 import type { MediaTransfer } from "./lib/editor/kakdela-editor/media-transfer";
@@ -182,11 +182,7 @@ export function NoteView(props: Props) {
           }
         },
       },
-      configure(ctx) {
-        ctx.get(listenerCtx).markdownUpdated((_, next, previous) => {
-          if (active && next !== previous) changeMarkdown(next);
-        });
-      },
+      extensions: [observeMarkdown(next => { if (active) changeMarkdown(next); })],
     });
     const ready = instance.create().then(() => {
       if (!active) return;

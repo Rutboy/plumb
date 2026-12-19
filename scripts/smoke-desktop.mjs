@@ -129,9 +129,11 @@ await run(async page => {
   const title = page.getByRole("textbox", { name: "Title" });
   await title.fill(`Smoke ${fixture}`);
   const rich = page.getByRole("textbox", { name: "Notes", exact: true });
-  await rich.fill("Write in the installed rich editor.");
-  await expect(page.locator(".status")).toHaveText("Saved");
+  await rich.click();
+  await page.keyboard.insertText("Write in the installed rich editor.");
   await button("Markdown").click();
+  await expect(page.getByRole("textbox", { name: "Markdown" })).toHaveValue(/Write in the installed rich editor/);
+  assert((await ipc(page, "search", { workspace, query: "installed rich editor" })).length > 0);
   await page.getByRole("textbox", { name: "Markdown" }).fill("# Local smoke\n\n- [ ] Offline task\n\n#work");
   await expect(page.locator(".status")).toHaveText("Saved");
   await button("Rich text").click();
@@ -176,10 +178,14 @@ await run(async page => {
   await expect(page.locator("aside").getByRole("button", { name: `Smoke ${fixture}`, exact: true })).toBeVisible();
   await nav.getByRole("button", { name: "Journal" }).click();
   const journalCreate = page.locator("main").getByRole("button", { name: "New note" });
-  if (await journalCreate.count()) await journalCreate.click();
-  await page.getByRole("textbox", { name: "Notes", exact: true }).fill("Offline journal");
-  await expect(page.locator(".status")).toHaveText("Saved");
+  await expect(journalCreate.or(rich)).toBeVisible();
+  if (await journalCreate.isVisible()) await journalCreate.click();
+  await rich.click();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.insertText("Offline journal " + fixture);
   await nav.getByRole("button", { name: "Tasks" }).click();
+  const journal = (await ipc(page, "snapshot", { workspace })).notes.find(note => note.day && note.markdown.includes(fixture));
+  assert(journal?.markdown.includes("Offline journal"), "The rich journal edit was not saved before navigation");
   await button("New board").click();
   await page.getByLabel("Name", { exact: true }).fill(`Board ${fixture}`);
   await button("Save").click();
@@ -202,6 +208,10 @@ await run(async page => {
 });
 
 await run(async page => {
+  const boot = await ipc(page, "bootstrap", { language: "en" });
+  const workspace = boot.workspaces[0].id;
+  const snapshot = await ipc(page, "snapshot", { workspace });
+  assert(snapshot.notes.some(note => note.day && note.markdown.includes("Offline journal " + fixture)), "Journal text did not survive a restart");
   const note = page.locator("aside").getByRole("button", { name: `Smoke ${fixture}`, exact: true });
   await note.click();
   await expect(page.getByRole("textbox", { name: "Notes", exact: true })).toContainText("Offline task");

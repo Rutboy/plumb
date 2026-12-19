@@ -8,5 +8,9 @@ export default defineConfig({
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   server: { host: "127.0.0.1", port: 1420, strictPort: true, watch: { ignored: ["**/src-tauri/**"] } },
   build: { target: ["chrome105", "safari16"] },
-  test: { environment: "jsdom", setupFiles: ["./tests/setup.ts"] },
+  test: {
+    include: ["src/**/*.test.{ts,tsx}", "tests/**/*.test.{ts,tsx}"],
+    environment: "jsdom",
+    setupFiles: ["./tests/setup.ts"],
+  },
 });

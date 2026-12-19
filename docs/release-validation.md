@@ -5,7 +5,7 @@
 | Windows x64 | Built a release NSIS EXE with the offline WebView2 x64 runtime. Verified the Microsoft signature of the embedded runtime and matched the installed binary to the NSIS payload. |
 | Installed app | Exercised account-free startup, rich and source editing, note autosave and history, smart folders, journal, image preview, local audio loading, file cards, tasks/boards, a local event, light/dark theme, language switching, IPC validation, native window close and restart persistence. The WebView2 smoke run blocked external DNS resolution and observed no external HTTP requests from the page. |
 | Local storage | Rust tests cover a schema upgrade, journal uniqueness, FTS, optimistic revision checks, trash/restore, repeated opening of the database, workspace boundaries, attachment backup and database restoration. |
-| Frontend | 95 tests cover transferred editor and Markdown functionality, task parsing and recurrence, local autosave and ICS import with recurrence and time zones. TypeScript, Rust formatting and Clippy are checked separately from the tests. |
+| Frontend | 96 tests cover transferred editor and Markdown functionality, task parsing and recurrence, immediate capture of a rich edit, local autosave and ICS import with recurrence and time zones. TypeScript, Rust formatting and Clippy are checked separately from the tests. |
 | Standalone source | Exported the staged project into a separate directory, then installed from the npm cache, built the frontend and ran a locked offline Cargo check. |
 | macOS | The app/DMG build configuration and universal build instructions are present. This Windows environment cannot build or run the macOS packages. Validation on both Apple Silicon and Intel is pending. |
 
