@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { editorViewCtx, parserCtx } from "@milkdown/kit/core";
-import { Code, History, MoreHorizontal, Paperclip, Trash2 } from "lucide-react";
+import { ArrowLeft, Check, Code, History, LoaderCircle, MoreHorizontal, Paperclip, Trash2 } from "lucide-react";
 import { Autosave, type SaveStatus } from "./autosave";
 import { Control, dateFormat, Modal } from "./components";
 import { tFor, type Translate } from "./i18n";
@@ -14,6 +14,7 @@ import type { MediaTransfer } from "./lib/editor/kakdela-editor/media-transfer";
 import { createLocalAudio } from "./local-audio";
 import { attachmentHref, attachmentMarkdown, attachmentUrl, local } from "./platform";
 import type { Attachment, Folder, Language, Note, Reference, Version } from "./model";
+import "./note-view.css";
 
 type Props = {
   note: Note;
@@ -22,6 +23,10 @@ type Props = {
   notes: Note[];
   references: Reference[];
   folders: Folder[];
+  draft?: boolean;
+  ensureNote?: () => Promise<string>;
+  journalOverview?: ReactNode;
+  onBack?: () => void;
   guard: RefObject<(() => Promise<boolean>) | undefined>;
   addFiles: RefObject<((load: () => Promise<Attachment[]>) => void) | undefined>;
   onSaved(note: Note): void;
@@ -48,9 +53,13 @@ export function NoteView(props: Props) {
   const transfers = useRef(new Set<MediaTransfer>());
   const recordings = useRef(new Set<symbol>());
   const fileDialog = useRef(false);
+  const savedId = useRef<string | undefined>(undefined);
   const [session] = useState(() => new Autosave(note.id, note,
-    change => local.mutate<number>(workspace, change), setStatus,
-    (draft, revision) => latest.current.onSaved({ ...latest.current.note, ...draft, revision, updatedAt: new Date().toISOString() })));
+    async change => {
+      savedId.current ??= await latest.current.ensureNote?.() ?? latest.current.note.id;
+      return local.mutate<number>(workspace, { ...change, id: savedId.current });
+    }, setStatus,
+    (draft, revision) => latest.current.onSaved({ ...latest.current.note, ...draft, id: savedId.current ?? latest.current.note.id, revision, updatedAt: new Date().toISOString() })));
   const readonly = Boolean(note.deletedAt);
   const changeMarkdown = (value: string) => {
     setMarkdown(value);
@@ -216,7 +225,8 @@ export function NoteView(props: Props) {
   }
   async function showHistory() {
     if (!await flush()) return;
-    try { setVersions(await local.history(workspace, note.id)); }
+    if (props.draft && !savedId.current) return;
+    try { setVersions(await local.history(workspace, savedId.current ?? note.id)); }
     catch (error) { props.onError(error); }
   }
   async function restoreVersion() {
@@ -230,32 +240,61 @@ export function NoteView(props: Props) {
     await session.flush();
   }
 
-  return <>
-    <header className="topbar">
-      <strong>{note.day ? dateFormat(language, note.day, { dateStyle: "long" }) : props.folders.find(folder => folder.id === note.folderId)?.name ?? t("Notes")}</strong>
-      <div className="spacer" />
+  const location = props.folders.find(folder => folder.id === note.folderId)?.name ?? t("Notes");
+  const saveLabel = t(status === "saving" ? "Saving…" : "Saved");
+  const titleField = (!note.day || note.title.length > 0) && <textarea className="plumb-note-title" aria-label={t("Title")} placeholder={t("Untitled")}
+    value={title} readOnly={readonly} rows={1}
+    onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing) event.preventDefault(); }}
+    onChange={event => {
+      const field = event.currentTarget;
+      const value = field.value.replace(/[\r\n\u2028\u2029]/g, " ");
+      if (value !== field.value) {
+        const { selectionStart, selectionEnd } = field;
+        field.value = value;
+        field.setSelectionRange(selectionStart, selectionEnd);
+      }
+      setTitle(value);
+      session.change({ title: value });
+    }} />;
+  const headerActions = <div className="plumb-note-actions">
       {status === "error" ? <Control tone="danger" label={t("Retry save")} title={t("Could not save your changes")} onClick={() => void flush()} />
-        : <span className="status" role="status">{t(status === "saving" ? "Saving…" : "Saved")}</span>}
-      {!readonly && <Control icon={Paperclip} compact label={t("Attach files")} onClick={() => void attach(() => local.pickAttachments())} />}
-      <Control icon={Code} compact label={t(source ? "Rich text" : "Markdown")} aria-pressed={source} onClick={() => void flush().then(ok => { if (ok) setSource(value => !value); })} />
-      <Control icon={History} compact label={t("Version history")} onClick={() => void showHistory()} />
+        : <span className="status plumb-note-save" role="status" title={saveLabel}>
+          <span className="sr-only">{saveLabel}</span>
+          {status === "saving" ? <LoaderCircle className="plumb-note-spinner" size={16} aria-hidden /> : !props.draft && <Check size={16} aria-hidden />}
+        </span>}
       <details className="menu">
         <summary className="control icon" title={t("Note actions")} aria-label={t("Note actions")}><MoreHorizontal size={17} /></summary>
         <div className="menu-content" onClick={event => event.currentTarget.closest("details")?.removeAttribute("open")}>
+          {!readonly && <Control icon={Paperclip} label={t("Attach files")} onClick={() => void attach(() => local.pickAttachments())} />}
+          <Control icon={Code} label={t(source ? "Rich text" : "Markdown")} onClick={() => void flush().then(ok => { if (ok) setSource(value => !value); })} />
+          {!props.draft && <Control icon={History} label={t("Version history")} onClick={() => void showHistory()} />}
           {readonly ? <>
             <Control label={t("Restore")} onClick={() => props.onAction("restore")} />
             <Control label={t("Delete permanently")} tone="danger" onClick={() => props.onAction("delete")} />
-          </> : <>
+          </> : !props.draft && <>
             {!note.day && <Control label={t("Move note")} onClick={() => props.onAction("move")} />}
             {note.area === "templates" && <Control label={t("New note from template")} onClick={() => props.onAction("copy")} />}
             <Control icon={Trash2} label={t("Move to trash")} onClick={() => props.onAction("trash")} />
           </>}
         </div>
       </details>
-    </header>
-    <article className="document">
-      <input className="note-title" aria-label={t("Title")} placeholder={note.day ? dateFormat(language, note.day) : t("Untitled")}
-        value={title} readOnly={readonly} onChange={event => { setTitle(event.target.value); session.change({ title: event.target.value }); }} />
+  </div>;
+
+  return <>
+    <article className="document plumb-note-document">
+      {note.day ? <header className="plumb-note-header plumb-note-header-journal">
+        <div>
+          <h1>{dateFormat(language, note.day, { day: "numeric", month: "long" })}</h1>
+          <p>{dateFormat(language, note.day, { weekday: "long" })}</p>
+        </div>
+        {headerActions}
+      </header> : <header className="plumb-note-header plumb-note-header-regular">
+        {props.onBack ? <Control icon={ArrowLeft} label={location} onClick={props.onBack} className="plumb-note-back" />
+          : <span className="plumb-note-back">{location}</span>}
+        {headerActions}
+        {titleField}
+      </header>}
+      {note.day && <>{props.journalOverview}{titleField}</>}
       {source
         ? <textarea className="field source" aria-label={t("Markdown")} value={markdown} readOnly={readonly} onChange={event => changeMarkdown(event.target.value)} />
         : <div className="kakdela-editor" ref={host} />}

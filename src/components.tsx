@@ -11,14 +11,16 @@ export function Control({ icon: Icon, label, compact, tone, className = "", chil
   </button>;
 }
 
-export function Modal({ title, t, close, children }: { title: string; t: Translate; close(): void; children: ReactNode }) {
+export function Modal({ title, t, close, children, className = "" }: {
+  title: string; t: Translate; close(): void; children: ReactNode; className?: string;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const element = ref.current;
     element?.showModal();
     return () => { element?.close(); };
   }, []);
-  return <dialog ref={ref} className="modal" aria-label={title} onCancel={event => { event.preventDefault(); close(); }}>
+  return <dialog ref={ref} className={`modal ${className}`} aria-label={title} onCancel={event => { event.preventDefault(); close(); }}>
     <header><h2>{title}</h2><Control icon={X} compact label={t("Close")} onClick={close} /></header>
     {children}
   </dialog>;

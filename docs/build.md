@@ -55,4 +55,6 @@ $env:PLUMB_TEST_RECORD = '1'
 npm run test:desktop
 ```
 
-Use an empty Plumb data directory or a profile created by this smoke script. It writes fixtures through the installed app and refuses an existing library it did not create. The script uses a temporary WebView2 profile, a loopback proxy that rejects outbound traffic from the test process, and CDP request interception. `PLUMB_TEST_RECORD` enables a synthetic microphone in that test WebView to exercise the recording controls without accessing the physical microphone.
+Use an empty data directory for the first-run smoke test. The script writes fixtures and refuses a library it did not create. If a normal Plumb library already exists, build a separate release executable with Tauri's `app.appDirectoriesOverride` pointing to a dedicated test directory and pass that same directory as `PLUMB_TEST_LIBRARY`. The smoke test checks the executable's media directory against the requested test location before writing fixtures.
+
+The script uses a temporary WebView2 profile, a loopback proxy that rejects outbound traffic from the test process, and CDP request interception. `PLUMB_TEST_RECORD` enables a synthetic microphone in that test WebView to exercise the recording controls without accessing the physical microphone.

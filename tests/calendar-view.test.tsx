@@ -20,11 +20,16 @@ it("keeps navigation and the agenda in the selected calendar period", async () =
       data={{ calendars: [calendar], events: [
         event("a", "Tuesday meeting", "2026-12-01", "2026-12-02"),
         event("b", "Next week", "2026-12-08", "2026-12-09"),
+        { ...event("c", "Timed meeting", new Date(2026, 11, 1, 9).toISOString(), new Date(2026, 11, 1, 10).toISOString()), allDay: false },
       ], notes: [], folders: [], references: [], boards: [], tasks: [] }}
       mutate={vi.fn()} nameForm={vi.fn()} openNote={vi.fn()} notify={vi.fn()} report={vi.fn()} />));
     const view = container.querySelector<HTMLSelectElement>('[aria-label="Calendar view"]')!;
     const next = container.querySelector<HTMLButtonElement>('[aria-label="Next period"]')!;
     const agenda = container.querySelector(".event-agenda")!;
+    await act(() => {
+      view.value = "Month";
+      view.dispatchEvent(new Event("change", { bubbles: true }));
+    });
     expect(container.querySelectorAll(".calendar-cell")).toHaveLength(42);
     expect(agenda).toHaveTextContent("Tuesday meeting");
 
@@ -33,6 +38,10 @@ it("keeps navigation and the agenda in the selected calendar period", async () =
       view.dispatchEvent(new Event("change", { bubbles: true }));
     });
     expect(container.querySelectorAll(".calendar-cell")).toHaveLength(7);
+    expect(container.querySelector(".meeting-all-day-cell .event-chip")).toHaveTextContent("Tuesday meeting");
+    const timed = container.querySelector(".meeting-timed-event");
+    expect(timed).toHaveTextContent("Timed meeting");
+    expect(timed).toHaveStyle({ top: "576px", height: "64px" });
     await act(() => next.click());
     expect(agenda).toHaveTextContent("Next week");
     expect(agenda).not.toHaveTextContent("Tuesday meeting");

@@ -1,6 +1,8 @@
 import { useState } from "react";
-import { Check, MoreHorizontal, Plus } from "lucide-react";
+import { CalendarDays, Check, MoreHorizontal, Plus, Repeat2 } from "lucide-react";
 import { Control, dateFormat, Modal } from "./components";
+import { Checkbox } from "./components/ui/checkbox";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./components/ui/dropdown-menu";
 import type { NameForm } from "./app";
 import { tFor, type Message } from "./i18n";
 import { localDateToDateKey } from "./lib/date";
@@ -8,27 +10,41 @@ import { parseMarkdownTasks, setTaskMarkdownStatus } from "./lib/tasks/markdown"
 import { uuid } from "./platform";
 import { taskMutation, tasksByDate, type TaskDateFilter } from "./task-dates";
 import type { Language, Mutation, Note, Recurrence, Snapshot, Task, TaskStatus } from "./model";
+import "./tasks.css";
 
 const statuses = [["todo", "To do"], ["doing", "In progress"], ["done", "Done"], ["canceled", "Canceled"]] satisfies [TaskStatus, Message][];
 const repeats = [["", "Never"], ["daily", "Daily"], ["weekly", "Weekly"], ["monthly", "Monthly"]] as const;
 const taskDates = [["all", "All dates"], ["today", "Today"], ["overdue", "Overdue"], ["upcoming", "Upcoming"], ["undated", "No due date"]] satisfies [TaskDateFilter, Message][];
+const taskViews = [["all", "All"], ["overdue", "Overdue"], ["upcoming", "Upcoming"], ["notes", "From notes"]] as const;
 
-export function TaskBoard({ data, language, mutate, nameForm, report, openNote, updateChecklist }: {
-  data: Snapshot; language: Language; mutate(change: Mutation): Promise<void>;
+export function TaskBoard({ data, spaceName, initialBoardId, language, mutate, nameForm, report, openNote, updateChecklist }: {
+  data: Snapshot; spaceName?: string; initialBoardId?: string; language: Language; mutate(change: Mutation): Promise<void>;
   nameForm(form: NameForm): void; report(error: unknown): void;
   openNote(id: string): void; updateChecklist(note: Note, markdown: string): Promise<void>;
 }) {
   const t = tFor(language);
-  const [chosen, setChosen] = useState("");
+  const [chosen, setChosen] = useState(initialBoardId ?? "");
   const [draft, setDraft] = useState<Task>();
   const [filter, setFilter] = useState<TaskDateFilter>("all");
+  const [view, setView] = useState<typeof taskViews[number][0]>("all");
+  const [showCompleted, setShowCompleted] = useState(false);
+  const [showBoards, setShowBoards] = useState(Boolean(initialBoardId));
   const board = data.boards.find(item => item.id === chosen) ?? data.boards[0];
   const onBoard = data.tasks.filter(task => task.boardId === board?.id);
-  const visible = tasksByDate(onBoard, filter, localDateToDateKey(new Date()));
+  const today = localDateToDateKey(new Date());
+  const visible = tasksByDate(onBoard, filter, today);
   const checklist = data.notes.filter(note => !note.deletedAt && note.area === "notes").flatMap(note =>
     parseMarkdownTasks(note.markdown).map(task => ({ note, task })),
   );
   const formatStatus = (status: TaskStatus) => t(statuses.find(([id]) => id === status)![1]);
+  function matchesView(day: string | null, closed: boolean) {
+    if (closed && !showCompleted) return false;
+    if (view === "overdue") return day !== null && day < today;
+    if (view === "upcoming") return day !== null && day >= today;
+    return true;
+  }
+  const noteRows = checklist.filter(({ note, task }) => (view !== "notes" || !note.day) && matchesView(note.day, task.status !== "OPEN"));
+  const boardRows = view === "notes" ? [] : data.tasks.filter(task => matchesView(task.dueDay, task.status === "done" || task.status === "canceled"));
   function boardForm(edit: boolean) {
     nameForm({
       title: edit ? "Rename board" : "New board",
@@ -43,8 +59,70 @@ export function TaskBoard({ data, language, mutate, nameForm, report, openNote, 
   function move(task: Task, status: TaskStatus) {
     if (task.status !== status) void mutate(taskMutation({ ...task, status }, task)).catch(report);
   }
-  return <section className="page">
-    <h1>{t("Tasks")}</h1>
+  return <section className={showBoards ? "page" : "tasks-page"}>
+    <header className="tasks-header">
+      <div>
+        <h1>{showBoards ? t("Boards") : t("Tasks")}</h1>
+        {spaceName && <p>{spaceName}</p>}
+      </div>
+      <Control label={showBoards ? t("Tasks") : t("Boards")} onClick={() => setShowBoards(value => !value)} />
+    </header>
+    {!showBoards && <>
+      <nav className="tasks-filters" aria-label={t("Task filters")}>
+        {taskViews.map(([id, label]) => <Control key={id} label={t(label)} aria-pressed={id === view} onClick={() => setView(id)} />)}
+      </nav>
+      <label className="tasks-completed">
+        <Checkbox checked={showCompleted} onCheckedChange={value => setShowCompleted(value === true)} />
+        {t("Show completed")}
+      </label>
+      {!noteRows.length && !boardRows.length && <p className="tasks-empty">{t("No tasks yet")}</p>}
+      <ul className="tasks-list">
+        {noteRows.map(({ note, task }) => {
+          const closed = task.status !== "OPEN";
+          const label = task.text || t("Untitled");
+          const source = note.day ? t("Journal") + " · " + dateFormat(language, note.day, { dateStyle: "medium" }) : note.title || t("Untitled");
+          const nextStatus = () => void updateChecklist(note, setTaskMarkdownStatus(note.markdown, task, closed ? "OPEN" : "DONE")).catch(report);
+          return <li className="tasks-list-row" key={note.id + ":" + task.ordinal}>
+            <div className="tasks-check-target">
+              <Checkbox checked={task.status === "DONE"} aria-label={t(closed ? "To do" : "Done") + " · " + label}
+                onCheckedChange={nextStatus} />
+            </div>
+            <div className="tasks-row-content">
+              <button type="button" className={closed ? "tasks-title tasks-title-closed" : "tasks-title"} onClick={() => openNote(note.id)}>{label}</button>
+              <div className="tasks-metadata"><button type="button" className="tasks-source" onClick={() => openNote(note.id)}>{source}</button></div>
+            </div>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild><Control compact icon={MoreHorizontal} className="tasks-row-action" label={t("Edit task") + " · " + label} /></DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={() => openNote(note.id)}>{t("Open note")}</DropdownMenuItem>
+                <DropdownMenuItem onSelect={nextStatus}>{t(closed ? "To do" : "Done")}</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </li>;
+        })}
+        {boardRows.map(task => {
+          const closed = task.status === "done" || task.status === "canceled";
+          const source = data.boards.find(item => item.id === task.boardId)?.name;
+          const recurrence = repeats.find(([value]) => value === task.recurrence)?.[1];
+          return <li className="tasks-list-row" key={task.id}>
+            <div className="tasks-check-target">
+              <Checkbox checked={task.status === "done"} aria-label={t(closed ? "To do" : "Done") + " · " + task.title}
+                onCheckedChange={() => move(task, closed ? "todo" : "done")} />
+            </div>
+            <div className="tasks-row-content">
+              <button type="button" className={closed ? "tasks-title tasks-title-closed" : "tasks-title"} onClick={() => setDraft(task)}>{task.title}</button>
+              <div className="tasks-metadata">
+                {source && <button type="button" className="tasks-source" onClick={() => { setChosen(task.boardId); setShowBoards(true); }}>{source}</button>}
+                {task.dueDay && <span className={!closed && task.dueDay < today ? "tasks-overdue" : ""}><CalendarDays size={16} aria-hidden />{dateFormat(language, task.dueDay, { dateStyle: "medium" })}</span>}
+                {recurrence && <span><Repeat2 size={16} aria-hidden />{t(recurrence)}</span>}
+              </div>
+            </div>
+            <Control compact icon={MoreHorizontal} className="tasks-row-action" label={t("Edit task")} onClick={() => setDraft(task)} />
+          </li>;
+        })}
+      </ul>
+    </>}
+    {showBoards && <>
     <div className="toolbar">
       {board && <select className="field" aria-label={t("Boards")} value={board.id} onChange={event => setChosen(event.target.value)}>
         {data.boards.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
@@ -82,16 +160,7 @@ export function TaskBoard({ data, language, mutate, nameForm, report, openNote, 
         </select>
       </article>)}
     </section>)}</div>}
-    <section className="checklist">
-      <h2>{t("Note checklists")}</h2>
-      {checklist.length === 0 && <p className="muted">{t("No tasks yet")}</p>}
-      <ul>{checklist.map(({ note, task }) => <li key={note.id + ":" + task.ordinal}>
-        <Control compact icon={Check} label={t(task.status === "DONE" ? "To do" : "Done")} aria-pressed={task.status === "DONE"}
-          onClick={() => void updateChecklist(note, setTaskMarkdownStatus(note.markdown, task, task.status === "DONE" ? "OPEN" : "DONE")).catch(report)} />
-        <button onClick={() => openNote(note.id)}>{task.text || t("Untitled")}</button>
-        <span className="muted">{note.title || note.day || t("Untitled")}</span>
-      </li>)}</ul>
-    </section>
+    </>}
     {draft && <Modal title={t(data.tasks.some(task => task.id === draft.id) ? "Edit task" : "New task")} t={t} close={() => setDraft(undefined)}>
       <form onSubmit={event => {
         event.preventDefault();

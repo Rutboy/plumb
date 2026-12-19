@@ -1,9 +1,9 @@
-# Plumb 0.1.0 validation
+# Plumb 0.1.1 validation
 
 | Area | Coverage |
 | --- | --- |
-| Windows x64 | Built a release NSIS EXE with the offline WebView2 x64 runtime. Verified the Microsoft signature of the embedded runtime and matched the installed binary to the NSIS payload. |
-| Installed app | The Windows run exercised account-free startup, note editing and restart persistence, smart folders, journal, file cards, image preview, audio playback, due-date filters and journal task reminders, calendar modes, language and theme settings, IPC validation and native close. Recording, playback and persistence passed with a synthetic microphone. The test WebView rejected external HTTP(S) through a loopback proxy and CDP interception and observed no external requests from the page. |
+| Windows x64 | The release NSIS EXE bundles the offline WebView2 x64 runtime. Installer and installed-payload verification were exercised on 0.1.0. |
+| Windows app | The 0.1.1 desktop smoke uses a release build with an isolated data directory. It exercises opening today's journal, creating the entry only on the first write, note editing and restart persistence, file cards, image and audio playback, synthetic microphone recording, task lists and boards, meetings, settings and native close. The test WebView rejects external HTTP(S) through a loopback proxy and CDP interception. |
 | Local storage | 7 Rust tests cover schema upgrade, journal uniqueness, FTS, optimistic revisions, trash/restore, workspace boundaries, attachment backup, prior-schema restore, recurring task completion and editing/reimporting ICS occurrences. |
 | Frontend | 100 tests cover the editor and Markdown, task dates and recurrence, immediate capture of a rich edit, autosave, live editor localization, calendar navigation and ICS import. TypeScript, Rust formatting and Clippy are checked separately. |
 | Standalone source | Exported the staged project into a separate directory, then installed from the npm cache, built the frontend and ran a locked offline Cargo check. |
@@ -23,7 +23,7 @@ The Windows machine already had the system WebView2 runtime. A clean Windows ima
 | Local data survives restart | Covered by native storage and installed Windows tests. |
 | Attachments and media | Installed smoke covers files, images, local playback and synthetic recording. Platform interaction checks remain. |
 | Cloud backend independence | Static frontend assets, local IPC and filesystem-backed attachments. |
-| Familiar KakDela interface | Reused editor, components, tokens and core navigation patterns. The desktop shell and board/calendar layouts are adapted. |
+| Familiar KakDela interface | Uses the production desktop layout and KakDela visual references for the rail, notes context, journal editor, task list, meetings time grid and settings dialog. Notes opens on today's journal. Boards remain available within Tasks. |
 | English and Russian localization | App UI catalogs and runtime switching are in place, including editor menus and notifications. OS controls follow the system language. Full manual coverage on both platforms is pending. |
 | Windows and macOS builds configured | Windows installer built. Universal macOS APP/DMG build and runtime verification remain pending. |
 | Future mobile support | Storage and frontend logic are separate from desktop adapters. Mobile pickers and media integration still need implementation and device tests. |

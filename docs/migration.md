@@ -4,7 +4,7 @@ Source reviewed at `3352679a0c42151764ebebb6d788dff994d4bc78` (3.1.1). KakDela u
 
 | Area | Source and disposition | Plumb approach |
 | --- | --- | --- |
-| Design system | Reuse design tokens, local Inter, icons, UI primitives and journal desktop composition | Preserve the light/dark palette, utility controls, navigation, document area and responsive layout |
+| Design system | Reuse design tokens, local Inter, icons, UI primitives and the approved rail and context layout | Preserve the light/dark palette, calendar above smart folders and the note tree, journal and regular-note chrome, task list and meetings time grid |
 | Editing | Reuse Crepe-derived Milkdown editor, plugins and tests | CommonMark/GFM, headings, quotes, lists, checklists and canceled tasks, tables, code, images, footnotes, marker, callouts, links, wiki links, tags and custom media |
 | Library | Adapt journal/regular notes, folder filters, note search, tags and connections | Local workspaces, folders and projections, journal date keys and Markdown as the source of truth |
 | Tasks | Reuse Markdown checkbox parser, status editing and recurrence helpers | Local boards, due-date filters, journal reminders for board tasks and note checklist changes |
