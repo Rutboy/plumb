@@ -129,7 +129,7 @@ jobs:
           BUNDLE_DIR: ${{ matrix.bundle-directory }}
         run: |
           app="$BUNDLE_DIR/macos/Plumb.app"
-          lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/plumb"
+          lipo "$app/Contents/MacOS/plumb" -verify_arch arm64 x86_64
           node scripts/verify-bundle-notices.mjs "$app/Contents/Resources/licenses"
           mount="$(mktemp -d)"
           hdiutil attach "$BUNDLE_DIR"/dmg/*.dmg -nobrowse -readonly -mountpoint "$mount"
