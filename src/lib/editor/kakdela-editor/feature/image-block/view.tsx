@@ -9,12 +9,7 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 
 import { ImageBlock, InlineImage } from "./components";
-import {
-  imageBlockConfig,
-  inlineImageConfig,
-  type ImageBlockViewConfig,
-  type InlineImageViewConfig,
-} from "./config";
+import { imageBlockConfig, inlineImageConfig, type ImageBlockViewConfig, type InlineImageViewConfig } from "./config";
 import { imageBlockSchema } from "./schema";
 import { NodeSelection } from "@milkdown/kit/prose/state";
 import { beginImageOperation, uploadInlineImage } from "./operations";
@@ -30,26 +25,23 @@ function stopImageInputEvent(event: Event, dom: HTMLElement) {
   if (target instanceof ownerWindow.Element && target.closest("button, .image-actions")) return true;
   // Leave native label activation and scrolling intact, but do not let the
   // picker start ProseMirror node selection. Drag/drop still reach the editor.
-  return (event.type === "mousedown" || event.type === "pointerdown"
-    || event.type === "touchstart" || event.type === "touchend")
-    && target instanceof ownerWindow.Element
-    && Boolean(target.closest(".image-edit"));
+  return (
+    (event.type === "mousedown" ||
+      event.type === "pointerdown" ||
+      event.type === "touchstart" ||
+      event.type === "touchend") &&
+    target instanceof ownerWindow.Element &&
+    Boolean(target.closest(".image-edit"))
+  );
 }
 
-function setNodeAttribute(
-  view: Parameters<NodeViewConstructor>[1],
-  getPos: GetPos,
-  attr: string,
-  value: unknown,
-) {
+function setNodeAttribute(view: Parameters<NodeViewConstructor>[1], getPos: GetPos, attr: string, value: unknown) {
   if (!view.editable) return;
   const position = getPos();
   if (position == null) return;
-  view.dispatch(view.state.tr.setNodeAttribute(
-    position,
-    attr,
-    attr === "src" ? DOMPurify.sanitize(value as string) : value,
-  ));
+  view.dispatch(
+    view.state.tr.setNodeAttribute(position, attr, attr === "src" ? DOMPurify.sanitize(value as string) : value),
+  );
 }
 
 function resolveDomURL(
@@ -109,14 +101,19 @@ class ImageBlockNodeView {
             if (files.length === 1 && !canContinueMedia(this.view)) return false;
             const position = this.getPos();
             return !this.#destroyed && this.view.editable && position !== undefined
-              ? this.uploadFiles(files, position, position + this.#node.nodeSize) : false;
+              ? this.uploadFiles(files, position, position + this.#node.nodeSize)
+              : false;
           }}
           setAttr={(attr, value) => {
             if (this.#destroyed) return;
             if (attr === "caption") {
               const position = this.getPos();
               if (!this.view.editable || position === undefined) return;
-              this.view.dispatch(this.view.state.tr.setNodeAttribute(position, "alt", value).setNodeAttribute(position, "caption", value));
+              this.view.dispatch(
+                this.view.state.tr
+                  .setNodeAttribute(position, "alt", value)
+                  .setNodeAttribute(position, "caption", value),
+              );
             } else setNodeAttribute(this.view, this.getPos, attr, value);
           }}
           select={() => {
@@ -128,7 +125,17 @@ class ImageBlockNodeView {
               if (!this.#destroyed) this.selectNode();
             }
           }}
-          columnWidth={() => Math.max(1, Math.floor(Math.min(this.dom.getBoundingClientRect().width || this.view.dom.clientWidth, this.#config.maxWidth ?? Infinity)))}
+          columnWidth={() =>
+            Math.max(
+              1,
+              Math.floor(
+                Math.min(
+                  this.dom.getBoundingClientRect().width || this.view.dom.clientWidth,
+                  this.#config.maxWidth ?? Infinity,
+                ),
+              ),
+            )
+          }
           beginOperation={() => {
             const position = this.getPos();
             return !this.#destroyed && position !== undefined ? beginImageOperation(this.view, position) : null;
@@ -218,12 +225,23 @@ class InlineImageNodeView {
           alt={this.#node.attrs.alt}
           title={this.#node.attrs.title}
           readonly={!this.view.editable}
-          config={{ ...this.#config, onUpload: file => {
-            const pos = this.getPos();
-            const transfer = !this.#destroyed && pos !== undefined ? beginMediaTransfer(this.view, { kind: "image", from: pos, to: pos + this.#node.nodeSize, src: String(this.#node.attrs.src) }) : undefined;
-            if (!transfer) return uploadInlineImage(this.view, this.getPos, () => this.#config.onUpload(file));
-            return transfer.start([file], this.#config.captureUpload?.() ?? this.#config.onUpload).then(() => "");
-          } }}
+          config={{
+            ...this.#config,
+            onUpload: (file) => {
+              const pos = this.getPos();
+              const transfer =
+                !this.#destroyed && pos !== undefined
+                  ? beginMediaTransfer(this.view, {
+                      kind: "image",
+                      from: pos,
+                      to: pos + this.#node.nodeSize,
+                      src: String(this.#node.attrs.src),
+                    })
+                  : undefined;
+              if (!transfer) return uploadInlineImage(this.view, this.getPos, () => this.#config.onUpload(file));
+              return transfer.start([file], this.#config.captureUpload?.() ?? this.#config.onUpload).then(() => "");
+            },
+          }}
           setAttr={(attr, value) => setNodeAttribute(this.view, this.getPos, attr, value)}
         />,
       );
@@ -270,25 +288,16 @@ class InlineImageNodeView {
 
 export const imageBlockView = $view(
   imageBlockSchema.node,
-  (ctx): NodeViewConstructor => (
-    (node, view, getPos) => new ImageBlockNodeView(
-      node,
-      view,
-      getPos,
-      ctx.get(imageBlockConfig.key),
-      (files, from, to) => uploadImageFiles(ctx, view, files, from, to),
-    )
-  ),
+  (ctx): NodeViewConstructor =>
+    (node, view, getPos) =>
+      new ImageBlockNodeView(node, view, getPos, ctx.get(imageBlockConfig.key), (files, from, to) =>
+        uploadImageFiles(ctx, view, files, from, to),
+      ),
 );
 
 export const inlineImageView = $view(
   imageSchema.node,
-  (ctx): NodeViewConstructor => (
-    (node, view, getPos) => new InlineImageNodeView(
-      node,
-      view,
-      getPos,
-      ctx.get(inlineImageConfig.key),
-    )
-  ),
+  (ctx): NodeViewConstructor =>
+    (node, view, getPos) =>
+      new InlineImageNodeView(node, view, getPos, ctx.get(inlineImageConfig.key)),
 );

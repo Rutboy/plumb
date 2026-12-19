@@ -13,8 +13,12 @@ export interface WikiLinkNode extends Parent {
 }
 
 declare module "mdast" {
-  interface PhrasingContentMap { wikiLink: WikiLinkNode }
-  interface RootContentMap { wikiLink: WikiLinkNode }
+  interface PhrasingContentMap {
+    wikiLink: WikiLinkNode;
+  }
+  interface RootContentMap {
+    wikiLink: WikiLinkNode;
+  }
 }
 
 type Code = number | null;
@@ -34,7 +38,10 @@ function wikiSyntax() {
   function tokenize(effects: Effects, ok: State, nok: State): State {
     let raw = "";
     return start;
-    function take(code: Code) { effects.consume(code); raw += String.fromCharCode(code!); }
+    function take(code: Code) {
+      effects.consume(code);
+      raw += String.fromCharCode(code!);
+    }
     function start(code: Code) {
       if (code !== 91) return nok(code);
       effects.enter("wikiLink");
@@ -50,7 +57,8 @@ function wikiSyntax() {
       if (code === null || code < 0 || code === 10 || code === 13) return nok(code);
       take(code);
       if (!raw.endsWith("]]")) return content;
-      const complete = (inTable = false) => findWikiLinks(raw, { inTable }).some((link) => link.from === 0 && link.to === raw.length);
+      const complete = (inTable = false) =>
+        findWikiLinks(raw, { inTable }).some((link) => link.from === 0 && link.to === raw.length);
       const plain = complete();
       const table = complete(true);
       if (!plain && !table) return content;
@@ -124,7 +132,9 @@ export function remarkWikiLinks(this: Processor) {
           const value = decodeTableWikiBody(wiki.value).text;
           const parsed = findWikiLinks(wiki.value, { inTable: true })[0];
           if (parsed) {
-            wiki.value = value; wiki.target = parsed.target; wiki.alias = parsed.alias;
+            wiki.value = value;
+            wiki.target = parsed.target;
+            wiki.alias = parsed.alias;
             wiki.children = [{ type: "text", value: parsed.alias ?? parsed.target }];
           }
         }
@@ -152,10 +162,16 @@ export function remarkWikiLinks(this: Processor) {
             const occurrence = candidate && end !== undefined && candidate.to <= end ? candidate : undefined;
             if (!occurrence) {
               // A table-only escape form outside a real table stays literal.
-              children.push({ type: "text", value: wiki.value.replace(/\\([!"#$%&'()*+,\-./:;<=>?@[\]\\^_`{|}~])/g, "$1"), position: wiki.position } as Text);
+              children.push({
+                type: "text",
+                value: wiki.value.replace(/\\([!"#$%&'()*+,\-./:;<=>?@[\]\\^_`{|}~])/g, "$1"),
+                position: wiki.position,
+              } as Text);
               continue;
             }
-            wiki.value = occurrence.raw; wiki.target = occurrence.target; wiki.alias = occurrence.alias;
+            wiki.value = occurrence.raw;
+            wiki.target = occurrence.target;
+            wiki.alias = occurrence.alias;
             wiki.children = [{ type: "text", value: occurrence.alias ?? occurrence.target }];
             children.push(wiki);
             visit(wiki, inTableCell || node.type === "tableCell");

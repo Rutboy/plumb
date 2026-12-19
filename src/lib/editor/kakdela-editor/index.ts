@@ -16,10 +16,20 @@ export { remarkCallout } from "./callout";
 export { remarkMarker } from "./marker";
 export { remarkTableBreaks } from "./feature/table/remark-table-breaks";
 export { remarkCanceledTasks } from "./feature/list-item/remark-canceled";
-export type { EditorTaskOptions, EditorTaskBinding, EditorTaskAction, EditorTaskTarget } from "./feature/list-item/tasks";
+export type {
+  EditorTaskOptions,
+  EditorTaskBinding,
+  EditorTaskAction,
+  EditorTaskTarget,
+} from "./feature/list-item/tasks";
 export { taskIdentityMeta } from "./feature/list-item/tasks";
 export { editorTaskBindings } from "./feature/list-item/tasks";
 export { remarkWikiLinks } from "./connections/remark-wiki-links";
 export { remarkSymbols } from "./connections/remark-symbols";
-export type { EditorConnectionKind, EditorConnectionBinding, EditorConnectionSuggestion, EditorConnectionsOptions } from "./connections/types";
+export type {
+  EditorConnectionKind,
+  EditorConnectionBinding,
+  EditorConnectionSuggestion,
+  EditorConnectionsOptions,
+} from "./connections/types";
 export { editorConnectionBindings, connectionIdentityKey } from "./connections/plugin";

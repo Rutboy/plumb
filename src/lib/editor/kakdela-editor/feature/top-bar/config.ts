@@ -38,10 +38,7 @@ import {
   toggleEmphasisCommand,
   toggleStrongCommand,
 } from "@milkdown/kit/preset/commonmark";
-import {
-  strikethroughSchema,
-  toggleStrikethroughCommand,
-} from "@milkdown/kit/preset/gfm";
+import { strikethroughSchema, toggleStrikethroughCommand } from "@milkdown/kit/preset/gfm";
 
 import { markerSchema, toggleMarkerCommand } from "../../marker";
 
@@ -125,9 +122,7 @@ function isMarkActive(ctx: Ctx, markType: MarkType): boolean {
 }
 
 function headingSelector(config?: TopBarFeatureConfig): TopBarItem {
-  const configuredLabels = new Map(
-    config?.headingOptions?.map(({ label, level }) => [level, label]),
-  );
+  const configuredLabels = new Map(config?.headingOptions?.map(({ label, level }) => [level, label]));
   const labelFor = (type: BlockTransformType) => {
     if (type === "paragraph") return configuredLabels.get(null) ?? blockTransformLabels[type];
     if (type.startsWith("heading-")) {
@@ -151,12 +146,17 @@ function headingSelector(config?: TopBarFeatureConfig): TopBarItem {
         const current = getCurrentBlockTransformType(ctx);
         return current ? labelFor(current) : editorText("Тип блока");
       },
-      options: transformTypes.filter((type) => (config?.showHeading1 !== false || type !== "heading-1")
-        && (config?.showTaskList !== false || type !== "task-list")).map((type) => ({
-        label: labelFor(type),
-        icon: transformIcons[type],
-        onSelect: (ctx) => runBlockTransform(ctx, type),
-      })),
+      options: transformTypes
+        .filter(
+          (type) =>
+            (config?.showHeading1 !== false || type !== "heading-1") &&
+            (config?.showTaskList !== false || type !== "task-list"),
+        )
+        .map((type) => ({
+          label: labelFor(type),
+          icon: transformIcons[type],
+          onSelect: (ctx) => runBlockTransform(ctx, type),
+        })),
     },
   };
 }
@@ -165,7 +165,8 @@ function headingSelector(config?: TopBarFeatureConfig): TopBarItem {
 export function getGroups(config?: TopBarFeatureConfig, ctx?: Ctx, onBlockMenuOpenChange?: (open: boolean) => void) {
   const features = ctx && getKakDelaFeatures(ctx).get();
   const builder = new GroupBuilder<TopBarItem>();
-  builder.addGroup("history", editorText("История редактирования"))
+  builder
+    .addGroup("history", editorText("История редактирования"))
     .addItem("undo", {
       icon: Undo2,
       label: editorText("Отменить действие"),
@@ -186,10 +187,7 @@ export function getGroups(config?: TopBarFeatureConfig, ctx?: Ctx, onBlockMenuOp
         redo(view.state, view.dispatch);
       },
     });
-  builder.addGroup("heading", editorText("Тип блока")).addItem(
-    "heading-selector",
-    headingSelector(config),
-  );
+  builder.addGroup("heading", editorText("Тип блока")).addItem("heading-selector", headingSelector(config));
 
   builder
     .addGroup("formatting", editorText("Форматирование"))
@@ -198,28 +196,36 @@ export function getGroups(config?: TopBarFeatureConfig, ctx?: Ctx, onBlockMenuOp
       isToggle: true,
       label: editorText("Жирный"),
       active: (ctx) => isMarkActive(ctx, strongSchema.type(ctx)),
-      onRun: (ctx) => { ctx.get(commandsCtx).call(toggleStrongCommand.key); },
+      onRun: (ctx) => {
+        ctx.get(commandsCtx).call(toggleStrongCommand.key);
+      },
     })
     .addItem("italic", {
       icon: config?.italicIcon ?? Italic,
       isToggle: true,
       label: editorText("Курсив"),
       active: (ctx) => isMarkActive(ctx, emphasisSchema.type(ctx)),
-      onRun: (ctx) => { ctx.get(commandsCtx).call(toggleEmphasisCommand.key); },
+      onRun: (ctx) => {
+        ctx.get(commandsCtx).call(toggleEmphasisCommand.key);
+      },
     })
     .addItem("strikethrough", {
       icon: config?.strikethroughIcon ?? Strikethrough,
       isToggle: true,
       label: editorText("Зачёркнутый"),
       active: (ctx) => isMarkActive(ctx, strikethroughSchema.type(ctx)),
-      onRun: (ctx) => { ctx.get(commandsCtx).call(toggleStrikethroughCommand.key); },
+      onRun: (ctx) => {
+        ctx.get(commandsCtx).call(toggleStrikethroughCommand.key);
+      },
     })
     .addItem("marker", {
       icon: config?.markerIcon ?? Highlighter,
       isToggle: true,
       label: editorText("Маркер"),
       active: (ctx) => isMarkActive(ctx, markerSchema.type(ctx)),
-      onRun: (ctx) => { ctx.get(commandsCtx).call(toggleMarkerCommand.key); },
+      onRun: (ctx) => {
+        ctx.get(commandsCtx).call(toggleMarkerCommand.key);
+      },
     });
 
   const insertGroup = builder.addGroup("insert", editorText("Вставка"));

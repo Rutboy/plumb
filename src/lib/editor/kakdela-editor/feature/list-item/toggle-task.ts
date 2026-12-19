@@ -13,16 +13,24 @@ export const toggleCurrentTaskCommand = $command("ToggleCurrentTask", (ctx) => (
     const node = $head.node(depth);
     if (node.type !== listItemSchema.type(ctx)) continue;
     // An ordinary nested item must not toggle an ancestor task.
-    if (typeof node.attrs.checked !== "boolean"
-      || selection.from < $head.start(depth) || selection.to > $head.end(depth)) return false;
+    if (
+      typeof node.attrs.checked !== "boolean" ||
+      selection.from < $head.start(depth) ||
+      selection.to > $head.end(depth)
+    )
+      return false;
     const position = $head.before(depth);
     const checked = node.attrs.canceled ? false : !node.attrs.checked;
     const task = editorTaskTarget(state, position);
-    dispatch?.(closeHistory(state.tr.setNodeAttribute(position, "checked", checked)
-      .setNodeAttribute(position, "canceled", false)));
+    dispatch?.(
+      closeHistory(
+        state.tr.setNodeAttribute(position, "checked", checked).setNodeAttribute(position, "canceled", false),
+      ),
+    );
     if (dispatch && task && ctx.isInjected(listItemBlockConfig.key)) {
       ctx.get(listItemBlockConfig.key).tasks?.onAction?.(checked ? "complete" : "reopen", {
-        ...task, status: checked ? "DONE" : "OPEN",
+        ...task,
+        status: checked ? "DONE" : "OPEN",
       });
     }
     return true;

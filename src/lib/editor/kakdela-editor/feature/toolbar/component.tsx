@@ -18,25 +18,16 @@ type ToolbarProps = {
   config?: ToolbarFeatureConfig;
 };
 
-export function Toolbar({
-  ctx,
-  config,
-  selection,
-  show,
-}: ToolbarProps) {
+export function Toolbar({ ctx, config, selection, show }: ToolbarProps) {
   // These controlled props make every PluginView update observable by React.
   void selection;
   void show;
 
-  const runOnPointerDown = (fn?: (editorContext: Ctx) => void) => (
-    event: PointerEvent<HTMLButtonElement>,
-  ) => {
+  const runOnPointerDown = (fn?: (editorContext: Ctx) => void) => (event: PointerEvent<HTMLButtonElement>) => {
     event.preventDefault();
     fn?.(ctx);
   };
-  const runOnKeyboardClick = (fn?: (editorContext: Ctx) => void) => (
-    event: MouseEvent<HTMLButtonElement>,
-  ) => {
+  const runOnKeyboardClick = (fn?: (editorContext: Ctx) => void) => (event: MouseEvent<HTMLButtonElement>) => {
     // Pointer activation already ran on pointerdown. Native keyboard activation
     // emits a click with detail 0 and must remain available.
     if (event.detail !== 0) return;

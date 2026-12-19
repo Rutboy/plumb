@@ -19,27 +19,20 @@ import {
 import { createPortal } from "react-dom";
 import clsx from "clsx";
 
-import {
-  getEditorViewportSnapshot,
-  subscribeEditorViewport,
-} from "@/components/editor-visual-viewport";
+import { getEditorViewportSnapshot, subscribeEditorViewport } from "@/components/editor-visual-viewport";
 import type { TopBarFeatureConfig } from ".";
-import { closeBlockActions, getBlockActions, getBlockActionsPopupRole, openBlockActions } from "../block-edit/block-actions";
+import {
+  closeBlockActions,
+  getBlockActions,
+  getBlockActionsPopupRole,
+  openBlockActions,
+} from "../block-edit/block-actions";
 import { BlockActionsMenu, BlockRangeStatus, blockActionsLabel } from "../block-edit/block-actions-menu";
 import { menuAPI } from "../block-edit/menu";
 
-import {
-  getGroups,
-  type TopBarItem,
-  type TopBarSelector,
-  type TopBarSelectorOption,
-} from "./config";
+import { getGroups, type TopBarItem, type TopBarSelector, type TopBarSelectorOption } from "./config";
 import { getTopBarDropdownPosition } from "./dropdown-position";
-import {
-  createPointerTapGesture,
-  createPointerTapGestureState,
-  installPointerTapClickGuard,
-} from "./pointer-tap";
+import { createPointerTapGesture, createPointerTapGestureState, installPointerTapClickGuard } from "./pointer-tap";
 
 type TopBarProps = {
   ctx: Ctx;
@@ -59,9 +52,7 @@ export function TopBar({ ctx, view, version, config }: TopBarProps) {
   const openSelectorKeyRef = useRef(openSelectorKey);
   const [tapGestureState] = useState(createPointerTapGestureState);
   const [selectorButtons] = useState(() => new Map<string, HTMLButtonElement>());
-  const [tapGestures] = useState(
-    () => new Map<string, ReturnType<typeof createPointerTapGesture>>(),
-  );
+  const [tapGestures] = useState(() => new Map<string, ReturnType<typeof createPointerTapGesture>>());
   const positionFrame = useRef<number | null>(null);
   const ownerDocument = view.dom.ownerDocument;
   const ownerWindow = ownerDocument.defaultView ?? window;
@@ -69,18 +60,11 @@ export function TopBar({ ctx, view, version, config }: TopBarProps) {
   useEffect(() => installPointerTapClickGuard(ownerDocument, tapGestureState), [ownerDocument, tapGestureState]);
 
   const isReady = () => ctx.get(editorCtx).status === EditorStatus.Created;
-  const checkActive = (checker: TopBarItem["active"]) => (
-    isReady() ? checker(ctx) : false
-  );
-  const getSelectorLabel = (selector: TopBarSelector) => (
-    isReady() ? selector.activeLabel(ctx) : selector.options[0]?.label ?? ""
-  );
+  const checkActive = (checker: TopBarItem["active"]) => (isReady() ? checker(ctx) : false);
+  const getSelectorLabel = (selector: TopBarSelector) =>
+    isReady() ? selector.activeLabel(ctx) : (selector.options[0]?.label ?? "");
 
-  const getTapGesture = (
-    key: string,
-    action: () => void,
-    options?: { stopPropagation?: boolean },
-  ) => {
+  const getTapGesture = (key: string, action: () => void, options?: { stopPropagation?: boolean }) => {
     const existing = tapGestures.get(key);
     if (existing) return existing;
 
@@ -97,10 +81,7 @@ export function TopBar({ ctx, view, version, config }: TopBarProps) {
       return;
     }
 
-    const position = getTopBarDropdownPosition(
-      button.getBoundingClientRect(),
-      getEditorViewportSnapshot(ownerWindow),
-    );
+    const position = getTopBarDropdownPosition(button.getBoundingClientRect(), getEditorViewportSnapshot(ownerWindow));
     setDropdownStyle({
       left: `${position.left}px`,
       top: `${position.top}px`,
@@ -124,7 +105,7 @@ export function TopBar({ ctx, view, version, config }: TopBarProps) {
 
   const toggleSelector = useCallback((itemKey: string) => {
     setDropdownStyle(null);
-    setOpenSelectorKey((current) => current === itemKey ? null : itemKey);
+    setOpenSelectorKey((current) => (current === itemKey ? null : itemKey));
   }, []);
 
   useLayoutEffect(() => {
@@ -149,10 +130,7 @@ export function TopBar({ ctx, view, version, config }: TopBarProps) {
     ownerDocument.addEventListener("pointerdown", clickOutside);
     ownerDocument.addEventListener("keydown", escape);
     ownerDocument.addEventListener("scroll", scheduleDropdownPosition, true);
-    const unsubscribeViewport = subscribeEditorViewport(
-      ownerWindow,
-      scheduleDropdownPosition,
-    );
+    const unsubscribeViewport = subscribeEditorViewport(ownerWindow, scheduleDropdownPosition);
     return () => {
       ownerDocument.removeEventListener("pointerdown", clickOutside);
       ownerDocument.removeEventListener("keydown", escape);
@@ -165,21 +143,9 @@ export function TopBar({ ctx, view, version, config }: TopBarProps) {
       selectorButtons.clear();
       tapGestures.clear();
     };
-  }, [
-    closeSelector,
-    ownerDocument,
-    ownerWindow,
-    scheduleDropdownPosition,
-    selectorButtons,
-    tapGestures,
-  ]);
+  }, [closeSelector, ownerDocument, ownerWindow, scheduleDropdownPosition, selectorButtons, tapGestures]);
 
-  const renderSelectorOption = (
-    itemKey: string,
-    option: TopBarSelectorOption,
-    index: number,
-    activeLabel: string,
-  ) => {
+  const renderSelectorOption = (itemKey: string, option: TopBarSelectorOption, index: number, activeLabel: string) => {
     const selected = activeLabel === option.label;
     const optionGesture = getTapGesture(
       `selector-option:${itemKey}:${index}`,
@@ -207,9 +173,7 @@ export function TopBar({ ctx, view, version, config }: TopBarProps) {
       >
         <OptionIcon className="top-bar-heading-option-icon" aria-hidden="true" />
         <span>{option.label}</span>
-        {selected && (
-          <Check className="top-bar-heading-option-check" aria-hidden="true" />
-        )}
+        {selected && <Check className="top-bar-heading-option-check" aria-hidden="true" />}
       </button>
     );
   };
@@ -217,11 +181,9 @@ export function TopBar({ ctx, view, version, config }: TopBarProps) {
   const renderSelector = (itemKey: string, selector: TopBarSelector) => {
     const isOpen = openSelectorKey === itemKey;
     const activeLabel = getSelectorLabel(selector);
-    const selectorGesture = getTapGesture(
-      `selector:${itemKey}`,
-      () => toggleSelector(itemKey),
-      { stopPropagation: true },
-    );
+    const selectorGesture = getTapGesture(`selector:${itemKey}`, () => toggleSelector(itemKey), {
+      stopPropagation: true,
+    });
     const ChevronIcon = selector.chevronIcon;
     const ActiveIcon = isReady() ? selector.activeIcon(ctx) : selector.options[0]?.icon;
     const dropdownId = `${id}-top-bar-${itemKey}-menu`;
@@ -248,41 +210,41 @@ export function TopBar({ ctx, view, version, config }: TopBarProps) {
           onClick={(event) => selectorGesture.onClick(event.nativeEvent)}
         >
           {ActiveIcon && <ActiveIcon className="top-bar-heading-icon" aria-hidden="true" />}
-          <span id={`${dropdownId}-value`} className="top-bar-heading-label sr-only">{activeLabel}</span>
+          <span id={`${dropdownId}-value`} className="top-bar-heading-label sr-only">
+            {activeLabel}
+          </span>
           {ChevronIcon && (
             <span className="top-bar-chevron">
               <ChevronIcon aria-hidden="true" />
             </span>
           )}
         </button>
-        {isOpen && dropdownStyle && createPortal(
-          <div
-            id={dropdownId}
-            className="kakdela-editor top-bar-heading-dropdown"
-            role="menu"
-            aria-label={selector.label}
-            style={dropdownStyle}
-            onMouseDown={(event) => event.preventDefault()}
-            onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
-              if (event.key !== "Escape") return;
-              event.preventDefault();
-              closeSelector();
-              selectorButtons.get(itemKey)?.focus({ preventScroll: true });
-            }}
-          >
-            {selector.options.map((option, index) => (
-              renderSelectorOption(itemKey, option, index, activeLabel)
-            ))}
-          </div>,
-          ownerDocument.body,
-        )}
+        {isOpen &&
+          dropdownStyle &&
+          createPortal(
+            <div
+              id={dropdownId}
+              className="kakdela-editor top-bar-heading-dropdown"
+              role="menu"
+              aria-label={selector.label}
+              style={dropdownStyle}
+              onMouseDown={(event) => event.preventDefault()}
+              onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
+                if (event.key !== "Escape") return;
+                event.preventDefault();
+                closeSelector();
+                selectorButtons.get(itemKey)?.focus({ preventScroll: true });
+              }}
+            >
+              {selector.options.map((option, index) => renderSelectorOption(itemKey, option, index, activeLabel))}
+            </div>,
+            ownerDocument.body,
+          )}
       </div>
     );
   };
 
-  const renderButton = (
-    item: TopBarItem & { key: string; onRun: (editorContext: Ctx) => void },
-  ) => {
+  const renderButton = (item: TopBarItem & { key: string; onRun: (editorContext: Ctx) => void }) => {
     const active = checkActive(item.active);
     const disabled = item.disabled ? !isReady() || item.disabled(ctx) : false;
     const gesture = getTapGesture(`item:${item.key}`, () => {
@@ -338,25 +300,25 @@ export function TopBar({ ctx, view, version, config }: TopBarProps) {
     closeSelector();
     ctx.get(menuAPI.key).hide();
     const focused = ownerDocument.activeElement;
-    const keyboard = focused?.getAttribute("data-top-bar-action") === "block-actions"
-      && view.dom.parentElement?.contains(focused);
+    const keyboard =
+      focused?.getAttribute("data-top-bar-action") === "block-actions" && view.dom.parentElement?.contains(focused);
     openBlockActions(view, "compact", undefined, keyboard);
   });
   const renderItem = (item: (typeof items)[number]) => {
     if (item.selector) return renderSelector(item.key, item.selector);
     if (!item.onRun) return null;
-    return renderButton(item as TopBarItem & {
-      key: string;
-      onRun: (editorContext: Ctx) => void;
-    });
+    return renderButton(
+      item as TopBarItem & {
+        key: string;
+        onRun: (editorContext: Ctx) => void;
+      },
+    );
   };
   return (
     <>
       <div className="top-bar-inner">
         <div className="top-bar-tools" role="group" aria-label={editorText("Инструменты форматирования")}>
-          <div className="top-bar-tools-row">
-            {items.filter((item) => item.key !== "add-block").map(renderItem)}
-          </div>
+          <div className="top-bar-tools-row">{items.filter((item) => item.key !== "add-block").map(renderItem)}</div>
         </div>
         {addButton && (
           <button

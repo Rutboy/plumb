@@ -1,21 +1,13 @@
 import { markRule } from "@milkdown/kit/prose";
 import type { MilkdownPlugin } from "@milkdown/kit/ctx";
 import { toggleMark } from "@milkdown/kit/prose/commands";
-import {
-  $command,
-  $inputRule,
-  $markSchema,
-  $remark,
-} from "@milkdown/kit/utils";
+import { $command, $inputRule, $markSchema, $remark } from "@milkdown/kit/utils";
 
 import { remarkMarker } from "./remark-marker";
 
 export { remarkMarker } from "./remark-marker";
 
-export const remarkMarkerPlugin = $remark<"remarkMarker", undefined>(
-  "remarkMarker",
-  () => remarkMarker,
-);
+export const remarkMarkerPlugin = $remark<"remarkMarker", undefined>("remarkMarker", () => remarkMarker);
 
 export const markerSchema = $markSchema("marker", () => ({
   inclusive: false,
@@ -37,17 +29,8 @@ export const markerSchema = $markSchema("marker", () => ({
   },
 }));
 
-export const toggleMarkerCommand = $command("ToggleMarker", (ctx) => () => (
-  toggleMark(markerSchema.type(ctx))
-));
+export const toggleMarkerCommand = $command("ToggleMarker", (ctx) => () => toggleMark(markerSchema.type(ctx)));
 
-export const markerInputRule = $inputRule((ctx) => (
-  markRule(/(?<![=\\])==(?=\S)(.+?\S)==$/, markerSchema.type(ctx))
-));
+export const markerInputRule = $inputRule((ctx) => markRule(/(?<![=\\])==(?=\S)(.+?\S)==$/, markerSchema.type(ctx)));
 
-export const marker: MilkdownPlugin[] = [
-  remarkMarkerPlugin,
-  markerSchema,
-  markerInputRule,
-  toggleMarkerCommand,
-].flat();
+export const marker: MilkdownPlugin[] = [remarkMarkerPlugin, markerSchema, markerInputRule, toggleMarkerCommand].flat();

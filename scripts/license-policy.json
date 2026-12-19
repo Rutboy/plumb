@@ -1,0 +1,492 @@
+{
+  "permissive": [
+    "0BSD",
+    "0BSD OR MIT OR Apache-2.0",
+    "Apache-2.0",
+    "Apache-2.0 AND MIT",
+    "Apache-2.0 OR MIT",
+    "Apache-2.0 / MIT",
+    "Apache-2.0/MIT",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSD-3-Clause AND MIT",
+    "BSD-3-Clause OR MIT OR Apache-2.0",
+    "CC0-1.0",
+    "CC0-1.0 OR MIT-0 OR Apache-2.0",
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "MIT OR Apache-2.0",
+    "MIT OR Apache-2.0 OR Zlib",
+    "MIT OR Zlib OR Apache-2.0",
+    "MIT/Apache-2.0",
+    "Unicode-3.0",
+    "(MIT OR Apache-2.0) AND Unicode-3.0",
+    "Unlicense OR MIT",
+    "Unlicense/MIT",
+    "Zlib",
+    "Zlib OR Apache-2.0 OR MIT"
+  ],
+  "reviewed": {
+    "cargo:alloc-stdlib@0.3.0": {
+      "expression": "BSD-3-Clause",
+      "scope": "Windows x64, macOS arm64, macOS x64",
+      "reason": "The published crate omits the repository BSD license. Reproduce the upstream copyright, conditions and disclaimer in binary distributions.",
+      "materials": [
+        {
+          "file": "alloc-stdlib-LICENSE.txt",
+          "source": "https://github.com/dropbox/rust-alloc-no-stdlib/blob/0a81fd6928ea3b33c8cd484aa4575d50ffb98012/LICENSE"
+        }
+      ]
+    },
+    "cargo:block2@0.6.2": {
+      "expression": "MIT",
+      "scope": "macOS arm64, macOS x64",
+      "use": "MIT",
+      "reason": "The published version refers to the identical upstream workspace notice. Include it together with the publisher?s subsequently supplied MIT text. See the Apple SDK language in the workspace notice.",
+      "materials": [
+        {
+          "file": "objc2-LICENSE.md",
+          "source": "https://github.com/madsmtm/objc2/blob/b4167b582b2f75f9a1be75495c41b765344fd03c/LICENSE.md"
+        },
+        {
+          "file": "objc2-LICENSE-MIT.txt",
+          "source": "https://github.com/madsmtm/objc2/blob/ee9a7ada2131f5944b8750428e265c15632f2a19/LICENSE-MIT.txt"
+        }
+      ]
+    },
+    "cargo:brotli-decompressor@6.4.2": {
+      "expression": "BSD-3-Clause/MIT",
+      "scope": "Windows x64, macOS arm64, macOS x64",
+      "use": "BSD-3-Clause",
+      "reason": "The locked crate ships the complete Dropbox BSD-3-Clause notice. Preserve it and all applicable in-source attribution."
+    },
+    "cargo:cssparser-macros@0.7.1": {
+      "expression": "MPL-2.0",
+      "scope": "Build, test or other target",
+      "reason": "Preserve MPL 2.0 on covered files. If shipped, notify recipients and provide the exact unmodified covered source under MPL 2.0."
+    },
+    "cargo:cssparser@0.38.0": {
+      "expression": "MPL-2.0",
+      "scope": "Build, test or other target",
+      "reason": "Preserve MPL 2.0 on covered files. If shipped, notify recipients and provide the exact unmodified covered source under MPL 2.0."
+    },
+    "cargo:dispatch2@0.3.1": {
+      "expression": "Zlib OR Apache-2.0 OR MIT",
+      "scope": "macOS arm64, macOS x64",
+      "use": "MIT",
+      "reason": "The published version refers to the identical upstream workspace notice. Include it together with the publisher?s subsequently supplied MIT text. See the Apple SDK language in the workspace notice.",
+      "materials": [
+        {
+          "file": "objc2-LICENSE.md",
+          "source": "https://github.com/madsmtm/objc2/blob/8852b424193ca41602281b3d7540d7c8ed51e49a/LICENSE.md"
+        },
+        {
+          "file": "objc2-LICENSE-MIT.txt",
+          "source": "https://github.com/madsmtm/objc2/blob/ee9a7ada2131f5944b8750428e265c15632f2a19/LICENSE-MIT.txt"
+        }
+      ]
+    },
+    "cargo:dtoa-short@0.3.5": {
+      "expression": "MPL-2.0",
+      "scope": "Build, test or other target",
+      "reason": "Preserve MPL 2.0 on covered files. If shipped, notify recipients and provide the exact unmodified covered source under MPL 2.0."
+    },
+    "cargo:linux-raw-sys@0.12.1": {
+      "expression": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+      "scope": "Build, test or other target",
+      "reason": "This version is outside the desktop runtime graph. Its upstream permissive Apache-2.0 terms with the LLVM exception, or a separately offered permissive alternative, are acceptable for source builds and tests."
+    },
+    "cargo:objc2-app-kit@0.3.2": {
+      "expression": "Zlib OR Apache-2.0 OR MIT",
+      "scope": "macOS arm64, macOS x64",
+      "use": "MIT",
+      "reason": "The published version refers to the identical upstream workspace notice. Include it together with the publisher?s subsequently supplied MIT text. See the Apple SDK language in the workspace notice.",
+      "materials": [
+        {
+          "file": "objc2-LICENSE.md",
+          "source": "https://github.com/madsmtm/objc2/blob/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md"
+        },
+        {
+          "file": "objc2-LICENSE-MIT.txt",
+          "source": "https://github.com/madsmtm/objc2/blob/ee9a7ada2131f5944b8750428e265c15632f2a19/LICENSE-MIT.txt"
+        }
+      ]
+    },
+    "cargo:objc2-core-foundation@0.3.2": {
+      "expression": "Zlib OR Apache-2.0 OR MIT",
+      "scope": "macOS arm64, macOS x64",
+      "use": "MIT",
+      "reason": "The published version refers to the identical upstream workspace notice. Include it together with the publisher?s subsequently supplied MIT text. See the Apple SDK language in the workspace notice.",
+      "materials": [
+        {
+          "file": "objc2-LICENSE.md",
+          "source": "https://github.com/madsmtm/objc2/blob/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md"
+        },
+        {
+          "file": "objc2-LICENSE-MIT.txt",
+          "source": "https://github.com/madsmtm/objc2/blob/ee9a7ada2131f5944b8750428e265c15632f2a19/LICENSE-MIT.txt"
+        }
+      ]
+    },
+    "cargo:objc2-encode@4.1.0": {
+      "expression": "MIT",
+      "scope": "macOS arm64, macOS x64",
+      "use": "MIT",
+      "reason": "The published version refers to the identical upstream workspace notice. Include it together with the publisher?s subsequently supplied MIT text. See the Apple SDK language in the workspace notice.",
+      "materials": [
+        {
+          "file": "objc2-LICENSE.md",
+          "source": "https://github.com/madsmtm/objc2/blob/8d214f5477365ffcbcbb7de058c86ed9a518efb7/LICENSE.md"
+        },
+        {
+          "file": "objc2-LICENSE-MIT.txt",
+          "source": "https://github.com/madsmtm/objc2/blob/ee9a7ada2131f5944b8750428e265c15632f2a19/LICENSE-MIT.txt"
+        }
+      ]
+    },
+    "cargo:objc2-exception-helper@0.1.1": {
+      "expression": "Zlib OR Apache-2.0 OR MIT",
+      "scope": "macOS arm64, macOS x64",
+      "use": "MIT",
+      "reason": "The published version refers to the identical upstream workspace notice. Include it together with the publisher?s subsequently supplied MIT text. See the Apple SDK language in the workspace notice.",
+      "materials": [
+        {
+          "file": "objc2-LICENSE.md",
+          "source": "https://github.com/madsmtm/objc2/blob/8d214f5477365ffcbcbb7de058c86ed9a518efb7/LICENSE.md"
+        },
+        {
+          "file": "objc2-LICENSE-MIT.txt",
+          "source": "https://github.com/madsmtm/objc2/blob/ee9a7ada2131f5944b8750428e265c15632f2a19/LICENSE-MIT.txt"
+        }
+      ]
+    },
+    "cargo:objc2-foundation@0.3.2": {
+      "expression": "MIT",
+      "scope": "macOS arm64, macOS x64",
+      "use": "MIT",
+      "reason": "The published version refers to the identical upstream workspace notice. Include it together with the publisher?s subsequently supplied MIT text. See the Apple SDK language in the workspace notice.",
+      "materials": [
+        {
+          "file": "objc2-LICENSE.md",
+          "source": "https://github.com/madsmtm/objc2/blob/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md"
+        },
+        {
+          "file": "objc2-LICENSE-MIT.txt",
+          "source": "https://github.com/madsmtm/objc2/blob/ee9a7ada2131f5944b8750428e265c15632f2a19/LICENSE-MIT.txt"
+        }
+      ]
+    },
+    "cargo:objc2-quartz-core@0.3.2": {
+      "expression": "Zlib OR Apache-2.0 OR MIT",
+      "scope": "macOS arm64, macOS x64",
+      "use": "MIT",
+      "reason": "The published version refers to the identical upstream workspace notice. Include it together with the publisher?s subsequently supplied MIT text. See the Apple SDK language in the workspace notice.",
+      "materials": [
+        {
+          "file": "objc2-LICENSE.md",
+          "source": "https://github.com/madsmtm/objc2/blob/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md"
+        },
+        {
+          "file": "objc2-LICENSE-MIT.txt",
+          "source": "https://github.com/madsmtm/objc2/blob/ee9a7ada2131f5944b8750428e265c15632f2a19/LICENSE-MIT.txt"
+        }
+      ]
+    },
+    "cargo:objc2-uniform-type-identifiers@0.3.2": {
+      "expression": "Zlib OR Apache-2.0 OR MIT",
+      "scope": "macOS arm64, macOS x64",
+      "use": "MIT",
+      "reason": "The published version refers to the identical upstream workspace notice. Include it together with the publisher?s subsequently supplied MIT text. See the Apple SDK language in the workspace notice.",
+      "materials": [
+        {
+          "file": "objc2-LICENSE.md",
+          "source": "https://github.com/madsmtm/objc2/blob/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md"
+        },
+        {
+          "file": "objc2-LICENSE-MIT.txt",
+          "source": "https://github.com/madsmtm/objc2/blob/ee9a7ada2131f5944b8750428e265c15632f2a19/LICENSE-MIT.txt"
+        }
+      ]
+    },
+    "cargo:objc2-web-kit@0.3.2": {
+      "expression": "Zlib OR Apache-2.0 OR MIT",
+      "scope": "macOS arm64, macOS x64",
+      "use": "MIT",
+      "reason": "The published version refers to the identical upstream workspace notice. Include it together with the publisher?s subsequently supplied MIT text. See the Apple SDK language in the workspace notice.",
+      "materials": [
+        {
+          "file": "objc2-LICENSE.md",
+          "source": "https://github.com/madsmtm/objc2/blob/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md"
+        },
+        {
+          "file": "objc2-LICENSE-MIT.txt",
+          "source": "https://github.com/madsmtm/objc2/blob/ee9a7ada2131f5944b8750428e265c15632f2a19/LICENSE-MIT.txt"
+        }
+      ]
+    },
+    "cargo:objc2@0.6.5": {
+      "expression": "MIT",
+      "scope": "macOS arm64, macOS x64",
+      "use": "MIT",
+      "reason": "The published version refers to the identical upstream workspace notice. Include it together with the publisher?s subsequently supplied MIT text. See the Apple SDK language in the workspace notice.",
+      "materials": [
+        {
+          "file": "objc2-LICENSE.md",
+          "source": "https://github.com/madsmtm/objc2/blob/d7d2fa23ceaa5e6096c923b081040e5d81b3b9df/LICENSE.md"
+        },
+        {
+          "file": "objc2-LICENSE-MIT.txt",
+          "source": "https://github.com/madsmtm/objc2/blob/ee9a7ada2131f5944b8750428e265c15632f2a19/LICENSE-MIT.txt"
+        }
+      ]
+    },
+    "cargo:option-ext@0.2.0": {
+      "expression": "MPL-2.0",
+      "scope": "Windows x64, macOS arm64, macOS x64",
+      "reason": "Preserve MPL 2.0 on covered files. If shipped, notify recipients and provide the exact unmodified covered source under MPL 2.0."
+    },
+    "cargo:r-efi@5.3.0": {
+      "expression": "MIT OR Apache-2.0 OR LGPL-2.1-or-later",
+      "scope": "Build, test or other target",
+      "use": "MIT",
+      "reason": "The published README and upstream AUTHORS confirm separate MIT, Apache-2.0 and LGPL alternatives. This crate is outside the desktop runtime graph."
+    },
+    "cargo:r-efi@7.2.0": {
+      "expression": "MIT OR Apache-2.0 OR LGPL-2.1-or-later",
+      "scope": "Build, test or other target",
+      "use": "MIT",
+      "reason": "The published README and upstream AUTHORS confirm separate MIT, Apache-2.0 and LGPL alternatives. This crate is outside the desktop runtime graph."
+    },
+    "cargo:rustix@1.1.6": {
+      "expression": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+      "scope": "Build, test or other target",
+      "reason": "This version is outside the desktop runtime graph. Its upstream permissive Apache-2.0 terms with the LLVM exception, or a separately offered permissive alternative, are acceptable for source builds and tests."
+    },
+    "cargo:selectors@0.41.0": {
+      "expression": "MPL-2.0",
+      "scope": "Build, test or other target",
+      "reason": "Preserve MPL 2.0 on covered files. If shipped, notify recipients and provide the exact unmodified covered source under MPL 2.0."
+    },
+    "cargo:target-lexicon@0.13.5": {
+      "expression": "Apache-2.0 WITH LLVM-exception",
+      "scope": "Build, test or other target",
+      "reason": "This version is outside the desktop runtime graph. Its upstream permissive Apache-2.0 terms with the LLVM exception, or a separately offered permissive alternative, are acceptable for source builds and tests."
+    },
+    "cargo:wasi@0.11.1+wasi-snapshot-preview1": {
+      "expression": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+      "scope": "Build, test or other target",
+      "reason": "This version is outside the desktop runtime graph. Its upstream permissive Apache-2.0 terms with the LLVM exception, or a separately offered permissive alternative, are acceptable for source builds and tests."
+    },
+    "cargo:wasip2@1.0.4+wasi-0.2.12": {
+      "expression": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+      "scope": "Build, test or other target",
+      "reason": "This version is outside the desktop runtime graph. Its upstream permissive Apache-2.0 terms with the LLVM exception, or a separately offered permissive alternative, are acceptable for source builds and tests."
+    },
+    "cargo:webview2-com-sys@0.39.1": {
+      "expression": "MIT",
+      "scope": "Windows x64",
+      "reason": "MSVC links the x64 WebView2LoaderStatic.lib from Microsoft.Web.WebView2 1.0.3800.47 (matched byte-for-byte). Carry the SDK license and notices alongside the MIT bindings license.",
+      "materials": [
+        {
+          "file": "webview2-rs-LICENSE.txt",
+          "source": "https://github.com/wravery/webview2-rs/blob/edc2caf886175ccaebe86078c9cfe1ae2a187328/LICENSE"
+        },
+        {
+          "file": "WebView2-SDK-LICENSE.txt",
+          "source": "https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3800.47"
+        },
+        {
+          "file": "WebView2-SDK-NOTICE.txt",
+          "source": "https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3800.47"
+        }
+      ]
+    },
+    "cargo:webview2-com@0.39.1": {
+      "expression": "MIT",
+      "scope": "Windows x64",
+      "reason": "Preserve the upstream MIT notice from the publishing revision.",
+      "materials": [
+        {
+          "file": "webview2-rs-LICENSE.txt",
+          "source": "https://github.com/wravery/webview2-rs/blob/edc2caf886175ccaebe86078c9cfe1ae2a187328/LICENSE"
+        }
+      ]
+    },
+    "cargo:winnow@1.0.5": {
+      "expression": "MIT",
+      "scope": "Windows x64, macOS arm64, macOS x64",
+      "reason": "The published winnow MIT file does not name a copyright holder. Its source identifies nom as its upstream fork, so retain the original nom notice as well.",
+      "materials": [
+        {
+          "file": "nom-LICENSE.txt",
+          "source": "https://github.com/rust-bakery/nom/blob/869f8972a4383b13cf89574fda28cb7dbfd56517/LICENSE"
+        }
+      ]
+    },
+    "cargo:wit-bindgen@0.57.1": {
+      "expression": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+      "scope": "Build, test or other target",
+      "reason": "This version is outside the desktop runtime graph. Its upstream permissive Apache-2.0 terms with the LLVM exception, or a separately offered permissive alternative, are acceptable for source builds and tests."
+    },
+    "cargo:zmij@1.0.23": {
+      "expression": "MIT",
+      "scope": "Windows x64, macOS arm64, macOS x64",
+      "reason": "The published Rust MIT file does not name a copyright holder. The vendored source identifies the original C++ implementation as a line-by-line source of the Rust port, so include its MIT notice.",
+      "materials": [
+        {
+          "file": "zmij-cpp-LICENSE.txt",
+          "source": "https://github.com/vitaut/zmij/blob/21b64ce7626dbef941eb6c2808b6e5a831bf28ae/LICENSE"
+        }
+      ]
+    },
+    "npm:dompurify@3.5.1": {
+      "expression": "(MPL-2.0 OR Apache-2.0)",
+      "scope": "Frontend runtime",
+      "use": "Apache-2.0",
+      "reason": "Upstream offers Apache-2.0 independently of MPL-2.0. Ship the Apache license and upstream notices."
+    },
+    "npm:graceful-fs@4.2.12": {
+      "expression": "BlueOak-1.0.0",
+      "scope": "Development",
+      "reason": "Development-only permissive license. Its notice obligation applies if redistributing the tool."
+    },
+    "npm:ical.js@2.2.1": {
+      "expression": "MPL-2.0",
+      "scope": "Frontend runtime",
+      "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
+    },
+    "npm:lightningcss-android-arm64@1.32.0": {
+      "expression": "MPL-2.0",
+      "scope": "Development",
+      "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
+    },
+    "npm:lightningcss-android-arm64@1.33.0": {
+      "expression": "MPL-2.0",
+      "scope": "Development",
+      "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
+    },
+    "npm:lightningcss-darwin-arm64@1.32.0": {
+      "expression": "MPL-2.0",
+      "scope": "Development",
+      "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
+    },
+    "npm:lightningcss-darwin-arm64@1.33.0": {
+      "expression": "MPL-2.0",
+      "scope": "Development",
+      "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
+    },
+    "npm:lightningcss-darwin-x64@1.32.0": {
+      "expression": "MPL-2.0",
+      "scope": "Development",
+      "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
+    },
+    "npm:lightningcss-darwin-x64@1.33.0": {
+      "expression": "MPL-2.0",
+      "scope": "Development",
+      "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
+    },
+    "npm:lightningcss-freebsd-x64@1.32.0": {
+      "expression": "MPL-2.0",
+      "scope": "Development",
+      "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
+    },
+    "npm:lightningcss-freebsd-x64@1.33.0": {
+      "expression": "MPL-2.0",
+      "scope": "Development",
+      "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
+    },
+    "npm:lightningcss-linux-arm-gnueabihf@1.32.0": {
+      "expression": "MPL-2.0",
+      "scope": "Development",
+      "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
+    },
+    "npm:lightningcss-linux-arm-gnueabihf@1.33.0": {
+      "expression": "MPL-2.0",
+      "scope": "Development",
+      "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
+    },
+    "npm:lightningcss-linux-arm64-gnu@1.32.0": {
+      "expression": "MPL-2.0",
+      "scope": "Development",
+      "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
+    },
+    "npm:lightningcss-linux-arm64-gnu@1.33.0": {
+      "expression": "MPL-2.0",
+      "scope": "Development",
+      "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
+    },
+    "npm:lightningcss-linux-arm64-musl@1.32.0": {
+      "expression": "MPL-2.0",
+      "scope": "Development",
+      "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
+    },
+    "npm:lightningcss-linux-arm64-musl@1.33.0": {
+      "expression": "MPL-2.0",
+      "scope": "Development",
+      "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
+    },
+    "npm:lightningcss-linux-x64-gnu@1.32.0": {
+      "expression": "MPL-2.0",
+      "scope": "Development",
+      "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
+    },
+    "npm:lightningcss-linux-x64-gnu@1.33.0": {
+      "expression": "MPL-2.0",
+      "scope": "Development",
+      "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
+    },
+    "npm:lightningcss-linux-x64-musl@1.32.0": {
+      "expression": "MPL-2.0",
+      "scope": "Development",
+      "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
+    },
+    "npm:lightningcss-linux-x64-musl@1.33.0": {
+      "expression": "MPL-2.0",
+      "scope": "Development",
+      "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
+    },
+    "npm:lightningcss-win32-arm64-msvc@1.32.0": {
+      "expression": "MPL-2.0",
+      "scope": "Development",
+      "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
+    },
+    "npm:lightningcss-win32-arm64-msvc@1.33.0": {
+      "expression": "MPL-2.0",
+      "scope": "Development",
+      "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
+    },
+    "npm:lightningcss-win32-x64-msvc@1.32.0": {
+      "expression": "MPL-2.0",
+      "scope": "Development",
+      "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
+    },
+    "npm:lightningcss-win32-x64-msvc@1.33.0": {
+      "expression": "MPL-2.0",
+      "scope": "Development",
+      "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
+    },
+    "npm:lightningcss@1.32.0": {
+      "expression": "MPL-2.0",
+      "scope": "Development",
+      "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
+    },
+    "npm:lightningcss@1.33.0": {
+      "expression": "MPL-2.0",
+      "scope": "Development",
+      "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
+    },
+    "npm:lru-cache@11.6.3": {
+      "expression": "BlueOak-1.0.0",
+      "scope": "Development",
+      "reason": "Development-only permissive license. Its notice obligation applies if redistributing the tool."
+    }
+  },
+  "embedded": {
+    "LICENSE": "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0",
+    "public/fonts/OFL.inter.txt": "5b9321a4298cfeb6b34354164a1c3afc3db114569984c502b9b35d988fd58c57",
+    "public/licenses/LICENSE.shadcn": "1564074e13439397221ffd522e2e504d56561994a23d371aa5e3ad43e4f5423f",
+    "src/lib/editor/kakdela-editor/LICENSE.crepe": "a9d856fd85b6598d7e894ce064a35921f2fb9bb4d903b905dd8d7b639e05422f",
+    "src/lib/editor/kakdela-editor/marker/LICENSE.micromark-extension-gfm-strikethrough": "536804b3adbff17dbbb9ed0d2bf9655b78f07640278581e37e3d7475282d5e61"
+  }
+}

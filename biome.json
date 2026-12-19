@@ -1,0 +1,47 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "files": {
+    "includes": [
+      "src/**/*.ts",
+      "src/**/*.tsx",
+      "tests/**/*.ts",
+      "tests/**/*.tsx",
+      "scripts/*.mjs",
+      "vite.config.ts",
+      "tsconfig.json",
+      "biome.json",
+      "!!.tooling",
+      "!!dist",
+      "!!node_modules",
+      "!!src-tauri"
+    ]
+  },
+  "formatter": {
+    "indentStyle": "space",
+    "lineWidth": 120
+  },
+  "linter": {
+    "rules": {
+      "preset": "none",
+      "correctness": {
+        "noConstantCondition": "error",
+        "noInvalidUseBeforeDeclaration": "error",
+        "noUnreachable": "error",
+        "noUnusedImports": "error",
+        "useHookAtTopLevel": "error",
+        "useIsNan": "error"
+      },
+      "security": {
+        "noDangerouslySetInnerHtml": "error",
+        "noGlobalEval": "error"
+      },
+      "suspicious": {
+        "noDebugger": "error",
+        "noDuplicateJsxProps": "error",
+        "noDuplicateObjectKeys": "error",
+        "noImplicitAnyLet": "error",
+        "noSelfCompare": "error"
+      }
+    }
+  }
+}

@@ -21,7 +21,11 @@ export function hashtagMatchesQuery(normalized: string, query: string, includeDe
   return normalized === query || (includeDescendants && normalized.startsWith(`${query}/`));
 }
 
-function hashtagCharacterAt(markdown: string, index: number, ignored: Uint8Array): { value: string; width: number } | null {
+function hashtagCharacterAt(
+  markdown: string,
+  index: number,
+  ignored: Uint8Array,
+): { value: string; width: number } | null {
   if (index >= markdown.length || ignored[index]) return null;
   const character = String.fromCodePoint(markdown.codePointAt(index)!);
   if (hashtagCharacter.test(character)) return { value: character, width: character.length };

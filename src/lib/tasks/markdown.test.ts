@@ -25,16 +25,22 @@ describe("canonical Markdown task blocks", () => {
     const parsed = analysis.tasksFor(markdown);
     const previous = initial(markdown);
     const bindings = previous.map(({ id, ordinal }) => ({ id, ordinal: 1 - ordinal }));
-    expect(reconcileTaskBindings(previous, markdown, { bindings, analysis }).tasks.map(row => row.id)).toEqual(previous.map(row => row.id).reverse());
+    expect(reconcileTaskBindings(previous, markdown, { bindings, analysis }).tasks.map((row) => row.id)).toEqual(
+      previous.map((row) => row.id).reverse(),
+    );
     expect(analysis.tasksFor(markdown)).toBe(parsed);
     const rewritten = markdown + "- [x] Generated\n";
     expect(analysis.tasksFor(rewritten)).toEqual(parseMarkdownTasks(rewritten));
     expect(analysis.tasksFor(markdown)).toBe(parsed);
-    expect(parsed.map(task => task.status)).toEqual(["OPEN", "OPEN"]);
+    expect(parsed.map((task) => task.status)).toEqual(["OPEN", "OPEN"]);
   });
   it("treats editor empty-paragraph placeholders as empty task text and recognizes GFM tab markers", () => {
     const tasks = parseMarkdownTasks("- [ ] <br />\n- [-] <br />\n- [\t] Task\n");
-    expect(tasks.map(({ text, status }) => [text, status])).toEqual([["", "OPEN"], ["", "CANCELED"], ["Task", "OPEN"]]);
+    expect(tasks.map(({ text, status }) => [text, status])).toEqual([
+      ["", "OPEN"],
+      ["", "CANCELED"],
+      ["Task", "OPEN"],
+    ]);
     expect(setTaskMarkdownStatus("- [\t] Task\n", 0, "DONE")).toBe("- [x] Task\n");
   });
   it("recognizes open, done, canceled, ordered and empty tasks without modifying Markdown", () => {
@@ -73,7 +79,8 @@ describe("canonical Markdown task blocks", () => {
   });
 
   it("moves a whole logical item with children and leaves siblings valid", () => {
-    const source = "# Original\n\n- [ ] Parent\n  continuation\n\n  - [ ] Child\n    child body\n  - normal child\n- [ ] Sibling\n\nTail\n";
+    const source =
+      "# Original\n\n- [ ] Parent\n  continuation\n\n  - [ ] Child\n    child body\n  - normal child\n- [ ] Sibling\n\nTail\n";
     const tasks = parseMarkdownTasks(source);
     expect(tasks.map(({ depth, parentOrdinal }) => ({ depth, parentOrdinal }))).toEqual([
       { depth: 0, parentOrdinal: null },
@@ -86,7 +93,10 @@ describe("canonical Markdown task blocks", () => {
     expect(moved.block).toBe("- [ ] Parent\n  continuation\n\n  - [ ] Child\n    child body\n  - normal child");
     const destination = appendTaskMarkdownBlock("# Target", moved.block);
     expect(destination).toBe("# Target\n\n" + moved.block + "\n");
-    expect(parseMarkdownTasks(destination).map((task) => [task.text, task.depth])).toEqual([["Parent\ncontinuation", 0], ["Child\nchild body", 1]]);
+    expect(parseMarkdownTasks(destination).map((task) => [task.text, task.depth])).toEqual([
+      ["Parent\ncontinuation", 0],
+      ["Child\nchild body", 1],
+    ]);
   });
 
   it("promotes a moved nested task to root without orphaning its children", () => {
@@ -95,7 +105,10 @@ describe("canonical Markdown task blocks", () => {
     expect(moved.markdown).toBe("- parent\n  - sibling\n");
     expect(moved.block).toBe("- [ ] Child\n  - [ ] Grandchild");
     const destination = appendTaskMarkdownBlock("", moved.block);
-    expect(parseMarkdownTasks(destination).map(({ depth, parentOrdinal }) => [depth, parentOrdinal])).toEqual([[0, null], [1, 0]]);
+    expect(parseMarkdownTasks(destination).map(({ depth, parentOrdinal }) => [depth, parentOrdinal])).toEqual([
+      [0, null],
+      [1, 0],
+    ]);
   });
 
   it("extracts blockquote tasks without leaving quote prefixes in the destination", () => {
@@ -110,12 +123,17 @@ describe("canonical Markdown task blocks", () => {
     const source = "> - [ ] Parent\n>\n>   - [ ] Child\n> - next\n";
     const moved = removeTaskMarkdownBlock(source, 0);
     expect(moved.block).toBe("- [ ] Parent\n\n  - [ ] Child");
-    expect(parseMarkdownTasks(appendTaskMarkdownBlock("", moved.block)).map((task) => task.parentOrdinal)).toEqual([null, 0]);
+    expect(parseMarkdownTasks(appendTaskMarkdownBlock("", moved.block)).map((task) => task.parentOrdinal)).toEqual([
+      null,
+      0,
+    ]);
   });
 
   it("preserves destination CRLF bytes and separates adjacent prose", () => {
     const destination = "# Target\r\n\r\nText\r\n";
-    expect(appendTaskMarkdownBlock(destination, "- [ ] Parent\n  - child")).toBe(destination + "\r\n- [ ] Parent\r\n  - child\r\n");
+    expect(appendTaskMarkdownBlock(destination, "- [ ] Parent\n  - child")).toBe(
+      destination + "\r\n- [ ] Parent\r\n  - child\r\n",
+    );
     expect(() => appendTaskMarkdownBlock(destination, "- normal")).toThrow("task block");
   });
 });
@@ -124,7 +142,11 @@ describe("stable task identity outside Markdown", () => {
   it("backfills once and is idempotent without rewriting source", () => {
     const source = "- [ ] First\n- [x] Second\n- [-] Third\n";
     const previous = initial(source);
-    const reindexed = reconcileTaskBindings(previous, source, { createId: () => { throw new Error("unexpected create"); } });
+    const reindexed = reconcileTaskBindings(previous, source, {
+      createId: () => {
+        throw new Error("unexpected create");
+      },
+    });
     expect(reindexed.tasks.map((task) => task.id)).toEqual(["task-1", "task-2", "task-3"]);
     expect(reindexed.removedIds).toEqual([]);
     expect(source).toBe("- [ ] First\n- [x] Second\n- [-] Third\n");
@@ -146,14 +168,19 @@ describe("stable task identity outside Markdown", () => {
 
   it("keeps two identical checkboxes separate and gives a copied checkbox a new identity", () => {
     const previous = initial("- [ ] Купить молоко\n- [ ] Купить молоко\n");
-    const next = reconcileTaskBindings(previous, "- [ ] Купить молоко\n- [ ] Купить молоко\n- [ ] Купить молоко\n", { createId: () => "task-new" });
+    const next = reconcileTaskBindings(previous, "- [ ] Купить молоко\n- [ ] Купить молоко\n- [ ] Купить молоко\n", {
+      createId: () => "task-new",
+    });
     expect(next.tasks.map((task) => task.id)).toEqual(["task-1", "task-2", "task-new"]);
   });
 
   it("uses editor bindings for identical siblings edited and reordered simultaneously", () => {
     const previous = initial("- [ ] Same\n- [ ] Same\n");
     const next = reconcileTaskBindings(previous, "- [ ] New text\n- [x] Same\n", {
-      bindings: [{ ordinal: 0, id: "task-2" }, { ordinal: 1, id: "task-1" }],
+      bindings: [
+        { ordinal: 0, id: "task-2" },
+        { ordinal: 1, id: "task-1" },
+      ],
     });
     expect(next.tasks.map((task) => task.id)).toEqual(["task-2", "task-1"]);
   });
@@ -162,7 +189,10 @@ describe("stable task identity outside Markdown", () => {
     const previous = initial("- [ ] Same\n");
     const fresh = "19fc2d99-c125-45a0-90b8-caa0f10240bb";
     const next = reconcileTaskBindings(previous, "- [ ] Same\n- [ ] Same\n", {
-      bindings: [{ ordinal: 0, id: fresh }, { ordinal: 1, id: "task-1" }],
+      bindings: [
+        { ordinal: 0, id: fresh },
+        { ordinal: 1, id: "task-1" },
+      ],
     });
     expect(next.tasks.map((task) => task.id)).toEqual([fresh, "task-1"]);
     expect(next.removedIds).toEqual([]);
@@ -171,7 +201,10 @@ describe("stable task identity outside Markdown", () => {
   it("supports explicit force-new hints for a pasted task", () => {
     const previous = initial("- [ ] Same\n");
     const next = reconcileTaskBindings(previous, "- [ ] Same\n- [ ] Same\n", {
-      bindings: [{ ordinal: 0, id: null }, { ordinal: 1, id: "task-1" }],
+      bindings: [
+        { ordinal: 0, id: null },
+        { ordinal: 1, id: "task-1" },
+      ],
       createId: () => "copy",
     });
     expect(next.tasks.map((task) => task.id)).toEqual(["copy", "task-1"]);
@@ -193,9 +226,27 @@ describe("stable task identity outside Markdown", () => {
   it("rejects duplicate/invalid hints and identity-generator collisions", () => {
     const previous = initial("- [ ] A\n- [ ] B\n");
     const source = "- [ ] A\n- [ ] B\n";
-    expect(() => reconcileTaskBindings(previous, source, { bindings: [{ ordinal: 0, id: "task-1" }, { ordinal: 1, id: "task-1" }] })).toThrow("repeated");
-    expect(() => reconcileTaskBindings(previous, source, { bindings: [{ ordinal: 0, id: "task-1" }, { ordinal: 0, id: "task-2" }] })).toThrow("repeated");
-    expect(() => reconcileTaskBindings(previous, source, { bindings: [{ ordinal: 5, id: "task-1" }] })).toThrow("invalid");
-    expect(() => reconcileTaskBindings(previous, source + "- [ ] C\n", { createId: () => "task-1" })).toThrow("duplicate");
+    expect(() =>
+      reconcileTaskBindings(previous, source, {
+        bindings: [
+          { ordinal: 0, id: "task-1" },
+          { ordinal: 1, id: "task-1" },
+        ],
+      }),
+    ).toThrow("repeated");
+    expect(() =>
+      reconcileTaskBindings(previous, source, {
+        bindings: [
+          { ordinal: 0, id: "task-1" },
+          { ordinal: 0, id: "task-2" },
+        ],
+      }),
+    ).toThrow("repeated");
+    expect(() => reconcileTaskBindings(previous, source, { bindings: [{ ordinal: 5, id: "task-1" }] })).toThrow(
+      "invalid",
+    );
+    expect(() => reconcileTaskBindings(previous, source + "- [ ] C\n", { createId: () => "task-1" })).toThrow(
+      "duplicate",
+    );
   });
 });

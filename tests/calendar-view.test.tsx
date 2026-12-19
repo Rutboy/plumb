@@ -12,17 +12,51 @@ it("keeps navigation and the agenda in the selected calendar period", async () =
   const root = createRoot(container);
   const calendar = { id: "cal", name: "Local" };
   const event = (id: string, title: string, start: string, end: string): EventRecord => ({
-    id, title, start, end, calendarId: calendar.id, allDay: true,
-    description: "", location: "", noteId: null, importKey: null,
+    id,
+    title,
+    start,
+    end,
+    calendarId: calendar.id,
+    allDay: true,
+    description: "",
+    location: "",
+    noteId: null,
+    importKey: null,
   });
   try {
-    await act(() => root.render(<Calendar language="en"
-      data={{ calendars: [calendar], events: [
-        event("a", "Tuesday meeting", "2026-12-01", "2026-12-02"),
-        event("b", "Next week", "2026-12-08", "2026-12-09"),
-        { ...event("c", "Timed meeting", new Date(2026, 11, 1, 9).toISOString(), new Date(2026, 11, 1, 10).toISOString()), allDay: false },
-      ], notes: [], folders: [], references: [], boards: [], tasks: [] }}
-      mutate={vi.fn()} nameForm={vi.fn()} openNote={vi.fn()} notify={vi.fn()} report={vi.fn()} />));
+    await act(() =>
+      root.render(
+        <Calendar
+          language="en"
+          data={{
+            calendars: [calendar],
+            events: [
+              event("a", "Tuesday meeting", "2026-12-01", "2026-12-02"),
+              event("b", "Next week", "2026-12-08", "2026-12-09"),
+              {
+                ...event(
+                  "c",
+                  "Timed meeting",
+                  new Date(2026, 11, 1, 9).toISOString(),
+                  new Date(2026, 11, 1, 10).toISOString(),
+                ),
+                allDay: false,
+              },
+            ],
+            notes: [],
+            folders: [],
+            references: [],
+            boards: [],
+            tasks: [],
+          }}
+          mutate={vi.fn()}
+          nameForm={vi.fn()}
+          openNote={vi.fn()}
+          notify={vi.fn()}
+          report={vi.fn()}
+        />,
+      ),
+    );
     const view = container.querySelector<HTMLSelectElement>('[aria-label="Calendar view"]')!;
     const next = container.querySelector<HTMLButtonElement>('[aria-label="Next period"]')!;
     const agenda = container.querySelector(".event-agenda")!;

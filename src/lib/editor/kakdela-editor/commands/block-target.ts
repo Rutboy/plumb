@@ -59,21 +59,23 @@ export function getBlockTarget(
       const { $to } = selection;
       // The first caret in the following sibling is its leading boundary
       // for a text range, including first paragraphs inside list items.
-      const atStart = $to.depth > range.depth
-        && $to.pos === $to.before(range.depth + 1) + $to.depth - range.depth;
+      const atStart = $to.depth > range.depth && $to.pos === $to.before(range.depth + 1) + $to.depth - range.depth;
       const endIndex = range.endIndex - Number(atStart);
       const to = atStart ? $to.before(range.depth + 1) : range.end;
       const startOwner = caretBlock(selection.$from, wholeTable);
       const endOwner = caretBlock($to, wholeTable);
-      if (endIndex > range.startIndex
-        && (!hovered || (hovered.from >= range.start && hovered.to <= to))
-        && (endIndex - range.startIndex > 1 || atStart || startOwner?.from !== endOwner?.from)) return {
-        $from: doc.resolve(range.start),
-        from: range.start,
-        to,
-        startIndex: range.startIndex,
-        endIndex,
-      };
+      if (
+        endIndex > range.startIndex &&
+        (!hovered || (hovered.from >= range.start && hovered.to <= to)) &&
+        (endIndex - range.startIndex > 1 || atStart || startOwner?.from !== endOwner?.from)
+      )
+        return {
+          $from: doc.resolve(range.start),
+          from: range.start,
+          to,
+          startIndex: range.startIndex,
+          endIndex,
+        };
     }
   }
   if (hovered) return hovered;
@@ -89,8 +91,8 @@ export function getBlockTarget(
 
 export function getWholeListTarget(target: BlockTarget): BlockTarget | null {
   const { $from, startIndex, endIndex } = target;
-  if (endIndex - startIndex !== 1 || !isList($from.parent)
-    || $from.parent.child(startIndex).type.name !== "list_item") return null;
+  if (endIndex - startIndex !== 1 || !isList($from.parent) || $from.parent.child(startIndex).type.name !== "list_item")
+    return null;
   return singleBlock($from.doc, $from.before());
 }
 

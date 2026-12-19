@@ -14,13 +14,15 @@ export interface CaretViewportGeometry {
 export function calculateCaretScrollAdjustment(geometry: CaretViewportGeometry): number {
   const inset = geometry.bottomComfortInset ?? MOBILE_CARET_COMFORT_INSET;
   if (
-    geometry.mode === "desktop"
-    || ![geometry.caretTop, geometry.caretBottom, geometry.viewportTop,
-      geometry.viewportHeight, inset].every(Number.isFinite)
-    || geometry.viewportHeight <= 0
-    || geometry.caretBottom <= geometry.caretTop
-    || inset < 0
-  ) return 0;
+    geometry.mode === "desktop" ||
+    ![geometry.caretTop, geometry.caretBottom, geometry.viewportTop, geometry.viewportHeight, inset].every(
+      Number.isFinite,
+    ) ||
+    geometry.viewportHeight <= 0 ||
+    geometry.caretBottom <= geometry.caretTop ||
+    inset < 0
+  )
+    return 0;
 
   const viewportBottom = geometry.viewportTop + geometry.viewportHeight;
   // Keep context above the writing line, without centering it. On a very short

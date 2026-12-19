@@ -2,8 +2,12 @@ import type { ListItem, Parent, Root } from "mdast";
 import type { Processor } from "unified";
 
 declare module "mdast" {
-  interface ListItem { canceled?: boolean }
-  interface ListItemData { kakDelaTaskOrdinal?: number }
+  interface ListItem {
+    canceled?: boolean;
+  }
+  interface ListItemData {
+    kakDelaTaskOrdinal?: number;
+  }
 }
 
 type Handler = (node: ListItem, parent: Parent | undefined, state: unknown, info: unknown) => string;
@@ -21,12 +25,14 @@ export function remarkCanceledTasks(this: Processor) {
   extensions.forEach(find);
   if (previous) {
     const serialize = previous;
-    extensions.push({ handlers: { listItem(node, parent, state, info) {
-      const value = serialize(node, parent, state, info);
-      return node.canceled
-        ? value.replace(/^((?:[*+-]|\d+[.)])\s+)\[[ xX]\]/, "$1[-]")
-        : value;
-    } } });
+    extensions.push({
+      handlers: {
+        listItem(node, parent, state, info) {
+          const value = serialize(node, parent, state, info);
+          return node.canceled ? value.replace(/^((?:[*+-]|\d+[.)])\s+)\[[ xX]\]/, "$1[-]") : value;
+        },
+      },
+    });
   }
 
   return (tree: Root, file: { value: unknown }) => {
@@ -40,8 +46,12 @@ export function remarkCanceledTasks(this: Processor) {
         const first = item.children[0];
         const text = first?.type === "paragraph" ? first.children[0] : undefined;
         const offset = text?.position?.start.offset;
-        if (text?.type === "text" && /^\[-\](?:[ \t]|$)/.test(text.value)
-          && typeof offset === "number" && source.slice(offset, offset + 3) === "[-]") {
+        if (
+          text?.type === "text" &&
+          /^\[-\](?:[ \t]|$)/.test(text.value) &&
+          typeof offset === "number" &&
+          source.slice(offset, offset + 3) === "[-]"
+        ) {
           item.checked = false;
           item.canceled = true;
           item.data = { ...item.data, hProperties: { ...item.data?.hProperties, "data-canceled": "true" } };

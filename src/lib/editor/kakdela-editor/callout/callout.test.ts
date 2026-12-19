@@ -1,15 +1,9 @@
-import {
-  commandsCtx,
-  editorViewCtx,
-  parserCtx,
-} from "@milkdown/kit/core";
+import { commandsCtx, editorViewCtx, parserCtx } from "@milkdown/kit/core";
 import { undo, redo } from "@milkdown/kit/prose/history";
 import { NodeSelection, TextSelection } from "@milkdown/kit/prose/state";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import {
-  transformCurrentBlockCommand,
-} from "../commands/block";
+import { transformCurrentBlockCommand } from "../commands/block";
 import { KakDelaEditorBuilder } from "../core";
 
 const editors: KakDelaEditorBuilder[] = [];
@@ -88,13 +82,15 @@ describe("KakDela Editor callout", () => {
 
     expect(reopened.getMarkdown()).toBe(serialized);
     expect(serialized).toContain("> [!note]");
-    expect(first.editor.action((ctx) => {
-      let found = false;
-      ctx.get(editorViewCtx).state.doc.descendants((node) => {
-        if (node.type.name === "callout") found = true;
-      });
-      return found;
-    })).toBe(true);
+    expect(
+      first.editor.action((ctx) => {
+        let found = false;
+        ctx.get(editorViewCtx).state.doc.descendants((node) => {
+          if (node.type.name === "callout") found = true;
+        });
+        return found;
+      }),
+    ).toBe(true);
   });
 
   it("скрывает marker, сохраняет импортированный type и отличает обычную цитату", async () => {
@@ -112,10 +108,12 @@ describe("KakDela Editor callout", () => {
     const editor = await createEditor("");
 
     editor.editor.action((ctx) => {
-      expect(ctx.get(commandsCtx).call(transformCurrentBlockCommand.key, {
-        type: "callout",
-        clearCurrentText: true,
-      })).toBe(true);
+      expect(
+        ctx.get(commandsCtx).call(transformCurrentBlockCommand.key, {
+          type: "callout",
+          clearCurrentText: true,
+        }),
+      ).toBe(true);
       const view = ctx.get(editorViewCtx);
       expect(view.state.doc.childCount).toBe(1);
       expect(view.state.doc.firstChild?.type.name).toBe("callout");
@@ -130,24 +128,30 @@ describe("KakDela Editor callout", () => {
     editor.editor.action((ctx) => {
       const view = ctx.get(editorViewCtx);
       view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 4)));
-      expect(ctx.get(commandsCtx).call(transformCurrentBlockCommand.key, {
-        type: "callout",
-      })).toBe(true);
+      expect(
+        ctx.get(commandsCtx).call(transformCurrentBlockCommand.key, {
+          type: "callout",
+        }),
+      ).toBe(true);
       view.dispatch(view.state.tr.setSelection(TextSelection.atEnd(view.state.doc)));
     });
 
     expect(pressKey(editor, "Enter")).toBe(true);
     editor.editor.action((ctx) => {
-      expect(ctx.get(commandsCtx).call(transformCurrentBlockCommand.key, {
-        type: "bullet-list",
-      })).toBe(true);
+      expect(
+        ctx.get(commandsCtx).call(transformCurrentBlockCommand.key, {
+          type: "bullet-list",
+        }),
+      ).toBe(true);
       ctx.get(editorViewCtx).dispatch(ctx.get(editorViewCtx).state.tr.insertText("Пункт"));
     });
 
     const callout = editor.editor.action((ctx) => ctx.get(editorViewCtx).state.doc.firstChild!);
     expect(callout.type.name).toBe("callout");
-    expect(Array.from({ length: callout.childCount }, (_, index) => callout.child(index).type.name))
-      .toEqual(["paragraph", "bullet_list"]);
+    expect(Array.from({ length: callout.childCount }, (_, index) => callout.child(index).type.name)).toEqual([
+      "paragraph",
+      "bullet_list",
+    ]);
     expect(editor.getMarkdown()).toMatch(/^> \[!note\]\n> \*\*Важный текст\*\*\n>\n> [-*+] Пункт\n?$/);
   });
 
@@ -165,9 +169,9 @@ describe("KakDela Editor callout", () => {
     expect(pressKey(editor, "Enter")).toBe(true);
     editor.editor.action((ctx) => {
       const view = ctx.get(editorViewCtx);
-      expect(Array.from({ length: view.state.doc.childCount }, (_, index) => (
-        view.state.doc.child(index).type.name
-      ))).toEqual(["callout", "paragraph"]);
+      expect(
+        Array.from({ length: view.state.doc.childCount }, (_, index) => view.state.doc.child(index).type.name),
+      ).toEqual(["callout", "paragraph"]);
       expect(view.state.doc.firstChild?.childCount).toBe(1);
       expect(view.state.selection.$from.depth).toBe(1);
     });
@@ -194,9 +198,17 @@ describe("KakDela Editor callout", () => {
       expect(ctx.get(commandsCtx).call(transformCurrentBlockCommand.key, { type: "callout" })).toBe(true);
       expect(view.state.doc.firstChild?.type.name).toBe("callout");
       let state = view.state;
-      expect(undo(state, (transaction) => { state = state.apply(transaction); })).toBe(true);
+      expect(
+        undo(state, (transaction) => {
+          state = state.apply(transaction);
+        }),
+      ).toBe(true);
       expect(state.doc.firstChild?.type.name).toBe("paragraph");
-      expect(redo(state, (transaction) => { state = state.apply(transaction); })).toBe(true);
+      expect(
+        redo(state, (transaction) => {
+          state = state.apply(transaction);
+        }),
+      ).toBe(true);
       expect(state.doc.firstChild?.type.name).toBe("callout");
     });
   });
@@ -213,22 +225,17 @@ describe("KakDela Editor callout", () => {
       const selection = NodeSelection.create(view.state.doc, calloutPosition);
       expect(selection.node).toBe(callout);
       view.dispatch(view.state.tr.setSelection(selection).deleteSelection());
-      expect(Array.from({ length: view.state.doc.childCount }, (_, index) => (
-        view.state.doc.child(index).textContent
-      ))).toEqual(["До.", "После."]);
+      expect(
+        Array.from({ length: view.state.doc.childCount }, (_, index) => view.state.doc.child(index).textContent),
+      ).toEqual(["До.", "После."]);
     });
   });
 
   it("сохраняет всю schema-aware врезку через внутренний clipboard", async () => {
     if (typeof ClipboardEvent === "undefined") vi.stubGlobal("ClipboardEvent", Event);
-    const source = await createEditor([
-      "> [!note]",
-      "> Текст",
-      ">",
-      "> | A | B |",
-      "> | --- | --- |",
-      "> | 1 | 2 |",
-    ].join("\n"));
+    const source = await createEditor(
+      ["> [!note]", "> Текст", ">", "> | A | B |", "> | --- | --- |", "> | 1 | 2 |"].join("\n"),
+    );
     const html = source.editor.action((ctx) => {
       const view = ctx.get(editorViewCtx);
       view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, 0)));

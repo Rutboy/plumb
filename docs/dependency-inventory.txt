@@ -1,0 +1,914 @@
+# package-lock.json SHA-256 afd575df52dacf2176ece7e705622515e44c9c4682caf2fa81ef73e6b60c22f2
+# Package | Declared license | Scope | Source | npm lockfile location
+@adobe/css-tools@4.5.0 | MIT | Development | https://registry.npmjs.org/@adobe/css-tools/-/css-tools-4.5.0.tgz | node_modules/@adobe/css-tools
+@asamuzakjp/css-color@7.2.0 | MIT | Development | https://registry.npmjs.org/@asamuzakjp/css-color/-/css-color-7.2.0.tgz | node_modules/@asamuzakjp/css-color
+@asamuzakjp/dom-selector@9.2.4 | MIT | Development | https://registry.npmjs.org/@asamuzakjp/dom-selector/-/dom-selector-9.2.4.tgz | node_modules/@asamuzakjp/dom-selector
+@babel/code-frame@7.29.20 | MIT | Development | https://registry.npmjs.org/@babel/code-frame/-/code-frame-7.29.20.tgz | node_modules/@babel/code-frame
+@babel/helper-string-parser@7.29.20 | MIT | Frontend runtime | https://registry.npmjs.org/@babel/helper-string-parser/-/helper-string-parser-7.29.20.tgz | node_modules/@babel/helper-string-parser
+@babel/helper-validator-identifier@7.29.20 | MIT | Frontend runtime | https://registry.npmjs.org/@babel/helper-validator-identifier/-/helper-validator-identifier-7.29.20.tgz | node_modules/@babel/helper-validator-identifier
+@babel/parser@7.29.21 | MIT | Frontend runtime | https://registry.npmjs.org/@babel/parser/-/parser-7.29.21.tgz | node_modules/@babel/parser
+@babel/runtime@7.29.20 | MIT | Frontend runtime | https://registry.npmjs.org/@babel/runtime/-/runtime-7.29.20.tgz | node_modules/@babel/runtime
+@babel/types@7.29.20 | MIT | Frontend runtime | https://registry.npmjs.org/@babel/types/-/types-7.29.20.tgz | node_modules/@babel/types
+@base-ui/react@1.8.0 | MIT | Frontend runtime | https://registry.npmjs.org/@base-ui/react/-/react-1.8.0.tgz | node_modules/@base-ui/react
+@base-ui/utils@0.4.0 | MIT | Frontend runtime | https://registry.npmjs.org/@base-ui/utils/-/utils-0.4.0.tgz | node_modules/@base-ui/utils
+@biomejs/biome@2.6.11 | MIT OR Apache-2.0 | Development | https://registry.npmjs.org/@biomejs/biome/-/biome-2.6.11.tgz | node_modules/@biomejs/biome
+@biomejs/cli-android-arm64@2.6.11 | MIT OR Apache-2.0 | Development | https://registry.npmjs.org/@biomejs/cli-android-arm64/-/cli-android-arm64-2.6.11.tgz | node_modules/@biomejs/cli-android-arm64
+@biomejs/cli-android-x64@2.6.11 | MIT OR Apache-2.0 | Development | https://registry.npmjs.org/@biomejs/cli-android-x64/-/cli-android-x64-2.6.11.tgz | node_modules/@biomejs/cli-android-x64
+@biomejs/cli-darwin-arm64@2.6.11 | MIT OR Apache-2.0 | Development | https://registry.npmjs.org/@biomejs/cli-darwin-arm64/-/cli-darwin-arm64-2.6.11.tgz | node_modules/@biomejs/cli-darwin-arm64
+@biomejs/cli-darwin-x64@2.6.11 | MIT OR Apache-2.0 | Development | https://registry.npmjs.org/@biomejs/cli-darwin-x64/-/cli-darwin-x64-2.6.11.tgz | node_modules/@biomejs/cli-darwin-x64
+@biomejs/cli-linux-arm64-musl@2.6.11 | MIT OR Apache-2.0 | Development | https://registry.npmjs.org/@biomejs/cli-linux-arm64-musl/-/cli-linux-arm64-musl-2.6.11.tgz | node_modules/@biomejs/cli-linux-arm64-musl
+@biomejs/cli-linux-arm64@2.6.11 | MIT OR Apache-2.0 | Development | https://registry.npmjs.org/@biomejs/cli-linux-arm64/-/cli-linux-arm64-2.6.11.tgz | node_modules/@biomejs/cli-linux-arm64
+@biomejs/cli-linux-x64-musl@2.6.11 | MIT OR Apache-2.0 | Development | https://registry.npmjs.org/@biomejs/cli-linux-x64-musl/-/cli-linux-x64-musl-2.6.11.tgz | node_modules/@biomejs/cli-linux-x64-musl
+@biomejs/cli-linux-x64@2.6.11 | MIT OR Apache-2.0 | Development | https://registry.npmjs.org/@biomejs/cli-linux-x64/-/cli-linux-x64-2.6.11.tgz | node_modules/@biomejs/cli-linux-x64
+@biomejs/cli-win32-arm64@2.6.11 | MIT OR Apache-2.0 | Development | https://registry.npmjs.org/@biomejs/cli-win32-arm64/-/cli-win32-arm64-2.6.11.tgz | node_modules/@biomejs/cli-win32-arm64
+@biomejs/cli-win32-x64@2.6.11 | MIT OR Apache-2.0 | Development | https://registry.npmjs.org/@biomejs/cli-win32-x64/-/cli-win32-x64-2.6.11.tgz | node_modules/@biomejs/cli-win32-x64
+@bramus/specificity@2.4.6 | MIT | Development | https://registry.npmjs.org/@bramus/specificity/-/specificity-2.4.6.tgz | node_modules/@bramus/specificity
+@codemirror/language@6.13.1 | MIT | Frontend runtime | https://registry.npmjs.org/@codemirror/language/-/language-6.13.1.tgz | node_modules/@codemirror/language
+@codemirror/state@6.7.6 | MIT | Frontend runtime | https://registry.npmjs.org/@codemirror/state/-/state-6.7.6.tgz | node_modules/@codemirror/state
+@codemirror/streamparser@6.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/@codemirror/streamparser/-/streamparser-6.0.0.tgz | node_modules/@codemirror/streamparser
+@codemirror/view@6.44.3 | MIT | Frontend runtime | https://registry.npmjs.org/@codemirror/view/-/view-6.44.3.tgz | node_modules/@codemirror/view
+@cropper/element-canvas@2.3.1 | MIT | Frontend runtime | https://registry.npmjs.org/@cropper/element-canvas/-/element-canvas-2.3.1.tgz | node_modules/@cropper/element-canvas
+@cropper/element-crosshair@2.3.1 | MIT | Frontend runtime | https://registry.npmjs.org/@cropper/element-crosshair/-/element-crosshair-2.3.1.tgz | node_modules/@cropper/element-crosshair
+@cropper/element-grid@2.3.1 | MIT | Frontend runtime | https://registry.npmjs.org/@cropper/element-grid/-/element-grid-2.3.1.tgz | node_modules/@cropper/element-grid
+@cropper/element-handle@2.3.1 | MIT | Frontend runtime | https://registry.npmjs.org/@cropper/element-handle/-/element-handle-2.3.1.tgz | node_modules/@cropper/element-handle
+@cropper/element-image@2.3.1 | MIT | Frontend runtime | https://registry.npmjs.org/@cropper/element-image/-/element-image-2.3.1.tgz | node_modules/@cropper/element-image
+@cropper/element-selection@2.3.1 | MIT | Frontend runtime | https://registry.npmjs.org/@cropper/element-selection/-/element-selection-2.3.1.tgz | node_modules/@cropper/element-selection
+@cropper/element-shade@2.3.1 | MIT | Frontend runtime | https://registry.npmjs.org/@cropper/element-shade/-/element-shade-2.3.1.tgz | node_modules/@cropper/element-shade
+@cropper/element-viewer@2.3.1 | MIT | Frontend runtime | https://registry.npmjs.org/@cropper/element-viewer/-/element-viewer-2.3.1.tgz | node_modules/@cropper/element-viewer
+@cropper/element@2.3.1 | MIT | Frontend runtime | https://registry.npmjs.org/@cropper/element/-/element-2.3.1.tgz | node_modules/@cropper/element
+@cropper/elements@2.3.1 | MIT | Frontend runtime | https://registry.npmjs.org/@cropper/elements/-/elements-2.3.1.tgz | node_modules/@cropper/elements
+@cropper/utils@2.3.1 | MIT | Frontend runtime | https://registry.npmjs.org/@cropper/utils/-/utils-2.3.1.tgz | node_modules/@cropper/utils
+@csstools/color-helpers@6.1.3 | MIT-0 | Development | https://registry.npmjs.org/@csstools/color-helpers/-/color-helpers-6.1.3.tgz | node_modules/@csstools/color-helpers
+@csstools/css-calc@3.4.4 | MIT | Development | https://registry.npmjs.org/@csstools/css-calc/-/css-calc-3.4.4.tgz | node_modules/@csstools/css-calc
+@csstools/css-color-parser@4.2.8 | MIT | Development | https://registry.npmjs.org/@csstools/css-color-parser/-/css-color-parser-4.2.8.tgz | node_modules/@csstools/css-color-parser
+@csstools/css-parser-algorithms@4.0.3 | MIT | Development | https://registry.npmjs.org/@csstools/css-parser-algorithms/-/css-parser-algorithms-4.0.3.tgz | node_modules/@csstools/css-parser-algorithms
+@csstools/css-syntax-patches-for-csstree@1.1.17 | MIT-0 | Development | https://registry.npmjs.org/@csstools/css-syntax-patches-for-csstree/-/css-syntax-patches-for-csstree-1.1.17.tgz | node_modules/@csstools/css-syntax-patches-for-csstree
+@csstools/css-tokenizer@4.0.3 | MIT | Development | https://registry.npmjs.org/@csstools/css-tokenizer/-/css-tokenizer-4.0.3.tgz | node_modules/@csstools/css-tokenizer
+@emnapi/core@2.0.0-beta.2 | MIT | Development | https://registry.npmjs.org/@emnapi/core/-/core-2.0.0-beta.2.tgz | node_modules/@emnapi/core
+@emnapi/runtime@2.0.0-beta.2 | MIT | Development | https://registry.npmjs.org/@emnapi/runtime/-/runtime-2.0.0-beta.2.tgz | node_modules/@emnapi/runtime
+@emnapi/wasi-threads@2.2.0 | MIT | Development | https://registry.npmjs.org/@emnapi/wasi-threads/-/wasi-threads-2.2.0.tgz | node_modules/@emnapi/wasi-threads
+@exodus/bytes@1.16.0 | MIT | Development | https://registry.npmjs.org/@exodus/bytes/-/bytes-1.16.0.tgz | node_modules/@exodus/bytes
+@floating-ui/core@1.8.1 | MIT | Frontend runtime | https://registry.npmjs.org/@floating-ui/core/-/core-1.8.1.tgz | node_modules/@floating-ui/core
+@floating-ui/dom@1.8.0 | MIT | Frontend runtime | https://registry.npmjs.org/@floating-ui/dom/-/dom-1.8.0.tgz | node_modules/@floating-ui/dom
+@floating-ui/dom@1.8.1 | MIT | Frontend runtime | https://registry.npmjs.org/@floating-ui/dom/-/dom-1.8.1.tgz | node_modules/@floating-ui/react-dom/node_modules/@floating-ui/dom
+@floating-ui/react-dom@2.1.10 | MIT | Frontend runtime | https://registry.npmjs.org/@floating-ui/react-dom/-/react-dom-2.1.10.tgz | node_modules/@floating-ui/react-dom
+@floating-ui/utils@0.2.13 | MIT | Frontend runtime | https://registry.npmjs.org/@floating-ui/utils/-/utils-0.2.13.tgz | node_modules/@floating-ui/utils
+@jridgewell/gen-mapping@0.3.13 | MIT | Development | https://registry.npmjs.org/@jridgewell/gen-mapping/-/gen-mapping-0.3.13.tgz | node_modules/@jridgewell/gen-mapping
+@jridgewell/remapping@2.3.5 | MIT | Development | https://registry.npmjs.org/@jridgewell/remapping/-/remapping-2.3.5.tgz | node_modules/@jridgewell/remapping
+@jridgewell/resolve-uri@3.1.3 | MIT | Development | https://registry.npmjs.org/@jridgewell/resolve-uri/-/resolve-uri-3.1.3.tgz | node_modules/@jridgewell/resolve-uri
+@jridgewell/sourcemap-codec@1.6.0 | MIT | Frontend runtime | https://registry.npmjs.org/@jridgewell/sourcemap-codec/-/sourcemap-codec-1.6.0.tgz | node_modules/@jridgewell/sourcemap-codec
+@jridgewell/trace-mapping@0.3.31 | MIT | Development | https://registry.npmjs.org/@jridgewell/trace-mapping/-/trace-mapping-0.3.31.tgz | node_modules/@jridgewell/trace-mapping
+@lezer/common@1.5.7 | MIT | Frontend runtime | https://registry.npmjs.org/@lezer/common/-/common-1.5.7.tgz | node_modules/@lezer/common
+@lezer/highlight@1.2.5 | MIT | Frontend runtime | https://registry.npmjs.org/@lezer/highlight/-/highlight-1.2.5.tgz | node_modules/@lezer/highlight
+@lezer/lr@1.4.14 | MIT | Frontend runtime | https://registry.npmjs.org/@lezer/lr/-/lr-1.4.14.tgz | node_modules/@lezer/lr
+@marijn/find-cluster-break@1.0.4 | MIT | Frontend runtime | https://registry.npmjs.org/@marijn/find-cluster-break/-/find-cluster-break-1.0.4.tgz | node_modules/@marijn/find-cluster-break
+@milkdown/components@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/components/-/components-7.26.0.tgz | node_modules/@milkdown/components
+@milkdown/core@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/core/-/core-7.26.0.tgz | node_modules/@milkdown/core
+@milkdown/ctx@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/ctx/-/ctx-7.26.0.tgz | node_modules/@milkdown/ctx
+@milkdown/exception@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/exception/-/exception-7.26.0.tgz | node_modules/@milkdown/exception
+@milkdown/kit@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/kit/-/kit-7.26.0.tgz | node_modules/@milkdown/kit
+@milkdown/plugin-block@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/plugin-block/-/plugin-block-7.26.0.tgz | node_modules/@milkdown/plugin-block
+@milkdown/plugin-clipboard@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/plugin-clipboard/-/plugin-clipboard-7.26.0.tgz | node_modules/@milkdown/plugin-clipboard
+@milkdown/plugin-cursor@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/plugin-cursor/-/plugin-cursor-7.26.0.tgz | node_modules/@milkdown/plugin-cursor
+@milkdown/plugin-diff@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/plugin-diff/-/plugin-diff-7.26.0.tgz | node_modules/@milkdown/plugin-diff
+@milkdown/plugin-history@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/plugin-history/-/plugin-history-7.26.0.tgz | node_modules/@milkdown/plugin-history
+@milkdown/plugin-indent@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/plugin-indent/-/plugin-indent-7.26.0.tgz | node_modules/@milkdown/plugin-indent
+@milkdown/plugin-listener@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/plugin-listener/-/plugin-listener-7.26.0.tgz | node_modules/@milkdown/plugin-listener
+@milkdown/plugin-mdx@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/plugin-mdx/-/plugin-mdx-7.26.0.tgz | node_modules/@milkdown/plugin-mdx
+@milkdown/plugin-slash@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/plugin-slash/-/plugin-slash-7.26.0.tgz | node_modules/@milkdown/plugin-slash
+@milkdown/plugin-streaming@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/plugin-streaming/-/plugin-streaming-7.26.0.tgz | node_modules/@milkdown/plugin-streaming
+@milkdown/plugin-tooltip@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/plugin-tooltip/-/plugin-tooltip-7.26.0.tgz | node_modules/@milkdown/plugin-tooltip
+@milkdown/plugin-trailing@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/plugin-trailing/-/plugin-trailing-7.26.0.tgz | node_modules/@milkdown/plugin-trailing
+@milkdown/plugin-upload@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/plugin-upload/-/plugin-upload-7.26.0.tgz | node_modules/@milkdown/plugin-upload
+@milkdown/preset-commonmark@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/preset-commonmark/-/preset-commonmark-7.26.0.tgz | node_modules/@milkdown/preset-commonmark
+@milkdown/preset-gfm@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/preset-gfm/-/preset-gfm-7.26.0.tgz | node_modules/@milkdown/preset-gfm
+@milkdown/prose@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/prose/-/prose-7.26.0.tgz | node_modules/@milkdown/prose
+@milkdown/react@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/react/-/react-7.26.0.tgz | node_modules/@milkdown/react
+@milkdown/transformer@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/transformer/-/transformer-7.26.0.tgz | node_modules/@milkdown/transformer
+@milkdown/utils@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/utils/-/utils-7.26.0.tgz | node_modules/@milkdown/utils
+@napi-rs/wasm-runtime@1.2.6 | MIT | Development | https://registry.npmjs.org/@napi-rs/wasm-runtime/-/wasm-runtime-1.2.6.tgz | node_modules/@napi-rs/wasm-runtime
+@ocavue/utils@1.14.0 | MIT | Frontend runtime | https://registry.npmjs.org/@ocavue/utils/-/utils-1.14.0.tgz | node_modules/@ocavue/utils
+@oxc-project/types@0.156.0 | MIT | Development | https://registry.npmjs.org/@oxc-project/types/-/types-0.156.0.tgz | node_modules/@oxc-project/types
+@playwright/test@1.64.1 | Apache-2.0 | Development | https://registry.npmjs.org/@playwright/test/-/test-1.64.1.tgz | node_modules/@playwright/test
+@radix-ui/number@1.1.3 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/number/-/number-1.1.3.tgz | node_modules/@radix-ui/number
+@radix-ui/primitive@1.1.7 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/primitive/-/primitive-1.1.7.tgz | node_modules/@radix-ui/primitive
+@radix-ui/react-accessible-icon@1.1.15 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-accessible-icon/-/react-accessible-icon-1.1.15.tgz | node_modules/@radix-ui/react-accessible-icon
+@radix-ui/react-accordion@1.2.20 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-accordion/-/react-accordion-1.2.20.tgz | node_modules/@radix-ui/react-accordion
+@radix-ui/react-alert-dialog@1.1.23 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-alert-dialog/-/react-alert-dialog-1.1.23.tgz | node_modules/@radix-ui/react-alert-dialog
+@radix-ui/react-arrow@1.1.15 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-arrow/-/react-arrow-1.1.15.tgz | node_modules/@radix-ui/react-arrow
+@radix-ui/react-aspect-ratio@1.1.15 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-aspect-ratio/-/react-aspect-ratio-1.1.15.tgz | node_modules/@radix-ui/react-aspect-ratio
+@radix-ui/react-avatar@1.2.6 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-avatar/-/react-avatar-1.2.6.tgz | node_modules/@radix-ui/react-avatar
+@radix-ui/react-checkbox@1.3.11 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-checkbox/-/react-checkbox-1.3.11.tgz | node_modules/@radix-ui/react-checkbox
+@radix-ui/react-collapsible@1.1.20 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-collapsible/-/react-collapsible-1.1.20.tgz | node_modules/@radix-ui/react-collapsible
+@radix-ui/react-collection@1.1.15 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-collection/-/react-collection-1.1.15.tgz | node_modules/@radix-ui/react-collection
+@radix-ui/react-compose-refs@1.1.5 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-compose-refs/-/react-compose-refs-1.1.5.tgz | node_modules/@radix-ui/react-compose-refs
+@radix-ui/react-context-menu@2.3.7 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-context-menu/-/react-context-menu-2.3.7.tgz | node_modules/@radix-ui/react-context-menu
+@radix-ui/react-context@1.2.2 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-context/-/react-context-1.2.2.tgz | node_modules/@radix-ui/react-context
+@radix-ui/react-dialog@1.1.23 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-dialog/-/react-dialog-1.1.23.tgz | node_modules/@radix-ui/react-dialog
+@radix-ui/react-direction@1.1.4 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-direction/-/react-direction-1.1.4.tgz | node_modules/@radix-ui/react-direction
+@radix-ui/react-dismissable-layer@1.1.19 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-dismissable-layer/-/react-dismissable-layer-1.1.19.tgz | node_modules/@radix-ui/react-dismissable-layer
+@radix-ui/react-dropdown-menu@2.1.24 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-dropdown-menu/-/react-dropdown-menu-2.1.24.tgz | node_modules/@radix-ui/react-dropdown-menu
+@radix-ui/react-focus-guards@1.1.6 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-focus-guards/-/react-focus-guards-1.1.6.tgz | node_modules/@radix-ui/react-focus-guards
+@radix-ui/react-focus-scope@1.1.16 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-focus-scope/-/react-focus-scope-1.1.16.tgz | node_modules/@radix-ui/react-focus-scope
+@radix-ui/react-form@0.1.16 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-form/-/react-form-0.1.16.tgz | node_modules/@radix-ui/react-form
+@radix-ui/react-hover-card@1.1.23 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-hover-card/-/react-hover-card-1.1.23.tgz | node_modules/@radix-ui/react-hover-card
+@radix-ui/react-id@1.1.4 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-id/-/react-id-1.1.4.tgz | node_modules/@radix-ui/react-id
+@radix-ui/react-label@2.1.15 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-label/-/react-label-2.1.15.tgz | node_modules/@radix-ui/react-label
+@radix-ui/react-menu@2.1.24 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-menu/-/react-menu-2.1.24.tgz | node_modules/@radix-ui/react-menu
+@radix-ui/react-menubar@1.1.24 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-menubar/-/react-menubar-1.1.24.tgz | node_modules/@radix-ui/react-menubar
+@radix-ui/react-navigation-menu@1.2.22 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-navigation-menu/-/react-navigation-menu-1.2.22.tgz | node_modules/@radix-ui/react-navigation-menu
+@radix-ui/react-one-time-password-field@0.1.16 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-one-time-password-field/-/react-one-time-password-field-0.1.16.tgz | node_modules/@radix-ui/react-one-time-password-field
+@radix-ui/react-password-toggle-field@0.1.11 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-password-toggle-field/-/react-password-toggle-field-0.1.11.tgz | node_modules/@radix-ui/react-password-toggle-field
+@radix-ui/react-popover@1.1.23 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-popover/-/react-popover-1.1.23.tgz | node_modules/@radix-ui/react-popover
+@radix-ui/react-popper@1.3.7 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-popper/-/react-popper-1.3.7.tgz | node_modules/@radix-ui/react-popper
+@radix-ui/react-portal@1.1.17 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-portal/-/react-portal-1.1.17.tgz | node_modules/@radix-ui/react-portal
+@radix-ui/react-presence@1.1.10 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-presence/-/react-presence-1.1.10.tgz | node_modules/@radix-ui/react-presence
+@radix-ui/react-primitive@2.1.10 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-primitive/-/react-primitive-2.1.10.tgz | node_modules/@radix-ui/react-primitive
+@radix-ui/react-progress@1.1.16 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-progress/-/react-progress-1.1.16.tgz | node_modules/@radix-ui/react-progress
+@radix-ui/react-radio-group@1.4.7 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-radio-group/-/react-radio-group-1.4.7.tgz | node_modules/@radix-ui/react-radio-group
+@radix-ui/react-roving-focus@1.1.19 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-roving-focus/-/react-roving-focus-1.1.19.tgz | node_modules/@radix-ui/react-roving-focus
+@radix-ui/react-scroll-area@1.2.18 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-scroll-area/-/react-scroll-area-1.2.18.tgz | node_modules/@radix-ui/react-scroll-area
+@radix-ui/react-select@2.3.7 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-select/-/react-select-2.3.7.tgz | node_modules/@radix-ui/react-select
+@radix-ui/react-separator@1.1.15 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-separator/-/react-separator-1.1.15.tgz | node_modules/@radix-ui/react-separator
+@radix-ui/react-slider@1.4.7 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-slider/-/react-slider-1.4.7.tgz | node_modules/@radix-ui/react-slider
+@radix-ui/react-slot@1.3.3 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-slot/-/react-slot-1.3.3.tgz | node_modules/@radix-ui/react-slot
+@radix-ui/react-switch@1.3.7 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-switch/-/react-switch-1.3.7.tgz | node_modules/@radix-ui/react-switch
+@radix-ui/react-tabs@1.1.21 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-tabs/-/react-tabs-1.1.21.tgz | node_modules/@radix-ui/react-tabs
+@radix-ui/react-toast@1.2.23 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-toast/-/react-toast-1.2.23.tgz | node_modules/@radix-ui/react-toast
+@radix-ui/react-toggle-group@1.1.19 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-toggle-group/-/react-toggle-group-1.1.19.tgz | node_modules/@radix-ui/react-toggle-group
+@radix-ui/react-toggle@1.1.18 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-toggle/-/react-toggle-1.1.18.tgz | node_modules/@radix-ui/react-toggle
+@radix-ui/react-toolbar@1.1.19 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-toolbar/-/react-toolbar-1.1.19.tgz | node_modules/@radix-ui/react-toolbar
+@radix-ui/react-tooltip@1.2.16 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-tooltip/-/react-tooltip-1.2.16.tgz | node_modules/@radix-ui/react-tooltip
+@radix-ui/react-use-callback-ref@1.1.4 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-use-callback-ref/-/react-use-callback-ref-1.1.4.tgz | node_modules/@radix-ui/react-use-callback-ref
+@radix-ui/react-use-controllable-state@1.2.6 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-use-controllable-state/-/react-use-controllable-state-1.2.6.tgz | node_modules/@radix-ui/react-use-controllable-state
+@radix-ui/react-use-effect-event@0.0.5 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-use-effect-event/-/react-use-effect-event-0.0.5.tgz | node_modules/@radix-ui/react-use-effect-event
+@radix-ui/react-use-escape-keydown@1.1.5 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-use-escape-keydown/-/react-use-escape-keydown-1.1.5.tgz | node_modules/@radix-ui/react-use-escape-keydown
+@radix-ui/react-use-is-hydrated@0.1.3 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-use-is-hydrated/-/react-use-is-hydrated-0.1.3.tgz | node_modules/@radix-ui/react-use-is-hydrated
+@radix-ui/react-use-layout-effect@1.1.4 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-use-layout-effect/-/react-use-layout-effect-1.1.4.tgz | node_modules/@radix-ui/react-use-layout-effect
+@radix-ui/react-use-previous@1.1.4 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-use-previous/-/react-use-previous-1.1.4.tgz | node_modules/@radix-ui/react-use-previous
+@radix-ui/react-use-rect@1.1.4 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-use-rect/-/react-use-rect-1.1.4.tgz | node_modules/@radix-ui/react-use-rect
+@radix-ui/react-use-size@1.1.4 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-use-size/-/react-use-size-1.1.4.tgz | node_modules/@radix-ui/react-use-size
+@radix-ui/react-visually-hidden@1.2.11 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-visually-hidden/-/react-visually-hidden-1.2.11.tgz | node_modules/@radix-ui/react-visually-hidden
+@radix-ui/rect@1.1.3 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/rect/-/rect-1.1.3.tgz | node_modules/@radix-ui/rect
+@rolldown/binding-android-arm-eabi@1.2.19 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-android-arm-eabi/-/binding-android-arm-eabi-1.2.19.tgz | node_modules/@rolldown/binding-android-arm-eabi
+@rolldown/binding-android-arm64@1.2.19 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-android-arm64/-/binding-android-arm64-1.2.19.tgz | node_modules/@rolldown/binding-android-arm64
+@rolldown/binding-darwin-arm64@1.2.19 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-darwin-arm64/-/binding-darwin-arm64-1.2.19.tgz | node_modules/@rolldown/binding-darwin-arm64
+@rolldown/binding-darwin-x64@1.2.19 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-darwin-x64/-/binding-darwin-x64-1.2.19.tgz | node_modules/@rolldown/binding-darwin-x64
+@rolldown/binding-freebsd-x64@1.2.19 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-freebsd-x64/-/binding-freebsd-x64-1.2.19.tgz | node_modules/@rolldown/binding-freebsd-x64
+@rolldown/binding-linux-arm-gnueabihf@1.2.19 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-linux-arm-gnueabihf/-/binding-linux-arm-gnueabihf-1.2.19.tgz | node_modules/@rolldown/binding-linux-arm-gnueabihf
+@rolldown/binding-linux-arm64-gnu@1.2.19 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-linux-arm64-gnu/-/binding-linux-arm64-gnu-1.2.19.tgz | node_modules/@rolldown/binding-linux-arm64-gnu
+@rolldown/binding-linux-arm64-musl@1.2.19 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-linux-arm64-musl/-/binding-linux-arm64-musl-1.2.19.tgz | node_modules/@rolldown/binding-linux-arm64-musl
+@rolldown/binding-linux-ppc64-gnu@1.2.19 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-linux-ppc64-gnu/-/binding-linux-ppc64-gnu-1.2.19.tgz | node_modules/@rolldown/binding-linux-ppc64-gnu
+@rolldown/binding-linux-s390x-gnu@1.2.19 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-linux-s390x-gnu/-/binding-linux-s390x-gnu-1.2.19.tgz | node_modules/@rolldown/binding-linux-s390x-gnu
+@rolldown/binding-linux-x64-gnu@1.2.19 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-linux-x64-gnu/-/binding-linux-x64-gnu-1.2.19.tgz | node_modules/@rolldown/binding-linux-x64-gnu
+@rolldown/binding-linux-x64-musl@1.2.19 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-linux-x64-musl/-/binding-linux-x64-musl-1.2.19.tgz | node_modules/@rolldown/binding-linux-x64-musl
+@rolldown/binding-openharmony-arm64@1.2.19 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-openharmony-arm64/-/binding-openharmony-arm64-1.2.19.tgz | node_modules/@rolldown/binding-openharmony-arm64
+@rolldown/binding-wasm32-wasi@1.2.19 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-wasm32-wasi/-/binding-wasm32-wasi-1.2.19.tgz | node_modules/@rolldown/binding-wasm32-wasi
+@rolldown/binding-win32-arm64-msvc@1.2.19 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-win32-arm64-msvc/-/binding-win32-arm64-msvc-1.2.19.tgz | node_modules/@rolldown/binding-win32-arm64-msvc
+@rolldown/binding-win32-x64-msvc@1.2.19 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-win32-x64-msvc/-/binding-win32-x64-msvc-1.2.19.tgz | node_modules/@rolldown/binding-win32-x64-msvc
+@rolldown/pluginutils@1.1.2 | MIT | Development | https://registry.npmjs.org/@rolldown/pluginutils/-/pluginutils-1.1.2.tgz | node_modules/@rolldown/pluginutils
+@tailwindcss/node@4.3.3 | MIT | Development | https://registry.npmjs.org/@tailwindcss/node/-/node-4.3.3.tgz | node_modules/@tailwindcss/node
+@tailwindcss/oxide-android-arm64@4.3.3 | MIT | Development | https://registry.npmjs.org/@tailwindcss/oxide-android-arm64/-/oxide-android-arm64-4.3.3.tgz | node_modules/@tailwindcss/oxide-android-arm64
+@tailwindcss/oxide-darwin-arm64@4.3.3 | MIT | Development | https://registry.npmjs.org/@tailwindcss/oxide-darwin-arm64/-/oxide-darwin-arm64-4.3.3.tgz | node_modules/@tailwindcss/oxide-darwin-arm64
+@tailwindcss/oxide-darwin-x64@4.3.3 | MIT | Development | https://registry.npmjs.org/@tailwindcss/oxide-darwin-x64/-/oxide-darwin-x64-4.3.3.tgz | node_modules/@tailwindcss/oxide-darwin-x64
+@tailwindcss/oxide-freebsd-x64@4.3.3 | MIT | Development | https://registry.npmjs.org/@tailwindcss/oxide-freebsd-x64/-/oxide-freebsd-x64-4.3.3.tgz | node_modules/@tailwindcss/oxide-freebsd-x64
+@tailwindcss/oxide-linux-arm-gnueabihf@4.3.3 | MIT | Development | https://registry.npmjs.org/@tailwindcss/oxide-linux-arm-gnueabihf/-/oxide-linux-arm-gnueabihf-4.3.3.tgz | node_modules/@tailwindcss/oxide-linux-arm-gnueabihf
+@tailwindcss/oxide-linux-arm64-gnu@4.3.3 | MIT | Development | https://registry.npmjs.org/@tailwindcss/oxide-linux-arm64-gnu/-/oxide-linux-arm64-gnu-4.3.3.tgz | node_modules/@tailwindcss/oxide-linux-arm64-gnu
+@tailwindcss/oxide-linux-arm64-musl@4.3.3 | MIT | Development | https://registry.npmjs.org/@tailwindcss/oxide-linux-arm64-musl/-/oxide-linux-arm64-musl-4.3.3.tgz | node_modules/@tailwindcss/oxide-linux-arm64-musl
+@tailwindcss/oxide-linux-x64-gnu@4.3.3 | MIT | Development | https://registry.npmjs.org/@tailwindcss/oxide-linux-x64-gnu/-/oxide-linux-x64-gnu-4.3.3.tgz | node_modules/@tailwindcss/oxide-linux-x64-gnu
+@tailwindcss/oxide-linux-x64-musl@4.3.3 | MIT | Development | https://registry.npmjs.org/@tailwindcss/oxide-linux-x64-musl/-/oxide-linux-x64-musl-4.3.3.tgz | node_modules/@tailwindcss/oxide-linux-x64-musl
+@tailwindcss/oxide-wasm32-wasi@4.3.3 | MIT | Development | https://registry.npmjs.org/@tailwindcss/oxide-wasm32-wasi/-/oxide-wasm32-wasi-4.3.3.tgz | node_modules/@tailwindcss/oxide-wasm32-wasi
+@tailwindcss/oxide-win32-arm64-msvc@4.3.3 | MIT | Development | https://registry.npmjs.org/@tailwindcss/oxide-win32-arm64-msvc/-/oxide-win32-arm64-msvc-4.3.3.tgz | node_modules/@tailwindcss/oxide-win32-arm64-msvc
+@tailwindcss/oxide-win32-x64-msvc@4.3.3 | MIT | Development | https://registry.npmjs.org/@tailwindcss/oxide-win32-x64-msvc/-/oxide-win32-x64-msvc-4.3.3.tgz | node_modules/@tailwindcss/oxide-win32-x64-msvc
+@tailwindcss/oxide@4.3.3 | MIT | Development | https://registry.npmjs.org/@tailwindcss/oxide/-/oxide-4.3.3.tgz | node_modules/@tailwindcss/oxide
+@tailwindcss/vite@4.3.3 | MIT | Development | https://registry.npmjs.org/@tailwindcss/vite/-/vite-4.3.3.tgz | node_modules/@tailwindcss/vite
+@tauri-apps/api@2.13.0 | Apache-2.0 OR MIT | Frontend runtime | https://registry.npmjs.org/@tauri-apps/api/-/api-2.13.0.tgz | node_modules/@tauri-apps/api
+@tauri-apps/cli-darwin-arm64@2.13.1 | Apache-2.0 OR MIT | Development | https://registry.npmjs.org/@tauri-apps/cli-darwin-arm64/-/cli-darwin-arm64-2.13.1.tgz | node_modules/@tauri-apps/cli-darwin-arm64
+@tauri-apps/cli-darwin-x64@2.13.1 | Apache-2.0 OR MIT | Development | https://registry.npmjs.org/@tauri-apps/cli-darwin-x64/-/cli-darwin-x64-2.13.1.tgz | node_modules/@tauri-apps/cli-darwin-x64
+@tauri-apps/cli-linux-arm-gnueabihf@2.13.1 | Apache-2.0 OR MIT | Development | https://registry.npmjs.org/@tauri-apps/cli-linux-arm-gnueabihf/-/cli-linux-arm-gnueabihf-2.13.1.tgz | node_modules/@tauri-apps/cli-linux-arm-gnueabihf
+@tauri-apps/cli-linux-arm64-gnu@2.13.1 | Apache-2.0 OR MIT | Development | https://registry.npmjs.org/@tauri-apps/cli-linux-arm64-gnu/-/cli-linux-arm64-gnu-2.13.1.tgz | node_modules/@tauri-apps/cli-linux-arm64-gnu
+@tauri-apps/cli-linux-arm64-musl@2.13.1 | Apache-2.0 OR MIT | Development | https://registry.npmjs.org/@tauri-apps/cli-linux-arm64-musl/-/cli-linux-arm64-musl-2.13.1.tgz | node_modules/@tauri-apps/cli-linux-arm64-musl
+@tauri-apps/cli-linux-riscv64-gnu@2.13.1 | Apache-2.0 OR MIT | Development | https://registry.npmjs.org/@tauri-apps/cli-linux-riscv64-gnu/-/cli-linux-riscv64-gnu-2.13.1.tgz | node_modules/@tauri-apps/cli-linux-riscv64-gnu
+@tauri-apps/cli-linux-x64-gnu@2.13.1 | Apache-2.0 OR MIT | Development | https://registry.npmjs.org/@tauri-apps/cli-linux-x64-gnu/-/cli-linux-x64-gnu-2.13.1.tgz | node_modules/@tauri-apps/cli-linux-x64-gnu
+@tauri-apps/cli-linux-x64-musl@2.13.1 | Apache-2.0 OR MIT | Development | https://registry.npmjs.org/@tauri-apps/cli-linux-x64-musl/-/cli-linux-x64-musl-2.13.1.tgz | node_modules/@tauri-apps/cli-linux-x64-musl
+@tauri-apps/cli-win32-arm64-msvc@2.13.1 | Apache-2.0 OR MIT | Development | https://registry.npmjs.org/@tauri-apps/cli-win32-arm64-msvc/-/cli-win32-arm64-msvc-2.13.1.tgz | node_modules/@tauri-apps/cli-win32-arm64-msvc
+@tauri-apps/cli-win32-ia32-msvc@2.13.1 | Apache-2.0 OR MIT | Development | https://registry.npmjs.org/@tauri-apps/cli-win32-ia32-msvc/-/cli-win32-ia32-msvc-2.13.1.tgz | node_modules/@tauri-apps/cli-win32-ia32-msvc
+@tauri-apps/cli-win32-x64-msvc@2.13.1 | Apache-2.0 OR MIT | Development | https://registry.npmjs.org/@tauri-apps/cli-win32-x64-msvc/-/cli-win32-x64-msvc-2.13.1.tgz | node_modules/@tauri-apps/cli-win32-x64-msvc
+@tauri-apps/cli@2.13.1 | Apache-2.0 OR MIT | Development | https://registry.npmjs.org/@tauri-apps/cli/-/cli-2.13.1.tgz | node_modules/@tauri-apps/cli
+@testing-library/dom@10.4.2 | MIT | Development | https://registry.npmjs.org/@testing-library/dom/-/dom-10.4.2.tgz | node_modules/@testing-library/dom
+@testing-library/jest-dom@7.0.1 | MIT | Development | https://registry.npmjs.org/@testing-library/jest-dom/-/jest-dom-7.0.1.tgz | node_modules/@testing-library/jest-dom
+@tybys/wasm-util@0.10.5 | MIT | Development | https://registry.npmjs.org/@tybys/wasm-util/-/wasm-util-0.10.5.tgz | node_modules/@tybys/wasm-util
+@types/aria-query@5.0.4 | MIT | Development | https://registry.npmjs.org/@types/aria-query/-/aria-query-5.0.4.tgz | node_modules/@types/aria-query
+@types/chai@5.2.3 | MIT | Development | https://registry.npmjs.org/@types/chai/-/chai-5.2.3.tgz | node_modules/@types/chai
+@types/debug@4.1.13 | MIT | Development | https://registry.npmjs.org/@types/debug/-/debug-4.1.13.tgz | node_modules/@types/debug
+@types/deep-eql@4.0.2 | MIT | Development | https://registry.npmjs.org/@types/deep-eql/-/deep-eql-4.0.2.tgz | node_modules/@types/deep-eql
+@types/estree-jsx@1.0.5 | MIT | Development | https://registry.npmjs.org/@types/estree-jsx/-/estree-jsx-1.0.5.tgz | node_modules/@types/estree-jsx
+@types/estree@1.0.11 | MIT | Development | https://registry.npmjs.org/@types/estree/-/estree-1.0.11.tgz | node_modules/@types/estree
+@types/hast@3.0.5 | MIT | Development | https://registry.npmjs.org/@types/hast/-/hast-3.0.5.tgz | node_modules/@types/hast
+@types/lodash-es@4.17.12 | MIT | Development | https://registry.npmjs.org/@types/lodash-es/-/lodash-es-4.17.12.tgz | node_modules/@types/lodash-es
+@types/lodash@4.17.28 | MIT | Development | https://registry.npmjs.org/@types/lodash/-/lodash-4.17.28.tgz | node_modules/@types/lodash
+@types/mdast@4.0.4 | MIT | Development | https://registry.npmjs.org/@types/mdast/-/mdast-4.0.4.tgz | node_modules/@types/mdast
+@types/ms@2.1.0 | MIT | Development | https://registry.npmjs.org/@types/ms/-/ms-2.1.0.tgz | node_modules/@types/ms
+@types/node@24.19.0 | MIT | Development | https://registry.npmjs.org/@types/node/-/node-24.19.0.tgz | node_modules/@types/node
+@types/react-dom@19.3.0 | MIT | Development | https://registry.npmjs.org/@types/react-dom/-/react-dom-19.3.0.tgz | node_modules/@types/react-dom
+@types/react@19.3.0 | MIT | Development | https://registry.npmjs.org/@types/react/-/react-19.3.0.tgz | node_modules/@types/react
+@types/trusted-types@2.0.7 | MIT | Development | https://registry.npmjs.org/@types/trusted-types/-/trusted-types-2.0.7.tgz | node_modules/@types/trusted-types
+@types/unist@2.0.11 | MIT | Development | https://registry.npmjs.org/@types/unist/-/unist-2.0.11.tgz | node_modules/parse-entities/node_modules/@types/unist
+@types/unist@3.0.3 | MIT | Development | https://registry.npmjs.org/@types/unist/-/unist-3.0.3.tgz | node_modules/@types/unist
+@vitejs/plugin-react@6.0.5 | MIT | Frontend build output | https://registry.npmjs.org/@vitejs/plugin-react/-/plugin-react-6.0.5.tgz | node_modules/@vitejs/plugin-react
+@vitest/mocker@5.0.5 | MIT | Development | https://registry.npmjs.org/@vitest/mocker/-/mocker-5.0.5.tgz | node_modules/@vitest/mocker
+@vitest/spy@5.0.5 | MIT | Development | https://registry.npmjs.org/@vitest/spy/-/spy-5.0.5.tgz | node_modules/@vitest/spy
+@vue/compiler-core@3.5.48 | MIT | Frontend runtime | https://registry.npmjs.org/@vue/compiler-core/-/compiler-core-3.5.48.tgz | node_modules/@vue/compiler-core
+@vue/compiler-dom@3.5.48 | MIT | Frontend runtime | https://registry.npmjs.org/@vue/compiler-dom/-/compiler-dom-3.5.48.tgz | node_modules/@vue/compiler-dom
+@vue/compiler-sfc@3.5.48 | MIT | Frontend runtime | https://registry.npmjs.org/@vue/compiler-sfc/-/compiler-sfc-3.5.48.tgz | node_modules/@vue/compiler-sfc
+@vue/compiler-ssr@3.5.48 | MIT | Frontend runtime | https://registry.npmjs.org/@vue/compiler-ssr/-/compiler-ssr-3.5.48.tgz | node_modules/@vue/compiler-ssr
+@vue/reactivity@3.5.48 | MIT | Frontend runtime | https://registry.npmjs.org/@vue/reactivity/-/reactivity-3.5.48.tgz | node_modules/@vue/reactivity
+@vue/runtime-core@3.5.48 | MIT | Frontend runtime | https://registry.npmjs.org/@vue/runtime-core/-/runtime-core-3.5.48.tgz | node_modules/@vue/runtime-core
+@vue/runtime-dom@3.5.48 | MIT | Frontend runtime | https://registry.npmjs.org/@vue/runtime-dom/-/runtime-dom-3.5.48.tgz | node_modules/@vue/runtime-dom
+@vue/server-renderer@3.5.48 | MIT | Frontend runtime | https://registry.npmjs.org/@vue/server-renderer/-/server-renderer-3.5.48.tgz | node_modules/@vue/server-renderer
+@vue/shared@3.5.48 | MIT | Frontend runtime | https://registry.npmjs.org/@vue/shared/-/shared-3.5.48.tgz | node_modules/@vue/shared
+acorn-jsx@5.3.2 | MIT | Frontend runtime | https://registry.npmjs.org/acorn-jsx/-/acorn-jsx-5.3.2.tgz | node_modules/acorn-jsx
+acorn@8.19.2 | MIT | Frontend runtime | https://registry.npmjs.org/acorn/-/acorn-8.19.2.tgz | node_modules/acorn
+ansi-regex@5.0.1 | MIT | Development | https://registry.npmjs.org/ansi-regex/-/ansi-regex-5.0.1.tgz | node_modules/ansi-regex
+ansi-styles@5.2.0 | MIT | Development | https://registry.npmjs.org/ansi-styles/-/ansi-styles-5.2.0.tgz | node_modules/ansi-styles
+aria-hidden@1.2.6 | MIT | Frontend runtime | https://registry.npmjs.org/aria-hidden/-/aria-hidden-1.2.6.tgz | node_modules/aria-hidden
+aria-query@5.3.0 | Apache-2.0 | Development | https://registry.npmjs.org/aria-query/-/aria-query-5.3.0.tgz | node_modules/aria-query
+assertion-error@2.0.1 | MIT | Development | https://registry.npmjs.org/assertion-error/-/assertion-error-2.0.1.tgz | node_modules/assertion-error
+bail@2.0.2 | MIT | Frontend runtime | https://registry.npmjs.org/bail/-/bail-2.0.2.tgz | node_modules/bail
+bidi-js@1.1.0 | MIT | Development | https://registry.npmjs.org/bidi-js/-/bidi-js-1.1.0.tgz | node_modules/bidi-js
+ccount@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/ccount/-/ccount-2.0.1.tgz | node_modules/ccount
+chai@6.3.0 | MIT | Development | https://registry.npmjs.org/chai/-/chai-6.3.0.tgz | node_modules/chai
+character-entities-html4@2.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/character-entities-html4/-/character-entities-html4-2.1.0.tgz | node_modules/character-entities-html4
+character-entities-legacy@3.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/character-entities-legacy/-/character-entities-legacy-3.0.0.tgz | node_modules/character-entities-legacy
+character-entities@2.0.2 | MIT | Frontend runtime | https://registry.npmjs.org/character-entities/-/character-entities-2.0.2.tgz | node_modules/character-entities
+character-reference-invalid@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/character-reference-invalid/-/character-reference-invalid-2.0.1.tgz | node_modules/character-reference-invalid
+class-variance-authority@0.7.1 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/class-variance-authority/-/class-variance-authority-0.7.1.tgz | node_modules/class-variance-authority
+clsx@2.1.1 | MIT | Frontend runtime | https://registry.npmjs.org/clsx/-/clsx-2.1.1.tgz | node_modules/clsx
+crelt@1.0.7 | MIT | Frontend runtime | https://registry.npmjs.org/crelt/-/crelt-1.0.7.tgz | node_modules/crelt
+cropperjs@2.1.1 | MIT | Frontend runtime | https://registry.npmjs.org/cropperjs/-/cropperjs-2.1.1.tgz | node_modules/cropperjs
+css-tree@3.2.1 | MIT | Development | https://registry.npmjs.org/css-tree/-/css-tree-3.2.1.tgz | node_modules/css-tree
+css.escape@1.5.1 | MIT | Development | https://registry.npmjs.org/css.escape/-/css.escape-1.5.1.tgz | node_modules/css.escape
+csstype@3.2.4 | MIT | Frontend runtime | https://registry.npmjs.org/csstype/-/csstype-3.2.4.tgz | node_modules/csstype
+data-urls@7.0.0 | MIT | Development | https://registry.npmjs.org/data-urls/-/data-urls-7.0.0.tgz | node_modules/data-urls
+date-fns@4.4.0 | MIT | Frontend runtime | https://registry.npmjs.org/date-fns/-/date-fns-4.4.0.tgz | node_modules/date-fns
+debug@4.4.3 | MIT | Frontend runtime | https://registry.npmjs.org/debug/-/debug-4.4.3.tgz | node_modules/debug
+decimal.js@10.6.0 | MIT | Development | https://registry.npmjs.org/decimal.js/-/decimal.js-10.6.0.tgz | node_modules/decimal.js
+decode-named-character-reference@1.3.0 | MIT | Frontend runtime | https://registry.npmjs.org/decode-named-character-reference/-/decode-named-character-reference-1.3.0.tgz | node_modules/decode-named-character-reference
+dequal@2.0.3 | MIT | Frontend runtime | https://registry.npmjs.org/dequal/-/dequal-2.0.3.tgz | node_modules/dequal
+detect-libc@2.1.2 | Apache-2.0 | Development | https://registry.npmjs.org/detect-libc/-/detect-libc-2.1.2.tgz | node_modules/detect-libc
+detect-node-es@1.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/detect-node-es/-/detect-node-es-1.1.0.tgz | node_modules/detect-node-es
+devlop@1.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/devlop/-/devlop-1.1.0.tgz | node_modules/devlop
+dom-accessibility-api@0.5.16 | MIT | Development | https://registry.npmjs.org/dom-accessibility-api/-/dom-accessibility-api-0.5.16.tgz | node_modules/dom-accessibility-api
+dom-accessibility-api@0.6.3 | MIT | Development | https://registry.npmjs.org/dom-accessibility-api/-/dom-accessibility-api-0.6.3.tgz | node_modules/@testing-library/jest-dom/node_modules/dom-accessibility-api
+dompurify@3.5.1 | (MPL-2.0 OR Apache-2.0) | Frontend runtime | https://registry.npmjs.org/dompurify/-/dompurify-3.5.1.tgz | node_modules/dompurify
+enhanced-resolve@5.27.3 | MIT | Development | https://registry.npmjs.org/enhanced-resolve/-/enhanced-resolve-5.27.3.tgz | node_modules/enhanced-resolve
+entities@7.0.1 | BSD-2-Clause | Frontend runtime | https://registry.npmjs.org/entities/-/entities-7.0.1.tgz | node_modules/@vue/compiler-core/node_modules/entities
+entities@9.0.0 | BSD-2-Clause | Development | https://registry.npmjs.org/entities/-/entities-9.0.0.tgz | node_modules/entities
+es-module-lexer@2.3.2 | MIT | Development | https://registry.npmjs.org/es-module-lexer/-/es-module-lexer-2.3.2.tgz | node_modules/es-module-lexer
+escape-string-regexp@5.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/escape-string-regexp/-/escape-string-regexp-5.0.0.tgz | node_modules/escape-string-regexp
+estree-util-is-identifier-name@3.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/estree-util-is-identifier-name/-/estree-util-is-identifier-name-3.0.0.tgz | node_modules/estree-util-is-identifier-name
+estree-util-visit@2.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/estree-util-visit/-/estree-util-visit-2.0.0.tgz | node_modules/estree-util-visit
+estree-walker@2.0.2 | MIT | Frontend runtime | https://registry.npmjs.org/estree-walker/-/estree-walker-2.0.2.tgz | node_modules/@vue/compiler-core/node_modules/estree-walker
+estree-walker@2.0.2 | MIT | Frontend runtime | https://registry.npmjs.org/estree-walker/-/estree-walker-2.0.2.tgz | node_modules/@vue/compiler-sfc/node_modules/estree-walker
+estree-walker@3.0.3 | MIT | Development | https://registry.npmjs.org/estree-walker/-/estree-walker-3.0.3.tgz | node_modules/estree-walker
+expect-type@1.4.0 | Apache-2.0 | Development | https://registry.npmjs.org/expect-type/-/expect-type-1.4.0.tgz | node_modules/expect-type
+extend@3.0.2 | MIT | Frontend runtime | https://registry.npmjs.org/extend/-/extend-3.0.2.tgz | node_modules/extend
+fdir@6.5.0 | MIT | Development | https://registry.npmjs.org/fdir/-/fdir-6.5.0.tgz | node_modules/fdir
+fsevents@2.3.3 | MIT | Development | https://registry.npmjs.org/fsevents/-/fsevents-2.3.3.tgz | node_modules/fsevents
+get-east-asian-width@1.7.0 | MIT | Frontend runtime | https://registry.npmjs.org/get-east-asian-width/-/get-east-asian-width-1.7.0.tgz | node_modules/get-east-asian-width
+get-nonce@1.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/get-nonce/-/get-nonce-1.0.1.tgz | node_modules/get-nonce
+graceful-fs@4.2.12 | BlueOak-1.0.0 | Development | https://registry.npmjs.org/graceful-fs/-/graceful-fs-4.2.12.tgz | node_modules/graceful-fs
+html-encoding-sniffer@7.0.0 | MIT | Development | https://registry.npmjs.org/html-encoding-sniffer/-/html-encoding-sniffer-7.0.0.tgz | node_modules/html-encoding-sniffer
+ical.js@2.2.1 | MPL-2.0 | Frontend runtime | https://registry.npmjs.org/ical.js/-/ical.js-2.2.1.tgz | node_modules/ical.js
+indent-string@4.0.0 | MIT | Development | https://registry.npmjs.org/indent-string/-/indent-string-4.0.0.tgz | node_modules/indent-string
+is-alphabetical@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/is-alphabetical/-/is-alphabetical-2.0.1.tgz | node_modules/is-alphabetical
+is-alphanumerical@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/is-alphanumerical/-/is-alphanumerical-2.0.1.tgz | node_modules/is-alphanumerical
+is-decimal@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/is-decimal/-/is-decimal-2.0.1.tgz | node_modules/is-decimal
+is-hexadecimal@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/is-hexadecimal/-/is-hexadecimal-2.0.1.tgz | node_modules/is-hexadecimal
+is-plain-obj@4.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/is-plain-obj/-/is-plain-obj-4.1.0.tgz | node_modules/is-plain-obj
+is-potential-custom-element-name@1.0.1 | MIT | Development | https://registry.npmjs.org/is-potential-custom-element-name/-/is-potential-custom-element-name-1.0.1.tgz | node_modules/is-potential-custom-element-name
+jiti@2.7.0 | MIT | Development | https://registry.npmjs.org/jiti/-/jiti-2.7.0.tgz | node_modules/jiti
+js-tokens@4.0.0 | MIT | Development | https://registry.npmjs.org/js-tokens/-/js-tokens-4.0.0.tgz | node_modules/js-tokens
+jsdom@30.1.1 | MIT | Development | https://registry.npmjs.org/jsdom/-/jsdom-30.1.1.tgz | node_modules/jsdom
+lightningcss-android-arm64@1.32.0 | MPL-2.0 | Development | https://registry.npmjs.org/lightningcss-android-arm64/-/lightningcss-android-arm64-1.32.0.tgz | node_modules/lightningcss-android-arm64
+lightningcss-android-arm64@1.33.0 | MPL-2.0 | Development | https://registry.npmjs.org/lightningcss-android-arm64/-/lightningcss-android-arm64-1.33.0.tgz | node_modules/vite/node_modules/lightningcss-android-arm64
+lightningcss-darwin-arm64@1.32.0 | MPL-2.0 | Development | https://registry.npmjs.org/lightningcss-darwin-arm64/-/lightningcss-darwin-arm64-1.32.0.tgz | node_modules/lightningcss-darwin-arm64
+lightningcss-darwin-arm64@1.33.0 | MPL-2.0 | Development | https://registry.npmjs.org/lightningcss-darwin-arm64/-/lightningcss-darwin-arm64-1.33.0.tgz | node_modules/vite/node_modules/lightningcss-darwin-arm64
+lightningcss-darwin-x64@1.32.0 | MPL-2.0 | Development | https://registry.npmjs.org/lightningcss-darwin-x64/-/lightningcss-darwin-x64-1.32.0.tgz | node_modules/lightningcss-darwin-x64
+lightningcss-darwin-x64@1.33.0 | MPL-2.0 | Development | https://registry.npmjs.org/lightningcss-darwin-x64/-/lightningcss-darwin-x64-1.33.0.tgz | node_modules/vite/node_modules/lightningcss-darwin-x64
+lightningcss-freebsd-x64@1.32.0 | MPL-2.0 | Development | https://registry.npmjs.org/lightningcss-freebsd-x64/-/lightningcss-freebsd-x64-1.32.0.tgz | node_modules/lightningcss-freebsd-x64
+lightningcss-freebsd-x64@1.33.0 | MPL-2.0 | Development | https://registry.npmjs.org/lightningcss-freebsd-x64/-/lightningcss-freebsd-x64-1.33.0.tgz | node_modules/vite/node_modules/lightningcss-freebsd-x64
+lightningcss-linux-arm-gnueabihf@1.32.0 | MPL-2.0 | Development | https://registry.npmjs.org/lightningcss-linux-arm-gnueabihf/-/lightningcss-linux-arm-gnueabihf-1.32.0.tgz | node_modules/lightningcss-linux-arm-gnueabihf
+lightningcss-linux-arm-gnueabihf@1.33.0 | MPL-2.0 | Development | https://registry.npmjs.org/lightningcss-linux-arm-gnueabihf/-/lightningcss-linux-arm-gnueabihf-1.33.0.tgz | node_modules/vite/node_modules/lightningcss-linux-arm-gnueabihf
+lightningcss-linux-arm64-gnu@1.32.0 | MPL-2.0 | Development | https://registry.npmjs.org/lightningcss-linux-arm64-gnu/-/lightningcss-linux-arm64-gnu-1.32.0.tgz | node_modules/lightningcss-linux-arm64-gnu
+lightningcss-linux-arm64-gnu@1.33.0 | MPL-2.0 | Development | https://registry.npmjs.org/lightningcss-linux-arm64-gnu/-/lightningcss-linux-arm64-gnu-1.33.0.tgz | node_modules/vite/node_modules/lightningcss-linux-arm64-gnu
+lightningcss-linux-arm64-musl@1.32.0 | MPL-2.0 | Development | https://registry.npmjs.org/lightningcss-linux-arm64-musl/-/lightningcss-linux-arm64-musl-1.32.0.tgz | node_modules/lightningcss-linux-arm64-musl
+lightningcss-linux-arm64-musl@1.33.0 | MPL-2.0 | Development | https://registry.npmjs.org/lightningcss-linux-arm64-musl/-/lightningcss-linux-arm64-musl-1.33.0.tgz | node_modules/vite/node_modules/lightningcss-linux-arm64-musl
+lightningcss-linux-x64-gnu@1.32.0 | MPL-2.0 | Development | https://registry.npmjs.org/lightningcss-linux-x64-gnu/-/lightningcss-linux-x64-gnu-1.32.0.tgz | node_modules/lightningcss-linux-x64-gnu
+lightningcss-linux-x64-gnu@1.33.0 | MPL-2.0 | Development | https://registry.npmjs.org/lightningcss-linux-x64-gnu/-/lightningcss-linux-x64-gnu-1.33.0.tgz | node_modules/vite/node_modules/lightningcss-linux-x64-gnu
+lightningcss-linux-x64-musl@1.32.0 | MPL-2.0 | Development | https://registry.npmjs.org/lightningcss-linux-x64-musl/-/lightningcss-linux-x64-musl-1.32.0.tgz | node_modules/lightningcss-linux-x64-musl
+lightningcss-linux-x64-musl@1.33.0 | MPL-2.0 | Development | https://registry.npmjs.org/lightningcss-linux-x64-musl/-/lightningcss-linux-x64-musl-1.33.0.tgz | node_modules/vite/node_modules/lightningcss-linux-x64-musl
+lightningcss-win32-arm64-msvc@1.32.0 | MPL-2.0 | Development | https://registry.npmjs.org/lightningcss-win32-arm64-msvc/-/lightningcss-win32-arm64-msvc-1.32.0.tgz | node_modules/lightningcss-win32-arm64-msvc
+lightningcss-win32-arm64-msvc@1.33.0 | MPL-2.0 | Development | https://registry.npmjs.org/lightningcss-win32-arm64-msvc/-/lightningcss-win32-arm64-msvc-1.33.0.tgz | node_modules/vite/node_modules/lightningcss-win32-arm64-msvc
+lightningcss-win32-x64-msvc@1.32.0 | MPL-2.0 | Development | https://registry.npmjs.org/lightningcss-win32-x64-msvc/-/lightningcss-win32-x64-msvc-1.32.0.tgz | node_modules/lightningcss-win32-x64-msvc
+lightningcss-win32-x64-msvc@1.33.0 | MPL-2.0 | Development | https://registry.npmjs.org/lightningcss-win32-x64-msvc/-/lightningcss-win32-x64-msvc-1.33.0.tgz | node_modules/vite/node_modules/lightningcss-win32-x64-msvc
+lightningcss@1.32.0 | MPL-2.0 | Development | https://registry.npmjs.org/lightningcss/-/lightningcss-1.32.0.tgz | node_modules/lightningcss
+lightningcss@1.33.0 | MPL-2.0 | Development | https://registry.npmjs.org/lightningcss/-/lightningcss-1.33.0.tgz | node_modules/vite/node_modules/lightningcss
+lodash-es@4.18.1 | MIT | Frontend runtime | https://registry.npmjs.org/lodash-es/-/lodash-es-4.18.1.tgz | node_modules/lodash-es
+longest-streak@3.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/longest-streak/-/longest-streak-3.1.0.tgz | node_modules/longest-streak
+lru-cache@11.6.3 | BlueOak-1.0.0 | Development | https://registry.npmjs.org/lru-cache/-/lru-cache-11.6.3.tgz | node_modules/lru-cache
+lucide-react@1.48.0 | ISC | Frontend runtime | https://registry.npmjs.org/lucide-react/-/lucide-react-1.48.0.tgz | node_modules/lucide-react
+lz-string@1.5.0 | MIT | Development | https://registry.npmjs.org/lz-string/-/lz-string-1.5.0.tgz | node_modules/lz-string
+magic-string@0.30.21 | MIT | Frontend runtime | https://registry.npmjs.org/magic-string/-/magic-string-0.30.21.tgz | node_modules/magic-string
+magic-string@1.5.1 | MIT | Development | https://registry.npmjs.org/magic-string/-/magic-string-1.5.1.tgz | node_modules/@vitest/mocker/node_modules/magic-string
+magic-string@1.5.1 | MIT | Development | https://registry.npmjs.org/magic-string/-/magic-string-1.5.1.tgz | node_modules/vitest/node_modules/magic-string
+markdown-table@3.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/markdown-table/-/markdown-table-3.1.0.tgz | node_modules/markdown-table
+mdast-util-definitions@6.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/mdast-util-definitions/-/mdast-util-definitions-6.0.0.tgz | node_modules/mdast-util-definitions
+mdast-util-find-and-replace@3.0.5 | MIT | Frontend runtime | https://registry.npmjs.org/mdast-util-find-and-replace/-/mdast-util-find-and-replace-3.0.5.tgz | node_modules/mdast-util-find-and-replace
+mdast-util-from-markdown@2.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/mdast-util-from-markdown/-/mdast-util-from-markdown-2.1.0.tgz | node_modules/mdast-util-from-markdown
+mdast-util-gfm-autolink-literal@2.1.2 | MIT | Frontend runtime | https://registry.npmjs.org/mdast-util-gfm-autolink-literal/-/mdast-util-gfm-autolink-literal-2.1.2.tgz | node_modules/mdast-util-gfm-autolink-literal
+mdast-util-gfm-footnote@2.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/mdast-util-gfm-footnote/-/mdast-util-gfm-footnote-2.1.0.tgz | node_modules/mdast-util-gfm-footnote
+mdast-util-gfm-strikethrough@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/mdast-util-gfm-strikethrough/-/mdast-util-gfm-strikethrough-2.0.1.tgz | node_modules/mdast-util-gfm-strikethrough
+mdast-util-gfm-table@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/mdast-util-gfm-table/-/mdast-util-gfm-table-2.0.1.tgz | node_modules/mdast-util-gfm-table
+mdast-util-gfm-task-list-item@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/mdast-util-gfm-task-list-item/-/mdast-util-gfm-task-list-item-2.0.1.tgz | node_modules/mdast-util-gfm-task-list-item
+mdast-util-gfm@3.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/mdast-util-gfm/-/mdast-util-gfm-3.1.0.tgz | node_modules/mdast-util-gfm
+mdast-util-mdx-expression@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/mdast-util-mdx-expression/-/mdast-util-mdx-expression-2.0.1.tgz | node_modules/mdast-util-mdx-expression
+mdast-util-mdx-jsx@3.2.2 | MIT | Frontend runtime | https://registry.npmjs.org/mdast-util-mdx-jsx/-/mdast-util-mdx-jsx-3.2.2.tgz | node_modules/mdast-util-mdx-jsx
+mdast-util-mdx@3.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/mdast-util-mdx/-/mdast-util-mdx-3.0.0.tgz | node_modules/mdast-util-mdx
+mdast-util-mdxjs-esm@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/mdast-util-mdxjs-esm/-/mdast-util-mdxjs-esm-2.0.1.tgz | node_modules/mdast-util-mdxjs-esm
+mdast-util-phrasing@4.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/mdast-util-phrasing/-/mdast-util-phrasing-4.1.0.tgz | node_modules/mdast-util-phrasing
+mdast-util-to-markdown-cjk-friendly@1.0.3 | MIT | Frontend runtime | https://registry.npmjs.org/mdast-util-to-markdown-cjk-friendly/-/mdast-util-to-markdown-cjk-friendly-1.0.3.tgz | node_modules/mdast-util-to-markdown-cjk-friendly
+mdast-util-to-markdown@2.2.6 | MIT | Frontend runtime | https://registry.npmjs.org/mdast-util-to-markdown/-/mdast-util-to-markdown-2.2.6.tgz | node_modules/mdast-util-to-markdown
+mdast-util-to-string@4.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/mdast-util-to-string/-/mdast-util-to-string-4.0.0.tgz | node_modules/mdast-util-to-string
+mdn-data@2.27.1 | CC0-1.0 | Development | https://registry.npmjs.org/mdn-data/-/mdn-data-2.27.1.tgz | node_modules/mdn-data
+micromark-core-commonmark@2.0.4 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-core-commonmark/-/micromark-core-commonmark-2.0.4.tgz | node_modules/micromark-core-commonmark
+micromark-extension-cjk-friendly-util@3.0.2 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-extension-cjk-friendly-util/-/micromark-extension-cjk-friendly-util-3.0.2.tgz | node_modules/micromark-extension-cjk-friendly-util
+micromark-extension-cjk-friendly@2.0.3 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-extension-cjk-friendly/-/micromark-extension-cjk-friendly-2.0.3.tgz | node_modules/micromark-extension-cjk-friendly
+micromark-extension-gfm-autolink-literal@2.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-extension-gfm-autolink-literal/-/micromark-extension-gfm-autolink-literal-2.1.0.tgz | node_modules/micromark-extension-gfm-autolink-literal
+micromark-extension-gfm-footnote@2.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-extension-gfm-footnote/-/micromark-extension-gfm-footnote-2.1.0.tgz | node_modules/micromark-extension-gfm-footnote
+micromark-extension-gfm-strikethrough@2.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-extension-gfm-strikethrough/-/micromark-extension-gfm-strikethrough-2.1.0.tgz | node_modules/micromark-extension-gfm-strikethrough
+micromark-extension-gfm-table@2.1.2 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-extension-gfm-table/-/micromark-extension-gfm-table-2.1.2.tgz | node_modules/micromark-extension-gfm-table
+micromark-extension-gfm-tagfilter@2.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-extension-gfm-tagfilter/-/micromark-extension-gfm-tagfilter-2.0.0.tgz | node_modules/micromark-extension-gfm-tagfilter
+micromark-extension-gfm-task-list-item@2.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-extension-gfm-task-list-item/-/micromark-extension-gfm-task-list-item-2.1.0.tgz | node_modules/micromark-extension-gfm-task-list-item
+micromark-extension-gfm@3.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-extension-gfm/-/micromark-extension-gfm-3.0.0.tgz | node_modules/micromark-extension-gfm
+micromark-extension-mdx-expression@3.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-extension-mdx-expression/-/micromark-extension-mdx-expression-3.0.1.tgz | node_modules/micromark-extension-mdx-expression
+micromark-extension-mdx-jsx@3.0.2 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-extension-mdx-jsx/-/micromark-extension-mdx-jsx-3.0.2.tgz | node_modules/micromark-extension-mdx-jsx
+micromark-extension-mdx-md@2.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-extension-mdx-md/-/micromark-extension-mdx-md-2.0.0.tgz | node_modules/micromark-extension-mdx-md
+micromark-extension-mdxjs-esm@3.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-extension-mdxjs-esm/-/micromark-extension-mdxjs-esm-3.0.0.tgz | node_modules/micromark-extension-mdxjs-esm
+micromark-extension-mdxjs@3.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-extension-mdxjs/-/micromark-extension-mdxjs-3.0.0.tgz | node_modules/micromark-extension-mdxjs
+micromark-factory-destination@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-factory-destination/-/micromark-factory-destination-2.0.1.tgz | node_modules/micromark-factory-destination
+micromark-factory-label@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-factory-label/-/micromark-factory-label-2.0.1.tgz | node_modules/micromark-factory-label
+micromark-factory-mdx-expression@2.0.3 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-factory-mdx-expression/-/micromark-factory-mdx-expression-2.0.3.tgz | node_modules/micromark-factory-mdx-expression
+micromark-factory-space@2.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-factory-space/-/micromark-factory-space-2.1.0.tgz | node_modules/micromark-factory-space
+micromark-factory-title@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-factory-title/-/micromark-factory-title-2.0.1.tgz | node_modules/micromark-factory-title
+micromark-factory-whitespace@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-factory-whitespace/-/micromark-factory-whitespace-2.0.1.tgz | node_modules/micromark-factory-whitespace
+micromark-util-character@2.1.1 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-util-character/-/micromark-util-character-2.1.1.tgz | node_modules/micromark-util-character
+micromark-util-chunked@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-util-chunked/-/micromark-util-chunked-2.0.1.tgz | node_modules/micromark-util-chunked
+micromark-util-classify-character@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-util-classify-character/-/micromark-util-classify-character-2.0.1.tgz | node_modules/micromark-util-classify-character
+micromark-util-combine-extensions@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-util-combine-extensions/-/micromark-util-combine-extensions-2.0.1.tgz | node_modules/micromark-util-combine-extensions
+micromark-util-decode-numeric-character-reference@2.0.2 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-util-decode-numeric-character-reference/-/micromark-util-decode-numeric-character-reference-2.0.2.tgz | node_modules/micromark-util-decode-numeric-character-reference
+micromark-util-decode-string@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-util-decode-string/-/micromark-util-decode-string-2.0.1.tgz | node_modules/micromark-util-decode-string
+micromark-util-edit-map@1.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-util-edit-map/-/micromark-util-edit-map-1.0.0.tgz | node_modules/micromark-util-edit-map
+micromark-util-encode@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-util-encode/-/micromark-util-encode-2.0.1.tgz | node_modules/micromark-util-encode
+micromark-util-events-to-acorn@2.0.3 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-util-events-to-acorn/-/micromark-util-events-to-acorn-2.0.3.tgz | node_modules/micromark-util-events-to-acorn
+micromark-util-html-tag-name@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-util-html-tag-name/-/micromark-util-html-tag-name-2.0.1.tgz | node_modules/micromark-util-html-tag-name
+micromark-util-normalize-identifier@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-util-normalize-identifier/-/micromark-util-normalize-identifier-2.0.1.tgz | node_modules/micromark-util-normalize-identifier
+micromark-util-resolve-all@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-util-resolve-all/-/micromark-util-resolve-all-2.0.1.tgz | node_modules/micromark-util-resolve-all
+micromark-util-sanitize-uri@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-util-sanitize-uri/-/micromark-util-sanitize-uri-2.0.1.tgz | node_modules/micromark-util-sanitize-uri
+micromark-util-subtokenize@2.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-util-subtokenize/-/micromark-util-subtokenize-2.1.0.tgz | node_modules/micromark-util-subtokenize
+micromark-util-symbol@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-util-symbol/-/micromark-util-symbol-2.0.1.tgz | node_modules/micromark-util-symbol
+micromark-util-types@2.0.3 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-util-types/-/micromark-util-types-2.0.3.tgz | node_modules/micromark-util-types
+micromark@4.0.3 | MIT | Frontend runtime | https://registry.npmjs.org/micromark/-/micromark-4.0.3.tgz | node_modules/micromark
+min-indent@1.0.1 | MIT | Development | https://registry.npmjs.org/min-indent/-/min-indent-1.0.1.tgz | node_modules/min-indent
+ms@2.1.3 | MIT | Frontend runtime | https://registry.npmjs.org/ms/-/ms-2.1.3.tgz | node_modules/ms
+nanoid@3.3.20 | MIT | Frontend runtime | https://registry.npmjs.org/nanoid/-/nanoid-3.3.20.tgz | node_modules/postcss/node_modules/nanoid
+nanoid@6.0.2 | MIT | Frontend runtime | https://registry.npmjs.org/nanoid/-/nanoid-6.0.2.tgz | node_modules/nanoid
+obug@3.0.0 | MIT | Development | https://registry.npmjs.org/obug/-/obug-3.0.0.tgz | node_modules/obug
+orderedmap@2.1.1 | MIT | Frontend runtime | https://registry.npmjs.org/orderedmap/-/orderedmap-2.1.1.tgz | node_modules/orderedmap
+parse-entities@4.0.2 | MIT | Frontend runtime | https://registry.npmjs.org/parse-entities/-/parse-entities-4.0.2.tgz | node_modules/parse-entities
+parse5@8.1.1 | MIT | Development | https://registry.npmjs.org/parse5/-/parse5-8.1.1.tgz | node_modules/parse5
+picocolors@1.1.1 | ISC | Frontend runtime | https://registry.npmjs.org/picocolors/-/picocolors-1.1.1.tgz | node_modules/picocolors
+picomatch@4.0.7 | MIT | Development | https://registry.npmjs.org/picomatch/-/picomatch-4.0.7.tgz | node_modules/picomatch
+playwright-core@1.64.1 | Apache-2.0 | Development | https://registry.npmjs.org/playwright-core/-/playwright-core-1.64.1.tgz | node_modules/playwright-core
+playwright@1.64.1 | Apache-2.0 | Development | https://registry.npmjs.org/playwright/-/playwright-1.64.1.tgz | node_modules/playwright
+postcss@8.5.35 | MIT | Frontend runtime | https://registry.npmjs.org/postcss/-/postcss-8.5.35.tgz | node_modules/postcss
+pretty-format@27.5.1 | MIT | Development | https://registry.npmjs.org/pretty-format/-/pretty-format-27.5.1.tgz | node_modules/pretty-format
+prosemirror-changeset@2.4.7 | MIT | Frontend runtime | https://registry.npmjs.org/prosemirror-changeset/-/prosemirror-changeset-2.4.7.tgz | node_modules/prosemirror-changeset
+prosemirror-commands@1.7.2 | MIT | Frontend runtime | https://registry.npmjs.org/prosemirror-commands/-/prosemirror-commands-1.7.2.tgz | node_modules/prosemirror-commands
+prosemirror-drop-indicator@0.1.4 | MIT | Frontend runtime | https://registry.npmjs.org/prosemirror-drop-indicator/-/prosemirror-drop-indicator-0.1.4.tgz | node_modules/prosemirror-drop-indicator
+prosemirror-dropcursor@1.8.4 | MIT | Frontend runtime | https://registry.npmjs.org/prosemirror-dropcursor/-/prosemirror-dropcursor-1.8.4.tgz | node_modules/prosemirror-dropcursor
+prosemirror-gapcursor@1.4.1 | MIT | Frontend runtime | https://registry.npmjs.org/prosemirror-gapcursor/-/prosemirror-gapcursor-1.4.1.tgz | node_modules/prosemirror-gapcursor
+prosemirror-history@1.5.3 | MIT | Frontend runtime | https://registry.npmjs.org/prosemirror-history/-/prosemirror-history-1.5.3.tgz | node_modules/prosemirror-history
+prosemirror-inputrules@1.7.0 | MIT | Frontend runtime | https://registry.npmjs.org/prosemirror-inputrules/-/prosemirror-inputrules-1.7.0.tgz | node_modules/prosemirror-inputrules
+prosemirror-keymap@1.2.3 | MIT | Frontend runtime | https://registry.npmjs.org/prosemirror-keymap/-/prosemirror-keymap-1.2.3.tgz | node_modules/prosemirror-keymap
+prosemirror-model@1.25.13 | MIT | Frontend runtime | https://registry.npmjs.org/prosemirror-model/-/prosemirror-model-1.25.13.tgz | node_modules/prosemirror-model
+prosemirror-safari-ime-span@1.0.4 | MIT | Frontend runtime | https://registry.npmjs.org/prosemirror-safari-ime-span/-/prosemirror-safari-ime-span-1.0.4.tgz | node_modules/prosemirror-safari-ime-span
+prosemirror-schema-list@1.6.1 | MIT | Frontend runtime | https://registry.npmjs.org/prosemirror-schema-list/-/prosemirror-schema-list-1.6.1.tgz | node_modules/prosemirror-schema-list
+prosemirror-state@1.4.4 | MIT | Frontend runtime | https://registry.npmjs.org/prosemirror-state/-/prosemirror-state-1.4.4.tgz | node_modules/prosemirror-state
+prosemirror-tables@1.8.5 | MIT | Frontend runtime | https://registry.npmjs.org/prosemirror-tables/-/prosemirror-tables-1.8.5.tgz | node_modules/prosemirror-tables
+prosemirror-transform@1.13.0 | MIT | Frontend runtime | https://registry.npmjs.org/prosemirror-transform/-/prosemirror-transform-1.13.0.tgz | node_modules/prosemirror-transform
+prosemirror-view@1.44.4 | MIT | Frontend runtime | https://registry.npmjs.org/prosemirror-view/-/prosemirror-view-1.44.4.tgz | node_modules/prosemirror-view
+prosemirror-virtual-cursor@0.4.2 | MIT | Frontend runtime | https://registry.npmjs.org/prosemirror-virtual-cursor/-/prosemirror-virtual-cursor-0.4.2.tgz | node_modules/prosemirror-virtual-cursor
+punycode@2.3.1 | MIT | Development | https://registry.npmjs.org/punycode/-/punycode-2.3.1.tgz | node_modules/punycode
+radix-ui@1.6.7 | MIT | Frontend runtime | https://registry.npmjs.org/radix-ui/-/radix-ui-1.6.7.tgz | node_modules/radix-ui
+react-dom@19.3.1 | MIT | Frontend runtime | https://registry.npmjs.org/react-dom/-/react-dom-19.3.1.tgz | node_modules/react-dom
+react-is@17.0.2 | MIT | Development | https://registry.npmjs.org/react-is/-/react-is-17.0.2.tgz | node_modules/react-is
+react-remove-scroll-bar@2.3.9 | MIT | Frontend runtime | https://registry.npmjs.org/react-remove-scroll-bar/-/react-remove-scroll-bar-2.3.9.tgz | node_modules/react-remove-scroll-bar
+react-remove-scroll@2.7.2 | MIT | Frontend runtime | https://registry.npmjs.org/react-remove-scroll/-/react-remove-scroll-2.7.2.tgz | node_modules/react-remove-scroll
+react-style-singleton@2.2.3 | MIT | Frontend runtime | https://registry.npmjs.org/react-style-singleton/-/react-style-singleton-2.2.3.tgz | node_modules/react-style-singleton
+react@19.3.1 | MIT | Frontend runtime | https://registry.npmjs.org/react/-/react-19.3.1.tgz | node_modules/react
+redent@3.0.0 | MIT | Development | https://registry.npmjs.org/redent/-/redent-3.0.0.tgz | node_modules/redent
+remark-gfm@4.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/remark-gfm/-/remark-gfm-4.0.1.tgz | node_modules/remark-gfm
+remark-inline-links@7.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/remark-inline-links/-/remark-inline-links-7.0.0.tgz | node_modules/remark-inline-links
+remark-mdx@3.1.1 | MIT | Frontend runtime | https://registry.npmjs.org/remark-mdx/-/remark-mdx-3.1.1.tgz | node_modules/remark-mdx
+remark-parse@11.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/remark-parse/-/remark-parse-11.0.0.tgz | node_modules/remark-parse
+remark-stringify@11.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/remark-stringify/-/remark-stringify-11.0.0.tgz | node_modules/remark-stringify
+remark@15.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/remark/-/remark-15.0.1.tgz | node_modules/remark
+require-from-string@2.0.2 | MIT | Development | https://registry.npmjs.org/require-from-string/-/require-from-string-2.0.2.tgz | node_modules/require-from-string
+reselect@5.3.0 | MIT | Frontend runtime | https://registry.npmjs.org/reselect/-/reselect-5.3.0.tgz | node_modules/reselect
+rolldown@1.2.19 | MIT | Development | https://registry.npmjs.org/rolldown/-/rolldown-1.2.19.tgz | node_modules/rolldown
+rope-sequence@1.3.4 | MIT | Frontend runtime | https://registry.npmjs.org/rope-sequence/-/rope-sequence-1.3.4.tgz | node_modules/rope-sequence
+saxes@6.0.0 | ISC | Development | https://registry.npmjs.org/saxes/-/saxes-6.0.0.tgz | node_modules/saxes
+scheduler@0.28.0 | MIT | Frontend runtime | https://registry.npmjs.org/scheduler/-/scheduler-0.28.0.tgz | node_modules/scheduler
+sonner@2.0.8 | MIT | Frontend runtime | https://registry.npmjs.org/sonner/-/sonner-2.0.8.tgz | node_modules/sonner
+source-map-js@1.3.0 | BSD-3-Clause | Frontend runtime | https://registry.npmjs.org/source-map-js/-/source-map-js-1.3.0.tgz | node_modules/source-map-js
+std-env@4.3.0 | MIT | Development | https://registry.npmjs.org/std-env/-/std-env-4.3.0.tgz | node_modules/std-env
+stringify-entities@4.0.5 | MIT | Frontend runtime | https://registry.npmjs.org/stringify-entities/-/stringify-entities-4.0.5.tgz | node_modules/stringify-entities
+strip-indent@3.0.0 | MIT | Development | https://registry.npmjs.org/strip-indent/-/strip-indent-3.0.0.tgz | node_modules/strip-indent
+style-mod@4.1.5 | MIT | Frontend runtime | https://registry.npmjs.org/style-mod/-/style-mod-4.1.5.tgz | node_modules/style-mod
+tailwind-merge@3.7.0 | MIT | Frontend runtime | https://registry.npmjs.org/tailwind-merge/-/tailwind-merge-3.7.0.tgz | node_modules/tailwind-merge
+tailwindcss@4.3.3 | MIT | Frontend build output | https://registry.npmjs.org/tailwindcss/-/tailwindcss-4.3.3.tgz | node_modules/tailwindcss
+tapable@2.3.6 | MIT | Development | https://registry.npmjs.org/tapable/-/tapable-2.3.6.tgz | node_modules/tapable
+tinybench@6.2.5 | MIT | Development | https://registry.npmjs.org/tinybench/-/tinybench-6.2.5.tgz | node_modules/tinybench
+tinyexec@1.6.0 | MIT | Development | https://registry.npmjs.org/tinyexec/-/tinyexec-1.6.0.tgz | node_modules/tinyexec
+tinyglobby@0.2.17 | MIT | Development | https://registry.npmjs.org/tinyglobby/-/tinyglobby-0.2.17.tgz | node_modules/tinyglobby
+tldts-core@7.6.9 | MIT | Development | https://registry.npmjs.org/tldts-core/-/tldts-core-7.6.9.tgz | node_modules/tldts-core
+tldts@7.6.9 | MIT | Development | https://registry.npmjs.org/tldts/-/tldts-7.6.9.tgz | node_modules/tldts
+tough-cookie@6.1.1 | BSD-3-Clause | Development | https://registry.npmjs.org/tough-cookie/-/tough-cookie-6.1.1.tgz | node_modules/tough-cookie
+tr46@6.0.0 | MIT | Development | https://registry.npmjs.org/tr46/-/tr46-6.0.0.tgz | node_modules/data-urls/node_modules/tr46
+tr46@7.0.0 | MIT | Development | https://registry.npmjs.org/tr46/-/tr46-7.0.0.tgz | node_modules/tr46
+trough@2.2.0 | MIT | Frontend runtime | https://registry.npmjs.org/trough/-/trough-2.2.0.tgz | node_modules/trough
+tslib@2.9.1 | 0BSD | Frontend runtime | https://registry.npmjs.org/tslib/-/tslib-2.9.1.tgz | node_modules/tslib
+typescript@6.0.3 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/typescript/-/typescript-6.0.3.tgz | node_modules/typescript
+undici-types@7.24.6 | MIT | Development | https://registry.npmjs.org/undici-types/-/undici-types-7.24.6.tgz | node_modules/undici-types
+undici@8.14.1 | MIT | Development | https://registry.npmjs.org/undici/-/undici-8.14.1.tgz | node_modules/undici
+unified@11.0.5 | MIT | Frontend runtime | https://registry.npmjs.org/unified/-/unified-11.0.5.tgz | node_modules/unified
+unist-util-is@6.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/unist-util-is/-/unist-util-is-6.0.1.tgz | node_modules/unist-util-is
+unist-util-position-from-estree@2.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/unist-util-position-from-estree/-/unist-util-position-from-estree-2.0.0.tgz | node_modules/unist-util-position-from-estree
+unist-util-stringify-position@4.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/unist-util-stringify-position/-/unist-util-stringify-position-4.0.0.tgz | node_modules/unist-util-stringify-position
+unist-util-visit-parents@6.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/unist-util-visit-parents/-/unist-util-visit-parents-6.1.0.tgz | node_modules/unist-util-visit-parents
+unist-util-visit@5.2.0 | MIT | Frontend runtime | https://registry.npmjs.org/unist-util-visit/-/unist-util-visit-5.2.0.tgz | node_modules/unist-util-visit
+use-callback-ref@1.3.3 | MIT | Frontend runtime | https://registry.npmjs.org/use-callback-ref/-/use-callback-ref-1.3.3.tgz | node_modules/use-callback-ref
+use-sidecar@1.1.3 | MIT | Frontend runtime | https://registry.npmjs.org/use-sidecar/-/use-sidecar-1.1.3.tgz | node_modules/use-sidecar
+use-sync-external-store@1.7.0 | MIT | Frontend runtime | https://registry.npmjs.org/use-sync-external-store/-/use-sync-external-store-1.7.0.tgz | node_modules/use-sync-external-store
+vfile-message@4.0.4 | MIT | Frontend runtime | https://registry.npmjs.org/vfile-message/-/vfile-message-4.0.4.tgz | node_modules/vfile-message
+vfile@6.0.3 | MIT | Frontend runtime | https://registry.npmjs.org/vfile/-/vfile-6.0.3.tgz | node_modules/vfile
+vite@8.3.7 | MIT | Frontend build output | https://registry.npmjs.org/vite/-/vite-8.3.7.tgz | node_modules/vite
+vitest@5.0.5 | MIT | Development | https://registry.npmjs.org/vitest/-/vitest-5.0.5.tgz | node_modules/vitest
+vue@3.5.48 | MIT | Frontend runtime | https://registry.npmjs.org/vue/-/vue-3.5.48.tgz | node_modules/vue
+w3c-keyname@2.2.8 | MIT | Frontend runtime | https://registry.npmjs.org/w3c-keyname/-/w3c-keyname-2.2.8.tgz | node_modules/w3c-keyname
+w3c-xmlserializer@6.0.0 | MIT | Development | https://registry.npmjs.org/w3c-xmlserializer/-/w3c-xmlserializer-6.0.0.tgz | node_modules/w3c-xmlserializer
+webidl-conversions@8.0.1 | BSD-2-Clause | Development | https://registry.npmjs.org/webidl-conversions/-/webidl-conversions-8.0.1.tgz | node_modules/webidl-conversions
+whatwg-mimetype@5.0.0 | MIT | Development | https://registry.npmjs.org/whatwg-mimetype/-/whatwg-mimetype-5.0.0.tgz | node_modules/whatwg-mimetype
+whatwg-url@16.0.1 | MIT | Development | https://registry.npmjs.org/whatwg-url/-/whatwg-url-16.0.1.tgz | node_modules/data-urls/node_modules/whatwg-url
+whatwg-url@17.3.2 | MIT | Development | https://registry.npmjs.org/whatwg-url/-/whatwg-url-17.3.2.tgz | node_modules/whatwg-url
+why-is-node-running@3.2.1 | MIT | Development | https://registry.npmjs.org/why-is-node-running/-/why-is-node-running-3.2.1.tgz | node_modules/why-is-node-running
+xml-name-validator@5.0.0 | Apache-2.0 | Development | https://registry.npmjs.org/xml-name-validator/-/xml-name-validator-5.0.0.tgz | node_modules/xml-name-validator
+xmlchars@2.2.0 | MIT | Development | https://registry.npmjs.org/xmlchars/-/xmlchars-2.2.0.tgz | node_modules/xmlchars
+zod@4.6.7 | MIT | Frontend runtime | https://registry.npmjs.org/zod/-/zod-4.6.7.tgz | node_modules/zod
+zwitch@2.0.4 | MIT | Frontend runtime | https://registry.npmjs.org/zwitch/-/zwitch-2.0.4.tgz | node_modules/zwitch
+
+# src-tauri/Cargo.lock SHA-256 219ff53e36a85fe25eaa49eaaaa586bd4231ba25ae2818425e68fb30a9e9035f
+# Package | Declared license | Scope | Source | npm lockfile location
+adler2@2.0.1 | 0BSD OR MIT OR Apache-2.0 | macOS arm64, macOS x64 | https://crates.io/api/v1/crates/adler2/2.0.1/download
+aho-corasick@1.1.5 | Unlicense OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/aho-corasick/1.1.5/download
+alloc-no-stdlib@3.0.0 | BSD-3-Clause | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/alloc-no-stdlib/3.0.0/download
+alloc-stdlib@0.3.0 | BSD-3-Clause | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/alloc-stdlib/0.3.0/download
+anyhow@1.0.105 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/anyhow/1.0.105/download
+async-broadcast@0.7.2 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/async-broadcast/0.7.2/download
+async-channel@2.5.0 | Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/async-channel/2.5.0/download
+async-executor@1.14.1 | Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/async-executor/1.14.1/download
+async-io@2.7.0 | Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/async-io/2.7.0/download
+async-lock@3.5.0 | Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/async-lock/3.5.0/download
+async-process@2.6.0 | Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/async-process/2.6.0/download
+async-recursion@1.2.0 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/async-recursion/1.2.0/download
+async-signal@0.2.15 | Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/async-signal/0.2.15/download
+async-task@4.8.0 | Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/async-task/4.8.0/download
+async-trait@0.1.92 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/async-trait/0.1.92/download
+atk-sys@0.19.0 | MIT | Build, test or other target | https://crates.io/api/v1/crates/atk-sys/0.19.0/download
+atk@0.19.0 | MIT | Build, test or other target | https://crates.io/api/v1/crates/atk/0.19.0/download
+atomic-waker@1.1.2 | Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/atomic-waker/1.1.2/download
+autocfg@1.5.2 | Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/autocfg/1.5.2/download
+base64@0.21.7 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/base64/0.21.7/download
+base64@0.23.1 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/base64/0.23.1/download
+bit-set@0.11.1 | Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/bit-set/0.11.1/download
+bit-vec@0.10.2 | Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/bit-vec/0.10.2/download
+bitflags@2.13.2 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/bitflags/2.13.2/download
+block-buffer@0.12.3 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/block-buffer/0.12.3/download
+block2@0.6.2 | MIT | macOS arm64, macOS x64 | https://crates.io/api/v1/crates/block2/0.6.2/download
+blocking@1.7.0 | Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/blocking/1.7.0/download
+brotli-decompressor@6.4.2 | BSD-3-Clause/MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/brotli-decompressor/6.4.2/download
+brotli@9.1.6 | BSD-3-Clause AND MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/brotli/9.1.6/download
+bumpalo@3.20.4 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/bumpalo/3.20.4/download
+byteorder@1.5.1 | Unlicense OR MIT | Build, test or other target | https://crates.io/api/v1/crates/byteorder/1.5.1/download
+bytes@1.12.2 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/bytes/1.12.2/download
+cairo-rs@0.22.11 | MIT | Build, test or other target | https://crates.io/api/v1/crates/cairo-rs/0.22.11/download
+cairo-sys-rs@0.22.9 | MIT | Build, test or other target | https://crates.io/api/v1/crates/cairo-sys-rs/0.22.9/download
+camino@1.2.6 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/camino/1.2.6/download
+cargo-platform@0.3.3 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/cargo-platform/0.3.3/download
+cargo_metadata@0.23.1 | MIT | Build, test or other target | https://crates.io/api/v1/crates/cargo_metadata/0.23.1/download
+cargo_toml@1.0.1 | Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/cargo_toml/1.0.1/download
+cc@1.15.0 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/cc/1.15.0/download
+cesu8@1.1.0 | Apache-2.0/MIT | Build, test or other target | https://crates.io/api/v1/crates/cesu8/1.1.0/download
+cfb@0.14.0 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/cfb/0.14.0/download
+cfg-expr@0.20.11 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/cfg-expr/0.20.11/download
+cfg-if@1.0.5 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/cfg-if/1.0.5/download
+combine@4.6.10 | MIT | Build, test or other target | https://crates.io/api/v1/crates/combine/4.6.10/download
+concurrent-queue@2.5.0 | Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/concurrent-queue/2.5.0/download
+const-oid@0.10.3 | Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/const-oid/0.10.3/download
+cookie@0.18.4 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/cookie/0.18.4/download
+core-foundation-sys@0.8.7 | MIT OR Apache-2.0 | macOS arm64, macOS x64 | https://crates.io/api/v1/crates/core-foundation-sys/0.8.7/download
+core-foundation@0.10.1 | MIT OR Apache-2.0 | macOS arm64, macOS x64 | https://crates.io/api/v1/crates/core-foundation/0.10.1/download
+core-graphics-types@0.2.0 | MIT OR Apache-2.0 | macOS arm64, macOS x64 | https://crates.io/api/v1/crates/core-graphics-types/0.2.0/download
+core-graphics@0.25.0 | MIT OR Apache-2.0 | macOS arm64, macOS x64 | https://crates.io/api/v1/crates/core-graphics/0.25.0/download
+cpufeatures@0.3.2 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/cpufeatures/0.3.2/download
+crc32fast@1.5.6 | MIT OR Apache-2.0 | macOS arm64, macOS x64 | https://crates.io/api/v1/crates/crc32fast/1.5.6/download
+crossbeam-channel@0.5.17 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/crossbeam-channel/0.5.17/download
+crossbeam-utils@0.8.23 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/crossbeam-utils/0.8.23/download
+crypto-common@0.2.2 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/crypto-common/0.2.2/download
+cssparser-macros@0.7.1 | MPL-2.0 | Build, test or other target | https://crates.io/api/v1/crates/cssparser-macros/0.7.1/download
+cssparser@0.38.0 | MPL-2.0 | Build, test or other target | https://crates.io/api/v1/crates/cssparser/0.38.0/download
+ctor@1.0.15 | Apache-2.0 OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/ctor/1.0.15/download
+darling@0.24.1 | MIT | Build, test or other target | https://crates.io/api/v1/crates/darling/0.24.1/download
+darling_core@0.24.1 | MIT | Build, test or other target | https://crates.io/api/v1/crates/darling_core/0.24.1/download
+darling_macro@0.24.1 | MIT | Build, test or other target | https://crates.io/api/v1/crates/darling_macro/0.24.1/download
+dbus@0.9.12 | Apache-2.0/MIT | Build, test or other target | https://crates.io/api/v1/crates/dbus/0.9.12/download
+deranged@0.5.9 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/deranged/0.5.9/download
+derive_more-impl@2.1.1 | MIT | Build, test or other target | https://crates.io/api/v1/crates/derive_more-impl/2.1.1/download
+derive_more@2.1.1 | MIT | Build, test or other target | https://crates.io/api/v1/crates/derive_more/2.1.1/download
+digest@0.11.3 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/digest/0.11.3/download
+dirs-sys@0.5.0 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/dirs-sys/0.5.0/download
+dirs@7.0.0 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/dirs/7.0.0/download
+dispatch2@0.3.1 | Zlib OR Apache-2.0 OR MIT | macOS arm64, macOS x64 | https://crates.io/api/v1/crates/dispatch2/0.3.1/download
+displaydoc@0.2.7 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/displaydoc/0.2.7/download
+dlopen2@0.8.2 | MIT | Build, test or other target | https://crates.io/api/v1/crates/dlopen2/0.8.2/download
+dlopen2_derive@0.4.3 | MIT | Build, test or other target | https://crates.io/api/v1/crates/dlopen2_derive/0.4.3/download
+dom_query@0.30.0 | MIT | Build, test or other target | https://crates.io/api/v1/crates/dom_query/0.30.0/download
+dpi@0.1.2 | Apache-2.0 AND MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/dpi/0.1.2/download
+dtoa-short@0.3.5 | MPL-2.0 | Build, test or other target | https://crates.io/api/v1/crates/dtoa-short/0.3.5/download
+dtoa@1.0.11 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/dtoa/1.0.11/download
+dunce@1.0.5 | CC0-1.0 OR MIT-0 OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/dunce/1.0.5/download
+dyn-clone@1.0.20 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/dyn-clone/1.0.20/download
+embed-resource@3.0.12 | MIT | Build, test or other target | https://crates.io/api/v1/crates/embed-resource/3.0.12/download
+embed_plist@1.2.2 | MIT OR Apache-2.0 | macOS arm64, macOS x64 | https://crates.io/api/v1/crates/embed_plist/1.2.2/download
+endi@1.1.1 | MIT | Build, test or other target | https://crates.io/api/v1/crates/endi/1.1.1/download
+enumflags2@0.7.12 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/enumflags2/0.7.12/download
+enumflags2_derive@0.7.12 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/enumflags2_derive/0.7.12/download
+equivalent@1.0.3 | Apache-2.0 OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/equivalent/1.0.3/download
+erased-serde@0.4.12 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/erased-serde/0.4.12/download
+errno@0.3.15 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/errno/0.3.15/download
+event-listener-strategy@0.5.4 | Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/event-listener-strategy/0.5.4/download
+event-listener@5.4.2 | Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/event-listener/5.4.2/download
+fallible-iterator@0.3.0 | MIT/Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/fallible-iterator/0.3.0/download
+fallible-streaming-iterator@0.1.9 | MIT/Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/fallible-streaming-iterator/0.1.9/download
+fastrand@2.5.0 | Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/fastrand/2.5.0/download
+fdeflate@0.3.7 | MIT OR Apache-2.0 | macOS arm64, macOS x64 | https://crates.io/api/v1/crates/fdeflate/0.3.7/download
+field-offset@0.3.7 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/field-offset/0.3.7/download
+find-msvc-tools@0.1.18 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/find-msvc-tools/0.1.18/download
+flate2@1.1.11 | MIT OR Apache-2.0 | macOS arm64, macOS x64 | https://crates.io/api/v1/crates/flate2/1.1.11/download
+fnv@1.0.7 | Apache-2.0 / MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/fnv/1.0.7/download
+foldhash@0.2.0 | Zlib | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/foldhash/0.2.0/download
+foreign-types-macros@0.2.4 | MIT/Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/foreign-types-macros/0.2.4/download
+foreign-types-shared@0.3.1 | MIT/Apache-2.0 | macOS arm64, macOS x64 | https://crates.io/api/v1/crates/foreign-types-shared/0.3.1/download
+foreign-types@0.5.0 | MIT/Apache-2.0 | macOS arm64, macOS x64 | https://crates.io/api/v1/crates/foreign-types/0.5.0/download
+form_urlencoded@1.2.3 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/form_urlencoded/1.2.3/download
+futures-channel@0.3.34 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/futures-channel/0.3.34/download
+futures-core@0.3.34 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/futures-core/0.3.34/download
+futures-executor@0.3.34 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/futures-executor/0.3.34/download
+futures-io@0.3.34 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/futures-io/0.3.34/download
+futures-lite@2.7.0 | Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/futures-lite/2.7.0/download
+futures-macro@0.3.34 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/futures-macro/0.3.34/download
+futures-sink@0.3.34 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/futures-sink/0.3.34/download
+futures-task@0.3.34 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/futures-task/0.3.34/download
+futures-util@0.3.34 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/futures-util/0.3.34/download
+gdk-pixbuf-sys@0.22.9 | MIT | Build, test or other target | https://crates.io/api/v1/crates/gdk-pixbuf-sys/0.22.9/download
+gdk-pixbuf@0.22.11 | MIT | Build, test or other target | https://crates.io/api/v1/crates/gdk-pixbuf/0.22.11/download
+gdk-sys@0.19.0 | MIT | Build, test or other target | https://crates.io/api/v1/crates/gdk-sys/0.19.0/download
+gdk@0.19.0 | MIT | Build, test or other target | https://crates.io/api/v1/crates/gdk/0.19.0/download
+gdkwayland-sys@0.19.0 | MIT | Build, test or other target | https://crates.io/api/v1/crates/gdkwayland-sys/0.19.0/download
+gdkx11-sys@0.19.0 | MIT | Build, test or other target | https://crates.io/api/v1/crates/gdkx11-sys/0.19.0/download
+gdkx11@0.19.0 | MIT | Build, test or other target | https://crates.io/api/v1/crates/gdkx11/0.19.0/download
+getrandom@0.3.4 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/getrandom/0.3.4/download
+getrandom@0.4.4 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/getrandom/0.4.4/download
+gio-sys@0.22.11 | MIT | Build, test or other target | https://crates.io/api/v1/crates/gio-sys/0.22.11/download
+gio@0.22.11 | MIT | Build, test or other target | https://crates.io/api/v1/crates/gio/0.22.11/download
+glib-macros@0.22.11 | MIT | Build, test or other target | https://crates.io/api/v1/crates/glib-macros/0.22.11/download
+glib-sys@0.22.11 | MIT | Build, test or other target | https://crates.io/api/v1/crates/glib-sys/0.22.11/download
+glib@0.22.11 | MIT | Build, test or other target | https://crates.io/api/v1/crates/glib/0.22.11/download
+glob@0.3.4 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/glob/0.3.4/download
+gobject-sys@0.22.9 | MIT | Build, test or other target | https://crates.io/api/v1/crates/gobject-sys/0.22.9/download
+gtk-sys@0.19.0 | MIT | Build, test or other target | https://crates.io/api/v1/crates/gtk-sys/0.19.0/download
+gtk3-macros@0.19.0 | MIT | Build, test or other target | https://crates.io/api/v1/crates/gtk3-macros/0.19.0/download
+gtk@0.19.0 | MIT | Build, test or other target | https://crates.io/api/v1/crates/gtk/0.19.0/download
+hashbrown@0.12.3 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/hashbrown/0.12.3/download
+hashbrown@0.16.1 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/hashbrown/0.16.1/download
+hashbrown@0.17.2 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/hashbrown/0.17.2/download
+hashlink@0.12.3 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/hashlink/0.12.3/download
+heck@0.5.0 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/heck/0.5.0/download
+hermit-abi@0.5.3 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/hermit-abi/0.5.3/download
+hex@0.4.3 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/hex/0.4.3/download
+html5ever@0.40.1 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/html5ever/0.40.1/download
+http-body-util@0.1.5 | MIT | Build, test or other target | https://crates.io/api/v1/crates/http-body-util/0.1.5/download
+http-body@1.1.0 | MIT | Build, test or other target | https://crates.io/api/v1/crates/http-body/1.1.0/download
+http-range@0.1.7 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/http-range/0.1.7/download
+http@1.6.0 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/http/1.6.0/download
+httparse@1.10.1 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/httparse/1.10.1/download
+hybrid-array@0.4.16 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/hybrid-array/0.4.16/download
+hyper-util@0.1.22 | MIT | Build, test or other target | https://crates.io/api/v1/crates/hyper-util/0.1.22/download
+hyper@1.13.1 | MIT | Build, test or other target | https://crates.io/api/v1/crates/hyper/1.13.1/download
+ico@0.6.0 | MIT | Build, test or other target | https://crates.io/api/v1/crates/ico/0.6.0/download
+icu_collections@2.4.0 | Unicode-3.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/icu_collections/2.4.0/download
+icu_locale_core@2.4.0 | Unicode-3.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/icu_locale_core/2.4.0/download
+icu_normalizer@2.4.0 | Unicode-3.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/icu_normalizer/2.4.0/download
+icu_normalizer_data@2.4.0 | Unicode-3.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/icu_normalizer_data/2.4.0/download
+icu_properties@2.4.0 | Unicode-3.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/icu_properties/2.4.0/download
+icu_properties_data@2.4.0 | Unicode-3.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/icu_properties_data/2.4.0/download
+icu_provider@2.4.0 | Unicode-3.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/icu_provider/2.4.0/download
+ident_case@1.0.1 | MIT/Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/ident_case/1.0.1/download
+idna@1.1.0 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/idna/1.1.0/download
+idna_adapter@1.2.2 | Apache-2.0 OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/idna_adapter/1.2.2/download
+indexmap@1.9.3 | Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/indexmap/1.9.3/download
+indexmap@2.15.0 | Apache-2.0 OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/indexmap/2.15.0/download
+infer@0.22.0 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/infer/0.22.0/download
+ipnet@2.12.3 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/ipnet/2.12.3/download
+is-docker@0.2.0 | MIT | Build, test or other target | https://crates.io/api/v1/crates/is-docker/0.2.0/download
+is-wsl@0.4.0 | MIT | Build, test or other target | https://crates.io/api/v1/crates/is-wsl/0.4.0/download
+itoa@1.0.19 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/itoa/1.0.19/download
+javascriptcore-rs-sys@2.1.0 | MIT | Build, test or other target | https://crates.io/api/v1/crates/javascriptcore-rs-sys/2.1.0/download
+javascriptcore-rs@2.1.0 | MIT | Build, test or other target | https://crates.io/api/v1/crates/javascriptcore-rs/2.1.0/download
+jni-sys-macros@0.4.1 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/jni-sys-macros/0.4.1/download
+jni-sys@0.3.1 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/jni-sys/0.3.1/download
+jni-sys@0.4.1 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/jni-sys/0.4.1/download
+jni@0.21.1 | MIT/Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/jni/0.21.1/download
+js-sys@0.3.107 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/js-sys/0.3.107/download
+json-patch@5.0.0 | MIT/Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/json-patch/5.0.0/download
+jsonptr@0.8.2 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/jsonptr/0.8.2/download
+keyboard-types@0.8.3 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/keyboard-types/0.8.3/download
+libappindicator-sys@0.10.0 | Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/libappindicator-sys/0.10.0/download
+libappindicator@0.10.0 | Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/libappindicator/0.10.0/download
+libc@0.2.191 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/libc/0.2.191/download
+libdbus-sys@0.2.7 | Apache-2.0/MIT | Build, test or other target | https://crates.io/api/v1/crates/libdbus-sys/0.2.7/download
+libloading@0.9.1 | ISC | Build, test or other target | https://crates.io/api/v1/crates/libloading/0.9.1/download
+libredox@0.1.25 | MIT | Build, test or other target | https://crates.io/api/v1/crates/libredox/0.1.25/download
+libsqlite3-sys@0.39.1 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/libsqlite3-sys/0.39.1/download
+link-section@0.19.5 | Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/link-section/0.19.5/download
+linux-raw-sys@0.12.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/linux-raw-sys/0.12.1/download
+litemap@0.8.3 | Unicode-3.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/litemap/0.8.3/download
+lock_api@0.4.14 | MIT OR Apache-2.0 | Windows x64 | https://crates.io/api/v1/crates/lock_api/0.4.14/download
+log@0.4.35 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/log/0.4.35/download
+markup5ever@0.40.0 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/markup5ever/0.40.0/download
+memchr@2.8.4 | Unlicense OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/memchr/2.8.4/download
+memoffset@0.9.1 | MIT | Build, test or other target | https://crates.io/api/v1/crates/memoffset/0.9.1/download
+mime@0.3.18 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/mime/0.3.18/download
+miniz_oxide@0.8.9 | MIT OR Zlib OR Apache-2.0 | macOS arm64, macOS x64 | https://crates.io/api/v1/crates/miniz_oxide/0.8.9/download
+miniz_oxide@0.9.1 | MIT OR Zlib OR Apache-2.0 | macOS arm64, macOS x64 | https://crates.io/api/v1/crates/miniz_oxide/0.9.1/download
+mio@1.2.6 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/mio/1.2.6/download
+muda@0.22.3 | Apache-2.0 OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/muda/0.22.3/download
+ndk-context@0.1.1 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/ndk-context/0.1.1/download
+ndk-sys@0.6.0+11769913 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/ndk-sys/0.6.0+11769913/download
+ndk@0.9.0 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/ndk/0.9.0/download
+new_debug_unreachable@1.0.6 | MIT | Build, test or other target | https://crates.io/api/v1/crates/new_debug_unreachable/1.0.6/download
+num-conv@0.2.2 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/num-conv/0.2.2/download
+num_enum@0.7.6 | BSD-3-Clause OR MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/num_enum/0.7.6/download
+num_enum_derive@0.7.6 | BSD-3-Clause OR MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/num_enum_derive/0.7.6/download
+objc2-app-kit@0.3.2 | Zlib OR Apache-2.0 OR MIT | macOS arm64, macOS x64 | https://crates.io/api/v1/crates/objc2-app-kit/0.3.2/download
+objc2-cloud-kit@0.3.2 | Zlib OR Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/objc2-cloud-kit/0.3.2/download
+objc2-core-data@0.3.2 | Zlib OR Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/objc2-core-data/0.3.2/download
+objc2-core-foundation@0.3.2 | Zlib OR Apache-2.0 OR MIT | macOS arm64, macOS x64 | https://crates.io/api/v1/crates/objc2-core-foundation/0.3.2/download
+objc2-core-graphics@0.3.2 | Zlib OR Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/objc2-core-graphics/0.3.2/download
+objc2-core-image@0.3.2 | Zlib OR Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/objc2-core-image/0.3.2/download
+objc2-core-location@0.3.2 | Zlib OR Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/objc2-core-location/0.3.2/download
+objc2-core-text@0.3.2 | Zlib OR Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/objc2-core-text/0.3.2/download
+objc2-encode@4.1.0 | MIT | macOS arm64, macOS x64 | https://crates.io/api/v1/crates/objc2-encode/4.1.0/download
+objc2-exception-helper@0.1.1 | Zlib OR Apache-2.0 OR MIT | macOS arm64, macOS x64 | https://crates.io/api/v1/crates/objc2-exception-helper/0.1.1/download
+objc2-foundation@0.3.2 | MIT | macOS arm64, macOS x64 | https://crates.io/api/v1/crates/objc2-foundation/0.3.2/download
+objc2-io-surface@0.3.2 | Zlib OR Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/objc2-io-surface/0.3.2/download
+objc2-quartz-core@0.3.2 | Zlib OR Apache-2.0 OR MIT | macOS arm64, macOS x64 | https://crates.io/api/v1/crates/objc2-quartz-core/0.3.2/download
+objc2-ui-kit@0.3.2 | Zlib OR Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/objc2-ui-kit/0.3.2/download
+objc2-uniform-type-identifiers@0.3.2 | Zlib OR Apache-2.0 OR MIT | macOS arm64, macOS x64 | https://crates.io/api/v1/crates/objc2-uniform-type-identifiers/0.3.2/download
+objc2-user-notifications@0.3.2 | Zlib OR Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/objc2-user-notifications/0.3.2/download
+objc2-web-kit@0.3.2 | Zlib OR Apache-2.0 OR MIT | macOS arm64, macOS x64 | https://crates.io/api/v1/crates/objc2-web-kit/0.3.2/download
+objc2@0.6.5 | MIT | macOS arm64, macOS x64 | https://crates.io/api/v1/crates/objc2/0.6.5/download
+once_cell@1.21.4 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/once_cell/1.21.4/download
+open@5.4.5 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/open/5.4.5/download
+option-ext@0.2.0 | MPL-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/option-ext/0.2.0/download
+ordered-stream@0.2.0 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/ordered-stream/0.2.0/download
+pango-sys@0.22.11 | MIT | Build, test or other target | https://crates.io/api/v1/crates/pango-sys/0.22.11/download
+pango@0.22.9 | MIT | Build, test or other target | https://crates.io/api/v1/crates/pango/0.22.9/download
+parking@2.2.1 | Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/parking/2.2.1/download
+parking_lot@0.12.5 | MIT OR Apache-2.0 | Windows x64 | https://crates.io/api/v1/crates/parking_lot/0.12.5/download
+parking_lot_core@0.9.12 | MIT OR Apache-2.0 | Windows x64 | https://crates.io/api/v1/crates/parking_lot_core/0.9.12/download
+percent-encoding@2.3.2 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/percent-encoding/2.3.2/download
+phf@0.14.0 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/phf/0.14.0/download
+phf_codegen@0.14.0 | MIT | Build, test or other target | https://crates.io/api/v1/crates/phf_codegen/0.14.0/download
+phf_generator@0.14.0 | MIT | Build, test or other target | https://crates.io/api/v1/crates/phf_generator/0.14.0/download
+phf_macros@0.14.0 | MIT | Build, test or other target | https://crates.io/api/v1/crates/phf_macros/0.14.0/download
+phf_shared@0.14.0 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/phf_shared/0.14.0/download
+pin-project-lite@0.2.19 | Apache-2.0 OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/pin-project-lite/0.2.19/download
+piper@0.2.5 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/piper/0.2.5/download
+pkg-config@0.3.34 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/pkg-config/0.3.34/download
+plist@1.10.5 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/plist/1.10.5/download
+png@0.18.1 | MIT OR Apache-2.0 | macOS arm64, macOS x64 | https://crates.io/api/v1/crates/png/0.18.1/download
+polling@3.12.0 | Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/polling/3.12.0/download
+potential_utf@0.1.6 | Unicode-3.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/potential_utf/0.1.6/download
+powerfmt@0.2.1 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/powerfmt/0.2.1/download
+precomputed-hash@0.1.1 | MIT | Build, test or other target | https://crates.io/api/v1/crates/precomputed-hash/0.1.1/download
+proc-macro-crate@3.5.0 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/proc-macro-crate/3.5.0/download
+proc-macro2@1.0.107 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/proc-macro2/1.0.107/download
+quick-xml@0.42.0 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/quick-xml/0.42.0/download
+quote@1.0.47 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/quote/1.0.47/download
+r-efi@5.3.0 | MIT OR Apache-2.0 OR LGPL-2.1-or-later | Build, test or other target | https://crates.io/api/v1/crates/r-efi/5.3.0/download
+r-efi@7.2.0 | MIT OR Apache-2.0 OR LGPL-2.1-or-later | Build, test or other target | https://crates.io/api/v1/crates/r-efi/7.2.0/download
+raw-window-handle@0.6.2 | MIT OR Apache-2.0 OR Zlib | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/raw-window-handle/0.6.2/download
+redox_syscall@0.5.18 | MIT | Build, test or other target | https://crates.io/api/v1/crates/redox_syscall/0.5.18/download
+redox_users@0.5.3 | MIT | Build, test or other target | https://crates.io/api/v1/crates/redox_users/0.5.3/download
+regex-automata@0.4.19 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/regex-automata/0.4.19/download
+regex-syntax@0.8.12 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/regex-syntax/0.8.12/download
+regex@1.13.2 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/regex/1.13.2/download
+reqwest@0.13.5 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/reqwest/0.13.5/download
+rfd@0.18.0 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/rfd/0.18.0/download
+rsqlite-vfs@0.1.1 | MIT | Build, test or other target | https://crates.io/api/v1/crates/rsqlite-vfs/0.1.1/download
+rusqlite@0.41.1 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/rusqlite/0.41.1/download
+rustc-hash@2.1.5 | Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/rustc-hash/2.1.5/download
+rustc_version@0.4.1 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/rustc_version/0.4.1/download
+rustix@1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/rustix/1.1.6/download
+rustversion@1.0.23 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/rustversion/1.0.23/download
+same-file@1.0.6 | Unlicense/MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/same-file/1.0.6/download
+schemars@0.8.22 | MIT | Build, test or other target | https://crates.io/api/v1/crates/schemars/0.8.22/download
+schemars_derive@0.8.22 | MIT | Build, test or other target | https://crates.io/api/v1/crates/schemars_derive/0.8.22/download
+scopeguard@1.2.0 | MIT OR Apache-2.0 | Windows x64 | https://crates.io/api/v1/crates/scopeguard/1.2.0/download
+selectors@0.41.0 | MPL-2.0 | Build, test or other target | https://crates.io/api/v1/crates/selectors/0.41.0/download
+semver@1.0.28 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/semver/1.0.28/download
+serde-untagged@0.1.9 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/serde-untagged/0.1.9/download
+serde@1.0.230 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/serde/1.0.230/download
+serde_core@1.0.230 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/serde_core/1.0.230/download
+serde_derive@1.0.230 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/serde_derive/1.0.230/download
+serde_derive_internals@0.29.1 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/serde_derive_internals/0.29.1/download
+serde_json@1.0.157 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/serde_json/1.0.157/download
+serde_repr@0.1.21 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/serde_repr/0.1.21/download
+serde_spanned@1.1.3 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/serde_spanned/1.1.3/download
+serde_with@3.25.0 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/serde_with/3.25.0/download
+serde_with_macros@3.25.0 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/serde_with_macros/3.25.0/download
+serialize-to-javascript-impl@0.1.2 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/serialize-to-javascript-impl/0.1.2/download
+serialize-to-javascript@0.1.2 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/serialize-to-javascript/0.1.2/download
+servo_arc@0.5.0 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/servo_arc/0.5.0/download
+sha2@0.11.3 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/sha2/0.11.3/download
+shlex@2.0.1 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/shlex/2.0.1/download
+signal-hook-registry@1.4.9 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/signal-hook-registry/1.4.9/download
+simd-adler32@0.3.10 | MIT | macOS arm64, macOS x64 | https://crates.io/api/v1/crates/simd-adler32/0.3.10/download
+siphasher@1.0.5 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/siphasher/1.0.5/download
+slab@0.4.12 | MIT | Build, test or other target | https://crates.io/api/v1/crates/slab/0.4.12/download
+smallvec@1.16.7 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/smallvec/1.16.7/download
+socket2@0.6.7 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/socket2/0.6.7/download
+soup3-sys@0.9.0 | MIT | Build, test or other target | https://crates.io/api/v1/crates/soup3-sys/0.9.0/download
+soup3@0.9.0 | MIT | Build, test or other target | https://crates.io/api/v1/crates/soup3/0.9.0/download
+sqlite-wasm-rs@0.5.5 | MIT | Build, test or other target | https://crates.io/api/v1/crates/sqlite-wasm-rs/0.5.5/download
+stable_deref_trait@1.2.1 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/stable_deref_trait/1.2.1/download
+static_vcruntime@3.0.0 | MIT OR Apache-2.0 OR Zlib | Build, test or other target | https://crates.io/api/v1/crates/static_vcruntime/3.0.0/download
+string_cache@0.11.0 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/string_cache/0.11.0/download
+string_cache_codegen@0.11.2 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/string_cache_codegen/0.11.2/download
+strsim@0.11.1 | MIT | Build, test or other target | https://crates.io/api/v1/crates/strsim/0.11.1/download
+swift-rs@1.0.9 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/swift-rs/1.0.9/download
+syn@2.0.119 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/syn/2.0.119/download
+syn@3.0.10 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/syn/3.0.10/download
+sync_wrapper@1.0.3 | Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/sync_wrapper/1.0.3/download
+synstructure@0.14.0 | MIT | Build, test or other target | https://crates.io/api/v1/crates/synstructure/0.14.0/download
+system-deps@7.0.8 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/system-deps/7.0.8/download
+system-deps@9.0.1 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/system-deps/9.0.1/download
+tao-macros@0.1.4 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/tao-macros/0.1.4/download
+tao@0.38.0 | Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/tao/0.38.0/download
+target-lexicon@0.13.5 | Apache-2.0 WITH LLVM-exception | Build, test or other target | https://crates.io/api/v1/crates/target-lexicon/0.13.5/download
+tauri-build@2.8.1 | Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/tauri-build/2.8.1/download
+tauri-codegen@2.8.1 | Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/tauri-codegen/2.8.1/download
+tauri-macros@2.8.1 | Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/tauri-macros/2.8.1/download
+tauri-plugin-dialog@2.9.0 | Apache-2.0 OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/tauri-plugin-dialog/2.9.0/download
+tauri-plugin-fs@2.8.0 | Apache-2.0 OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/tauri-plugin-fs/2.8.0/download
+tauri-plugin-opener@2.7.3 | Apache-2.0 OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/tauri-plugin-opener/2.7.3/download
+tauri-plugin-single-instance@2.5.5 | Apache-2.0 OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/tauri-plugin-single-instance/2.5.5/download
+tauri-plugin@2.8.1 | Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/tauri-plugin/2.8.1/download
+tauri-runtime-wry@2.14.0 | Apache-2.0 OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/tauri-runtime-wry/2.14.0/download
+tauri-runtime@2.13.1 | Apache-2.0 OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/tauri-runtime/2.13.1/download
+tauri-utils@2.11.1 | Apache-2.0 OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/tauri-utils/2.11.1/download
+tauri-winres@0.3.7 | MIT | Build, test or other target | https://crates.io/api/v1/crates/tauri-winres/0.3.7/download
+tauri@2.13.1 | Apache-2.0 OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/tauri/2.13.1/download
+tempfile@3.27.0 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/tempfile/3.27.0/download
+tendril@0.5.1 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/tendril/0.5.1/download
+thiserror-impl@1.0.69 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/thiserror-impl/1.0.69/download
+thiserror-impl@2.0.21 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/thiserror-impl/2.0.21/download
+thiserror@1.0.69 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/thiserror/1.0.69/download
+thiserror@2.0.21 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/thiserror/2.0.21/download
+time-core@0.1.9 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/time-core/0.1.9/download
+time-macros@0.2.32 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/time-macros/0.2.32/download
+time@0.3.55 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/time/0.3.55/download
+tinystr@0.8.5 | Unicode-3.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/tinystr/0.8.5/download
+tokio-util@0.7.20 | MIT | Build, test or other target | https://crates.io/api/v1/crates/tokio-util/0.7.20/download
+tokio@1.54.2 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/tokio/1.54.2/download
+toml@1.2.3+spec-1.1.0 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/toml/1.2.3+spec-1.1.0/download
+toml_datetime@1.1.3+spec-1.1.0 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/toml_datetime/1.1.3+spec-1.1.0/download
+toml_edit@0.25.22+spec-1.1.0 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/toml_edit/0.25.22+spec-1.1.0/download
+toml_parser@1.1.7+spec-1.1.0 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/toml_parser/1.1.7+spec-1.1.0/download
+toml_writer@1.2.0+spec-1.1.0 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/toml_writer/1.2.0+spec-1.1.0/download
+tower-http@0.6.11 | MIT | Build, test or other target | https://crates.io/api/v1/crates/tower-http/0.6.11/download
+tower-layer@0.3.3 | MIT | Build, test or other target | https://crates.io/api/v1/crates/tower-layer/0.3.3/download
+tower-service@0.3.3 | MIT | Build, test or other target | https://crates.io/api/v1/crates/tower-service/0.3.3/download
+tower@0.5.3 | MIT | Build, test or other target | https://crates.io/api/v1/crates/tower/0.5.3/download
+tracing-attributes@0.1.32 | MIT | Build, test or other target | https://crates.io/api/v1/crates/tracing-attributes/0.1.32/download
+tracing-core@0.1.37 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/tracing-core/0.1.37/download
+tracing@0.1.45 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/tracing/0.1.45/download
+tray-icon@0.27.0 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/tray-icon/0.27.0/download
+try-lock@0.2.5 | MIT | Build, test or other target | https://crates.io/api/v1/crates/try-lock/0.2.5/download
+typeid@1.0.3 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/typeid/1.0.3/download
+typenum@1.20.1 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/typenum/1.20.1/download
+uds_windows@1.2.1 | MIT | Build, test or other target | https://crates.io/api/v1/crates/uds_windows/1.2.1/download
+unicode-ident@1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | Build, test or other target | https://crates.io/api/v1/crates/unicode-ident/1.0.27/download
+unicode-segmentation@1.14.0 | MIT OR Apache-2.0 | Windows x64 | https://crates.io/api/v1/crates/unicode-segmentation/1.14.0/download
+url@2.5.9 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/url/2.5.9/download
+urlpattern@0.6.0 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/urlpattern/0.6.0/download
+utf8_iter@1.1.0 | Apache-2.0 OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/utf8_iter/1.1.0/download
+utf_types@1.0.0 | Apache-2.0 OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/utf_types/1.0.0/download
+uuid@1.29.3 | Apache-2.0 OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/uuid/1.29.3/download
+vcpkg@0.2.15 | MIT/Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/vcpkg/0.2.15/download
+version-compare@0.2.2 | MIT | Build, test or other target | https://crates.io/api/v1/crates/version-compare/0.2.2/download
+version_check@0.9.5 | MIT/Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/version_check/0.9.5/download
+vswhom-sys@0.1.3 | MIT | Build, test or other target | https://crates.io/api/v1/crates/vswhom-sys/0.1.3/download
+vswhom@0.1.0 | MIT | Build, test or other target | https://crates.io/api/v1/crates/vswhom/0.1.0/download
+walkdir@2.5.1 | Unlicense/MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/walkdir/2.5.1/download
+want@0.3.2 | MIT | Build, test or other target | https://crates.io/api/v1/crates/want/0.3.2/download
+wasi@0.11.1+wasi-snapshot-preview1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/wasi/0.11.1+wasi-snapshot-preview1/download
+wasip2@1.0.4+wasi-0.2.12 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/wasip2/1.0.4+wasi-0.2.12/download
+wasm-bindgen-futures@0.4.80 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/wasm-bindgen-futures/0.4.80/download
+wasm-bindgen-macro-support@0.2.130 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/wasm-bindgen-macro-support/0.2.130/download
+wasm-bindgen-macro@0.2.130 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/wasm-bindgen-macro/0.2.130/download
+wasm-bindgen-shared@0.2.130 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/wasm-bindgen-shared/0.2.130/download
+wasm-bindgen@0.2.130 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/wasm-bindgen/0.2.130/download
+wasm-streams@0.5.0 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/wasm-streams/0.5.0/download
+web-sys@0.3.107 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/web-sys/0.3.107/download
+web-time@1.1.0 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/web-time/1.1.0/download
+web_atoms@0.3.0 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/web_atoms/0.3.0/download
+webkit2gtk-sys@3.1.0 | MIT | Build, test or other target | https://crates.io/api/v1/crates/webkit2gtk-sys/3.1.0/download
+webkit2gtk@3.1.0 | MIT | Build, test or other target | https://crates.io/api/v1/crates/webkit2gtk/3.1.0/download
+webview2-com-macros@0.8.1 | MIT | Build, test or other target | https://crates.io/api/v1/crates/webview2-com-macros/0.8.1/download
+webview2-com-sys@0.39.1 | MIT | Windows x64 | https://crates.io/api/v1/crates/webview2-com-sys/0.39.1/download
+webview2-com@0.39.1 | MIT | Windows x64 | https://crates.io/api/v1/crates/webview2-com/0.39.1/download
+winapi-i686-pc-windows-gnu@0.4.0 | MIT/Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/winapi-i686-pc-windows-gnu/0.4.0/download
+winapi-util@0.1.11 | Unlicense OR MIT | Windows x64 | https://crates.io/api/v1/crates/winapi-util/0.1.11/download
+winapi-x86_64-pc-windows-gnu@0.4.0 | MIT/Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/winapi-x86_64-pc-windows-gnu/0.4.0/download
+winapi@0.3.9 | MIT/Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/winapi/0.3.9/download
+window-vibrancy@0.8.1 | Apache-2.0 OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/window-vibrancy/0.8.1/download
+windows-collections@0.3.2 | MIT OR Apache-2.0 | Windows x64 | https://crates.io/api/v1/crates/windows-collections/0.3.2/download
+windows-core@0.62.2 | MIT OR Apache-2.0 | Windows x64 | https://crates.io/api/v1/crates/windows-core/0.62.2/download
+windows-future@0.3.2 | MIT OR Apache-2.0 | Windows x64 | https://crates.io/api/v1/crates/windows-future/0.3.2/download
+windows-implement@0.60.2 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/windows-implement/0.60.2/download
+windows-interface@0.59.3 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/windows-interface/0.59.3/download
+windows-link@0.101.0 | MIT OR Apache-2.0 | Windows x64 | https://crates.io/api/v1/crates/windows-link/0.101.0/download
+windows-link@0.2.1 | MIT OR Apache-2.0 | Windows x64 | https://crates.io/api/v1/crates/windows-link/0.2.1/download
+windows-numerics@0.3.1 | MIT OR Apache-2.0 | Windows x64 | https://crates.io/api/v1/crates/windows-numerics/0.3.1/download
+windows-result@0.4.1 | MIT OR Apache-2.0 | Windows x64 | https://crates.io/api/v1/crates/windows-result/0.4.1/download
+windows-strings@0.5.1 | MIT OR Apache-2.0 | Windows x64 | https://crates.io/api/v1/crates/windows-strings/0.5.1/download
+windows-sys@0.101.0 | MIT OR Apache-2.0 | Windows x64 | https://crates.io/api/v1/crates/windows-sys/0.101.0/download
+windows-sys@0.45.0 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/windows-sys/0.45.0/download
+windows-sys@0.61.2 | MIT OR Apache-2.0 | Windows x64 | https://crates.io/api/v1/crates/windows-sys/0.61.2/download
+windows-targets@0.42.2 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/windows-targets/0.42.2/download
+windows-threading@0.2.1 | MIT OR Apache-2.0 | Windows x64 | https://crates.io/api/v1/crates/windows-threading/0.2.1/download
+windows-version@0.1.7 | MIT OR Apache-2.0 | Windows x64 | https://crates.io/api/v1/crates/windows-version/0.1.7/download
+windows@0.62.2 | MIT OR Apache-2.0 | Windows x64 | https://crates.io/api/v1/crates/windows/0.62.2/download
+windows_aarch64_gnullvm@0.42.2 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/windows_aarch64_gnullvm/0.42.2/download
+windows_aarch64_msvc@0.42.2 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/windows_aarch64_msvc/0.42.2/download
+windows_i686_gnu@0.42.2 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/windows_i686_gnu/0.42.2/download
+windows_i686_msvc@0.42.2 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/windows_i686_msvc/0.42.2/download
+windows_x86_64_gnu@0.42.2 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/windows_x86_64_gnu/0.42.2/download
+windows_x86_64_gnullvm@0.42.2 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/windows_x86_64_gnullvm/0.42.2/download
+windows_x86_64_msvc@0.42.2 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/windows_x86_64_msvc/0.42.2/download
+winnow@1.0.5 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/winnow/1.0.5/download
+winreg@0.56.0 | MIT | Build, test or other target | https://crates.io/api/v1/crates/winreg/0.56.0/download
+wit-bindgen@0.57.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/wit-bindgen/0.57.1/download
+writeable@0.6.4 | Unicode-3.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/writeable/0.6.4/download
+wry@0.58.2 | Apache-2.0 OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/wry/0.58.2/download
+x11-dl@2.21.0 | MIT | Build, test or other target | https://crates.io/api/v1/crates/x11-dl/2.21.0/download
+x11@2.21.0 | MIT | Build, test or other target | https://crates.io/api/v1/crates/x11/2.21.0/download
+yoke-derive@0.8.4 | Unicode-3.0 | Build, test or other target | https://crates.io/api/v1/crates/yoke-derive/0.8.4/download
+yoke@0.8.4 | Unicode-3.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/yoke/0.8.4/download
+zbus@5.19.0 | MIT | Build, test or other target | https://crates.io/api/v1/crates/zbus/5.19.0/download
+zbus_macros@5.19.0 | MIT | Build, test or other target | https://crates.io/api/v1/crates/zbus_macros/5.19.0/download
+zbus_names@4.3.5 | MIT | Build, test or other target | https://crates.io/api/v1/crates/zbus_names/4.3.5/download
+zcheapstr@1.4.0 | MIT | Build, test or other target | https://crates.io/api/v1/crates/zcheapstr/1.4.0/download
+zerofrom-derive@0.1.8 | Unicode-3.0 | Build, test or other target | https://crates.io/api/v1/crates/zerofrom-derive/0.1.8/download
+zerofrom@0.1.8 | Unicode-3.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/zerofrom/0.1.8/download
+zerotrie@0.2.5 | Unicode-3.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/zerotrie/0.2.5/download
+zerovec-derive@0.11.7 | Unicode-3.0 | Build, test or other target | https://crates.io/api/v1/crates/zerovec-derive/0.11.7/download
+zerovec@0.11.9 | Unicode-3.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/zerovec/0.11.9/download
+zlib-rs@0.6.10 | Zlib | Build, test or other target | https://crates.io/api/v1/crates/zlib-rs/0.6.10/download
+zmij@1.0.23 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/zmij/1.0.23/download
+zvariant@5.15.1 | MIT | Build, test or other target | https://crates.io/api/v1/crates/zvariant/5.15.1/download
+zvariant_derive@5.15.1 | MIT | Build, test or other target | https://crates.io/api/v1/crates/zvariant_derive/5.15.1/download
+zvariant_utils@4.2.0 | MIT | Build, test or other target | https://crates.io/api/v1/crates/zvariant_utils/4.2.0/download

@@ -3,11 +3,7 @@ import { linkSchema } from "@milkdown/kit/preset/commonmark";
 import { TextSelection } from "@milkdown/kit/prose/state";
 import { $useKeymap } from "@milkdown/kit/utils";
 
-import {
-  beginEmptyLinkInsertion,
-  cancelEmptyLinkInsertion,
-  type EmptyLinkInsertionController,
-} from "./selection";
+import { beginEmptyLinkInsertion, cancelEmptyLinkInsertion, type EmptyLinkInsertionController } from "./selection";
 import { linkTooltipAPI, toggleLinkCommand } from "./state";
 
 export function createLinkKeymap(controller: EmptyLinkInsertionController) {

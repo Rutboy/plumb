@@ -17,11 +17,7 @@ function convertStandaloneImages(node: ImageMarkdownNode): void {
   if (!children) return;
   for (let index = 0; index < children.length; index += 1) {
     const child = children[index]!;
-    if (
-      child.type === "paragraph"
-      && child.children?.length === 1
-      && child.children[0]?.type === "image"
-    ) {
+    if (child.type === "paragraph" && child.children?.length === 1 && child.children[0]?.type === "image") {
       const image = child.children[0];
       children.splice(index, 1, {
         type: "image-block",
@@ -57,18 +53,20 @@ export const imageBlockSchema = $nodeSchema("image-block", () => ({
     caption: { default: "", validate: "string" },
     ratio: { default: 1, validate: "number" },
   },
-  parseDOM: [{
-    tag: `img[data-type="${IMAGE_DATA_TYPE}"]`,
-    getAttrs(dom) {
-      if (!(dom instanceof HTMLElement)) throw expectDomTypeError(dom);
-      return {
-        src: dom.getAttribute("src") || "",
-        alt: dom.getAttribute("alt") || "",
-        caption: dom.getAttribute("caption") || "",
-        ratio: Number(dom.getAttribute("ratio") ?? 1),
-      };
+  parseDOM: [
+    {
+      tag: `img[data-type="${IMAGE_DATA_TYPE}"]`,
+      getAttrs(dom) {
+        if (!(dom instanceof HTMLElement)) throw expectDomTypeError(dom);
+        return {
+          src: dom.getAttribute("src") || "",
+          alt: dom.getAttribute("alt") || "",
+          caption: dom.getAttribute("caption") || "",
+          ratio: Number(dom.getAttribute("ratio") ?? 1),
+        };
+      },
     },
-  }],
+  ],
   toDOM: (node) => ["img", { "data-type": IMAGE_DATA_TYPE, ...node.attrs }],
   parseMarkdown: {
     match: ({ type }) => type === "image-block",

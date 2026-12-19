@@ -26,6 +26,8 @@ export function createTapTracker() {
       active = null;
       return tap;
     },
-    cancel() { active = null; },
+    cancel() {
+      active = null;
+    },
   };
 }

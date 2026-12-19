@@ -33,6 +33,8 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
+      - run: npm run lint
+      - run: npm run format:check
       - run: npm run build
       - run: npm test
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -44,7 +46,7 @@ jobs:
 
   desktop:
     name: Desktop (${{ matrix.platform }})
-    needs: frontend
+    needs: [frontend, licenses, secrets]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
@@ -56,13 +58,13 @@ jobs:
             target: x86_64-pc-windows-msvc
             installer-target: x86_64-pc-windows-msvc
             installer-bundles: nsis
-            installer-path: src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+            bundle-directory: src-tauri/target/x86_64-pc-windows-msvc/release/bundle
           - platform: macos
             runner: macos-15
             target: aarch64-apple-darwin
             installer-target: universal-apple-darwin
             installer-bundles: app,dmg
-            installer-path: src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+            bundle-directory: src-tauri/target/universal-apple-darwin/release/bundle
     defaults:
       run:
         shell: bash
@@ -94,10 +96,8 @@ jobs:
         if: runner.os == 'Windows'
         run: npm run rust:fmt -- --check
       - name: Run Clippy
-        if: runner.os == 'Windows'
         run: npm run rust:check
       - name: Run Rust tests
-        if: runner.os == 'Windows'
         run: npm run rust:test
       - name: Compile desktop application
         if: inputs.installers != true
@@ -113,6 +113,31 @@ jobs:
         env:
           TAURI_TARGET: ${{ matrix.installer-target }}
           TAURI_BUNDLES: ${{ matrix.installer-bundles }}
+      - name: Verify Windows installer license files
+        if: inputs.installers && runner.os == 'Windows'
+        env:
+          BUNDLE_DIR: ${{ matrix.bundle-directory }}
+        run: |
+          mkdir installer-artifacts
+          cp "$BUNDLE_DIR"/nsis/*.exe installer-artifacts/
+          extracted="$(mktemp -d)"
+          "/c/Program Files/7-Zip/7z.exe" x -y "-o$(cygpath -w "$extracted")" installer-artifacts/*.exe
+          node scripts/verify-bundle-notices.mjs "$extracted/licenses"
+      - name: Verify macOS APP and DMG license files
+        if: inputs.installers && runner.os == 'macOS'
+        env:
+          BUNDLE_DIR: ${{ matrix.bundle-directory }}
+        run: |
+          app="$BUNDLE_DIR/macos/Plumb.app"
+          lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/plumb"
+          node scripts/verify-bundle-notices.mjs "$app/Contents/Resources/licenses"
+          mount="$(mktemp -d)"
+          hdiutil attach "$BUNDLE_DIR"/dmg/*.dmg -nobrowse -readonly -mountpoint "$mount"
+          trap 'hdiutil detach "$mount"' EXIT
+          node scripts/verify-bundle-notices.mjs "$mount/Plumb.app/Contents/Resources/licenses"
+          mkdir installer-artifacts
+          cp "$BUNDLE_DIR"/dmg/*.dmg installer-artifacts/
+          ditto -c -k --sequesterRsrc --keepParent "$app" installer-artifacts/Plumb-universal.app.zip
       - name: Archive the matching source
         if: inputs.installers
         run: git archive --format=zip --prefix=plumb/ -o plumb-source.zip HEAD
@@ -122,10 +147,56 @@ jobs:
         with:
           name: plumb-${{ matrix.platform }}
           path: |
-            ${{ matrix.installer-path }}
+            installer-artifacts/
             plumb-source.zip
           if-no-files-found: error
           retention-days: 7
+
+  licenses:
+    name: Dependency licenses
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: cargo-registry-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: cargo-registry-${{ runner.os }}-
+      - run: npm ci --ignore-scripts
+      - run: rustup default stable
+      - run: npm run licenses:check
+
+  secrets:
+    name: Secret scanning
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan worktree and Git history with Gitleaks
+        run: |
+          cd "$RUNNER_TEMP"
+          archive=gitleaks_8.30.1_linux_x64.tar.gz
+          curl --fail --silent --show-error --location --retry 3 \
+            --output "$archive" "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/$archive"
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $archive" | sha256sum --check
+          tar -xzf "$archive" gitleaks
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/gitleaks" git --no-banner --redact=100 --ignore-gitleaks-allow \
+            --max-archive-depth 2 --max-decode-depth 2 --log-opts='--all HEAD' .
+          "$RUNNER_TEMP/gitleaks" dir --no-banner --redact=100 --ignore-gitleaks-allow \
+            --max-archive-depth 2 --max-decode-depth 2 .
 
   dependency-review:
     name: Dependency review

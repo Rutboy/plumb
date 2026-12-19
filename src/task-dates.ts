@@ -5,7 +5,7 @@ import type { Mutation, Task } from "./model";
 export type TaskDateFilter = "all" | "today" | "overdue" | "upcoming" | "undated";
 
 export function tasksByDate(tasks: readonly Task[], filter: TaskDateFilter, today: string): Task[] {
-  return tasks.filter(task => {
+  return tasks.filter((task) => {
     if (filter === "all") return true;
     if (filter === "today") return task.dueDay === today;
     if (filter === "undated") return task.dueDay === null;

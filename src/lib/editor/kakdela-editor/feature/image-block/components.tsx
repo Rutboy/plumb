@@ -66,14 +66,17 @@ export function ImageInput({
   useLayoutEffect(() => {
     const pending = pendingUploads.current;
     const owner = linkInput.current?.ownerDocument.defaultView;
-    const unregister = owner ? registerImageUploadNavigation(owner, {
-      pending: () => pending.size > 0,
-      canContinue: () => Boolean(backgroundUpload),
-      cancel: () => pending.clear(),
-    }) : () => {};
+    const unregister = owner
+      ? registerImageUploadNavigation(owner, {
+          pending: () => pending.size > 0,
+          canContinue: () => Boolean(backgroundUpload),
+          cancel: () => pending.clear(),
+        })
+      : () => {};
     return () => {
       if (pending.size && !backgroundUpload) notifyImageUploadInterrupted();
-      pending.clear(); unregister();
+      pending.clear();
+      unregister();
     };
   }, [backgroundUpload]);
   useLayoutEffect(() => {
@@ -187,25 +190,38 @@ export type ImageBlockProps = {
 };
 
 export function ImageBlock(props: ImageBlockProps) {
-  if (!props.src) return (
-    <ImageInput
-      src={props.src}
-      readonly={props.readonly}
-      setLink={(link) => props.setAttr("src", link)}
-      imageIcon={props.config.imageIcon}
-      uploadButton={props.config.uploadButton}
-      confirmButton={props.config.confirmButton}
-      uploadPlaceholderText={props.config.uploadPlaceholderText}
-      onUpload={props.config.onUpload}
-      onFilesUpload={props.uploadFiles}
-      backgroundUpload={props.backgroundUpload}
-      onImageLoadError={props.config.onImageLoadError}
-    />
-  );
+  if (!props.src)
+    return (
+      <ImageInput
+        src={props.src}
+        readonly={props.readonly}
+        setLink={(link) => props.setAttr("src", link)}
+        imageIcon={props.config.imageIcon}
+        uploadButton={props.config.uploadButton}
+        confirmButton={props.config.confirmButton}
+        uploadPlaceholderText={props.config.uploadPlaceholderText}
+        onUpload={props.config.onUpload}
+        onFilesUpload={props.uploadFiles}
+        backgroundUpload={props.backgroundUpload}
+        onImageLoadError={props.config.onImageLoadError}
+      />
+    );
   return <ImageViewer key={props.readonly ? "readonly" : "editable"} {...props} src={props.src} />;
 }
 
-function ImageViewer({ src, caption = "", alt = "", displayWidth = null, selected, readonly, config, setAttr, select, columnWidth, beginOperation }: ImageBlockProps & { src: string }) {
+function ImageViewer({
+  src,
+  caption = "",
+  alt = "",
+  displayWidth = null,
+  selected,
+  readonly,
+  config,
+  setAttr,
+  select,
+  columnWidth,
+  beginOperation,
+}: ImageBlockProps & { src: string }) {
   const imageRef = useRef<HTMLImageElement>(null);
   const captionInput = useRef<HTMLInputElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -230,7 +246,10 @@ function ImageViewer({ src, caption = "", alt = "", displayWidth = null, selecte
     return registerImageUploadNavigation(owner, {
       pending: () => mounted.current && Boolean(operation.current?.current()),
       canContinue: () => operation.current?.background ?? false,
-      cancel: () => { operation.current?.cancel(); operation.current = null; },
+      cancel: () => {
+        operation.current?.cancel();
+        operation.current = null;
+      },
     });
   }, [busy]);
 
@@ -242,12 +261,19 @@ function ImageViewer({ src, caption = "", alt = "", displayWidth = null, selecte
       const pending = operation.current;
       if (uploadInFlight.current && pending && !pending.background) notifyImageUploadInterrupted();
       // NodeView teardown can run inside a ProseMirror view update/destroy.
-      queueMicrotask(() => queueMicrotask(() => { if (!pending?.detached()) pending?.cancel(); }));
+      queueMicrotask(() =>
+        queueMicrotask(() => {
+          if (!pending?.detached()) pending?.cancel();
+        }),
+      );
     };
   }, []);
   useEffect(() => {
     const input = fileInput.current;
-    const cancel = () => { operation.current?.cancel(); operation.current = null; };
+    const cancel = () => {
+      operation.current?.cancel();
+      operation.current = null;
+    };
     input?.addEventListener("cancel", cancel);
     return () => input?.removeEventListener("cancel", cancel);
   }, [readonly]);
@@ -273,14 +299,21 @@ function ImageViewer({ src, caption = "", alt = "", displayWidth = null, selecte
   };
   const upload = async (file: File) => {
     const current = operation.current;
-    if (!current?.current()) throw new PhotoEditorError(editorText("Изображение изменено или удалено. Откройте его заново."));
+    if (!current?.current())
+      throw new PhotoEditorError(editorText("Изображение изменено или удалено. Откройте его заново."));
     setBusy(true);
     uploadInFlight.current = true;
     try {
-      const nextSource = current.upload ? await current.upload(file, config.captureUpload?.() ?? config.onUpload) : await config.onUpload(file);
+      const nextSource = current.upload
+        ? await current.upload(file, config.captureUpload?.() ?? config.onUpload)
+        : await config.onUpload(file);
       if (!mounted.current) return;
-      if (!nextSource) throw new PhotoEditorError(editorText("Не удалось загрузить изображение. Проверьте подключение и свободное место, затем повторите."));
-      if (!current.commit(nextSource)) throw new PhotoEditorError(editorText("Изображение изменено или удалено. Результат не добавлен в заметку."));
+      if (!nextSource)
+        throw new PhotoEditorError(
+          editorText("Не удалось загрузить изображение. Проверьте подключение и свободное место, затем повторите."),
+        );
+      if (!current.commit(nextSource))
+        throw new PhotoEditorError(editorText("Изображение изменено или удалено. Результат не добавлен в заметку."));
       operation.current = null;
     } finally {
       uploadInFlight.current = false;
@@ -300,9 +333,14 @@ function ImageViewer({ src, caption = "", alt = "", displayWidth = null, selecte
     try {
       await downloadImage(src, controller.signal);
     } catch (cause) {
-      if (mounted.current) toast.error(controller.signal.aborted
-        ? editorText("Не удалось скачать изображение. Проверьте подключение и попробуйте ещё раз.")
-        : cause instanceof Error ? cause.message : editorText("Не удалось скачать изображение."));
+      if (mounted.current)
+        toast.error(
+          controller.signal.aborted
+            ? editorText("Не удалось скачать изображение. Проверьте подключение и попробуйте ещё раз.")
+            : cause instanceof Error
+              ? cause.message
+              : editorText("Не удалось скачать изображение."),
+        );
     } finally {
       clearTimeout(timeout);
       downloadController.current = null;
@@ -315,61 +353,128 @@ function ImageViewer({ src, caption = "", alt = "", displayWidth = null, selecte
       <div className="image-wrapper" contentEditable={false}>
         <img
           ref={imageRef}
-          data-type={IMAGE_DATA_TYPE} src={src} alt={description}
+          data-type={IMAGE_DATA_TYPE}
+          src={src}
+          alt={description}
           style={{ width: displayWidth ? `${displayWidth}px` : undefined, height: "auto", maxWidth: "100%" }}
           tabIndex={readonly ? undefined : 0}
           role={readonly ? undefined : "button"}
           aria-label={readonly ? undefined : `${editorText("Действия с изображением")}${alt ? `: ${alt}` : ""}`}
-          onPointerDown={(event) => { touchPress.current = event.pointerType !== "mouse"; tap.current.start(event); }}
+          onPointerDown={(event) => {
+            touchPress.current = event.pointerType !== "mouse";
+            tap.current.start(event);
+          }}
           onPointerMove={(event) => tap.current.move(event)}
           onPointerCancel={() => tap.current.cancel()}
           onPointerUp={(event) => {
             if (tap.current.finish(event) && event.pointerType !== "mouse") activate();
           }}
-          onClick={(event) => { if (event.detail === 0 || !touchPress.current) activate(); }}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" || event.key === " ") { event.preventDefault(); activate(); }
+          onClick={(event) => {
+            if (event.detail === 0 || !touchPress.current) activate();
           }}
-          onError={(event) => { void Promise.resolve(config.onImageLoadError?.(event.nativeEvent)).catch(() => {}); }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              activate();
+            }
+          }}
+          onError={(event) => {
+            void Promise.resolve(config.onImageLoadError?.(event.nativeEvent)).catch(() => {});
+          }}
         />
-        {!readonly && !config.mobile && <>
-          <div className="image-resize-handle" data-side="left" aria-hidden="true" />
-          <div className="image-resize-handle" data-side="right" aria-hidden="true" />
-        </>}
+        {!readonly && !config.mobile && (
+          <>
+            <div className="image-resize-handle" data-side="left" aria-hidden="true" />
+            <div className="image-resize-handle" data-side="right" aria-hidden="true" />
+          </>
+        )}
       </div>
-      {!readonly && selected && (!config.mobile || actionsOpen) && !editing && <ImageActions
-        anchor={imageRef} onDismiss={config.mobile ? () => setActionsOpen(false) : undefined}
-        busy={busy} width={displayWidth} columnWidth={columnWidth}
-        resize={(width) => setAttr("displayWidth", width)}
-        edit={() => { if (startOperation()) setEditing(src); }}
-        replace={() => { if (startOperation()) fileInput.current?.click(); }}
-        caption={revealCaption}
-        download={() => { void download(); }} downloading={downloading}
-      />}
-      {(showCaption || description) && <input
-        ref={captionInput} id={`milkdown-image-caption-${captionId}`} className="caption-input"
-        aria-label={editorText("Подпись к изображению")} placeholder={config.captionPlaceholderText}
-        readOnly={readonly} defaultValue={description}
-        onFocus={() => { if (config.mobile) setActionsOpen(false); }}
-        onDragStart={(event) => { event.preventDefault(); event.stopPropagation(); }}
-        onInput={(event) => setAttr("caption", event.currentTarget.value)}
-      />}
-      {!readonly && <input ref={fileInput} type="file" accept="image/*" className="hidden" aria-label={editorText("Новое изображение")}
-        onChange={(event) => {
-          const file = event.currentTarget.files?.[0];
-          event.currentTarget.value = "";
-          if (file) void upload(file).catch((cause: unknown) => {
-            if (mounted.current) setError(cause instanceof Error ? cause.message : editorText("Не удалось заменить изображение."));
-          }).finally(() => { operation.current?.cancel(); operation.current = null; });
-        }}
-      />}
-      {busy && <p className="image-block-feedback" role="status">{editorText("Сохраняем изображение…")}</p>}
-      {error && <p className="image-block-feedback text-destructive" role="alert">{error}</p>}
-      {!readonly && editing && <PhotoEditor src={editing} mobile={Boolean(config.mobile)} onSave={upload} onClose={() => {
-        setEditing(null);
-        operation.current?.cancel(); operation.current = null;
-        requestAnimationFrame(() => imageRef.current?.focus());
-      }} />}
+      {!readonly && selected && (!config.mobile || actionsOpen) && !editing && (
+        <ImageActions
+          anchor={imageRef}
+          onDismiss={config.mobile ? () => setActionsOpen(false) : undefined}
+          busy={busy}
+          width={displayWidth}
+          columnWidth={columnWidth}
+          resize={(width) => setAttr("displayWidth", width)}
+          edit={() => {
+            if (startOperation()) setEditing(src);
+          }}
+          replace={() => {
+            if (startOperation()) fileInput.current?.click();
+          }}
+          caption={revealCaption}
+          download={() => {
+            void download();
+          }}
+          downloading={downloading}
+        />
+      )}
+      {(showCaption || description) && (
+        <input
+          ref={captionInput}
+          id={`milkdown-image-caption-${captionId}`}
+          className="caption-input"
+          aria-label={editorText("Подпись к изображению")}
+          placeholder={config.captionPlaceholderText}
+          readOnly={readonly}
+          defaultValue={description}
+          onFocus={() => {
+            if (config.mobile) setActionsOpen(false);
+          }}
+          onDragStart={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+          }}
+          onInput={(event) => setAttr("caption", event.currentTarget.value)}
+        />
+      )}
+      {!readonly && (
+        <input
+          ref={fileInput}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          aria-label={editorText("Новое изображение")}
+          onChange={(event) => {
+            const file = event.currentTarget.files?.[0];
+            event.currentTarget.value = "";
+            if (file)
+              void upload(file)
+                .catch((cause: unknown) => {
+                  if (mounted.current)
+                    setError(cause instanceof Error ? cause.message : editorText("Не удалось заменить изображение."));
+                })
+                .finally(() => {
+                  operation.current?.cancel();
+                  operation.current = null;
+                });
+          }}
+        />
+      )}
+      {busy && (
+        <p className="image-block-feedback" role="status">
+          {editorText("Сохраняем изображение…")}
+        </p>
+      )}
+      {error && (
+        <p className="image-block-feedback text-destructive" role="alert">
+          {error}
+        </p>
+      )}
+      {!readonly && editing && (
+        <PhotoEditor
+          src={editing}
+          mobile={Boolean(config.mobile)}
+          onSave={upload}
+          onClose={() => {
+            setEditing(null);
+            operation.current?.cancel();
+            operation.current = null;
+            requestAnimationFrame(() => imageRef.current?.focus());
+          }}
+        />
+      )}
     </>
   );
 }
@@ -384,15 +489,7 @@ type InlineImageProps = {
   setAttr: (attr: "src", value: string) => void;
 };
 
-export function InlineImage({
-  src,
-  alt,
-  title,
-  readonly,
-  config,
-  setAttr,
-  backgroundUpload,
-}: InlineImageProps) {
+export function InlineImage({ src, alt, title, readonly, config, setAttr, backgroundUpload }: InlineImageProps) {
   if (!src) {
     return (
       <ImageInput

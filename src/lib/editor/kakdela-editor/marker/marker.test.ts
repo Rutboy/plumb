@@ -7,10 +7,7 @@ import { KakDelaEditorBuilder } from "../core";
 import { createEditorKeymap } from "../commands/shortcuts";
 import { pressEditorKey, selectEditorText } from "@/test/editor-keyboard";
 import { keymapRef, resolveKeymapShortcut } from "../utils/keyboard-shortcut";
-import {
-  markerSchema,
-  toggleMarkerCommand,
-} from ".";
+import { markerSchema, toggleMarkerCommand } from ".";
 
 const editors: KakDelaEditorBuilder[] = [];
 const roots: HTMLElement[] = [];
@@ -62,8 +59,9 @@ describe("KakDela Editor marker", () => {
     expect(editor.getMarkdown()).toBe("Alpha==X==Y\n");
     editor.editor.action((ctx) => {
       const keymap = keymaps.get(editor)!;
-      expect(resolveKeymapShortcut(ctx, keymapRef(keymap.key, "ToggleMarker"))?.aria)
-        .toBe(mac ? "Meta+Shift+H" : "Control+Shift+H");
+      expect(resolveKeymapShortcut(ctx, keymapRef(keymap.key, "ToggleMarker"))?.aria).toBe(
+        mac ? "Meta+Shift+H" : "Control+Shift+H",
+      );
     });
   });
 
@@ -89,20 +87,12 @@ describe("KakDela Editor marker", () => {
     const state = editor.editor.action((ctx) => {
       const view = ctx.get(editorViewCtx);
       const commands = ctx.get(commandsCtx);
-      view.dispatch(view.state.tr.setSelection(
-        TextSelection.create(view.state.doc, 1, text.length + 1),
-      ));
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1, text.length + 1)));
 
       expect(commands.call(toggleMarkerCommand.key)).toBe(true);
-      const activeAfterApply = commands.call(
-        isMarkSelectedCommand.key,
-        markerSchema.type(ctx),
-      );
+      const activeAfterApply = commands.call(isMarkSelectedCommand.key, markerSchema.type(ctx));
       expect(commands.call(toggleMarkerCommand.key)).toBe(true);
-      const activeAfterRemove = commands.call(
-        isMarkSelectedCommand.key,
-        markerSchema.type(ctx),
-      );
+      const activeAfterRemove = commands.call(isMarkSelectedCommand.key, markerSchema.type(ctx));
       return { activeAfterApply, activeAfterRemove };
     });
 

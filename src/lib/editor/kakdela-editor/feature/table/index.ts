@@ -1,31 +1,24 @@
-import type { DefineFeature } from '../shared'
+import type { DefineFeature } from "../shared";
 
-import { kakDelaFeatureConfig } from '../../core/slice'
-import {
-  alignCenterIcon,
-  alignLeftIcon,
-  alignRightIcon,
-  dragHandleIcon,
-  plusIcon,
-  removeIcon,
-} from '../../icons'
-import { KakDelaFeature } from '../index'
-import { kakDelaTableView } from './view'
-import { tableBlockConfig } from './config'
+import { kakDelaFeatureConfig } from "../../core/slice";
+import { alignCenterIcon, alignLeftIcon, alignRightIcon, dragHandleIcon, plusIcon, removeIcon } from "../../icons";
+import { KakDelaFeature } from "../index";
+import { kakDelaTableView } from "./view";
+import { tableBlockConfig } from "./config";
 
 interface TableConfig {
-  addRowIcon: string
-  addColIcon: string
-  deleteRowIcon: string
-  deleteColIcon: string
-  alignLeftIcon: string
-  alignCenterIcon: string
-  alignRightIcon: string
-  colDragHandleIcon: string
-  rowDragHandleIcon: string
+  addRowIcon: string;
+  addColIcon: string;
+  deleteRowIcon: string;
+  deleteColIcon: string;
+  alignLeftIcon: string;
+  alignCenterIcon: string;
+  alignRightIcon: string;
+  colDragHandleIcon: string;
+  rowDragHandleIcon: string;
 }
 
-export type TableFeatureConfig = Partial<TableConfig>
+export type TableFeatureConfig = Partial<TableConfig>;
 
 export const table: DefineFeature<TableFeatureConfig> = (editor, config) => {
   editor
@@ -35,27 +28,27 @@ export const table: DefineFeature<TableFeatureConfig> = (editor, config) => {
         ...defaultConfig,
         renderButton: (renderType) => {
           switch (renderType) {
-            case 'add_row':
-              return config?.addRowIcon ?? plusIcon
-            case 'add_col':
-              return config?.addColIcon ?? plusIcon
-            case 'delete_row':
-              return config?.deleteRowIcon ?? removeIcon
-            case 'delete_col':
-              return config?.deleteColIcon ?? removeIcon
-            case 'align_col_left':
-              return config?.alignLeftIcon ?? alignLeftIcon
-            case 'align_col_center':
-              return config?.alignCenterIcon ?? alignCenterIcon
-            case 'align_col_right':
-              return config?.alignRightIcon ?? alignRightIcon
-            case 'col_drag_handle':
-              return config?.colDragHandleIcon ?? dragHandleIcon
-            case 'row_drag_handle':
-              return config?.rowDragHandleIcon ?? dragHandleIcon
+            case "add_row":
+              return config?.addRowIcon ?? plusIcon;
+            case "add_col":
+              return config?.addColIcon ?? plusIcon;
+            case "delete_row":
+              return config?.deleteRowIcon ?? removeIcon;
+            case "delete_col":
+              return config?.deleteColIcon ?? removeIcon;
+            case "align_col_left":
+              return config?.alignLeftIcon ?? alignLeftIcon;
+            case "align_col_center":
+              return config?.alignCenterIcon ?? alignCenterIcon;
+            case "align_col_right":
+              return config?.alignRightIcon ?? alignRightIcon;
+            case "col_drag_handle":
+              return config?.colDragHandleIcon ?? dragHandleIcon;
+            case "row_drag_handle":
+              return config?.rowDragHandleIcon ?? dragHandleIcon;
           }
         },
-      }))
+      }));
     })
-    .use([tableBlockConfig, kakDelaTableView])
-}
+    .use([tableBlockConfig, kakDelaTableView]);
+};

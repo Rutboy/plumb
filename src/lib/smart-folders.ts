@@ -14,5 +14,11 @@ export const noteDestinationSchema = z.union([noteFolderIdSchema, z.enum(["archi
 export type NoteDestination = z.infer<typeof noteDestinationSchema>;
 
 export class SmartFolderError extends Error {
-  constructor(public readonly code: string, message: string, public readonly status = 409) { super(message); }
+  constructor(
+    public readonly code: string,
+    message: string,
+    public readonly status = 409,
+  ) {
+    super(message);
+  }
 }

@@ -27,7 +27,12 @@ export function parseNoteFileHref(href: string): string | null {
 }
 
 function createFileLink(id: string, name: string): Link {
-  return { type: "link", url: noteFileHref(id), title: NOTE_FILE_LINK_TITLE, children: [{ type: "text", value: name }] };
+  return {
+    type: "link",
+    url: noteFileHref(id),
+    title: NOTE_FILE_LINK_TITLE,
+    children: [{ type: "text", value: name }],
+  };
 }
 
 export function formatNoteFileMarkdown(id: string, name: string): string {
@@ -56,7 +61,7 @@ function visitFileBlocks(
 ): void {
   if (!("children" in node)) return;
   // Retain every ordinary block, including links inside code and inline text.
-  node.children = node.children.filter(child => {
+  node.children = node.children.filter((child) => {
     const reference = readNoteFileBlock(child);
     if (reference && child.type === "paragraph") return visit(reference, child.children[0] as Link, child);
     visitFileBlocks(child, visit);
@@ -72,7 +77,11 @@ function parse(source: string): Root | null {
 export function collectNoteFileReferences(source: string): NoteFileReference[] {
   const tree = parse(source);
   const references: NoteFileReference[] = [];
-  if (tree) visitFileBlocks(tree, reference => { references.push(reference); return true; });
+  if (tree)
+    visitFileBlocks(tree, (reference) => {
+      references.push(reference);
+      return true;
+    });
   return references;
 }
 
@@ -80,12 +89,13 @@ export function collectNoteFileReferences(source: string): NoteFileReference[] {
 export function omitPrivateNoteFileBlocks(source: string) {
   const tree = parse(source);
   const ranges: Array<{ from: number; to: number }> = [];
-  if (tree) visitFileBlocks(tree, (_reference, _link, block) => {
-    const from = block.position?.start.offset;
-    const to = block.position?.end.offset;
-    if (from !== undefined && to !== undefined) ranges.push({ from, to });
-    return true;
-  });
+  if (tree)
+    visitFileBlocks(tree, (_reference, _link, block) => {
+      const from = block.position?.start.offset;
+      const to = block.position?.end.offset;
+      if (from !== undefined && to !== undefined) ranges.push({ from, to });
+      return true;
+    });
   if (!ranges.length) return { markdown: source, ranges };
   const visible: string[] = [];
   let cursor = 0;
@@ -97,7 +107,10 @@ export function omitPrivateNoteFileBlocks(source: string) {
   return { markdown: visible.join(""), ranges };
 }
 
-export function projectNoteFileMarkdown(source: string, hrefFor: (reference: NoteFileReference) => string | null): string {
+export function projectNoteFileMarkdown(
+  source: string,
+  hrefFor: (reference: NoteFileReference) => string | null,
+): string {
   const tree = parse(source);
   if (!tree) return source;
   let changed = false;

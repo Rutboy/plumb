@@ -10,15 +10,18 @@ import {
 } from "@/lib/date";
 
 /** Versioned rules leave room for future completion-relative and richer rules. */
-export const taskRecurrenceSchema = z.object({
-  version: z.literal(1),
-  unit: z.enum(["DAY", "WEEK", "WEEKDAY", "MONTH", "YEAR"]),
-  interval: z.number().int().min(1).max(365),
-  startDate: dateKeySchema,
-}).strict().refine((value) => value.unit !== "WEEKDAY" || value.interval === 1, {
-  message: "Для повторения по будням интервал равен одному",
-  path: ["interval"],
-});
+export const taskRecurrenceSchema = z
+  .object({
+    version: z.literal(1),
+    unit: z.enum(["DAY", "WEEK", "WEEKDAY", "MONTH", "YEAR"]),
+    interval: z.number().int().min(1).max(365),
+    startDate: dateKeySchema,
+  })
+  .strict()
+  .refine((value) => value.unit !== "WEEKDAY" || value.interval === 1, {
+    message: "Для повторения по будням интервал равен одному",
+    path: ["interval"],
+  });
 
 export type TaskRecurrence = z.infer<typeof taskRecurrenceSchema>;
 
@@ -91,7 +94,9 @@ export function activeRecurrenceDates(
   exceptions: readonly TaskOccurrenceException[],
   limit = 366,
 ): DateKey[] {
-  const closed = new Set(exceptions.filter((exception) => exception.status !== "OPEN").map((exception) => exception.date));
+  const closed = new Set(
+    exceptions.filter((exception) => exception.status !== "OPEN").map((exception) => exception.date),
+  );
   return recurrenceDates(rule, from, to, limit).filter((date) => !closed.has(date));
 }
 
@@ -104,12 +109,13 @@ export function recurrenceOccurrenceKey(seriesId: string, date: DateKey): string
 export function describeTaskRecurrence(input: TaskRecurrence): string {
   const rule = parseTaskRecurrence(input);
   if (rule.unit === "WEEKDAY") return "По будням";
-  if (rule.interval === 1) return {
-    DAY: "Каждый день",
-    WEEK: "Каждую неделю",
-    MONTH: "Каждый месяц",
-    YEAR: "Каждый год",
-  }[rule.unit];
+  if (rule.interval === 1)
+    return {
+      DAY: "Каждый день",
+      WEEK: "Каждую неделю",
+      MONTH: "Каждый месяц",
+      YEAR: "Каждый год",
+    }[rule.unit];
   const nouns = {
     DAY: ["день", "дня", "дней"],
     WEEK: ["неделю", "недели", "недель"],

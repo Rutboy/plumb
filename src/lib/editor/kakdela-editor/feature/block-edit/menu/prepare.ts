@@ -11,8 +11,8 @@ export function getSlashMenuFilter(state: EditorState): string | null {
   const { selection } = state;
   if (!(selection instanceof TextSelection) || !selection.empty) return null;
   const { $head } = selection;
-  if ($head.depth !== 1 || $head.parent.type.name !== "paragraph"
-    || $head.parentOffset !== $head.parent.content.size) return null;
+  if ($head.depth !== 1 || $head.parent.type.name !== "paragraph" || $head.parentOffset !== $head.parent.content.size)
+    return null;
   const text = $head.parent.textContent;
   return text.startsWith("/") ? text.slice(1) : null;
 }
@@ -40,7 +40,11 @@ export interface BlockMenuInsertionTarget {
 }
 
 /** Resolve once from the clicked handle, shared by the preview and insertion. */
-export function getBlockMenuInsertionTarget(ctx: Ctx, view: EditorView, position: number): BlockMenuInsertionTarget | null {
+export function getBlockMenuInsertionTarget(
+  ctx: Ctx,
+  view: EditorView,
+  position: number,
+): BlockMenuInsertionTarget | null {
   const block = getInsertionBlock(ctx, view.state, position);
   if (!block) return null;
   const reuseParagraph = block.node.type === paragraphSchema.type(ctx) && block.node.content.size === 0;
@@ -52,8 +56,12 @@ export function getBlockMenuInsertionTarget(ctx: Ctx, view: EditorView, position
  */
 export function getSelectionBlockMenuInsertionTarget(state: EditorState): BlockMenuInsertionTarget {
   const { selection, doc } = state;
-  if (!selection.empty && selection instanceof TextSelection
-    && selection.$to.depth > 0 && selection.$to.parentOffset === 0) {
+  if (
+    !selection.empty &&
+    selection instanceof TextSelection &&
+    selection.$to.depth > 0 &&
+    selection.$to.parentOffset === 0
+  ) {
     const { $to } = selection;
     // Ending at the first text position of a quote/list/table has not selected
     // any of that container's content either. Later children keep their owner.
@@ -67,8 +75,8 @@ export function getSelectionBlockMenuInsertionTarget(state: EditorState): BlockM
   const $end = doc.resolve(end);
   const position = $end.depth ? $end.before(1) : end;
   const node = doc.nodeAt(position);
-  const reuseParagraph = selection.empty && $end.depth === 1
-    && node?.type.name === "paragraph" && node.content.size === 0;
+  const reuseParagraph =
+    selection.empty && $end.depth === 1 && node?.type.name === "paragraph" && node.content.size === 0;
   return {
     position: reuseParagraph ? position : position + (node?.nodeSize ?? 0),
     reuseParagraph,

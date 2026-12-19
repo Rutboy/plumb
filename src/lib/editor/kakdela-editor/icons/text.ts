@@ -16,4 +16,4 @@ export const textIcon = `
       </clipPath>
     </defs>
   </svg>
-`
+`;

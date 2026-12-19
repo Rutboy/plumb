@@ -77,11 +77,14 @@ function explicitSpaceView(pathname: string): AppView | null {
 
 export function appViewFromPathname(pathname: string): AppView | null {
   const chat = pathname.match(/^\/chat(?:\/([0-9a-f-]{36}))?\/?$/i);
-  if (chat && (!chat[1] || regularNoteIdSchema.safeParse(chat[1]).success)) return { kind: "chat", ...(chat[1] ? { conversationId: chat[1] } : {}) };
-  return explicitSpaceView(pathname)
-    ?? journalViewFromPathname(pathname)
-    ?? tasksViewFromPathname(pathname)
-    ?? regularNotesViewFromPathname(pathname);
+  if (chat && (!chat[1] || regularNoteIdSchema.safeParse(chat[1]).success))
+    return { kind: "chat", ...(chat[1] ? { conversationId: chat[1] } : {}) };
+  return (
+    explicitSpaceView(pathname) ??
+    journalViewFromPathname(pathname) ??
+    tasksViewFromPathname(pathname) ??
+    regularNotesViewFromPathname(pathname)
+  );
 }
 
 export function spaceRoutePrefix(space: RouteSpace): string {
@@ -142,12 +145,16 @@ export function noteListReturnTarget(returnTo: string | null | undefined, spaceI
     let path: string;
     if (view.kind === "tasks") path = tasksPath({ id: spaceId }, view.filter);
     else if (view.kind === "regular-notes" && !view.noteId) {
-      path = view.folderId ? folderPath({ id: spaceId }, view.folderId)
-        : view.smartFolder ? `${spaceRoutePrefix({ id: spaceId })}/smart/${view.smartFolder}`
+      path = view.folderId
+        ? folderPath({ id: spaceId }, view.folderId)
+        : view.smartFolder
+          ? `${spaceRoutePrefix({ id: spaceId })}/smart/${view.smartFolder}`
           : notesRootPath({ id: spaceId });
     } else return null;
     return { href: `${path}${url.search}${url.hash}`, view };
-  } catch { return null; }
+  } catch {
+    return null;
+  }
 }
 
 export function regularNoteReturnNavigation(
@@ -168,7 +175,8 @@ export function regularNoteReturnNavigation(
 }
 
 export function pathForSpaceView(view: AppView, space: RouteSpace): string {
-  if (view.kind === "chat") return `/chat${view.conversationId ? `/${view.conversationId}` : ""}?spaceId=${encodeURIComponent(space.id)}`;
+  if (view.kind === "chat")
+    return `/chat${view.conversationId ? `/${view.conversationId}` : ""}?spaceId=${encodeURIComponent(space.id)}`;
   if (view.kind === "meetings") return meetingsPath(space, view.date);
   const prefix = spaceRoutePrefix(space);
   if (view.kind === "day") return `${prefix}/day/${view.date}`;

@@ -6,20 +6,23 @@ Use Node.js 24, npm and stable Rust with `rustfmt` and `clippy`. Commit and use 
 npm ci
 npm run dev
 npm run typecheck
+npm run lint
+npm run format:check
 npm test
+npm run licenses:check
 npm run rust:fmt -- --check
 npm run rust:check
 npm run rust:test
 npm run build
 ```
 
-`npm run build` generates frontend assets. It does not create an installer.
+`npm run build` generates frontend assets. Use `npm run format` to apply the frontend formatter.
 
 ## GitHub Actions
 
-CI checks the frontend once, then compiles the desktop application on Windows x64 and macOS Apple Silicon. Rust formatting, Clippy, and native unit tests run on Windows.
+CI runs the TypeScript, lint, formatting, test, and frontend build checks once on Linux. It reuses that frontend output for the Windows x64 and macOS Apple Silicon desktop builds. Both desktop jobs run Clippy and Rust tests. The Windows job also checks Rust formatting. Separate Linux jobs check [dependency licenses](dependency-licenses.md) and scan for secrets.
 
-To create installers for a commit on `main`, open the [CI workflow](https://github.com/Rutboy/plumb/actions/workflows/ci.yml), select **Run workflow**, and enable **Build unsigned Windows and universal macOS installers**. Download the Windows NSIS EXE or macOS universal DMG and its matching source archive from the run's artifacts. Maintainers can create a GitHub Release manually after completing the installed-product checks and arranging release signing.
+To create installers for a commit on `main`, open the [CI workflow](https://github.com/Rutboy/plumb/actions/workflows/ci.yml), select **Run workflow**, and enable **Build unsigned Windows and universal macOS installers**. CI verifies the license payload in the Windows EXE and the macOS APP and DMG. Download the EXE, universal DMG or zipped APP and the matching source archive from the run's artifacts. See [Release validation](release-validation.md) for verified statuses and the installed-product checks below for release acceptance.
 
 ## Windows x64
 

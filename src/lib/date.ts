@@ -50,9 +50,17 @@ export function dateKeyToLocalDate(value: DateKey): Date {
 export function nextDateKey(value: DateKey): DateKey {
   parseDateKey(value);
   let [year, month, day] = value.split("-").map(Number);
-  if (++day > daysInCalendarMonth(year, month)) { day = 1; month += 1; }
-  if (month > 12) { month = 1; year += 1; }
-  return parseDateKey(`${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`);
+  if (++day > daysInCalendarMonth(year, month)) {
+    day = 1;
+    month += 1;
+  }
+  if (month > 12) {
+    month = 1;
+    year += 1;
+  }
+  return parseDateKey(
+    `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`,
+  );
 }
 
 /** Days since 0001-01-01 in the Gregorian calendar, without constructing an instant. */
@@ -60,8 +68,11 @@ function calendarDayNumber(value: DateKey): number {
   parseDateKey(value);
   const [year, month, day] = value.split("-").map(Number);
   const completedYears = year - 1;
-  let days = 365 * completedYears + Math.floor(completedYears / 4)
-    - Math.floor(completedYears / 100) + Math.floor(completedYears / 400);
+  let days =
+    365 * completedYears +
+    Math.floor(completedYears / 4) -
+    Math.floor(completedYears / 100) +
+    Math.floor(completedYears / 400);
   for (let current = 1; current < month; current += 1) days += daysInCalendarMonth(year, current);
   return days + day - 1;
 }
@@ -101,7 +112,9 @@ export function addCalendarDaysToDateKey(value: DateKey, amount: number): DateKe
     remaining -= daysInCalendarMonth(year, month);
     month += 1;
   }
-  return parseDateKey(`${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(remaining + 1).padStart(2, "0")}`);
+  return parseDateKey(
+    `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(remaining + 1).padStart(2, "0")}`,
+  );
 }
 
 /** Clamp the authored day in short months; callers retain their original recurrence anchor. */
@@ -112,9 +125,11 @@ export function addCalendarMonthsToDateKey(value: DateKey, amount: number): Date
   const total = (sourceYear - 1) * 12 + sourceMonth - 1 + amount;
   if (total < 0 || total >= 9999 * 12) throw new Error("Calendar date is outside the supported range");
   const year = Math.floor(total / 12) + 1;
-  const month = total % 12 + 1;
+  const month = (total % 12) + 1;
   const day = Math.min(sourceDay, daysInCalendarMonth(year, month));
-  return parseDateKey(`${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`);
+  return parseDateKey(
+    `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`,
+  );
 }
 
 export function localDateToDateKey(value: Date): DateKey {
@@ -123,8 +138,13 @@ export function localDateToDateKey(value: Date): DateKey {
 
 /** Project an instant to the selected calendar zone without changing civil identity. */
 export function dateKeyInTimeZone(value: Date, timeZone: string): DateKey {
-  const parts = new Intl.DateTimeFormat("en", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(value);
-  const part = (type: string) => parts.find(value => value.type === type)!.value;
+  const parts = new Intl.DateTimeFormat("en", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(value);
+  const part = (type: string) => parts.find((value) => value.type === type)!.value;
   return parseDateKey(`${part("year").padStart(4, "0")}-${part("month")}-${part("day")}`);
 }
 

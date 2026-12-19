@@ -1,6 +1,10 @@
 import { imageBlockConfig } from "../feature/image-block/config";
 import { readonlyPresentation, readonlyPresentationKey } from "./readonly";
-import { preserveReferenceDefinitions, referenceDefinitionDocument, clearSelectedDocumentDefinitions } from "./reference-definitions";
+import {
+  preserveReferenceDefinitions,
+  referenceDefinitionDocument,
+  clearSelectedDocumentDefinitions,
+} from "./reference-definitions";
 import {
   type DefaultValue,
   defaultValueCtx,
@@ -13,11 +17,7 @@ import {
 import { clipboard } from "@milkdown/kit/plugin/clipboard";
 import { history } from "@milkdown/kit/plugin/history";
 import { indent, indentConfig } from "@milkdown/kit/plugin/indent";
-import {
-  listener,
-  listenerCtx,
-  type ListenerManager,
-} from "@milkdown/kit/plugin/listener";
+import { listener, listenerCtx, type ListenerManager } from "@milkdown/kit/plugin/listener";
 import { trailingConfig } from "@milkdown/kit/plugin/trailing";
 import { Plugin, PluginKey } from "@milkdown/kit/prose/state";
 import { upload, uploadConfig } from "@milkdown/kit/plugin/upload";
@@ -39,12 +39,13 @@ import { KakDelaFeature } from "../feature";
 import { marker } from "../marker";
 import { connectionMarkdown, configureConnectionMarkdown } from "../connections/schema";
 import { connectionStrongInputRule } from "../connections/input-rules";
-import { configureTableMarkdown, tableBreaksPlugin, tableTextKeymap, tableTextSelection } from "../feature/table/markdown";
 import {
-  kakDelaEditorCtx,
-  kakDelaFeaturesCtx,
-  getKakDelaFeatures,
-} from "./slice";
+  configureTableMarkdown,
+  tableBreaksPlugin,
+  tableTextKeymap,
+  tableTextSelection,
+} from "../feature/table/markdown";
+import { kakDelaEditorCtx, kakDelaFeaturesCtx, getKakDelaFeatures } from "./slice";
 
 export interface KakDelaEditorBuilderConfig {
   root?: Node | string | null;
@@ -52,28 +53,37 @@ export interface KakDelaEditorBuilderConfig {
   tasks?: EditorTaskOptions;
 }
 
-const trailingEditingLine = $prose(ctx => {
+const trailingEditingLine = $prose((ctx) => {
   const { shouldAppend, getNode } = ctx.get(trailingConfig.key);
   const key = new PluginKey<boolean>("kakdelaTrailingEditingLine");
   return new Plugin({
     key,
     state: {
       init: (_, state) => shouldAppend(state.doc.lastChild, state),
-      apply: (tr, pending, _, state) => tr.docChanged ? shouldAppend(tr.doc.lastChild, state) : pending,
+      apply: (tr, pending, _, state) => (tr.docChanged ? shouldAppend(tr.doc.lastChild, state) : pending),
     },
     appendTransaction(transactions, _, state) {
       // Milkdown also appends its line on menu-only transactions. Keep those
       // transactions passive and preserve the original EOF around a copy.
-      const hasDocumentChange = transactions.some(tr => tr.docChanged);
-      if (!key.getState(state) || (!hasDocumentChange && transactions.every(tr => tr.getMeta("addToHistory") === false))) return null;
-      if (transactions.some(tr => {
-        const root = (tr.getMeta("appendedTransaction") as typeof tr | undefined) ?? tr;
-        return root.steps.some(step => step instanceof BlockDuplicateStep);
-      })) return null;
+      const hasDocumentChange = transactions.some((tr) => tr.docChanged);
+      if (
+        !key.getState(state) ||
+        (!hasDocumentChange && transactions.every((tr) => tr.getMeta("addToHistory") === false))
+      )
+        return null;
+      if (
+        transactions.some((tr) => {
+          const root = (tr.getMeta("appendedTransaction") as typeof tr | undefined) ?? tr;
+          return root.steps.some((step) => step instanceof BlockDuplicateStep);
+        })
+      )
+        return null;
       const node = getNode(state);
       if (!node || !state.doc.canReplaceWith(state.doc.childCount, state.doc.childCount, node.type)) return null;
       const appended = state.tr.insert(state.doc.content.size, node);
-      return hasDocumentChange ? appended : appended.setMeta(automaticTrailingLineMeta, true).setMeta("addToHistory", false);
+      return hasDocumentChange
+        ? appended
+        : appended.setMeta(automaticTrailingLineMeta, true).setMeta("addToHistory", false);
     },
   });
 });
@@ -88,9 +98,7 @@ export class KakDelaEditorBuilder {
   #editable = true;
 
   constructor({ root, defaultValue = "", tasks }: KakDelaEditorBuilderConfig = {}) {
-    const rootElement = (
-      typeof root === "string" ? document.querySelector(root) : root
-    ) ?? document.body;
+    const rootElement = (typeof root === "string" ? document.querySelector(root) : root) ?? document.body;
 
     this.#editor = Editor.make()
       .config((ctx) => {
@@ -115,21 +123,17 @@ export class KakDelaEditorBuilder {
           uploader: async (files, schema, ctx) => {
             const features = getKakDelaFeatures(ctx).get();
             const hasImageBlock = features.includes(KakDelaFeature.ImageBlock);
-            const nodeType = hasImageBlock
-              ? schema.nodes["image-block"]
-              : schema.nodes.image;
+            const nodeType = hasImageBlock ? schema.nodes["image-block"] : schema.nodes.image;
             if (!nodeType) return [];
 
-            const onUpload = hasImageBlock
-              ? ctx.get(imageBlockConfig.key).onUpload
-              : undefined;
+            const onUpload = hasImageBlock ? ctx.get(imageBlockConfig.key).onUpload : undefined;
             const images = Array.from(files).filter((file) => file.type.includes("image"));
-            return Promise.all(images.map(async (file) => {
-              const src = onUpload
-                ? await onUpload(file)
-                : URL.createObjectURL(file);
-              return nodeType.createAndFill({ src })!;
-            }));
+            return Promise.all(
+              images.map(async (file) => {
+                const src = onUpload ? await onUpload(file) : URL.createObjectURL(file);
+                return nodeType.createAndFill({ src })!;
+              }),
+            );
           },
         }));
         ctx.update(trailingConfig.key, (previous) => ({
@@ -140,18 +144,13 @@ export class KakDelaEditorBuilder {
             if (this.readonly) return false;
             if (!previous.shouldAppend(lastNode, state)) return false;
             if (state.doc.childCount === 1) return false;
-            return ![
-              "bullet_list",
-              "ordered_list",
-              "blockquote",
-              "callout",
-            ].includes(lastNode?.type.name ?? "");
+            return !["bullet_list", "ordered_list", "blockquote", "callout"].includes(lastNode?.type.name ?? "");
           },
         }));
       })
       .use(tableBreaksPlugin)
       .use(preserveReferenceDefinitions)
-      .use(commonmark.filter(plugin => plugin !== wrapInHeadingInputRule))
+      .use(commonmark.filter((plugin) => plugin !== wrapInHeadingInputRule))
       .use(headingInputRule)
       .use(referenceDefinitionDocument)
       .use(clearSelectedDocumentDefinitions)

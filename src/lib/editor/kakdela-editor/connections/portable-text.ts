@@ -19,7 +19,12 @@ export function preserveSourceImageAlt(tree: unknown, source: unknown): void {
   const images = new Map(markdownStructure(source).images.map((image) => [image.from, image.alt]));
   const visit = (node: unknown) => {
     if (!node || typeof node !== "object") return;
-    const value = node as { type?: string; alt?: string; children?: unknown[]; position?: { start: { offset?: number } } };
+    const value = node as {
+      type?: string;
+      alt?: string;
+      children?: unknown[];
+      position?: { start: { offset?: number } };
+    };
     if (value.type === "image" || value.type === "imageReference") {
       const from = value.position?.start.offset;
       const alt = from === undefined ? undefined : images.get(from);

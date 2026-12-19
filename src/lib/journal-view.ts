@@ -26,7 +26,7 @@ export function monthJournalView(value: string): JournalView | null {
 
 export function weekJournalView(isoYearValue: string, weekValue: string): JournalView | null {
   if (!/^\d{4}$/.test(isoYearValue) || !/^\d{1,2}$/.test(weekValue)) return null;
-  let range;
+  let range: ReturnType<typeof isoWeekRange>;
   try {
     range = isoWeekRange(Number(isoYearValue), Number(weekValue));
   } catch {

@@ -65,12 +65,7 @@ type TokenizeContext = {
   };
 };
 
-type Tokenizer = (
-  this: TokenizeContext,
-  effects: Effects,
-  ok: State,
-  nok: State,
-) => State;
+type Tokenizer = (this: TokenizeContext, effects: Effects, ok: State, nok: State) => State;
 
 type CompileContext = {
   enter(node: MarkerNode, token: Token): void;
@@ -83,21 +78,13 @@ type MarkdownTracker = {
 };
 
 type MarkdownState = {
-  containerPhrasing(
-    node: MarkerNode,
-    info: { before: string; after: string; lineShift: number },
-  ): string;
+  containerPhrasing(node: MarkerNode, info: { before: string; after: string; lineShift: number }): string;
   createTracker(info: { lineShift: number }): MarkdownTracker;
   enter(construct: string): () => undefined;
 };
 
 type MarkdownHandler = {
-  (
-    node: MarkerNode,
-    parent: Parent | undefined,
-    state: MarkdownState,
-    info: { lineShift: number },
-  ): string;
+  (node: MarkerNode, parent: Parent | undefined, state: MarkdownState, info: { lineShift: number }): string;
   peek?: () => string;
 };
 
@@ -138,12 +125,7 @@ function resolveConstructs(
   return events;
 }
 
-function replaceEvents(
-  events: Event[],
-  start: number,
-  deleteCount: number,
-  replacement: Event[],
-) {
+function replaceEvents(events: Event[], start: number, deleteCount: number, replacement: Event[]) {
   events.splice(start, deleteCount);
   for (let index = 0; index < replacement.length; index += 10_000) {
     events.splice(start + index, 0, ...replacement.slice(index, index + 10_000));
@@ -168,20 +150,12 @@ function markerSyntax() {
 
     while (++index < events.length) {
       const closing = events[index];
-      if (
-        closing?.[0] !== "enter"
-        || closing[1].type !== "markerSequenceTemporary"
-        || !closing[1]._close
-      ) continue;
+      if (closing?.[0] !== "enter" || closing[1].type !== "markerSequenceTemporary" || !closing[1]._close) continue;
 
       let open = index;
       while (open--) {
         const opening = events[open];
-        if (
-          opening?.[0] !== "exit"
-          || opening[1].type !== "markerSequenceTemporary"
-          || !opening[1]._open
-        ) continue;
+        if (opening?.[0] !== "exit" || opening[1].type !== "markerSequenceTemporary" || !opening[1]._open) continue;
 
         opening[1].type = "markerSequence";
         closing[1].type = "markerSequence";
@@ -201,11 +175,7 @@ function markerSyntax() {
           ["enter", opening[1], context],
           ["exit", opening[1], context],
           ["enter", markerText, context],
-          ...resolveConstructs(
-            context.parser.constructs.insideSpan.null,
-            events.slice(open + 1, index),
-            context,
-          ),
+          ...resolveConstructs(context.parser.constructs.insideSpan.null, events.slice(open + 1, index), context),
           ["exit", markerText, context],
           ["enter", closing[1], context],
           ["exit", closing[1], context],
@@ -226,12 +196,7 @@ function markerSyntax() {
     return events;
   }
 
-  function tokenizeMarker(
-    this: TokenizeContext,
-    effects: Effects,
-    ok: State,
-    nok: State,
-  ) {
+  function tokenizeMarker(this: TokenizeContext, effects: Effects, ok: State, nok: State) {
     const previous = this.previous;
     const lastEvent = this.events.at(-1);
     let size = 0;
@@ -239,10 +204,7 @@ function markerSyntax() {
     return start;
 
     function start(code: Code) {
-      if (
-        previous === equalsCode
-        && lastEvent?.[1].type !== "characterEscape"
-      ) return nok(code);
+      if (previous === equalsCode && lastEvent?.[1].type !== "characterEscape") return nok(code);
 
       effects.enter("markerSequenceTemporary");
       return more(code);
@@ -272,11 +234,14 @@ function markerFromMarkdown() {
     canContainEols: ["marker"],
     enter: {
       marker(this: CompileContext, token: Token) {
-        this.enter({
-          type: "marker",
-          children: [],
-          data: { hName: "mark" },
-        }, token);
+        this.enter(
+          {
+            type: "marker",
+            children: [],
+            data: { hName: "mark" },
+          },
+          token,
+        );
       },
     },
     exit: {
@@ -304,11 +269,13 @@ markerToMarkdownHandler.peek = () => "=";
 
 function markerToMarkdown() {
   return {
-    unsafe: [{
-      character: "=",
-      after: "=",
-      inConstruct: "phrasing",
-    }],
+    unsafe: [
+      {
+        character: "=",
+        after: "=",
+        inConstruct: "phrasing",
+      },
+    ],
     handlers: { marker: markerToMarkdownHandler },
   };
 }
@@ -319,12 +286,9 @@ function markerToMarkdown() {
  */
 export function remarkMarker(this: Processor) {
   const data = this.data() as MarkerProcessorData;
-  const micromarkExtensions = data.micromarkExtensions
-    ?? (data.micromarkExtensions = []);
-  const fromMarkdownExtensions = data.fromMarkdownExtensions
-    ?? (data.fromMarkdownExtensions = []);
-  const toMarkdownExtensions = data.toMarkdownExtensions
-    ?? (data.toMarkdownExtensions = []);
+  const micromarkExtensions = data.micromarkExtensions ?? (data.micromarkExtensions = []);
+  const fromMarkdownExtensions = data.fromMarkdownExtensions ?? (data.fromMarkdownExtensions = []);
+  const toMarkdownExtensions = data.toMarkdownExtensions ?? (data.toMarkdownExtensions = []);
 
   micromarkExtensions.push(markerSyntax());
   fromMarkdownExtensions.push(markerFromMarkdown());

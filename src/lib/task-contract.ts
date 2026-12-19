@@ -72,8 +72,11 @@ export interface TaskListResponse {
 /** Exact metadata transitions caused by a committed Journal move, not a grant
  * to overwrite an independently edited task. Persisted with the receipt. */
 export const taskVersionTransitionSchema = z.object({
-  id: taskIdSchema, beforeVersion: z.string(), version: z.string(),
-  noteKey: dateKeySchema, ordinal: z.number().int().min(0),
+  id: taskIdSchema,
+  beforeVersion: z.string(),
+  version: z.string(),
+  noteKey: dateKeySchema,
+  ordinal: z.number().int().min(0),
 });
 export type TaskVersionTransition = z.infer<typeof taskVersionTransitionSchema>;
 

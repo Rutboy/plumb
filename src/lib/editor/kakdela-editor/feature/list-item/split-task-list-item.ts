@@ -16,11 +16,7 @@ export function splitTaskListItem(itemType: NodeType): Command {
     const { $from, $to } = selection;
     const selectedNode = selection instanceof NodeSelection ? selection.node : null;
 
-    if (
-      (selectedNode?.isBlock ?? false)
-      || $from.depth < 2
-      || !$from.sameParent($to)
-    ) return false;
+    if ((selectedNode?.isBlock ?? false) || $from.depth < 2 || !$from.sameParent($to)) return false;
 
     const currentItem = $from.node(-1);
     if (currentItem.type !== itemType || currentItem.attrs.checked == null) return false;
@@ -28,9 +24,7 @@ export function splitTaskListItem(itemType: NodeType): Command {
     // Let the standard command handle leaving a list through an empty item.
     if ($from.parent.content.size === 0) return false;
 
-    const nextBlockType = $to.pos === $from.end()
-      ? currentItem.contentMatchAt(0).defaultType
-      : null;
+    const nextBlockType = $to.pos === $from.end() ? currentItem.contentMatchAt(0).defaultType : null;
     const newItemAttrs = {
       ...currentItem.attrs,
       checked: false,
@@ -43,10 +37,7 @@ export function splitTaskListItem(itemType: NodeType): Command {
     const insertsBefore = selection.empty && $from.parentOffset === 0 && $from.index(-1) === 0;
     const nextItemAttrs = insertsBefore ? currentItem.attrs : newItemAttrs;
     const transaction = state.tr.delete($from.pos, $to.pos);
-    const typesAfter = [
-      { type: itemType, attrs: nextItemAttrs },
-      nextBlockType ? { type: nextBlockType } : null,
-    ];
+    const typesAfter = [{ type: itemType, attrs: nextItemAttrs }, nextBlockType ? { type: nextBlockType } : null];
 
     if (!canSplit(transaction.doc, $from.pos, 2, typesAfter)) return false;
     if (dispatch) {

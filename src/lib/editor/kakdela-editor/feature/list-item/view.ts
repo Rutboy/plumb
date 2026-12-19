@@ -16,7 +16,7 @@ import { TaskItemMenu } from "./task-menu";
 
 export const listItemBlockView = $view(
   listItemSchema.node,
-  (ctx): NodeViewConstructor => (
+  (ctx): NodeViewConstructor =>
     (initialNode, view, getPos) => {
       const dom = view.dom.ownerDocument.createElement("div");
       dom.className = "milkdown-list-item-block";
@@ -50,7 +50,8 @@ export const listItemBlockView = $view(
         item.style.setProperty("--task-row-height", `${Math.max(text.bottom - row.top, menuHost.offsetHeight)}px`);
       };
       const setMenuActive = (active: boolean, reason: string) => {
-        if (active) activeReasons.add(reason); else activeReasons.delete(reason);
+        if (active) activeReasons.add(reason);
+        else activeReasons.delete(reason);
         item.toggleAttribute("data-task-menu-active", activeReasons.size > 0);
         highlightObserver?.disconnect();
         if (activeReasons.size) {
@@ -69,7 +70,9 @@ export const listItemBlockView = $view(
       let moving = false;
       let initialized = false;
       const updateMove = () => {
-        const pending = typeof node.attrs.checked === "boolean" && config.tasks?.getPendingMoveIds?.().has(String(node.attrs.taskId)) === true;
+        const pending =
+          typeof node.attrs.checked === "boolean" &&
+          config.tasks?.getPendingMoveIds?.().has(String(node.attrs.taskId)) === true;
         dom.dataset.taskId = String(node.attrs.taskId ?? "");
         if (initialized && moving === pending) return;
         const animate = initialized && dom.isConnected;
@@ -96,12 +99,19 @@ export const listItemBlockView = $view(
             if (pos != null && selection.from >= pos && selection.to <= pos + node.nodeSize) {
               const next = pos + node.nodeSize;
               const target = next < doc.content.size ? next : Math.max(0, pos - 1);
-              view.dispatch(view.state.tr.setSelection(TextSelection.near(doc.resolve(target), next < doc.content.size ? 1 : -1)).setMeta("addToHistory", false));
+              view.dispatch(
+                view.state.tr
+                  .setSelection(TextSelection.near(doc.resolve(target), next < doc.content.size ? 1 : -1))
+                  .setMeta("addToHistory", false),
+              );
             }
             dom.dataset.taskMove = "pending";
             dom.style.height = "0px";
           });
-          if (!animate) { dom.dataset.taskMove = "pending"; dom.style.height = "0px"; }
+          if (!animate) {
+            dom.dataset.taskMove = "pending";
+            dom.style.height = "0px";
+          }
         } else {
           dom.removeAttribute("aria-hidden");
           delete dom.dataset.taskMove;
@@ -116,22 +126,46 @@ export const listItemBlockView = $view(
         label.className = [
           "milkdown-icon",
           "label",
-          checked == null ? (listType === "bullet" ? "bullet" : "ordered") : canceled ? "canceled" : checked ? "checked" : "unchecked",
+          checked == null
+            ? listType === "bullet"
+              ? "bullet"
+              : "ordered"
+            : canceled
+              ? "canceled"
+              : checked
+                ? "checked"
+                : "unchecked",
           !view.editable && "readonly",
-        ].filter(Boolean).join(" ");
-        label.innerHTML = DOMPurify.sanitize(config.renderLabel({
-          label: String(nextNode.attrs.label ?? ""),
-          listType,
-          checked,
-          canceled,
-          readonly: !view.editable,
-        }).trim());
+        ]
+          .filter(Boolean)
+          .join(" ");
+        label.innerHTML = DOMPurify.sanitize(
+          config
+            .renderLabel({
+              label: String(nextNode.attrs.label ?? ""),
+              listType,
+              checked,
+              canceled,
+              readonly: !view.editable,
+            })
+            .trim(),
+        );
         if (checked != null) {
           labelWrapper.setAttribute("role", "checkbox");
           labelWrapper.setAttribute("aria-disabled", String(!view.editable));
-          labelWrapper.setAttribute("aria-description", nextNode.firstChild?.textContent || editorText("Задача без текста"));
+          labelWrapper.setAttribute(
+            "aria-description",
+            nextNode.firstChild?.textContent || editorText("Задача без текста"),
+          );
           labelWrapper.setAttribute("aria-checked", String(checked));
-          labelWrapper.setAttribute("aria-label", canceled ? editorText("Отменено. Открыть задачу") : checked ? editorText("Завершённая задача") : editorText("Выполнить задачу"));
+          labelWrapper.setAttribute(
+            "aria-label",
+            canceled
+              ? editorText("Отменено. Открыть задачу")
+              : checked
+                ? editorText("Завершённая задача")
+                : editorText("Выполнить задачу"),
+          );
           labelWrapper.tabIndex = view.editable ? 0 : -1;
         } else {
           labelWrapper.removeAttribute("role");
@@ -146,16 +180,19 @@ export const listItemBlockView = $view(
           menuRoot ??= createRoot(menuHost);
           const position = getPos();
           const task = position == null ? null : editorTaskTarget(view.state, position);
-          if (task) menuRoot.render(createElement(TaskItemMenu, {
-            task,
-            sourceKind: config.tasks?.sourceKind,
-            onActiveChange: setMenuActive,
-            onAction(action: EditorTaskAction) {
-              const currentPosition = getPos();
-              const current = currentPosition == null ? null : editorTaskTarget(view.state, currentPosition);
-              if (current && view.editable) config.tasks?.onAction?.(action, current);
-            },
-          }));
+          if (task)
+            menuRoot.render(
+              createElement(TaskItemMenu, {
+                task,
+                sourceKind: config.tasks?.sourceKind,
+                onActiveChange: setMenuActive,
+                onAction(action: EditorTaskAction) {
+                  const currentPosition = getPos();
+                  const current = currentPosition == null ? null : editorTaskTarget(view.state, currentPosition);
+                  if (current && view.editable) config.tasks?.onAction?.(action, current);
+                },
+              }),
+            );
         } else {
           menuRoot?.unmount();
           menuRoot = null;
@@ -178,7 +215,8 @@ export const listItemBlockView = $view(
         if (position == null) return;
         if (!view.hasFocus()) view.focus();
         view.dispatch(
-          view.state.tr.setNodeAttribute(position, "checked", node.attrs.canceled ? false : !checked)
+          view.state.tr
+            .setNodeAttribute(position, "checked", node.attrs.canceled ? false : !checked)
             .setNodeAttribute(position, "canceled", false),
         );
         const updated = editorTaskTarget(view.state, position);
@@ -201,14 +239,15 @@ export const listItemBlockView = $view(
         const { state } = view;
         // Input rules can mount this view between typed characters. Never
         // replace a caret that advanced while the next frame was pending.
-        if (state.doc !== initialDocument || !state.selection.eq(initialSelection)
-          || !(initialSelection instanceof TextSelection)) return;
+        if (
+          state.doc !== initialDocument ||
+          !state.selection.eq(initialSelection) ||
+          !(initialSelection instanceof TextSelection)
+        )
+          return;
         const docSize = state.doc.content.size;
         if (anchor > docSize || head > docSize) return;
-        view.dispatch(state.tr.setSelection(TextSelection.between(
-          state.doc.resolve(anchor),
-          state.doc.resolve(head),
-        )));
+        view.dispatch(state.tr.setSelection(TextSelection.between(state.doc.resolve(anchor), state.doc.resolve(head))));
       });
 
       return {
@@ -217,10 +256,11 @@ export const listItemBlockView = $view(
         update(updatedNode) {
           if (updatedNode.type !== initialNode.type) return false;
           if (
-            updatedNode.sameMarkup(node)
-            && updatedNode.content.eq(node.content)
-            && view.editable === !label.classList.contains("readonly")
-          ) return true;
+            updatedNode.sameMarkup(node) &&
+            updatedNode.content.eq(node.content) &&
+            view.editable === !label.classList.contains("readonly")
+          )
+            return true;
           bindAttrs(updatedNode);
           updateMove();
           return true;
@@ -230,7 +270,9 @@ export const listItemBlockView = $view(
           if (contentDOM === mutation.target && mutation.type === "attributes") return true;
           return !contentDOM.contains(mutation.target);
         },
-        stopEvent(event) { return menuHost.contains(event.target as Node); },
+        stopEvent(event) {
+          return menuHost.contains(event.target as Node);
+        },
         selectNode() {
           dom.classList.add("selected");
           item.classList.add("ProseMirror-selectednode");
@@ -250,6 +292,5 @@ export const listItemBlockView = $view(
           dom.remove();
         },
       };
-    }
-  ),
+    },
 );

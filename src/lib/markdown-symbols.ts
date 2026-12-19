@@ -38,7 +38,11 @@ export function ignoredMarkdownCharacters(markdown: string): Uint8Array {
       while (listIndents.length && indentation < listIndents.at(-1)!.content) listIndents.pop();
     }
     const listIndent = listIndents.at(-1)?.content ?? 0;
-    const containerLine = listContainer ? unquoted.slice(list[0].length) : listIndent && indentation >= listIndent ? unquoted.slice(listIndent) : unquoted;
+    const containerLine = listContainer
+      ? unquoted.slice(list[0].length)
+      : listIndent && indentation >= listIndent
+        ? unquoted.slice(listIndent)
+        : unquoted;
     const match = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(containerLine);
     if (fence) {
       mark(lineStart, lineEnd);
@@ -57,8 +61,11 @@ export function ignoredMarkdownCharacters(markdown: string): Uint8Array {
     if (newline < 0) break;
     lineStart = newline + 1;
   }
-  for (let index = 0; index < markdown.length;) {
-    if (ignored[index] || markdown[index] !== "`" || isMarkdownEscaped(markdown, index)) { index += 1; continue; }
+  for (let index = 0; index < markdown.length; ) {
+    if (ignored[index] || markdown[index] !== "`" || isMarkdownEscaped(markdown, index)) {
+      index += 1;
+      continue;
+    }
     let runEnd = index + 1;
     while (markdown[runEnd] === "`") runEnd += 1;
     const length = runEnd - index;
@@ -69,30 +76,47 @@ export function ignoredMarkdownCharacters(markdown: string): Uint8Array {
       if (close < 0) break;
       let closeEnd = close + 1;
       while (markdown[closeEnd] === "`") closeEnd += 1;
-      if (closeEnd - close === length && !ignored[close]) { mark(index, closeEnd); index = closeEnd; found = true; break; }
+      if (closeEnd - close === length && !ignored[close]) {
+        mark(index, closeEnd);
+        index = closeEnd;
+        found = true;
+        break;
+      }
       close = closeEnd;
     }
     if (!found) index = runEnd;
   }
   for (let index = 0; index < markdown.length - 1; index += 1) {
-    if (ignored[index] || markdown[index] !== "]" || markdown[index + 1] !== "(" || isMarkdownEscaped(markdown, index)) continue;
+    if (ignored[index] || markdown[index] !== "]" || markdown[index + 1] !== "(" || isMarkdownEscaped(markdown, index))
+      continue;
     let depth = 1;
     let cursor = index + 2;
     for (; cursor < markdown.length && depth > 0; cursor += 1) {
-      if (markdown[cursor] === "\\") { cursor += 1; continue; }
+      if (markdown[cursor] === "\\") {
+        cursor += 1;
+        continue;
+      }
       if (markdown[cursor] === "(") depth += 1;
       else if (markdown[cursor] === ")") depth -= 1;
     }
     mark(index + 1, cursor);
     index = cursor - 1;
   }
-  for (const match of markdown.matchAll(/(?:<!--[^]*?(?:-->|$)|<\/?[A-Za-z][^>]*>|<[^>\s]+@[^>\s]+>|\b(?:https?:\/\/|mailto:|www\.)[^\s<]+|<https?:\/\/[^>\s]+>)/giu)) {
+  for (const match of markdown.matchAll(
+    /(?:<!--[^]*?(?:-->|$)|<\/?[A-Za-z][^>]*>|<[^>\s]+@[^>\s]+>|\b(?:https?:\/\/|mailto:|www\.)[^\s<]+|<https?:\/\/[^>\s]+>)/giu,
+  )) {
     mark(match.index, match.index + match[0].length);
   }
-  for (let index = 0; index < markdown.length;) {
-    if (ignored[index]) { index += 1; continue; }
+  for (let index = 0; index < markdown.length; ) {
+    if (ignored[index]) {
+      index += 1;
+      continue;
+    }
     const reference = findHtmlCharacterReferenceAt(markdown, index);
-    if (!reference) { index += 1; continue; }
+    if (!reference) {
+      index += 1;
+      continue;
+    }
     mark(index, reference.to);
     index = reference.to;
   }

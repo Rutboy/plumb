@@ -52,7 +52,7 @@ export class TaskMarkdownAnalysis {
   private parsed?: MarkdownTask[];
   constructor(readonly source: string) {}
   tasksFor(source: string): MarkdownTask[] {
-    return source === this.source ? this.parsed ??= parseMarkdownTasks(source) : parseMarkdownTasks(source);
+    return source === this.source ? (this.parsed ??= parseMarkdownTasks(source)) : parseMarkdownTasks(source);
   }
 }
 
@@ -76,13 +76,17 @@ function normalizedContext(value: string): string {
 function normalizedBlock(source: string, from: number, to: number): string {
   const start = lineStart(source, from);
   const prefix = source.slice(start, from);
-  return source.slice(start, to).split(/\r?\n/u).map((line) => {
-    if (line.startsWith(prefix)) return line.slice(prefix.length);
-    // Blank list separators may omit the parent indentation/quote prefix.
-    if (line.trim() === "") return "";
-    if (prefix.includes(">") && /^[\t >]*$/u.test(line)) return "";
-    return line;
-  }).join("\n");
+  return source
+    .slice(start, to)
+    .split(/\r?\n/u)
+    .map((line) => {
+      if (line.startsWith(prefix)) return line.slice(prefix.length);
+      // Blank list separators may omit the parent indentation/quote prefix.
+      if (line.trim() === "") return "";
+      if (prefix.includes(">") && /^[\t >]*$/u.test(line)) return "";
+      return line;
+    })
+    .join("\n");
 }
 
 /**
@@ -111,7 +115,8 @@ export function parseMarkdownTasks(source: string): MarkdownTask[] {
           let text = visibleText(firstParagraph).trim();
           // GFM removes recognized [ ]/[x], whereas ordinary Markdown keeps
           // [-] and empty markers as paragraph text.
-          if (item.checked === null || item.checked === undefined) text = text.replace(/^\[[\t xX-]\](?:[\t ]+|$)/u, "");
+          if (item.checked === null || item.checked === undefined)
+            text = text.replace(/^\[[\t xX-]\](?:[\t ]+|$)/u, "");
           const start = lineStart(source, from);
           let end = to;
           if (source.slice(end, end + 2) === "\r\n") end += 2;
@@ -135,9 +140,10 @@ export function parseMarkdownTasks(source: string): MarkdownTask[] {
         }
       }
     }
-    if ("children" in node) node.children.forEach((child, index) => {
-      visit(child as Nodes, [...path, index], listDepth + (node.type === "list" ? 1 : 0), nextParent);
-    });
+    if ("children" in node)
+      node.children.forEach((child, index) => {
+        visit(child as Nodes, [...path, index], listDepth + (node.type === "list" ? 1 : 0), nextParent);
+      });
   }
 
   visit(tree, [], -1, null);
@@ -163,23 +169,35 @@ export function parseMarkdownTasks(source: string): MarkdownTask[] {
   return tasks;
 }
 
-function resolveTask(source: string, task: number | Pick<MarkdownTask, "ordinal" | "markerStart" | "markerEnd">): MarkdownTask {
+function resolveTask(
+  source: string,
+  task: number | Pick<MarkdownTask, "ordinal" | "markerStart" | "markerEnd">,
+): MarkdownTask {
   const current = parseMarkdownTasks(source)[typeof task === "number" ? task : task.ordinal];
-  if (!current || (typeof task !== "number"
-    && (task.markerStart !== current.markerStart || task.markerEnd !== current.markerEnd))) {
+  if (
+    !current ||
+    (typeof task !== "number" && (task.markerStart !== current.markerStart || task.markerEnd !== current.markerEnd))
+  ) {
     throw new Error("Task Markdown binding is stale");
   }
   return current;
 }
 
 /** Status mutations touch only the authored checkbox marker. */
-export function setTaskMarkdownStatus(source: string, task: number | Pick<MarkdownTask, "ordinal" | "markerStart" | "markerEnd">, status: TaskMarkdownStatus): string {
+export function setTaskMarkdownStatus(
+  source: string,
+  task: number | Pick<MarkdownTask, "ordinal" | "markerStart" | "markerEnd">,
+  status: TaskMarkdownStatus,
+): string {
   const item = resolveTask(source, task);
   const marker = status === "DONE" ? "[x]" : status === "CANCELED" ? "[-]" : "[ ]";
   return source.slice(0, item.markerStart) + marker + source.slice(item.markerEnd);
 }
 
-export function removeTaskMarkdownBlock(source: string, task: number | Pick<MarkdownTask, "ordinal" | "markerStart" | "markerEnd">): { markdown: string; block: string; removedOrdinals: number[] } {
+export function removeTaskMarkdownBlock(
+  source: string,
+  task: number | Pick<MarkdownTask, "ordinal" | "markerStart" | "markerEnd">,
+): { markdown: string; block: string; removedOrdinals: number[] } {
   const item = resolveTask(source, task);
   const removedOrdinals = parseMarkdownTasks(source)
     .filter((candidate) => candidate.start >= item.start && candidate.end <= item.end)
@@ -198,7 +216,14 @@ export function appendTaskMarkdownBlock(source: string, block: string): string {
   // Separate from a trailing paragraph, code block or a list of a different
   // kind. This also avoids accidentally nesting under the destination's last
   // list item and preserves all destination bytes.
-  const separator = source.length === 0 ? "" : source.endsWith(newline + newline) ? "" : source.endsWith(newline) ? newline : newline + newline;
+  const separator =
+    source.length === 0
+      ? ""
+      : source.endsWith(newline + newline)
+        ? ""
+        : source.endsWith(newline)
+          ? newline
+          : newline + newline;
   return source + separator + portable + newline;
 }
 
@@ -225,10 +250,18 @@ export function reconcileTaskBindings(
   const forceNew = new Set<number>();
 
   for (const binding of options.bindings ?? []) {
-    if (!Number.isInteger(binding.ordinal) || !parsed[binding.ordinal] || assigned.has(binding.ordinal) || forceNew.has(binding.ordinal)) {
+    if (
+      !Number.isInteger(binding.ordinal) ||
+      !parsed[binding.ordinal] ||
+      assigned.has(binding.ordinal) ||
+      forceNew.has(binding.ordinal)
+    ) {
       throw new Error("Task binding ordinal is invalid or repeated");
     }
-    if (!binding.id) { forceNew.add(binding.ordinal); continue; }
+    if (!binding.id) {
+      forceNew.add(binding.ordinal);
+      continue;
+    }
     // Server boundaries validate UUIDs and reject ids owned by another note.
     // New editor-generated UUIDs are retained for offline/autosave identity.
     if (used.has(binding.id)) throw new Error("Task binding identity is repeated");
@@ -275,14 +308,16 @@ export function reconcileTaskBindings(
   // across ordinary reloads and single edits. Exact editor bindings disambiguate
   // operations where identical raw Markdown cannot encode user intent.
   for (const current of pending()) {
-    const matches = (previousByContent.get(contentKey(current)) ?? []).filter((old) => !used.has(old.id))
+    const matches = (previousByContent.get(contentKey(current)) ?? [])
+      .filter((old) => !used.has(old.id))
       .sort((left, right) => distance(current, left) - distance(current, right));
     if (matches[0]) bind(current, matches[0]);
   }
   // A checkbox's text can change entirely. Match residual structural slots
   // after unchanged anchors, rather than deriving identity from its text.
   for (const current of pending()) {
-    const matches = available().filter((old) => (old.depth ?? current.depth) === current.depth)
+    const matches = available()
+      .filter((old) => (old.depth ?? current.depth) === current.depth)
       .sort((left, right) => distance(current, left) - distance(current, right));
     if (matches[0]) bind(current, matches[0]);
   }

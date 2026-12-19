@@ -3,8 +3,13 @@ import type { Task } from "../src/model";
 import { taskMutation, tasksByDate } from "../src/task-dates";
 
 const task: Task = {
-  id: "task", boardId: "board", title: "Test", status: "todo", recurrence: "monthly",
-  dueDay: "2026-02-28", repeatAnchor: "2026-01-31",
+  id: "task",
+  boardId: "board",
+  title: "Test",
+  status: "todo",
+  recurrence: "monthly",
+  dueDay: "2026-02-28",
+  repeatAnchor: "2026-01-31",
 };
 
 it("keeps the authored monthly recurrence anchor across short months", () => {

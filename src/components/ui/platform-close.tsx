@@ -15,13 +15,17 @@ function closeManager(owner: Window, Constructor: new () => Watcher) {
   if (existing) return existing;
   const layers: CloseLayer[] = [];
   let watcher: Watcher | null = null;
-  const top = () => layers.findLast((layer) => !layers.some((other) => {
-    for (let parent = other.parent; parent; parent = parent.parent) if (parent === layer) return true;
-    return false;
-  }));
+  const top = () =>
+    layers.findLast(
+      (layer) =>
+        !layers.some((other) => {
+          for (let parent = other.parent; parent; parent = parent.parent) if (parent === layer) return true;
+          return false;
+        }),
+    );
   const ensureWatcher = () => {
     if (watcher || !layers.length) return;
-    const current = watcher = new Constructor();
+    const current = (watcher = new Constructor());
     current.addEventListener("cancel", (event) => {
       const request = new KeyboardEvent("keydown", { key: "Escape", cancelable: true });
       top()?.cancel(request);
@@ -37,21 +41,31 @@ function closeManager(owner: Window, Constructor: new () => Watcher) {
       queueMicrotask(ensureWatcher);
     });
   };
-  const manager = { add(layer: CloseLayer) {
-    layers.push(layer);
-    ensureWatcher();
-    return () => {
-      const index = layers.indexOf(layer);
-      if (index !== -1) layers.splice(index, 1);
-      if (!layers.length) { watcher?.destroy(); watcher = null; }
-    };
-  } };
+  const manager = {
+    add(layer: CloseLayer) {
+      layers.push(layer);
+      ensureWatcher();
+      return () => {
+        const index = layers.indexOf(layer);
+        if (index !== -1) layers.splice(index, 1);
+        if (!layers.length) {
+          watcher?.destroy();
+          watcher = null;
+        }
+      };
+    },
+  };
   managers.set(owner, manager);
   return manager;
 }
 
 /** Connect Radix open state to Android Back without adding router history entries. */
-export function PlatformCloseProvider({ open, defaultOpen = false, onOpenChange, children }: {
+export function PlatformCloseProvider({
+  open,
+  defaultOpen = false,
+  onOpenChange,
+  children,
+}: {
   open?: boolean;
   defaultOpen?: boolean;
   onOpenChange?(open: boolean): void;
@@ -60,13 +74,17 @@ export function PlatformCloseProvider({ open, defaultOpen = false, onOpenChange,
   const [uncontrolledOpen, setUncontrolledOpen] = React.useState(defaultOpen);
   const visible = open ?? uncontrolledOpen;
   const escape = React.useRef<EscapeHandler>(undefined);
-  const change = React.useCallback((next: boolean) => {
-    if (open === undefined) setUncontrolledOpen(next);
-    onOpenChange?.(next);
-  }, [open, onOpenChange]);
+  const change = React.useCallback(
+    (next: boolean) => {
+      if (open === undefined) setUncontrolledOpen(next);
+      onOpenChange?.(next);
+    },
+    [open, onOpenChange],
+  );
   const close = React.useEffectEvent(() => change(false));
   const parent = React.useContext(CloseLayerContext);
-  const [layer] = React.useState<CloseLayer>(() => ({ parent,
+  const [layer] = React.useState<CloseLayer>(() => ({
+    parent,
     cancel: (event) => escape.current?.(event),
     close: () => close(),
   }));
@@ -77,7 +95,13 @@ export function PlatformCloseProvider({ open, defaultOpen = false, onOpenChange,
     return closeManager(window, Constructor).add(layer);
   }, [visible, layer]);
 
-  return <CloseLayerContext.Provider value={layer}><EscapeContext.Provider value={escape}>{children({ open: visible, onOpenChange: change })}</EscapeContext.Provider></CloseLayerContext.Provider>;
+  return (
+    <CloseLayerContext.Provider value={layer}>
+      <EscapeContext.Provider value={escape}>
+        {children({ open: visible, onOpenChange: change })}
+      </EscapeContext.Provider>
+    </CloseLayerContext.Provider>
+  );
 }
 
 export function usePlatformCloseEscape(handler: EscapeHandler) {
@@ -85,6 +109,8 @@ export function usePlatformCloseEscape(handler: EscapeHandler) {
   React.useEffect(() => {
     if (!escapeRef) return;
     escapeRef.current = handler;
-    return () => { escapeRef.current = undefined; };
+    return () => {
+      escapeRef.current = undefined;
+    };
   }, [escapeRef, handler]);
 }

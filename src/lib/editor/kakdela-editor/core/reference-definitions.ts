@@ -50,13 +50,28 @@ export const referenceDefinitionDocument = $node("doc", () => ({
 
 // Select-all replacement is an intentional removal of the entire source.
 // Ordinary paragraph/range edits retain definitions, even when temporarily unused.
-export const clearSelectedDocumentDefinitions = $prose(() => new Plugin({
-  appendTransaction(transactions, previous, current) {
-    if (!(previous.selection instanceof AllSelection)
-      || !transactions.some((tr) => tr.steps.some((step, index) => step instanceof ReplaceStep
-        && step.from === 0 && step.to === tr.docs[index].content.size))
-      || transactions.some((tr) => isHistoryTransaction(tr) || tr.getMeta(externalMarkdownPatchMeta) || tr.getMeta(replaceReferenceDefinitionsMeta))
-      || !current.doc.attrs[referenceDefinitionsAttribute]?.length) return null;
-    return current.tr.setDocAttribute(referenceDefinitionsAttribute, []);
-  },
-}));
+export const clearSelectedDocumentDefinitions = $prose(
+  () =>
+    new Plugin({
+      appendTransaction(transactions, previous, current) {
+        if (
+          !(previous.selection instanceof AllSelection) ||
+          !transactions.some((tr) =>
+            tr.steps.some(
+              (step, index) =>
+                step instanceof ReplaceStep && step.from === 0 && step.to === tr.docs[index].content.size,
+            ),
+          ) ||
+          transactions.some(
+            (tr) =>
+              isHistoryTransaction(tr) ||
+              tr.getMeta(externalMarkdownPatchMeta) ||
+              tr.getMeta(replaceReferenceDefinitionsMeta),
+          ) ||
+          !current.doc.attrs[referenceDefinitionsAttribute]?.length
+        )
+          return null;
+        return current.tr.setDocAttribute(referenceDefinitionsAttribute, []);
+      },
+    }),
+);

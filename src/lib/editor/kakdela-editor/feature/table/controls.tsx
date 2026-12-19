@@ -69,11 +69,7 @@ function createRefs(): TableRefs {
   };
 }
 
-function throttleEvent<EventType>(
-  ownerWindow: Window,
-  callback: (event: EventType) => void,
-  delay: number,
-) {
+function throttleEvent<EventType>(ownerWindow: Window, callback: (event: EventType) => void, delay: number) {
   let lastRun = 0;
   let timer: number | null = null;
   let pending: EventType | null = null;
@@ -109,14 +105,13 @@ function findNodeIndex(parent: ProseMirrorNode, child: ProseMirrorNode) {
   return -1;
 }
 
-function findPointerIndex(
-  event: PointerEvent,
-  view: EditorView,
-): CellIndex | undefined {
+function findPointerIndex(event: PointerEvent, view: EditorView): CellIndex | undefined {
   try {
     const domCell = event.target instanceof Element ? event.target.closest("th, td") : null;
-    const inside = domCell && view.dom.contains(domCell) ? view.posAtDOM(domCell, 0)
-      : view.posAtCoords({ left: event.clientX, top: event.clientY })?.inside;
+    const inside =
+      domCell && view.dom.contains(domCell)
+        ? view.posAtDOM(domCell, 0)
+        : view.posAtCoords({ left: event.clientX, top: event.clientY })?.inside;
     if (inside == null || inside < 0) return;
     const position = view.state.doc.resolve(inside);
     const node = view.state.doc.nodeAt(inside);
@@ -146,11 +141,7 @@ function relatedDOM(refs: TableRefs, [rowIndex, columnIndex]: CellIndex) {
   return { row, col, headerCol };
 }
 
-function positionColumnHandle(
-  refs: TableRefs,
-  index: CellIndex,
-  before?: (handle: HTMLDivElement) => void,
-) {
+function positionColumnHandle(refs: TableRefs, index: CellIndex, before?: (handle: HTMLDivElement) => void) {
   const handle = refs.colHandleRef.value;
   const dom = relatedDOM(refs, index);
   if (!handle || !dom) return;
@@ -158,18 +149,16 @@ function positionColumnHandle(
   handle.dataset.show = "true";
   before?.(handle);
   void computePosition(dom.headerCol, handle, { placement: "top", middleware: [offset(8)] })
-    .then(({ x, y }) => Object.assign(handle.style, {
-      left: `${x}px`,
-      top: `${y}px`,
-    }))
+    .then(({ x, y }) =>
+      Object.assign(handle.style, {
+        left: `${x}px`,
+        top: `${y}px`,
+      }),
+    )
     .catch(console.error);
 }
 
-function positionRowHandle(
-  refs: TableRefs,
-  index: CellIndex,
-  before?: (handle: HTMLDivElement) => void,
-) {
+function positionRowHandle(refs: TableRefs, index: CellIndex, before?: (handle: HTMLDivElement) => void) {
   const handle = refs.rowHandleRef.value;
   const dom = relatedDOM(refs, index);
   if (!handle || !dom) return;
@@ -177,18 +166,16 @@ function positionRowHandle(
   handle.dataset.show = "true";
   before?.(handle);
   void computePosition(dom.row, handle, { placement: "left", middleware: [offset(8)] })
-    .then(({ x, y }) => Object.assign(handle.style, {
-      left: `${x}px`,
-      top: `${y}px`,
-    }))
+    .then(({ x, y }) =>
+      Object.assign(handle.style, {
+        left: `${x}px`,
+        top: `${y}px`,
+      }),
+    )
     .catch(console.error);
 }
 
-function recoverSelectedHandle(
-  refs: TableRefs,
-  view: EditorView,
-  tableNode: ProseMirrorNode,
-) {
+function recoverSelectedHandle(refs: TableRefs, view: EditorView, tableNode: ProseMirrorNode) {
   const { selection } = view.state;
   if (!(selection instanceof CellSelection)) return;
   const table = findTable(selection.$from);
@@ -199,9 +186,9 @@ function recoverSelectedHandle(
       if (handle.querySelector<HTMLElement>(".button-group")?.dataset.show !== "true") showActions(handle);
     });
   } else if (selection.isRowSelection()) {
-    const row = findParent((node) => (
-      node.type.name === "table_row" || node.type.name === "table_header_row"
-    ))(selection.$head);
+    const row = findParent((node) => node.type.name === "table_row" || node.type.name === "table_header_row")(
+      selection.$head,
+    );
     if (!row) return;
     const rowIndex = findNodeIndex(table.node, row.node);
     positionRowHandle(refs, [rowIndex, 0], (handle) => {
@@ -212,12 +199,7 @@ function recoverSelectedHandle(
 }
 
 function hideHandles(refs: TableRefs) {
-  for (const ref of [
-    refs.rowHandleRef,
-    refs.colHandleRef,
-    refs.yLineHandleRef,
-    refs.xLineHandleRef,
-  ]) {
+  for (const ref of [refs.rowHandleRef, refs.colHandleRef, refs.yLineHandleRef, refs.xLineHandleRef]) {
     if (ref.value) {
       ref.value.dataset.show = "false";
       const group = ref.value.querySelector<HTMLElement>(".button-group");
@@ -228,7 +210,9 @@ function hideHandles(refs: TableRefs) {
 }
 
 function resetInsertionActions(handle: HTMLDivElement | undefined) {
-  handle?.querySelectorAll<HTMLButtonElement>(".table-insert-action").forEach(button => { button.hidden = true; });
+  handle?.querySelectorAll<HTMLButtonElement>(".table-insert-action").forEach((button) => {
+    button.hidden = true;
+  });
   const disclosure = handle?.querySelector<HTMLButtonElement>(".table-insertion-trigger");
   if (disclosure) disclosure.hidden = false;
 }
@@ -263,20 +247,29 @@ function positionActions(handle: HTMLDivElement, group: HTMLElement) {
   group.dataset.layout = row ? "vertical" : "horizontal";
   void computePosition(handle, group, {
     placement: row ? "left" : "top",
-    middleware: [offset(8), row ? {
-      name: "rowActionsLayout",
-      async fn(state) {
-        if (state.placement !== "left" || group.dataset.show !== "true") return {};
-        // Use the actual clipping ancestors through Floating UI's public
-        // middleware lifecycle. Viewport space alone can include the sidebar.
-        if ((await detectOverflow(state, { padding: 8 })).left <= 0) return {};
-        group.dataset.layout = "horizontal";
-        return { reset: { placement: "right", rects: true } };
-      },
-    } : flip(), shift({ padding: 8, crossAxis: true })],
-  }).then(({ x, y }) => {
-    if (group.isConnected && group.dataset.show === "true") Object.assign(group.style, { left: `${x}px`, top: `${y}px` });
-  }).catch(console.error);
+    middleware: [
+      offset(8),
+      row
+        ? {
+            name: "rowActionsLayout",
+            async fn(state) {
+              if (state.placement !== "left" || group.dataset.show !== "true") return {};
+              // Use the actual clipping ancestors through Floating UI's public
+              // middleware lifecycle. Viewport space alone can include the sidebar.
+              if ((await detectOverflow(state, { padding: 8 })).left <= 0) return {};
+              group.dataset.layout = "horizontal";
+              return { reset: { placement: "right", rects: true } };
+            },
+          }
+        : flip(),
+      shift({ padding: 8, crossAxis: true }),
+    ],
+  })
+    .then(({ x, y }) => {
+      if (group.isConnected && group.dataset.show === "true")
+        Object.assign(group.style, { left: `${x}px`, top: `${y}px` });
+    })
+    .catch(console.error);
 }
 
 function clearPreview(preview: HTMLDivElement) {
@@ -285,12 +278,7 @@ function clearPreview(preview: HTMLDivElement) {
   preview.dataset.show = "false";
 }
 
-function renderPreview(
-  axis: "x" | "y",
-  preview: HTMLDivElement,
-  content: HTMLTableElement,
-  index: number,
-) {
+function renderPreview(axis: "x" | "y", preview: HTMLDivElement, content: HTMLTableElement, index: number) {
   const previewRoot = preview.querySelector("tbody");
   const contentRoot = content.querySelector("tbody");
   if (!previewRoot || !contentRoot) return;
@@ -333,13 +321,7 @@ function prepareDrag(refs: TableRefs) {
   return { preview, content, contentRoot, xHandle, yHandle, colHandle, rowHandle };
 }
 
-function dragStart(
-  axis: "x" | "y",
-  refs: TableRefs,
-  ctx: Ctx,
-  event: DragEvent,
-  ownerWindow: Window,
-) {
+function dragStart(axis: "x" | "y", refs: TableRefs, ctx: Ctx, event: DragEvent, ownerWindow: Window) {
   if (!ctx.get(editorViewCtx).editable) return;
   event.stopPropagation();
   if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
@@ -363,28 +345,21 @@ function dragStart(
       prepared.colHandle.querySelector<HTMLElement>(".button-group")!.dataset.show = "false";
     }
     clearPreview(prepared.preview);
-    renderPreview(
-      axis,
-      prepared.preview,
-      prepared.content,
-      axis === "y" ? rowIndex : columnIndex,
-    );
+    renderPreview(axis, prepared.preview, prepared.content, axis === "y" ? rowIndex : columnIndex);
     prepared.preview.dataset.direction = axis === "y" ? "vertical" : "horizontal";
   });
 }
 
-function findDragOverElement(
-  elements: Element[],
-  pointer: number,
-  axis: "x" | "y",
-): [Element, number] | undefined {
+function findDragOverElement(elements: Element[], pointer: number, axis: "x" | "y"): [Element, number] | undefined {
   const start = axis === "x" ? "left" : "top";
   const end = axis === "x" ? "right" : "bottom";
   const index = elements.findIndex((element, elementIndex) => {
     const rect = element.getBoundingClientRect();
-    return (rect[start] <= pointer && pointer <= rect[end])
-      || (elementIndex === elements.length - 1 && pointer > rect[end])
-      || (elementIndex === 0 && pointer < rect[start]);
+    return (
+      (rect[start] <= pointer && pointer <= rect[end]) ||
+      (elementIndex === elements.length - 1 && pointer > rect[end]) ||
+      (elementIndex === 0 && pointer < rect[start])
+    );
   });
   const element = elements[index];
   return element ? [element, index] : undefined;
@@ -399,14 +374,7 @@ type TableControlsProps = {
   initialNode: ProseMirrorNode;
 };
 
-export function TableControls({
-  view,
-  ctx,
-  getPos,
-  config,
-  contentDOM,
-  initialNode,
-}: TableControlsProps) {
+export function TableControls({ view, ctx, getPos, config, contentDOM, initialNode }: TableControlsProps) {
   const refsContainer = useRef<TableRefs>(createRefs());
   const ownerWindow = view.dom.ownerDocument.defaultView ?? window;
   const leaveTimer = useRef<number | null>(null);
@@ -420,81 +388,94 @@ export function TableControls({
     leaveTimer.current = null;
   }, [ownerWindow]);
 
-  const onPointerMove = useCallback((event: PointerEvent) => {
-    const refs = refsContainer.current;
-    cancelLeave();
-    if (!view.editable || event.buttons || refs.dragInfo.value) return;
-    const active = view.dom.ownerDocument.activeElement;
-    if (keyboardControls.current && active?.closest(".cell-handle") && view.dom.contains(active)) return;
-    // Moving into the revealed button/guide keeps its target and position.
-    if (event.target instanceof Element && event.target.closest(".line-handle, .cell-handle")) return;
-    const index = findPointerIndex(event, view);
-    const dom = index && relatedDOM(refs, index);
-    const content = refs.contentWrapperRef.value;
-    const rowHandle = refs.rowHandleRef.value;
-    const colHandle = refs.colHandleRef.value;
-    const xHandle = refs.xLineHandleRef.value;
-    const yHandle = refs.yLineHandleRef.value;
-    if (!index || !dom || !content || !rowHandle || !colHandle || !xHandle || !yHandle) {
-      hideInsertion(refs);
-      return;
-    }
-    const contentBounds = content.getBoundingClientRect();
-    // Keep the same insertion boundary while traversing its corridor to the +.
-    // In particular, a row boundary must not turn into a column at its corner.
-    if (xHandle.dataset.show === "true" && Math.abs(event.clientY - xHandle.getBoundingClientRect().top) < 8
-      && event.clientX >= contentBounds.left - 8 && event.clientX <= contentBounds.right + 8) return;
-    if (yHandle.dataset.show === "true" && Math.abs(event.clientX - yHandle.getBoundingClientRect().left) < 8
-      && event.clientY >= contentBounds.top - 8 && event.clientY <= contentBounds.bottom + 8) return;
-    rowHandle.querySelector<HTMLElement>(".button-group")!.dataset.show = "false";
-    colHandle.querySelector<HTMLElement>(".button-group")!.dataset.show = "false";
-    const bounds = dom.col.getBoundingClientRect();
-    const left = Math.abs(event.clientX - bounds.left) < 8;
-    const right = Math.abs(bounds.right - event.clientX) < 8;
-    const top = Math.abs(event.clientY - bounds.top) < 8;
-    const bottom = Math.abs(bounds.bottom - event.clientY) < 8;
-    const verticalBoundary = left || right;
-    if (verticalBoundary || top || bottom) {
-      xHandle.dataset.displayType = "tool";
-      yHandle.dataset.displayType = "tool";
-      const wrapper = refs.tableWrapperRef.value!;
-      const wrapperBounds = wrapper.getBoundingClientRect();
-      // Crossing a cell edge toward its grip keeps that grip reachable.
-      // Corners have one unambiguous insertion axis, never two overlapping tools.
-      if (verticalBoundary) {
-        positionRowHandle(refs, index);
-        colHandle.dataset.show = "false";
-        refs.lineHoverIndex.value[1] = left ? index[1] : index[1] + 1;
-        yHandle.dataset.show = "true";
-        Object.assign(yHandle.style, {
-          height: `${contentBounds.height}px`,
-          left: `${(left ? bounds.left : bounds.right) - wrapperBounds.left + wrapper.scrollLeft}px`,
-          top: `${contentBounds.top - wrapperBounds.top + wrapper.scrollTop}px`,
-        });
-      } else {
-        positionColumnHandle(refs, index);
-        rowHandle.dataset.show = "false";
-        yHandle.dataset.show = "false";
+  const onPointerMove = useCallback(
+    (event: PointerEvent) => {
+      const refs = refsContainer.current;
+      cancelLeave();
+      if (!view.editable || event.buttons || refs.dragInfo.value) return;
+      const active = view.dom.ownerDocument.activeElement;
+      if (keyboardControls.current && active?.closest(".cell-handle") && view.dom.contains(active)) return;
+      // Moving into the revealed button/guide keeps its target and position.
+      if (event.target instanceof Element && event.target.closest(".line-handle, .cell-handle")) return;
+      const index = findPointerIndex(event, view);
+      const dom = index && relatedDOM(refs, index);
+      const content = refs.contentWrapperRef.value;
+      const rowHandle = refs.rowHandleRef.value;
+      const colHandle = refs.colHandleRef.value;
+      const xHandle = refs.xLineHandleRef.value;
+      const yHandle = refs.yLineHandleRef.value;
+      if (!index || !dom || !content || !rowHandle || !colHandle || !xHandle || !yHandle) {
+        hideInsertion(refs);
+        return;
       }
-      if (!verticalBoundary && ((index[0] !== 0 && top) || bottom)) {
-        refs.lineHoverIndex.value[0] = top ? index[0] : index[0] + 1;
-        xHandle.dataset.show = "true";
-        Object.assign(xHandle.style, {
-          width: `${contentBounds.width}px`,
-          top: `${(top ? bounds.top : bounds.bottom) - wrapperBounds.top + wrapper.scrollTop}px`,
-          left: `${contentBounds.left - wrapperBounds.left + wrapper.scrollLeft}px`,
-        });
-      } else {
-        xHandle.dataset.show = "false";
+      const contentBounds = content.getBoundingClientRect();
+      // Keep the same insertion boundary while traversing its corridor to the +.
+      // In particular, a row boundary must not turn into a column at its corner.
+      if (
+        xHandle.dataset.show === "true" &&
+        Math.abs(event.clientY - xHandle.getBoundingClientRect().top) < 8 &&
+        event.clientX >= contentBounds.left - 8 &&
+        event.clientX <= contentBounds.right + 8
+      )
+        return;
+      if (
+        yHandle.dataset.show === "true" &&
+        Math.abs(event.clientX - yHandle.getBoundingClientRect().left) < 8 &&
+        event.clientY >= contentBounds.top - 8 &&
+        event.clientY <= contentBounds.bottom + 8
+      )
+        return;
+      rowHandle.querySelector<HTMLElement>(".button-group")!.dataset.show = "false";
+      colHandle.querySelector<HTMLElement>(".button-group")!.dataset.show = "false";
+      const bounds = dom.col.getBoundingClientRect();
+      const left = Math.abs(event.clientX - bounds.left) < 8;
+      const right = Math.abs(bounds.right - event.clientX) < 8;
+      const top = Math.abs(event.clientY - bounds.top) < 8;
+      const bottom = Math.abs(bounds.bottom - event.clientY) < 8;
+      const verticalBoundary = left || right;
+      if (verticalBoundary || top || bottom) {
+        xHandle.dataset.displayType = "tool";
+        yHandle.dataset.displayType = "tool";
+        const wrapper = refs.tableWrapperRef.value!;
+        const wrapperBounds = wrapper.getBoundingClientRect();
+        // Crossing a cell edge toward its grip keeps that grip reachable.
+        // Corners have one unambiguous insertion axis, never two overlapping tools.
+        if (verticalBoundary) {
+          positionRowHandle(refs, index);
+          colHandle.dataset.show = "false";
+          refs.lineHoverIndex.value[1] = left ? index[1] : index[1] + 1;
+          yHandle.dataset.show = "true";
+          Object.assign(yHandle.style, {
+            height: `${contentBounds.height}px`,
+            left: `${(left ? bounds.left : bounds.right) - wrapperBounds.left + wrapper.scrollLeft}px`,
+            top: `${contentBounds.top - wrapperBounds.top + wrapper.scrollTop}px`,
+          });
+        } else {
+          positionColumnHandle(refs, index);
+          rowHandle.dataset.show = "false";
+          yHandle.dataset.show = "false";
+        }
+        if (!verticalBoundary && ((index[0] !== 0 && top) || bottom)) {
+          refs.lineHoverIndex.value[0] = top ? index[0] : index[0] + 1;
+          xHandle.dataset.show = "true";
+          Object.assign(xHandle.style, {
+            width: `${contentBounds.width}px`,
+            top: `${(top ? bounds.top : bounds.bottom) - wrapperBounds.top + wrapper.scrollTop}px`,
+            left: `${contentBounds.left - wrapperBounds.left + wrapper.scrollLeft}px`,
+          });
+        } else {
+          xHandle.dataset.show = "false";
+        }
+        return;
       }
-      return;
-    }
-    refs.lineHoverIndex.value = [-1, -1];
-    xHandle.dataset.show = "false";
-    yHandle.dataset.show = "false";
-    positionRowHandle(refs, index);
-    positionColumnHandle(refs, index);
-  }, [cancelLeave, view]);
+      refs.lineHoverIndex.value = [-1, -1];
+      xHandle.dataset.show = "false";
+      yHandle.dataset.show = "false";
+      positionRowHandle(refs, index);
+      positionColumnHandle(refs, index);
+    },
+    [cancelLeave, view],
+  );
 
   const onDragOver = useCallback((event: DragEvent) => {
     const refs = refsContainer.current;
@@ -526,14 +507,16 @@ export function TableControls({
       void computePosition(column, prepared.yHandle, {
         placement: direction === "left" ? "left" : "right",
         middleware: [offset(direction === "left" ? -prepared.yHandle.getBoundingClientRect().width : 0)],
-      }).then(({ x }) => {
-        prepared.yHandle.dataset.show = "true";
-        Object.assign(prepared.yHandle.style, {
-          height: `${prepared.content.getBoundingClientRect().height}px`,
-          left: `${x}px`,
-          top: `${offsetParent.offsetTop}px`,
-        });
-      }).catch(console.error);
+      })
+        .then(({ x }) => {
+          prepared.yHandle.dataset.show = "true";
+          Object.assign(prepared.yHandle.style, {
+            height: `${prepared.content.getBoundingClientRect().height}px`,
+            left: `${x}px`,
+            top: `${offsetParent.offsetTop}px`,
+          });
+        })
+        .catch(console.error);
     } else {
       const height = dom.row.getBoundingClientRect().height;
       const topGap = offsetParent.offsetTop - rootBounds.top;
@@ -543,11 +526,7 @@ export function TableControls({
         Math.min(rawTop, rootBounds.top + rootBounds.height + topGap - height + 20),
       )}px`;
       prepared.preview.style.left = `${offsetParent.offsetLeft}px`;
-      const result = findDragOverElement(
-        Array.from(prepared.contentRoot.querySelectorAll("tr")),
-        event.clientY,
-        "y",
-      );
+      const result = findDragOverElement(Array.from(prepared.contentRoot.querySelectorAll("tr")), event.clientY, "y");
       if (!result) return;
       const [row, index] = result;
       info.endIndex = index;
@@ -555,22 +534,31 @@ export function TableControls({
       void computePosition(row, prepared.xHandle, {
         placement: direction === "up" ? "top" : "bottom",
         middleware: [offset(direction === "up" ? -prepared.xHandle.getBoundingClientRect().height : 0)],
-      }).then(({ y }) => {
-        prepared.xHandle.dataset.show = "true";
-        Object.assign(prepared.xHandle.style, {
-          width: `${prepared.content.getBoundingClientRect().width}px`,
-          top: `${y}px`,
-        });
-      }).catch(console.error);
+      })
+        .then(({ y }) => {
+          prepared.xHandle.dataset.show = "true";
+          Object.assign(prepared.xHandle.style, {
+            width: `${prepared.content.getBoundingClientRect().width}px`,
+            top: `${y}px`,
+          });
+        })
+        .catch(console.error);
     }
   }, []);
 
   useEffect(() => {
     const refs = refsContainer.current;
     const revealKeyboardControls = (event: Event) => {
-      if (!view.editable || !(event instanceof ownerWindow.KeyboardEvent)
-        || event.key !== "Escape" || event.target !== view.dom
-        || event.altKey || event.ctrlKey || event.metaKey) return;
+      if (
+        !view.editable ||
+        !(event instanceof ownerWindow.KeyboardEvent) ||
+        event.key !== "Escape" ||
+        event.target !== view.dom ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey
+      )
+        return;
       const { $head } = view.state.selection;
       const table = findTable($head);
       if (!table || table.pos !== getPos()) return;
@@ -583,19 +571,27 @@ export function TableControls({
       hideInsertion(refs);
       positionColumnHandle(refs, [row, col]);
       positionRowHandle(refs, [row, col]);
-      if (event instanceof ownerWindow.KeyboardEvent && event.type === "keydown" && event.key === "Escape" && view.hasFocus()) {
+      if (
+        event instanceof ownerWindow.KeyboardEvent &&
+        event.type === "keydown" &&
+        event.key === "Escape" &&
+        view.hasFocus()
+      ) {
         event.preventDefault();
         event.stopPropagation();
         for (const handle of [refs.colHandleRef.value, refs.rowHandleRef.value]) {
           const group = handle?.querySelector<HTMLElement>(".button-group");
           if (group) group.dataset.show = "false";
         }
-        refs.colHandleRef.value?.querySelector<HTMLButtonElement>(".cell-handle-trigger")?.focus({ preventScroll: true });
+        refs.colHandleRef.value
+          ?.querySelector<HTMLButtonElement>(".cell-handle-trigger")
+          ?.focus({ preventScroll: true });
       }
     };
     view.dom.addEventListener("keydown", revealKeyboardControls, true);
     const hideOutsideTable = (event: Event) => {
-      if (!(event.target instanceof Node) || !refs.tableWrapperRef.value?.parentElement?.contains(event.target)) hideHandles(refs);
+      if (!(event.target instanceof Node) || !refs.tableWrapperRef.value?.parentElement?.contains(event.target))
+        hideHandles(refs);
     };
     const hideOnBlur = (event: FocusEvent) => {
       if (!(event.relatedTarget instanceof Node) || !view.dom.contains(event.relatedTarget)) hideHandles(refs);
@@ -613,7 +609,10 @@ export function TableControls({
       if (preview) clearPreview(preview);
       const dragged = refs.dragInfo.value !== undefined;
       refs.dragInfo.value = undefined;
-      if (dragged) ownerWindow.requestAnimationFrame(() => { if (!view.hasFocus()) view.focus(); });
+      if (dragged)
+        ownerWindow.requestAnimationFrame(() => {
+          if (!view.hasFocus()) view.focus();
+        });
     };
     const onDrop = () => {
       const preview = refs.dragPreviewRef.value;
@@ -656,16 +655,7 @@ export function TableControls({
       pointerMoveHandler.current = null;
       cancelLeave();
     };
-  }, [
-    cancelLeave,
-    ctx,
-    getPos,
-    initialNode,
-    onDragOver,
-    onPointerMove,
-    ownerWindow,
-    view,
-  ]);
+  }, [cancelLeave, ctx, getPos, initialNode, onDragOver, onPointerMove, ownerWindow, view]);
 
   const addRow = (insertionIndex = refsContainer.current.lineHoverIndex.value[0]) => {
     const refs = refsContainer.current;
@@ -726,7 +716,7 @@ export function TableControls({
       pos: (getPos() ?? 0) + 1,
       index: row,
     });
-    const remove = refs.rowHandleRef.value?.querySelector<HTMLButtonElement>('[data-delete-row]');
+    const remove = refs.rowHandleRef.value?.querySelector<HTMLButtonElement>("[data-delete-row]");
     if (remove) remove.hidden = row === 0;
     showActions(refs.rowHandleRef.value);
   };
@@ -736,8 +726,11 @@ export function TableControls({
     const handle = axis === "row" ? refs.rowHandleRef.value : refs.colHandleRef.value;
     const group = handle?.querySelector<HTMLElement>(".button-group");
     if (!handle || !group) return;
-    group.querySelectorAll<HTMLButtonElement>(".table-insert-action").forEach(button => {
-      button.hidden = axis === "row" && refs.hoverIndex.value[0] === 0 && button.getAttribute("aria-label") === editorText("Добавить строку выше");
+    group.querySelectorAll<HTMLButtonElement>(".table-insert-action").forEach((button) => {
+      button.hidden =
+        axis === "row" &&
+        refs.hoverIndex.value[0] === 0 &&
+        button.getAttribute("aria-label") === editorText("Добавить строку выше");
     });
     // Move focus before hiding the activating button. Hiding a focused native
     // Space target can blur the editor and close the action group.
@@ -754,9 +747,7 @@ export function TableControls({
     ctx.get(commandsCtx).call(deleteSelectedCellsCommand.key);
     ownerWindow.requestAnimationFrame(() => view.focus());
   };
-  const align = (direction: "left" | "center" | "right") => (
-    event: ReactMouseEvent<HTMLButtonElement>,
-  ) => {
+  const align = (direction: "left" | "center" | "right") => (event: ReactMouseEvent<HTMLButtonElement>) => {
     if (!view.editable) return;
     event.preventDefault();
     event.stopPropagation();
@@ -782,12 +773,16 @@ export function TableControls({
       }}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || !(event.target as Element).closest("button")) return;
-        event.preventDefault(); event.stopPropagation(); hideHandles(refsContainer.current); view.focus();
+        event.preventDefault();
+        event.stopPropagation();
+        hideHandles(refsContainer.current);
+        view.focus();
       }}
       onMouseDown={(event) => {
         // Actions retain cell selection; mouse grips keep native drag startup.
         const button = (event.target as Element).closest("button");
-        if (button && (!button.classList.contains("cell-handle-trigger") || lastPointerType.current !== "mouse")) event.preventDefault();
+        if (button && (!button.classList.contains("cell-handle-trigger") || lastPointerType.current !== "mouse"))
+          event.preventDefault();
       }}
       onDragStart={(event) => event.preventDefault()}
       onDragOver={(event) => event.preventDefault()}
@@ -822,12 +817,13 @@ export function TableControls({
       onPointerLeave={(event) => {
         cancelLeave();
         if (event.pointerType !== "mouse") return;
-        if (keyboardControls.current && refsContainer.current.tableWrapperRef.value?.parentElement?.contains(view.dom.ownerDocument.activeElement)
-          && view.dom.ownerDocument.activeElement?.closest("button")) return;
-        leaveTimer.current = ownerWindow.setTimeout(
-          () => hideHandles(refsContainer.current),
-          200,
-        );
+        if (
+          keyboardControls.current &&
+          refsContainer.current.tableWrapperRef.value?.parentElement?.contains(view.dom.ownerDocument.activeElement) &&
+          view.dom.ownerDocument.activeElement?.closest("button")
+        )
+          return;
+        leaveTimer.current = ownerWindow.setTimeout(() => hideHandles(refsContainer.current), 200);
       }}
     >
       <div
@@ -836,28 +832,35 @@ export function TableControls({
         draggable
         data-role="col-drag-handle"
         className="handle cell-handle"
-        onDragStart={(event: ReactDragEvent<HTMLDivElement>) => (
+        onDragStart={(event: ReactDragEvent<HTMLDivElement>) =>
           dragStart("x", refsContainer.current, ctx, event.nativeEvent, ownerWindow)
-        )}
-        onClick={(event) => { if (!(event.target as Element).closest("button")) selectColumn(); }}
+        }
+        onClick={(event) => {
+          if (!(event.target as Element).closest("button")) selectColumn();
+        }}
         onPointerDown={(event) => event.stopPropagation()}
         onPointerMove={(event) => event.stopPropagation()}
         ref={(element) => {
           refsContainer.current.colHandleRef.value = element ?? undefined;
         }}
       >
-        <button type="button" className="cell-handle-trigger" aria-label={editorText("Выбрать столбец")} aria-keyshortcuts="Escape" onClick={(event) => {
-          selectColumn();
-          if (event.detail === 0) refsContainer.current.colHandleRef.value?.querySelector<HTMLButtonElement>(".button-group button")?.focus({ preventScroll: true });
-          else view.focus();
-        }}>
+        <button
+          type="button"
+          className="cell-handle-trigger"
+          aria-label={editorText("Выбрать столбец")}
+          aria-keyshortcuts="Escape"
+          onClick={(event) => {
+            selectColumn();
+            if (event.detail === 0)
+              refsContainer.current.colHandleRef.value
+                ?.querySelector<HTMLButtonElement>(".button-group button")
+                ?.focus({ preventScroll: true });
+            else view.focus();
+          }}
+        >
           <EditorIcon icon={config.renderButton("col_drag_handle")} />
         </button>
-        <div
-          data-show="false"
-          className="button-group"
-          onPointerMove={(event) => event.stopPropagation()}
-        >
+        <div data-show="false" className="button-group" onPointerMove={(event) => event.stopPropagation()}>
           <button type="button" aria-label={editorText("Выровнять по левому краю")} onClick={align("left")}>
             <EditorIcon icon={config.renderButton("align_col_left")} />
           </button>
@@ -870,14 +873,34 @@ export function TableControls({
           <button type="button" aria-label={editorText("Удалить столбец")} onClick={deleteSelected}>
             <EditorIcon icon={config.renderButton("delete_col")} />
           </button>
-          <button type="button" className="table-insertion-trigger" aria-label={editorText("Вставка столбцов")} title={editorText("Вставка столбцов")} onClick={() => revealInsertionActions("col")}>
+          <button
+            type="button"
+            className="table-insertion-trigger"
+            aria-label={editorText("Вставка столбцов")}
+            title={editorText("Вставка столбцов")}
+            onClick={() => revealInsertionActions("col")}
+          >
             <Ellipsis aria-hidden="true" />
           </button>
-          <button hidden type="button" className="table-insert-action" aria-label={editorText("Добавить столбец слева")} title={editorText("Добавить столбец слева")} onClick={() => addColumn(refsContainer.current.hoverIndex.value[1])}>
+          <button
+            hidden
+            type="button"
+            className="table-insert-action"
+            aria-label={editorText("Добавить столбец слева")}
+            title={editorText("Добавить столбец слева")}
+            onClick={() => addColumn(refsContainer.current.hoverIndex.value[1])}
+          >
             <EditorIcon icon={config.renderButton("add_col")} />
             <ArrowLeft className="insert-direction" aria-hidden="true" />
           </button>
-          <button hidden type="button" className="table-insert-action" aria-label={editorText("Добавить столбец справа")} title={editorText("Добавить столбец справа")} onClick={() => addColumn(refsContainer.current.hoverIndex.value[1] + 1)}>
+          <button
+            hidden
+            type="button"
+            className="table-insert-action"
+            aria-label={editorText("Добавить столбец справа")}
+            title={editorText("Добавить столбец справа")}
+            onClick={() => addColumn(refsContainer.current.hoverIndex.value[1] + 1)}
+          >
             <EditorIcon icon={config.renderButton("add_col")} />
             <ArrowRight className="insert-direction" aria-hidden="true" />
           </button>
@@ -889,47 +912,76 @@ export function TableControls({
         draggable
         data-role="row-drag-handle"
         className="handle cell-handle"
-        onDragStart={(event: ReactDragEvent<HTMLDivElement>) => (
+        onDragStart={(event: ReactDragEvent<HTMLDivElement>) =>
           dragStart("y", refsContainer.current, ctx, event.nativeEvent, ownerWindow)
-        )}
-        onClick={(event) => { if (!(event.target as Element).closest("button")) selectRow(); }}
+        }
+        onClick={(event) => {
+          if (!(event.target as Element).closest("button")) selectRow();
+        }}
         onPointerDown={(event) => event.stopPropagation()}
         onPointerMove={(event) => event.stopPropagation()}
         ref={(element) => {
           refsContainer.current.rowHandleRef.value = element ?? undefined;
         }}
       >
-        <button type="button" className="cell-handle-trigger" aria-label={editorText("Выбрать строку")} onClick={(event) => {
-          selectRow();
-          if (event.detail === 0) refsContainer.current.rowHandleRef.value?.querySelector<HTMLButtonElement>(".button-group[data-show='true'] button:not([hidden])")?.focus({ preventScroll: true });
-          else view.focus();
-        }}>
+        <button
+          type="button"
+          className="cell-handle-trigger"
+          aria-label={editorText("Выбрать строку")}
+          onClick={(event) => {
+            selectRow();
+            if (event.detail === 0)
+              refsContainer.current.rowHandleRef.value
+                ?.querySelector<HTMLButtonElement>(".button-group[data-show='true'] button:not([hidden])")
+                ?.focus({ preventScroll: true });
+            else view.focus();
+          }}
+        >
           <EditorIcon icon={config.renderButton("row_drag_handle")} />
         </button>
-        <div
-          data-show="false"
-          className="button-group"
-          onPointerMove={(event) => event.stopPropagation()}
-        >
+        <div data-show="false" className="button-group" onPointerMove={(event) => event.stopPropagation()}>
           <button type="button" data-delete-row aria-label={editorText("Удалить строку")} onClick={deleteSelected}>
             <EditorIcon icon={config.renderButton("delete_row")} />
           </button>
-          <button type="button" className="table-insertion-trigger" aria-label={editorText("Вставка строк")} title={editorText("Вставка строк")} onClick={() => revealInsertionActions("row")}>
+          <button
+            type="button"
+            className="table-insertion-trigger"
+            aria-label={editorText("Вставка строк")}
+            title={editorText("Вставка строк")}
+            onClick={() => revealInsertionActions("row")}
+          >
             <Ellipsis aria-hidden="true" />
           </button>
-          <button hidden type="button" className="table-insert-action" aria-label={editorText("Добавить строку выше")} title={editorText("Добавить строку выше")} onClick={() => addRow(refsContainer.current.hoverIndex.value[0])}>
+          <button
+            hidden
+            type="button"
+            className="table-insert-action"
+            aria-label={editorText("Добавить строку выше")}
+            title={editorText("Добавить строку выше")}
+            onClick={() => addRow(refsContainer.current.hoverIndex.value[0])}
+          >
             <EditorIcon icon={config.renderButton("add_row")} />
             <ArrowUp className="insert-direction" aria-hidden="true" />
           </button>
-          <button hidden type="button" className="table-insert-action" aria-label={editorText("Добавить строку ниже")} title={editorText("Добавить строку ниже")} onClick={() => addRow(refsContainer.current.hoverIndex.value[0] + 1)}>
+          <button
+            hidden
+            type="button"
+            className="table-insert-action"
+            aria-label={editorText("Добавить строку ниже")}
+            title={editorText("Добавить строку ниже")}
+            onClick={() => addRow(refsContainer.current.hoverIndex.value[0] + 1)}
+          >
             <EditorIcon icon={config.renderButton("add_row")} />
             <ArrowDown className="insert-direction" aria-hidden="true" />
           </button>
         </div>
       </div>
-      <div className="table-wrapper" ref={(element) => {
-        refsContainer.current.tableWrapperRef.value = element ?? undefined;
-      }}>
+      <div
+        className="table-wrapper"
+        ref={(element) => {
+          refsContainer.current.tableWrapperRef.value = element ?? undefined;
+        }}
+      >
         <div
           data-show="false"
           className="drag-preview"
@@ -938,7 +990,9 @@ export function TableControls({
             refsContainer.current.dragPreviewRef.value = element ?? undefined;
           }}
         >
-          <table><tbody /></table>
+          <table>
+            <tbody />
+          </table>
         </div>
         <div
           data-show="false"
@@ -951,7 +1005,12 @@ export function TableControls({
             refsContainer.current.xLineHandleRef.value = element ?? undefined;
           }}
         >
-          <button type="button" aria-label={editorText("Добавить строку")} onClick={() => addRow()} className="add-button">
+          <button
+            type="button"
+            aria-label={editorText("Добавить строку")}
+            onClick={() => addRow()}
+            className="add-button"
+          >
             <EditorIcon icon={config.renderButton("add_row")} />
           </button>
         </div>
@@ -966,7 +1025,12 @@ export function TableControls({
             refsContainer.current.yLineHandleRef.value = element ?? undefined;
           }}
         >
-          <button type="button" aria-label={editorText("Добавить столбец")} onClick={() => addColumn()} className="add-button">
+          <button
+            type="button"
+            aria-label={editorText("Добавить столбец")}
+            onClick={() => addColumn()}
+            className="add-button"
+          >
             <EditorIcon icon={config.renderButton("add_col")} />
           </button>
         </div>

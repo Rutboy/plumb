@@ -60,15 +60,15 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
-import {
-  blockTargetLabel, closeBlockActions, commitBlockMove, getBlockActions,
-  getBlockActionsPopupRole, getMoveBoundaryAtCoords, openBlockActions,
+  blockTargetLabel,
+  closeBlockActions,
+  commitBlockMove,
+  getBlockActions,
+  getBlockActionsPopupRole,
+  getMoveBoundaryAtCoords,
+  openBlockActions,
 } from "../block-actions";
 import { BlockActionsMenu, blockActionsLabel } from "../block-actions-menu";
 import { BLOCK_MOVE_DRAG_TYPE, isBlockMoveDrag } from "../drag-data";
@@ -104,17 +104,13 @@ function stopActionMouseDown(event: React.MouseEvent<HTMLButtonElement>) {
   event.nativeEvent.stopImmediatePropagation();
 }
 
-function ActionTooltip({
-  label,
-  children,
-}: {
-  label: string;
-  children: React.ReactElement;
-}) {
+function ActionTooltip({ label, children }: { label: string; children: React.ReactElement }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>{children}</TooltipTrigger>
-      <TooltipContent className="pointer-events-none" side="top" sideOffset={8}>{label}</TooltipContent>
+      <TooltipContent className="pointer-events-none" side="top" sideOffset={8}>
+        {label}
+      </TooltipContent>
     </Tooltip>
   );
 }
@@ -161,13 +157,9 @@ function TransformMenuContent({
     >
       <DropdownMenuLabel>{editorText("Преобразовать в")}</DropdownMenuLabel>
       <DropdownMenuRadioGroup value={sourceType ?? ""}>
-        <DropdownMenuGroup>
-          {textTransformTypes.map(renderTransformItem)}
-        </DropdownMenuGroup>
+        <DropdownMenuGroup>{textTransformTypes.map(renderTransformItem)}</DropdownMenuGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuGroup>
-          {listTransformTypes.map(renderTransformItem)}
-        </DropdownMenuGroup>
+        <DropdownMenuGroup>{listTransformTypes.map(renderTransformItem)}</DropdownMenuGroup>
       </DropdownMenuRadioGroup>
     </DropdownMenuContent>
   );
@@ -223,26 +215,32 @@ function EditorBlockHandle({
 
   return (
     <TooltipProvider disableHoverableContent>
-      {!table && <ActionTooltip label={editorText("Добавить новый блок")}>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="operation-item editor-block-handle-button"
-          aria-label={editorText("Добавить блок")}
-          aria-haspopup="menu"
-          aria-expanded={menuMode === "add"}
-          draggable={false}
-          onClick={openAddMenu}
-          onMouseDown={stopActionMouseDown}
-          onDragStart={(event) => event.preventDefault()}
-        >
-          <Plus aria-hidden="true" />
-        </Button>
-      </ActionTooltip>}
+      {!table && (
+        <ActionTooltip label={editorText("Добавить новый блок")}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="operation-item editor-block-handle-button"
+            aria-label={editorText("Добавить блок")}
+            aria-haspopup="menu"
+            aria-expanded={menuMode === "add"}
+            draggable={false}
+            onClick={openAddMenu}
+            onMouseDown={stopActionMouseDown}
+            onDragStart={(event) => event.preventDefault()}
+          >
+            <Plus aria-hidden="true" />
+          </Button>
+        </ActionTooltip>
+      )}
 
       {!table && (!active || (!emptyParagraph && hasTransformTarget)) && (
-        <DropdownMenu modal={false} open={menuMode === "transform"} onOpenChange={(open) => menuOpenChanged(open, "transform")}>
+        <DropdownMenu
+          modal={false}
+          open={menuMode === "transform"}
+          onOpenChange={(open) => menuOpenChanged(open, "transform")}
+        >
           <ActionTooltip label={editorText("Преобразовать текущий блок")}>
             <DropdownMenuTrigger asChild>
               <Button
@@ -270,29 +268,29 @@ function EditorBlockHandle({
         </DropdownMenu>
       )}
 
-        <ActionTooltip label={blockActionsLabel()}>
-          <Button
-            ref={actionsTrigger}
-            type="button"
-            variant="ghost"
-            size="icon"
-            className={`operation-item editor-block-handle-button${dragAvailable ? " editor-block-drag-handle" : ""}`}
-            aria-label={blockActionsLabel()}
-            aria-haspopup={getBlockActionsPopupRole(view.state, "desktop", activePosition)}
-            aria-controls={actionsOpen ? actionId : undefined}
-            aria-expanded={actionsOpen}
-            data-block-actions-control
-            draggable={dragAvailable && menuMode === null && !actionsOpen}
-            onMouseDown={(event) => {
-              // Drag needs the native mousedown. Keep the editor focused
-              // when the handle doesn't have a movable target.
-              if (!dragAvailable) event.preventDefault();
-            }}
-            onClick={(event) => openActions(event.detail === 0)}
-          >
-            <GripVertical aria-hidden="true" />
-          </Button>
-        </ActionTooltip>
+      <ActionTooltip label={blockActionsLabel()}>
+        <Button
+          ref={actionsTrigger}
+          type="button"
+          variant="ghost"
+          size="icon"
+          className={`operation-item editor-block-handle-button${dragAvailable ? " editor-block-drag-handle" : ""}`}
+          aria-label={blockActionsLabel()}
+          aria-haspopup={getBlockActionsPopupRole(view.state, "desktop", activePosition)}
+          aria-controls={actionsOpen ? actionId : undefined}
+          aria-expanded={actionsOpen}
+          data-block-actions-control
+          draggable={dragAvailable && menuMode === null && !actionsOpen}
+          onMouseDown={(event) => {
+            // Drag needs the native mousedown. Keep the editor focused
+            // when the handle doesn't have a movable target.
+            if (!dragAvailable) event.preventDefault();
+          }}
+          onClick={(event) => openActions(event.detail === 0)}
+        >
+          <GripVertical aria-hidden="true" />
+        </Button>
+      </ActionTooltip>
       <BlockActionsMenu view={view} presentation="desktop" trigger={actionsTrigger} id={actionId} />
     </TooltipProvider>
   );
@@ -316,8 +314,8 @@ function activeNodeAtPosition(view: EditorView, position: number): ActiveNode | 
 }
 
 function activeNodeFromPosition(view: EditorView, position: number): ActiveNode | null {
-  const pos = getTableBlockPosition(view.state.doc.resolve(position))
-    ?? getBlockHandlePosition(view.state.doc, position);
+  const pos =
+    getTableBlockPosition(view.state.doc.resolve(position)) ?? getBlockHandlePosition(view.state.doc, position);
   return pos === null ? null : activeNodeAtPosition(view, pos);
 }
 
@@ -409,16 +407,15 @@ class EditorBlockHandleView implements PluginView {
     const transformBlock = active
       ? getBlockTransformContextAtPosition(this.#ctx, this.#view.state, active.$pos.pos)
       : null;
-    const sourceType = active
-      ? getCurrentBlockTransformType(this.#ctx, active.$pos.pos)
-      : null;
+    const sourceType = active ? getCurrentBlockTransformType(this.#ctx, active.$pos.pos) : null;
     const allowedTransforms = new Set<BlockTransformType>();
     const targets = active ? getBlockTransformTargets(this.#ctx, this.#view.state, active.$pos.pos) : null;
     if (transformBlock && targets) {
       for (const type of blockTransformTypes) {
-        const allowed = targets.length > 1
-          ? canRunBlockTransform(this.#ctx, this.#view.state, type, active?.$pos.pos)
-          : canTransformBlockNode(this.#ctx, targets[0]!.node, type);
+        const allowed =
+          targets.length > 1
+            ? canRunBlockTransform(this.#ctx, this.#view.state, type, active?.$pos.pos)
+            : canTransformBlockNode(this.#ctx, targets[0]!.node, type);
         if (allowed) allowedTransforms.add(type);
       }
     }
@@ -521,10 +518,14 @@ class EditorBlockHandleView implements PluginView {
         shift({ mainAxis: false, crossAxis: true, padding: 8 }),
         {
           name: "compactGutter",
-          fn: ({ x, rects, placement }) => ({ data: {
-            overlaps: placement === "left" ? x + rects.floating.width > rects.reference.x
-              : placement === "right" && x < rects.reference.x + rects.reference.width,
-          } }),
+          fn: ({ x, rects, placement }) => ({
+            data: {
+              overlaps:
+                placement === "left"
+                  ? x + rects.floating.width > rects.reference.x
+                  : placement === "right" && x < rects.reference.x + rects.reference.width,
+            },
+          }),
         },
       ],
     }).then(({ x, y, middlewareData }) => {
@@ -582,24 +583,39 @@ class EditorBlockHandleView implements PluginView {
       this.#linkPreview,
     ];
     const a = this.#content.getBoundingClientRect();
-    const collision = Boolean(this.#active) && !this.#menuOpen && !this.#actionsOpen() && controls.some((control) => {
-      if (!control || control.getClientRects().length === 0
-        || getComputedStyle(control).visibility === "hidden") return false;
-      const b = control.getBoundingClientRect();
-      return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
-    });
+    const collision =
+      Boolean(this.#active) &&
+      !this.#menuOpen &&
+      !this.#actionsOpen() &&
+      controls.some((control) => {
+        if (!control || control.getClientRects().length === 0 || getComputedStyle(control).visibility === "hidden")
+          return false;
+        const b = control.getBoundingClientRect();
+        return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+      });
     this.#content.dataset.show = String(this.#view.editable && Boolean(this.#active) && !collision);
   };
 
   #pointerMove = (event: PointerEvent) => {
-    if (event.pointerType === "touch" || event.buttons) { this.#pendingPointer = null; return; }
+    if (event.pointerType === "touch" || event.buttons) {
+      this.#pendingPointer = null;
+      return;
+    }
     this.#pendingPointer = this.#view.editable ? null : event;
-    if (this.#menuOpen || this.#actionsOpen() || this.#view.dragging || this.#dragListeners
-      || !this.#view.editable || this.#view.composing || !this.#content.getClientRects().length) return;
+    if (
+      this.#menuOpen ||
+      this.#actionsOpen() ||
+      this.#view.dragging ||
+      this.#dragListeners ||
+      !this.#view.editable ||
+      this.#view.composing ||
+      !this.#content.getClientRects().length
+    )
+      return;
     const target = event.target;
     if (!(target instanceof Element) || this.#content.contains(target)) return;
     const editor = this.#view.dom;
-    if ([this.#linkEdit, this.#linkPreview, this.#toolbar].some(control => control?.contains(target))) {
+    if ([this.#linkEdit, this.#linkPreview, this.#toolbar].some((control) => control?.contains(target))) {
       // Owned floating controls keep the hovered block while their geometry
       // changes; collision visibility still decides whether to show its handle.
       this.#updateVisibility();
@@ -613,8 +629,12 @@ class EditorBlockHandleView implements PluginView {
     }
     const rect = editor.getBoundingClientRect();
     const width = this.#content.getBoundingClientRect().width;
-    if (event.clientX < rect.left - width - handleGap || event.clientX > rect.right + rightGutter
-      || event.clientY < rect.top || event.clientY > rect.bottom) {
+    if (
+      event.clientX < rect.left - width - handleGap ||
+      event.clientX > rect.right + rightGutter ||
+      event.clientY < rect.top ||
+      event.clientY > rect.bottom
+    ) {
       this.#hide();
       return;
     }
@@ -632,16 +652,17 @@ class EditorBlockHandleView implements PluginView {
       const content = owner?.querySelector(".list-item > .children > .content-dom");
       if (content && editor.contains(owner) && !content.contains(target)) {
         const item = activeNodeFromPosition(this.#view, this.#view.posAtDOM(content, 0));
-        if (item) { this.#keyboardTarget = false; this.#show(item); }
+        if (item) {
+          this.#keyboardTarget = false;
+          this.#show(item);
+        }
         return;
       }
       // Atom node views own non-editable DOM (and often buttons). Treat a
       // pointer inside that DOM as a hover of the atom itself; otherwise the
       // handle stays attached to whichever neighbouring text block was active.
       // Unrelated editor controls remain excluded from block targeting.
-      const atom = active?.node.isAtom && active.el.contains(target)
-        ? active
-        : atomOwnerFromDOM(this.#view, target);
+      const atom = active?.node.isAtom && active.el.contains(target) ? active : atomOwnerFromDOM(this.#view, target);
       if (atom) {
         this.#keyboardTarget = false;
         this.#show(atom);
@@ -652,8 +673,12 @@ class EditorBlockHandleView implements PluginView {
     // A container's gutter is not its own content. Crossing it on the way to
     // the handle must not replace a descendant target with that ancestor.
     // This ownership rule applies to every container, not just nested lists.
-    if (active && this.#active && active.$pos.pos < this.#active.$pos.pos
-      && active.$pos.pos + active.node.nodeSize > this.#active.$pos.pos) {
+    if (
+      active &&
+      this.#active &&
+      active.$pos.pos < this.#active.$pos.pos &&
+      active.$pos.pos + active.node.nodeSize > this.#active.$pos.pos
+    ) {
       const $hit = this.#view.state.doc.resolve(coordinates.pos);
       const line = $hit.parent.isTextblock
         ? this.#view.coordsAtPos(coordinates.pos)
@@ -680,9 +705,13 @@ class EditorBlockHandleView implements PluginView {
   #refreshKeyboardTarget = () => {
     if (!this.#keyboardTarget || !this.#view.hasFocus() || this.#view.composing) return;
     const selection = this.#view.dom.ownerDocument.getSelection();
-    if (!selection?.anchorNode || !selection.focusNode
-      || !this.#view.dom.contains(selection.anchorNode)
-      || !this.#view.dom.contains(selection.focusNode)) return;
+    if (
+      !selection?.anchorNode ||
+      !selection.focusNode ||
+      !this.#view.dom.contains(selection.anchorNode) ||
+      !this.#view.dom.contains(selection.focusNode)
+    )
+      return;
     // Native arrow navigation updates the DOM before PM's selectionchange
     // observer runs. A grip mousedown can arrive in between. Resolve that
     // pending selection through the public view API before capturing the drag,
@@ -698,16 +727,25 @@ class EditorBlockHandleView implements PluginView {
   };
 
   #dragMouseDown = (event: MouseEvent) => {
-    if (event.button !== 0 || this.#menuOpen || this.#actionsOpen() || !this.#view.editable || this.#view.composing
-      || !(event.target instanceof Element)) return;
+    if (
+      event.button !== 0 ||
+      this.#menuOpen ||
+      this.#actionsOpen() ||
+      !this.#view.editable ||
+      this.#view.composing ||
+      !(event.target instanceof Element)
+    )
+      return;
     const grip = event.target.closest<HTMLElement>(".editor-block-drag-handle");
     if (!grip) return;
     this.#refreshKeyboardTarget();
     if (!this.#active) return;
     const handle = this.#active.$pos.pos;
     const selected = getBlockActions(this.#view.state)?.selected;
-    this.#dragTarget = selected && handle >= selected.from && handle < selected.to
-      ? selected : getBlockTarget(this.#view.state, { handle });
+    this.#dragTarget =
+      selected && handle >= selected.from && handle < selected.to
+        ? selected
+        : getBlockTarget(this.#view.state, { handle });
     // Let the browser start its native drag. Default button focus can scroll
     // the note and move a floating grip away before dragstart fires.
     if (this.#dragTarget && event.isTrusted) grip.focus({ preventScroll: true });
@@ -715,10 +753,20 @@ class EditorBlockHandleView implements PluginView {
 
   #dragStart = (event: DragEvent) => {
     const target = this.#dragTarget;
-    if (this.#dragListeners || this.#menuOpen || this.#actionsOpen() || !this.#view.editable || this.#view.composing
-      || !(event.target instanceof Element) || !event.target.closest(".editor-block-drag-handle")
-      || !target || target.$from.doc !== this.#view.state.doc || !event.dataTransfer
-      || (!getBlockMove(this.#view.state, target, "up", this.#view) && !getBlockMove(this.#view.state, target, "down", this.#view))) {
+    if (
+      this.#dragListeners ||
+      this.#menuOpen ||
+      this.#actionsOpen() ||
+      !this.#view.editable ||
+      this.#view.composing ||
+      !(event.target instanceof Element) ||
+      !event.target.closest(".editor-block-drag-handle") ||
+      !target ||
+      target.$from.doc !== this.#view.state.doc ||
+      !event.dataTransfer ||
+      (!getBlockMove(this.#view.state, target, "up", this.#view) &&
+        !getBlockMove(this.#view.state, target, "down", this.#view))
+    ) {
       event.preventDefault();
       return;
     }
@@ -782,8 +830,11 @@ class EditorBlockHandleView implements PluginView {
       const state = this.#view.state;
       const hit = getMoveBoundaryAtCoords(this.#view, source, event.clientX, event.clientY);
       if (hit && (this.#checkedDragBoundary?.position !== hit.position || this.#checkedDragBoundary.state !== state)) {
-        this.#checkedDragBoundary = { state, position: hit.position,
-          allowed: Boolean(getBlockMove(state, source, hit.position, this.#view)) };
+        this.#checkedDragBoundary = {
+          state,
+          position: hit.position,
+          allowed: Boolean(getBlockMove(state, source, hit.position, this.#view)),
+        };
       }
       if (!hit || !this.#checkedDragBoundary?.allowed) {
         this.#hideDragPreview();
@@ -796,9 +847,10 @@ class EditorBlockHandleView implements PluginView {
       const anchor = previous?.position === hit.position && previous.element.isConnected ? previous : hit;
       const rect = anchor.element === hit.element ? hit.rect : anchor.element.getBoundingClientRect();
       this.#dragPreviewTarget = anchor;
-      const { preview, line } = this.#dragPreview && this.#dragLine
-        ? { preview: this.#dragPreview, line: this.#dragLine }
-        : this.#createDragPreview(source);
+      const { preview, line } =
+        this.#dragPreview && this.#dragLine
+          ? { preview: this.#dragPreview, line: this.#dragLine }
+          : this.#createDragPreview(source);
       const top = anchor.before ? rect.top : rect.bottom;
       const lineTransform = `translate3d(${rect.left}px, ${top - 1}px, 0px)`;
       if (line.style.transform !== lineTransform) line.style.transform = lineTransform;
@@ -844,7 +896,7 @@ class EditorBlockHandleView implements PluginView {
     if (!target || (!event.isTrusted && !isBlockMoveDrag(event))) return;
     event.preventDefault();
     event.stopPropagation();
-    let destination;
+    let destination: ReturnType<typeof getMoveBoundaryAtCoords> | undefined;
     try {
       if (event.target instanceof Node && this.#view.dom.contains(event.target)) {
         destination = getMoveBoundaryAtCoords(this.#view, target, event.clientX, event.clientY);
@@ -871,9 +923,10 @@ class EditorBlockHandleView implements PluginView {
 
   #showSelection = () => {
     const { selection } = this.#view.state;
-    const active = selection instanceof NodeSelection
-      ? activeNodeAtPosition(this.#view, selection.from)
-      : activeNodeFromPosition(this.#view, selection.from);
+    const active =
+      selection instanceof NodeSelection
+        ? activeNodeAtPosition(this.#view, selection.from)
+        : activeNodeFromPosition(this.#view, selection.from);
     if (active) this.#show(active);
     else this.#hide();
   };
@@ -900,7 +953,7 @@ class EditorBlockHandleView implements PluginView {
     if (this.#menuOpen) return;
     const active = this.#active;
     this.#transformTargetPosition = active
-      ? getBlockTransformContextAtPosition(this.#ctx, this.#view.state, active.$pos.pos)?.pos ?? null
+      ? (getBlockTransformContextAtPosition(this.#ctx, this.#view.state, active.$pos.pos)?.pos ?? null)
       : null;
   };
 
@@ -927,8 +980,7 @@ class EditorBlockHandleView implements PluginView {
 
   #setPreview = (range: { from: number; to: number }[] | null) => {
     if (this.#destroyed) return;
-    this.#view.dispatch(this.#view.state.tr
-      .setMeta(blockTransformPreviewKey, range).setMeta("addToHistory", false));
+    this.#view.dispatch(this.#view.state.tr.setMeta(blockTransformPreviewKey, range).setMeta("addToHistory", false));
   };
 
   #transformCurrent = (type: BlockTransformType) => {
@@ -958,8 +1010,11 @@ class EditorBlockHandleView implements PluginView {
       return;
     }
     if (getBlockActions(previous)?.menu?.presentation === "desktop") this.#render();
-    if (getBlockActions(previous)?.moving !== getBlockActions(view.state)?.moving
-      || getBlockActions(previous)?.picker !== getBlockActions(view.state)?.picker) this.#render();
+    if (
+      getBlockActions(previous)?.moving !== getBlockActions(view.state)?.moving ||
+      getBlockActions(previous)?.picker !== getBlockActions(view.state)?.picker
+    )
+      this.#render();
     if (this.#menuOpen) {
       if (previous.doc !== view.state.doc) {
         // External edits invalidate the captured target. The preview plugin

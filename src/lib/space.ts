@@ -5,7 +5,8 @@ export const DEFAULT_SPACE_NAME = "Личное";
 export const spaceIdSchema = z.uuid();
 export type SpaceId = string & { readonly __spaceId: unique symbol };
 
-export const spaceNameSchema = z.string()
+export const spaceNameSchema = z
+  .string()
   .trim()
   .min(1, "Введите название пространства")
   .max(100, "Название пространства не должно быть длиннее 100 символов");

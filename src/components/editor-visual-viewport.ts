@@ -7,10 +7,7 @@ export interface EditorViewportSnapshot {
   height: number;
 }
 
-type ViewportSubscriber = (
-  snapshot: EditorViewportSnapshot,
-  previous: EditorViewportSnapshot,
-) => void;
+type ViewportSubscriber = (snapshot: EditorViewportSnapshot, previous: EditorViewportSnapshot) => void;
 
 interface ViewportController {
   snapshot: EditorViewportSnapshot;
@@ -40,10 +37,12 @@ export function readEditorViewportSnapshot(ownerWindow: Window): EditorViewportS
 }
 
 function sameSnapshot(left: EditorViewportSnapshot, right: EditorViewportSnapshot) {
-  return left.offsetTop === right.offsetTop
-    && left.offsetLeft === right.offsetLeft
-    && left.width === right.width
-    && left.height === right.height;
+  return (
+    left.offsetTop === right.offsetTop &&
+    left.offsetLeft === right.offsetLeft &&
+    left.width === right.width &&
+    left.height === right.height
+  );
 }
 
 function createController(ownerWindow: Window): ViewportController {
@@ -149,33 +148,35 @@ function updateShortViewport(target: HTMLElement, height: number, restore = true
   const measuredHeight = (selector: string, fallback: number) =>
     target.querySelector(selector)?.getBoundingClientRect().height || fallback;
   const bar = target.querySelector(".mobile-bar");
-  const barHeight = bar && ownerWindow.getComputedStyle(bar).visibility !== "hidden" ? bar.getBoundingClientRect().height : 0;
+  const barHeight =
+    bar && ownerWindow.getComputedStyle(bar).visibility !== "hidden" ? bar.getBoundingClientRect().height : 0;
   const selectionNode = target.ownerDocument.getSelection()?.focusNode;
-  const selectionElement = selectionNode?.nodeType === Node.ELEMENT_NODE ? selectionNode as Element : selectionNode?.parentElement;
+  const selectionElement =
+    selectionNode?.nodeType === Node.ELEMENT_NODE ? (selectionNode as Element) : selectionNode?.parentElement;
   const selected = selectionElement?.closest("p,h1,h2,h3");
-  const block = selected && target.contains(selected) && selected.closest(".ProseMirror")
-    ? selected : target.querySelector(".ProseMirror > p, .ProseMirror > h1, .ProseMirror > h2, .ProseMirror > h3");
+  const block =
+    selected && target.contains(selected) && selected.closest(".ProseMirror")
+      ? selected
+      : target.querySelector(".ProseMirror > p, .ProseMirror > h1, .ProseMirror > h2, .ProseMirror > h3");
   const style = block ? ownerWindow.getComputedStyle(block) : null;
-  const line = style && Number.isFinite(parseFloat(style.lineHeight))
-    ? parseFloat(style.lineHeight) + (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0) : 32;
+  const line =
+    style && Number.isFinite(parseFloat(style.lineHeight))
+      ? parseFloat(style.lineHeight) + (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0)
+      : 32;
   // Preserve the old two-row/160px fallback while loading, but include actual
   // title height and the now-visible app bar. Reserve two writing lines.
-  const minimum = measuredHeight(".note-header", 44) + measuredHeight(".milkdown-top-bar", 44)
-    + barHeight + Math.max(MOBILE_CARET_COMFORT_INSET, line * 2) + 8;
+  const minimum =
+    measuredHeight(".note-header", 44) +
+    measuredHeight(".milkdown-top-bar", 44) +
+    barHeight +
+    Math.max(MOBILE_CARET_COMFORT_INSET, line * 2) +
+    8;
   const short = height < minimum;
   if (short || restore) target.toggleAttribute("data-mobile-short-viewport", short);
 }
 
-function writeViewportFrame(
-  target: HTMLElement,
-  snapshot: EditorViewportSnapshot,
-  previous?: EditorViewportSnapshot,
-) {
-  if (
-    !previous
-    || snapshot.offsetTop !== previous.offsetTop
-    || snapshot.offsetLeft !== previous.offsetLeft
-  ) {
+function writeViewportFrame(target: HTMLElement, snapshot: EditorViewportSnapshot, previous?: EditorViewportSnapshot) {
+  if (!previous || snapshot.offsetTop !== previous.offsetTop || snapshot.offsetLeft !== previous.offsetLeft) {
     target.style.transform = `translate3d(${snapshot.offsetLeft}px, ${snapshot.offsetTop}px, 0)`;
   }
   if (!previous || snapshot.width !== previous.width) {
@@ -184,7 +185,8 @@ function writeViewportFrame(
   if (!previous || snapshot.height !== previous.height) {
     target.style.height = `${snapshot.height}px`;
   }
-  if (!previous || snapshot.height !== previous.height || snapshot.width !== previous.width) updateShortViewport(target, snapshot.height);
+  if (!previous || snapshot.height !== previous.height || snapshot.width !== previous.width)
+    updateShortViewport(target, snapshot.height);
 }
 
 function restoreViewportFrame(target: HTMLElement, style: ViewportFrameInlineStyle) {
@@ -198,10 +200,7 @@ function restoreViewportFrame(target: HTMLElement, style: ViewportFrameInlineSty
  * movement is a compositor transform; viewport events never enter React and
  * never invalidate inherited styles across the editor document.
  */
-export function subscribeEditorViewportFrame(
-  ownerWindow: Window,
-  target: HTMLElement,
-) {
+export function subscribeEditorViewportFrame(ownerWindow: Window, target: HTMLElement) {
   const initialStyle = readInlineFrameStyle(target);
   const initialShortViewport = target.getAttribute("data-mobile-short-viewport");
   const controller = getController(ownerWindow);
@@ -216,12 +215,14 @@ export function subscribeEditorViewportFrame(
   // Only enable it during editing; restore on viewport resize, so collapsing
   // chrome cannot switch positioning in the middle of its animation.
   const ensureWritingSpace = () => updateShortViewport(target, rendered.height, false);
-  for (const name of ["focusin", "beforeinput", "input"]) target.addEventListener(name, ensureWritingSpace, { passive: true });
+  for (const name of ["focusin", "beforeinput", "input"])
+    target.addEventListener(name, ensureWritingSpace, { passive: true });
 
   return () => {
     controller.frames.delete(write);
     if (!controller.frames.size && !controller.subscribers.size) {
-      controller.cleanup(); controllers.delete(ownerWindow);
+      controller.cleanup();
+      controllers.delete(ownerWindow);
     }
     for (const name of ["focusin", "beforeinput", "input"]) target.removeEventListener(name, ensureWritingSpace);
     restoreViewportFrame(target, initialStyle);

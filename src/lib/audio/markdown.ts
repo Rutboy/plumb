@@ -4,10 +4,14 @@ import remarkParse from "remark-parse";
 import remarkStringify from "remark-stringify";
 import { unified } from "unified";
 
-const MANAGED_AUDIO_HREF = /^\/api\/audio\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$/;
+const MANAGED_AUDIO_HREF =
+  /^\/api\/audio\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$/;
 const parser = unified().use(remarkParse).use(remarkGfm).use(remarkStringify);
 
-export interface ManagedAudioReference { assetId: string; href: string }
+export interface ManagedAudioReference {
+  assetId: string;
+  href: string;
+}
 
 /** Only authenticated application asset URLs identify an audio block. */
 export function parseManagedAudioHref(href: string): ManagedAudioReference | null {
@@ -15,7 +19,12 @@ export function parseManagedAudioHref(href: string): ManagedAudioReference | nul
   return match ? { assetId: match[1].toLowerCase(), href } : null;
 }
 
-function walk(node: Nodes, visit: (node: Nodes, parent?: Parent, index?: number) => void, parent?: Parent, index?: number) {
+function walk(
+  node: Nodes,
+  visit: (node: Nodes, parent?: Parent, index?: number) => void,
+  parent?: Parent,
+  index?: number,
+) {
   visit(node, parent, index);
   if ("children" in node) node.children.forEach((child, childIndex) => walk(child, visit, node, childIndex));
 }
@@ -39,7 +48,12 @@ export function parseManagedAudioMarkdown(source: string): {
   const references = new Map<string, ManagedAudioReference>();
   const counts = new Map<string, number>();
   walk(tree, (node) => {
-    const href = node.type === "link" ? node.url : node.type === "linkReference" ? definitions.get(node.identifier)?.url : undefined;
+    const href =
+      node.type === "link"
+        ? node.url
+        : node.type === "linkReference"
+          ? definitions.get(node.identifier)?.url
+          : undefined;
     const reference = href ? parseManagedAudioHref(href) : null;
     if (reference) {
       references.set(reference.assetId, reference);
@@ -53,14 +67,24 @@ export function parseManagedAudioMarkdown(source: string): {
       if (![...references.keys()].some((id) => replacements.has(id))) return source;
       const replacedDefinitions = new Set<string>();
       walk(tree, (node, parent, index) => {
-        const href = node.type === "link" ? node.url : node.type === "linkReference" ? definitions.get(node.identifier)?.url : undefined;
+        const href =
+          node.type === "link"
+            ? node.url
+            : node.type === "linkReference"
+              ? definitions.get(node.identifier)?.url
+              : undefined;
         const reference = href ? parseManagedAudioHref(href) : null;
         const replacement = reference && replacements.get(reference.assetId);
         if (!replacement) return;
         if (node.type === "link") node.url = replacement;
         else if (node.type === "linkReference" && parent && index !== undefined) {
           replacedDefinitions.add(node.identifier);
-          const link: Link = { type: "link", url: replacement, title: definitions.get(node.identifier)?.title, children: node.children };
+          const link: Link = {
+            type: "link",
+            url: replacement,
+            title: definitions.get(node.identifier)?.title,
+            children: node.children,
+          };
           parent.children[index] = link;
         }
       });
@@ -70,8 +94,13 @@ export function parseManagedAudioMarkdown(source: string): {
       });
       // Shared image definitions remain intact; only consumed link definitions go.
       walk(tree, (node) => {
-        if ("children" in node) node.children = node.children.filter((child) => child.type !== "definition"
-          || !replacedDefinitions.has(child.identifier) || remaining.has(child.identifier)) as typeof node.children;
+        if ("children" in node)
+          node.children = node.children.filter(
+            (child) =>
+              child.type !== "definition" ||
+              !replacedDefinitions.has(child.identifier) ||
+              remaining.has(child.identifier),
+          ) as typeof node.children;
       });
       return parser.stringify(tree);
     },

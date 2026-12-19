@@ -12,8 +12,10 @@ export interface ListItemBlockConfig {
   }) => string;
 }
 
-export const listItemBlockConfig = $ctx({
-  renderLabel: ({ label, listType, checked }) => (
-    checked == null ? (listType === "bullet" ? "•" : label) : checked ? "☑" : "☐"
-  ),
-} as ListItemBlockConfig, "kakDelaListItemBlockConfigCtx");
+export const listItemBlockConfig = $ctx(
+  {
+    renderLabel: ({ label, listType, checked }) =>
+      checked == null ? (listType === "bullet" ? "•" : label) : checked ? "☑" : "☐",
+  } as ListItemBlockConfig,
+  "kakDelaListItemBlockConfigCtx",
+);

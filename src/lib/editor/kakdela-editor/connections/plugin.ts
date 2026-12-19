@@ -15,7 +15,12 @@ import { createTapTracker } from "@/lib/ui/pointer-tap";
 import { BlockDuplicateStep } from "../commands/block-duplicate-step";
 import { BlockMoveStep } from "../commands/block-move-step";
 import { findConnectionQuery, type ConnectionQuery } from "./query";
-import type { EditorConnectionBinding, EditorConnectionKind, EditorConnectionsOptions, EditorConnectionSuggestion } from "./types";
+import type {
+  EditorConnectionBinding,
+  EditorConnectionKind,
+  EditorConnectionsOptions,
+  EditorConnectionSuggestion,
+} from "./types";
 
 export const connectionIdentityKey = new PluginKey("kakdela-connection-identity");
 type Span = { from: number; to: number; mark: Mark };
@@ -39,21 +44,38 @@ function occurrences(doc: Node): Occurrence[] {
   let wikiOrdinal = 0;
   for (const span of markSpans(doc, "wiki_link")) {
     for (const link of findWikiLinks(doc.textBetween(span.from, span.to))) {
-      result.push({ kind: "WIKI", ordinal: wikiOrdinal++, from: span.from + link.from, to: span.from + link.to, value: link.target, mark: span.mark });
+      result.push({
+        kind: "WIKI",
+        ordinal: wikiOrdinal++,
+        from: span.from + link.from,
+        to: span.from + link.to,
+        value: link.target,
+        mark: span.mark,
+      });
     }
   }
   let mentionOrdinal = 0;
   for (const span of markSpans(doc, "member_mention")) {
     for (const mention of findMentions(doc.textBetween(span.from, span.to))) {
-      result.push({ kind: "MEMBER", ordinal: mentionOrdinal++, from: span.from + mention.from, to: span.from + mention.to, value: mention.value, mark: span.mark });
+      result.push({
+        kind: "MEMBER",
+        ordinal: mentionOrdinal++,
+        from: span.from + mention.from,
+        to: span.from + mention.to,
+        value: mention.value,
+        mark: span.mark,
+      });
     }
   }
   return result;
 }
 
 export function editorConnectionBindings(state: EditorState): EditorConnectionBinding[] {
-  return occurrences(state.doc).flatMap((item) => typeof item.mark?.attrs.targetId === "string"
-    ? [{ kind: item.kind, ordinal: item.ordinal, targetId: item.mark.attrs.targetId as string }] : []);
+  return occurrences(state.doc).flatMap((item) =>
+    typeof item.mark?.attrs.targetId === "string"
+      ? [{ kind: item.kind, ordinal: item.ordinal, targetId: item.mark.attrs.targetId as string }]
+      : [],
+  );
 }
 
 function hydrate(transaction: Transaction, bindings: readonly EditorConnectionBinding[]) {
@@ -72,17 +94,24 @@ export function refreshConnectionBindings(editor: Editor, options?: EditorConnec
   if (!options?.getBindings) return;
   editor.action((ctx) => {
     const view = ctx.get(editorViewCtx);
-    view.dispatch(hydrate(view.state.tr, options.getBindings!())
-      .setMeta(connectionIdentityKey, authored ? "bind" : "hydrate").setMeta("addToHistory", false));
+    view.dispatch(
+      hydrate(view.state.tr, options.getBindings!())
+        .setMeta(connectionIdentityKey, authored ? "bind" : "hydrate")
+        .setMeta("addToHistory", false),
+    );
   });
 }
 
 export function focusEditorReference(editor: Editor, ordinal: number) {
   return editor.action((ctx) => {
     const view = ctx.get(editorViewCtx);
-    const item = occurrences(view.state.doc).find((candidate) => candidate.kind === "WIKI" && candidate.ordinal === ordinal);
+    const item = occurrences(view.state.doc).find(
+      (candidate) => candidate.kind === "WIKI" && candidate.ordinal === ordinal,
+    );
     if (!item) return false;
-    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, item.from, item.to)).scrollIntoView());
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, item.from, item.to)).scrollIntoView(),
+    );
     view.focus();
     // The application shell applies its route scroll reset after child effects.
     // Reveal this explicit reference once the new frame has settled, using the
@@ -104,12 +133,23 @@ function reconcileWikiMarks(transaction: Transaction, changedRanges: Array<{ fro
   const type = transaction.doc.type.schema.marks.wiki_link!;
   for (const span of markSpans(transaction.doc, "wiki_link")) {
     const links = findWikiLinks(transaction.doc.textBetween(span.from, span.to));
-    if (links.length === 1 && links[0]!.from === 0 && links[0]!.to === span.to - span.from && links[0]!.target === span.mark.attrs.target) continue;
+    if (
+      links.length === 1 &&
+      links[0]!.from === 0 &&
+      links[0]!.to === span.to - span.from &&
+      links[0]!.target === span.mark.attrs.target
+    )
+      continue;
     transaction.removeMark(span.from, span.to, type);
-    for (const link of links) transaction.addMark(span.from + link.from, span.from + link.to, type.create({
-      target: link.target,
-      targetId: link.target === span.mark.attrs.target ? span.mark.attrs.targetId : null,
-    }));
+    for (const link of links)
+      transaction.addMark(
+        span.from + link.from,
+        span.from + link.to,
+        type.create({
+          target: link.target,
+          targetId: link.target === span.mark.attrs.target ? span.mark.attrs.targetId : null,
+        }),
+      );
   }
   // Only freshly authored ranges become links. Existing escaped examples stay
   // unmarked even though CommonMark removes their visible backslash on parse.
@@ -117,7 +157,9 @@ function reconcileWikiMarks(transaction: Transaction, changedRanges: Array<{ fro
     if (!node.isTextblock || node.type.spec.code) return;
     let text = "";
     node.forEach((child) => {
-      const excluded = !child.isText || child.marks.some((mark) => ["code_inline", "code", "link", "wiki_link"].includes(mark.type.name));
+      const excluded =
+        !child.isText ||
+        child.marks.some((mark) => ["code_inline", "code", "link", "wiki_link"].includes(mark.type.name));
       text += excluded ? " ".repeat(child.nodeSize) : child.text;
     });
     for (const link of findWikiLinks(text)) {
@@ -148,19 +190,32 @@ function reconcileWikiMarks(transaction: Transaction, changedRanges: Array<{ fro
     if (!node.isTextblock || node.type.spec.code) return;
     let text = "";
     node.forEach((child) => {
-      const excluded = !child.isText || child.marks.some((mark) => ["code_inline", "code", "link", "wiki_link"].includes(mark.type.name));
+      const excluded =
+        !child.isText ||
+        child.marks.some((mark) => ["code_inline", "code", "link", "wiki_link"].includes(mark.type.name));
       text += excluded ? " ".repeat(child.nodeSize) : child.text;
     });
     const apply = (items: Array<{ from: number; to: number; value: string }>, kind: "tag" | "mention") => {
       const type = kind === "tag" ? tagType : mentionType;
       for (const item of items) {
-        const from = position + 1 + item.from; const to = position + 1 + item.to;
+        const from = position + 1 + item.from;
+        const to = position + 1 + item.to;
         if (!symbolRanges.some((range) => range.from < to && range.to > from)) continue;
-        const previous = transaction.doc.resolve(from).nodeAfter?.marks.find((mark) => mark.type === type && mark.attrs.value === item.value);
-        transaction.addMark(from, to, type.create({ value: item.value, ...(kind === "mention" ? { targetId: previous?.attrs.targetId ?? null } : {}) }));
+        const previous = transaction.doc
+          .resolve(from)
+          .nodeAfter?.marks.find((mark) => mark.type === type && mark.attrs.value === item.value);
+        transaction.addMark(
+          from,
+          to,
+          type.create({
+            value: item.value,
+            ...(kind === "mention" ? { targetId: previous?.attrs.targetId ?? null } : {}),
+          }),
+        );
       }
     };
-    apply(findHashtags(text), "tag"); apply(findMentions(text), "mention");
+    apply(findHashtags(text), "tag");
+    apply(findMentions(text), "mention");
     return false;
   });
   return transaction;
@@ -171,7 +226,16 @@ function activeQuery(view: EditorView): ConnectionQuery | null {
   if (!view.editable || !selection.empty || !(selection instanceof TextSelection) || view.composing) return null;
   const { $from } = selection;
   if (!$from.parent.isTextblock || $from.parent.type.spec.code) return null;
-  if ($from.marks().some((mark) => ["code_inline", "inlineCode", "code", "link", "wiki_link", "member_mention", "connection_tag"].includes(mark.type.name))) return null;
+  if (
+    $from
+      .marks()
+      .some((mark) =>
+        ["code_inline", "inlineCode", "code", "link", "wiki_link", "member_mention", "connection_tag"].includes(
+          mark.type.name,
+        ),
+      )
+  )
+    return null;
   const query = findConnectionQuery($from.parent.textBetween(0, $from.parentOffset, "\n", "\ufffc"));
   return query ? { ...query, from: $from.start() + query.from, to: $from.start() + query.to } : null;
 }
@@ -191,19 +255,24 @@ export function createConnectionsPlugin(options: EditorConnectionsOptions) {
   const tapTracker = createTapTracker();
   let tapPointer: number | null = null;
   let suppressCompatibilityClick = false;
-  const signature = (value: ConnectionQuery | null) => value ? `${value.kind}:${value.from}:${value.to}:${value.query}` : "";
+  const signature = (value: ConnectionQuery | null) =>
+    value ? `${value.kind}:${value.from}:${value.to}:${value.query}` : "";
 
   const close = () => {
     if (searchTimer !== null) clearTimeout(searchTimer);
     searchTimer = null;
-    controller?.abort(); controller = null;
-    popup?.remove(); popup = null;
+    controller?.abort();
+    controller = null;
+    popup?.remove();
+    popup = null;
     liveView?.dom.removeAttribute("aria-controls");
     liveView?.dom.removeAttribute("aria-activedescendant");
   };
   const activate = (view: EditorView, kind: EditorConnectionKind, target: string, position: number) => {
     const kindKey = kind === "wiki" ? "WIKI" : "MEMBER";
-    const ordinal = occurrences(view.state.doc).find((item) => item.kind === kindKey && item.from <= position && item.to > position)?.ordinal ?? 0;
+    const ordinal =
+      occurrences(view.state.doc).find((item) => item.kind === kindKey && item.from <= position && item.to > position)
+        ?.ordinal ?? 0;
     options.onActivate({ kind, target, ordinal });
   };
   const choose = (view: EditorView, index: number) => {
@@ -213,18 +282,35 @@ export function createConnectionsPlugin(options: EditorConnectionsOptions) {
     const value = suggestion?.value ?? query.query.trim();
     if (!value) return;
     const selectedId = query.kind === "wiki" && dateKeySchema.safeParse(value).success ? undefined : suggestion?.id;
-    const raw = query.kind === "wiki" ? formatWikiLink(value) : `${query.kind === "tag" ? "#" : "@"}${value.replace(/^[#@]/u, "")}`;
+    const raw =
+      query.kind === "wiki"
+        ? formatWikiLink(value)
+        : `${query.kind === "tag" ? "#" : "@"}${value.replace(/^[#@]/u, "")}`;
     const transaction = view.state.tr.insertText(raw, query.from, query.to);
-    if (query.kind === "wiki") transaction.addMark(query.from, query.from + raw.length, view.state.schema.marks.wiki_link!.create({ target: value, targetId: selectedId ?? null }));
-    if (query.kind === "mention" && selectedId) transaction.addMark(query.from, query.from + raw.length, view.state.schema.marks.member_mention!.create({ value: raw.slice(1), targetId: selectedId }));
+    if (query.kind === "wiki")
+      transaction.addMark(
+        query.from,
+        query.from + raw.length,
+        view.state.schema.marks.wiki_link!.create({ target: value, targetId: selectedId ?? null }),
+      );
+    if (query.kind === "mention" && selectedId)
+      transaction.addMark(
+        query.from,
+        query.from + raw.length,
+        view.state.schema.marks.member_mention!.create({ value: raw.slice(1), targetId: selectedId }),
+      );
     const end = query.from + raw.length;
     transaction.setSelection(TextSelection.create(transaction.doc, end));
     const position = query.from;
     const kind = query.kind;
     if (kind !== "wiki") closedQuery = signature({ kind, query: raw.slice(1), from: position, to: end });
-    close(); query = null;
+    close();
+    query = null;
     view.dispatch(transaction.scrollIntoView());
-    const ordinal = occurrences(view.state.doc).find((item) => item.from === position && item.kind === (kind === "wiki" ? "WIKI" : "MEMBER"))?.ordinal ?? 0;
+    const ordinal =
+      occurrences(view.state.doc).find(
+        (item) => item.from === position && item.kind === (kind === "wiki" ? "WIKI" : "MEMBER"),
+      )?.ordinal ?? 0;
     options.onSelect?.({ kind, ordinal, id: selectedId, value });
     if (!suggestion && kind === "wiki") options.onActivate({ kind, target: value, ordinal });
     view.focus();
@@ -233,21 +319,53 @@ export function createConnectionsPlugin(options: EditorConnectionsOptions) {
     const element = popup;
     if (!element || !query) return;
     let coords: ReturnType<EditorView["coordsAtPos"]>;
-    try { coords = view.coordsAtPos(query.to); } catch { return; }
-    const anchor = { getBoundingClientRect: () => ({ x: coords.left, y: coords.top, top: coords.top, bottom: coords.bottom, left: coords.left, right: coords.left, width: 0, height: coords.bottom - coords.top }) };
-    void computePosition(anchor, element, { strategy: "fixed", placement: "bottom-start", middleware: [offset(6), flip(), shift({ padding: 8 })] }).then(({ x, y }) => {
-      if (element !== popup) return;
-      element.style.left = `${x}px`; element.style.top = `${y}px`;
-    }).catch(() => {});
+    try {
+      coords = view.coordsAtPos(query.to);
+    } catch {
+      return;
+    }
+    const anchor = {
+      getBoundingClientRect: () => ({
+        x: coords.left,
+        y: coords.top,
+        top: coords.top,
+        bottom: coords.bottom,
+        left: coords.left,
+        right: coords.left,
+        width: 0,
+        height: coords.bottom - coords.top,
+      }),
+    };
+    void computePosition(anchor, element, {
+      strategy: "fixed",
+      placement: "bottom-start",
+      middleware: [offset(6), flip(), shift({ padding: 8 })],
+    })
+      .then(({ x, y }) => {
+        if (element !== popup) return;
+        element.style.left = `${x}px`;
+        element.style.top = `${y}px`;
+      })
+      .catch(() => {});
   };
   const render = (view: EditorView) => {
-    if (!query || !view.hasFocus()) { close(); return; }
+    if (!query || !view.hasFocus()) {
+      close();
+      return;
+    }
     if (!popup) {
       popup = view.dom.ownerDocument.createElement("div");
       popup.className = "kakdela-editor kakdela-connection-popup";
       popup.id = `kakdela-connections-${Math.random().toString(36).slice(2)}`;
       popup.setAttribute("role", "listbox");
-      popup.setAttribute("aria-label", query.kind === "wiki" ? editorText("Связать с заметкой") : query.kind === "tag" ? editorText("Теги") : editorText("Упоминания"));
+      popup.setAttribute(
+        "aria-label",
+        query.kind === "wiki"
+          ? editorText("Связать с заметкой")
+          : query.kind === "tag"
+            ? editorText("Теги")
+            : editorText("Упоминания"),
+      );
       view.dom.ownerDocument.body.append(popup);
       view.dom.setAttribute("aria-controls", popup.id);
     }
@@ -256,14 +374,25 @@ export function createConnectionsPlugin(options: EditorConnectionsOptions) {
       const status = view.dom.ownerDocument.createElement("div");
       status.className = "kakdela-connection-status";
       status.setAttribute("role", "status");
-      status.textContent = loading ? editorText("Поиск…") : failed ? editorText("Не удалось загрузить. Продолжайте ввод.") : editorText("Нет совпадений");
+      status.textContent = loading
+        ? editorText("Поиск…")
+        : failed
+          ? editorText("Не удалось загрузить. Продолжайте ввод.")
+          : editorText("Нет совпадений");
       popup.append(status);
     } else {
       const missingValue = query.query.trim();
-      const rows = suggestions.length > 0 ? suggestions : [{
-        value: missingValue,
-        label: dateKeySchema.safeParse(missingValue).success ? `${editorText("Открыть день")} ${missingValue}` : `${editorText("Создать «")}${missingValue}»`,
-      }];
+      const rows =
+        suggestions.length > 0
+          ? suggestions
+          : [
+              {
+                value: missingValue,
+                label: dateKeySchema.safeParse(missingValue).success
+                  ? `${editorText("Открыть день")} ${missingValue}`
+                  : `${editorText("Создать «")}${missingValue}»`,
+              },
+            ];
       rows.forEach((row, index) => {
         const button = view.dom.ownerDocument.createElement("button");
         button.type = "button";
@@ -284,25 +413,40 @@ export function createConnectionsPlugin(options: EditorConnectionsOptions) {
           if (event.button !== 0 || event.isPrimary === false) return;
           event.preventDefault();
           suppressCompatibilityClick = false;
-          if (event.pointerType !== "mouse") { tapPointer = event.pointerId; tapTracker.start(event); }
-          else { tapPointer = null; tapTracker.cancel(); }
+          if (event.pointerType !== "mouse") {
+            tapPointer = event.pointerId;
+            tapTracker.start(event);
+          } else {
+            tapPointer = null;
+            tapTracker.cancel();
+          }
         });
-        button.addEventListener("pointermove", (event) => { if (tapPointer === event.pointerId) tapTracker.move(event); });
+        button.addEventListener("pointermove", (event) => {
+          if (tapPointer === event.pointerId) tapTracker.move(event);
+        });
         button.addEventListener("pointerup", (event) => {
           if (tapPointer !== event.pointerId) return;
-          tapPointer = null; suppressCompatibilityClick = true;
+          tapPointer = null;
+          suppressCompatibilityClick = true;
           if (!tapTracker.finish(event)) return;
           // iOS WebKit suppresses its compatibility click after preventing
           // pointerdown to preserve the editor caret. Commit the explicit tap.
-          event.preventDefault(); choose(view, index);
+          event.preventDefault();
+          choose(view, index);
         });
         button.addEventListener("pointercancel", (event) => {
           if (tapPointer !== event.pointerId) return;
-          tapPointer = null; tapTracker.cancel(); suppressCompatibilityClick = true;
+          tapPointer = null;
+          tapTracker.cancel();
+          suppressCompatibilityClick = true;
         });
         button.addEventListener("click", (event) => {
-          if (event.detail !== 0 && suppressCompatibilityClick) { suppressCompatibilityClick = false; return; }
-          suppressCompatibilityClick = false; choose(view, index);
+          if (event.detail !== 0 && suppressCompatibilityClick) {
+            suppressCompatibilityClick = false;
+            return;
+          }
+          suppressCompatibilityClick = false;
+          choose(view, index);
         });
         popup!.append(button);
       });
@@ -310,7 +454,8 @@ export function createConnectionsPlugin(options: EditorConnectionsOptions) {
       const active = popup.querySelector<HTMLElement>('[aria-selected="true"]');
       if (active) {
         if (active.offsetTop < popup.scrollTop) popup.scrollTop = active.offsetTop;
-        else if (active.offsetTop + active.offsetHeight > popup.scrollTop + popup.clientHeight) popup.scrollTop = active.offsetTop + active.offsetHeight - popup.clientHeight;
+        else if (active.offsetTop + active.offsetHeight > popup.scrollTop + popup.clientHeight)
+          popup.scrollTop = active.offsetTop + active.offsetHeight - popup.clientHeight;
       }
     }
     positionPopup(view);
@@ -319,114 +464,189 @@ export function createConnectionsPlugin(options: EditorConnectionsOptions) {
     const next = activeQuery(view);
     if (signature(next) === signature(query)) return;
     query = next;
-    close(); selected = 0; suggestions = []; failed = false;
+    close();
+    selected = 0;
+    suggestions = [];
+    failed = false;
     if (!next || signature(next) === closedQuery || !view.hasFocus()) return;
     loading = true;
-    const request = new AbortController(); controller = request;
+    const request = new AbortController();
+    controller = request;
     render(view);
     const search = () => {
-    searchTimer = null;
-    if (request.signal.aborted) return;
-    void options.search(next.kind, next.query, request.signal).then((results) => {
-      if (request.signal.aborted || signature(next) !== signature(query)) return;
-      suggestions = results.slice(0, 20); loading = false; render(view);
-    }).catch(() => {
+      searchTimer = null;
       if (request.signal.aborted) return;
-      loading = false; failed = true; render(view);
-    });
+      void options
+        .search(next.kind, next.query, request.signal)
+        .then((results) => {
+          if (request.signal.aborted || signature(next) !== signature(query)) return;
+          suggestions = results.slice(0, 20);
+          loading = false;
+          render(view);
+        })
+        .catch(() => {
+          if (request.signal.aborted) return;
+          loading = false;
+          failed = true;
+          render(view);
+        });
     };
     if (next.kind === "wiki") searchTimer = setTimeout(search, 250);
     else search();
   };
 
-  return $prose(() => new Plugin({
-    key: connectionIdentityKey,
-    appendTransaction(transactions, _oldState, state) {
-      if (transactions.some((transaction) => transaction.getMeta(connectionIdentityKey))) return null;
-      if (!transactions.some((transaction) => transaction.docChanged)) return null;
-      const ranges: Array<{ from: number; to: number }> = [];
-      transactions.forEach((transaction, transactionIndex) => transaction.mapping.maps.forEach((map, stepIndex) => {
-        // A structural move or copy already has its original marks.
-        // Treating it as typed input promotes escaped literal examples.
-        const step = transaction.steps[stepIndex];
-        if (step instanceof BlockMoveStep || step instanceof BlockDuplicateStep) return;
-        map.forEach((_a, _b, from, to) => {
-          const remaining = transaction.mapping.slice(stepIndex + 1);
-          let mappedFrom = remaining.map(from, 1); let mappedTo = remaining.map(to, -1);
-          for (const next of transactions.slice(transactionIndex + 1)) { mappedFrom = next.mapping.map(mappedFrom, 1); mappedTo = next.mapping.map(mappedTo, -1); }
-          // Empty deletion ranges still intersect the interior of a token.
-          // Invalidated semantic spans are re-scanned separately, including
-          // deletions at their ends, without promoting adjacent escaped examples.
-          ranges.push({ from: mappedFrom, to: mappedTo });
-        });
-      }));
-      const external = transactions.some((transaction) => transaction.getMeta(externalMarkdownPatchMeta));
-      const transaction = reconcileWikiMarks(state.tr, external ? [] : ranges);
-      if (external && options.getBindings) hydrate(transaction, options.getBindings());
-      return transaction.docChanged ? transaction.setMeta(connectionIdentityKey, "reconcile").setMeta("addToHistory", false) : null;
-    },
-    props: {
-      handleKeyDown(view, event) {
-        if (!popup || !query || view.composing) return false;
-        if (event.key === "Escape") { closedQuery = signature(query); close(); return true; }
-        const count = suggestions.length || (query.kind === "wiki" && query.query.trim() && !loading && !failed ? 1 : 0);
-        if (!count) return false;
-        if (event.key === "ArrowDown" || event.key === "ArrowUp") { selected = (selected + (event.key === "ArrowDown" ? 1 : count - 1)) % count; render(view); return true; }
-        if (event.key === "Enter") { choose(view, selected); return true; }
-        return false;
-      },
-      handleDOMEvents: {
-        keydown(view, event) {
-          if (event.key !== "Enter" || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || !(event.target instanceof HTMLElement)) return false;
-          const target = event.target.closest<HTMLElement>('[role="link"][data-kakdela-wiki], [role="link"][data-kakdela-mention], [role="link"][data-kakdela-tag]');
-          if (!target || target !== view.dom.ownerDocument.activeElement || !view.dom.contains(target)) return false;
-          const wiki = target.getAttribute("data-kakdela-wiki");
-          const mention = target.getAttribute("data-kakdela-mention");
-          const tag = target.getAttribute("data-kakdela-tag");
-          event.preventDefault();
-          activate(view, wiki !== null ? "wiki" : mention !== null ? "mention" : "tag", wiki ?? mention ?? tag ?? "", view.posAtDOM(target, 0));
-          return true;
+  return $prose(
+    () =>
+      new Plugin({
+        key: connectionIdentityKey,
+        appendTransaction(transactions, _oldState, state) {
+          if (transactions.some((transaction) => transaction.getMeta(connectionIdentityKey))) return null;
+          if (!transactions.some((transaction) => transaction.docChanged)) return null;
+          const ranges: Array<{ from: number; to: number }> = [];
+          transactions.forEach((transaction, transactionIndex) =>
+            transaction.mapping.maps.forEach((map, stepIndex) => {
+              // A structural move or copy already has its original marks.
+              // Treating it as typed input promotes escaped literal examples.
+              const step = transaction.steps[stepIndex];
+              if (step instanceof BlockMoveStep || step instanceof BlockDuplicateStep) return;
+              map.forEach((_a, _b, from, to) => {
+                const remaining = transaction.mapping.slice(stepIndex + 1);
+                let mappedFrom = remaining.map(from, 1);
+                let mappedTo = remaining.map(to, -1);
+                for (const next of transactions.slice(transactionIndex + 1)) {
+                  mappedFrom = next.mapping.map(mappedFrom, 1);
+                  mappedTo = next.mapping.map(mappedTo, -1);
+                }
+                // Empty deletion ranges still intersect the interior of a token.
+                // Invalidated semantic spans are re-scanned separately, including
+                // deletions at their ends, without promoting adjacent escaped examples.
+                ranges.push({ from: mappedFrom, to: mappedTo });
+              });
+            }),
+          );
+          const external = transactions.some((transaction) => transaction.getMeta(externalMarkdownPatchMeta));
+          const transaction = reconcileWikiMarks(state.tr, external ? [] : ranges);
+          if (external && options.getBindings) hydrate(transaction, options.getBindings());
+          return transaction.docChanged
+            ? transaction.setMeta(connectionIdentityKey, "reconcile").setMeta("addToHistory", false)
+            : null;
         },
-        click(view, event) {
-          if (!(event instanceof MouseEvent) || !isPlainPrimaryClick(event) || !(event.target instanceof Element)) return false;
-          const target = event.target.closest<HTMLElement>("[data-kakdela-wiki], [data-kakdela-mention], [data-kakdela-tag]");
-          if (!target || !view.dom.contains(target)) return false;
-          const wiki = target.getAttribute("data-kakdela-wiki");
-          const mention = target.getAttribute("data-kakdela-mention");
-          const tag = target.getAttribute("data-kakdela-tag");
-          event.preventDefault();
-          activate(view, wiki !== null ? "wiki" : mention !== null ? "mention" : "tag", wiki ?? mention ?? tag ?? "", view.posAtDOM(target, 0));
-          return true;
+        props: {
+          handleKeyDown(view, event) {
+            if (!popup || !query || view.composing) return false;
+            if (event.key === "Escape") {
+              closedQuery = signature(query);
+              close();
+              return true;
+            }
+            const count =
+              suggestions.length || (query.kind === "wiki" && query.query.trim() && !loading && !failed ? 1 : 0);
+            if (!count) return false;
+            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+              selected = (selected + (event.key === "ArrowDown" ? 1 : count - 1)) % count;
+              render(view);
+              return true;
+            }
+            if (event.key === "Enter") {
+              choose(view, selected);
+              return true;
+            }
+            return false;
+          },
+          handleDOMEvents: {
+            keydown(view, event) {
+              if (
+                event.key !== "Enter" ||
+                event.ctrlKey ||
+                event.metaKey ||
+                event.altKey ||
+                event.shiftKey ||
+                !(event.target instanceof HTMLElement)
+              )
+                return false;
+              const target = event.target.closest<HTMLElement>(
+                '[role="link"][data-kakdela-wiki], [role="link"][data-kakdela-mention], [role="link"][data-kakdela-tag]',
+              );
+              if (!target || target !== view.dom.ownerDocument.activeElement || !view.dom.contains(target))
+                return false;
+              const wiki = target.getAttribute("data-kakdela-wiki");
+              const mention = target.getAttribute("data-kakdela-mention");
+              const tag = target.getAttribute("data-kakdela-tag");
+              event.preventDefault();
+              activate(
+                view,
+                wiki !== null ? "wiki" : mention !== null ? "mention" : "tag",
+                wiki ?? mention ?? tag ?? "",
+                view.posAtDOM(target, 0),
+              );
+              return true;
+            },
+            click(view, event) {
+              if (!(event instanceof MouseEvent) || !isPlainPrimaryClick(event) || !(event.target instanceof Element))
+                return false;
+              const target = event.target.closest<HTMLElement>(
+                "[data-kakdela-wiki], [data-kakdela-mention], [data-kakdela-tag]",
+              );
+              if (!target || !view.dom.contains(target)) return false;
+              const wiki = target.getAttribute("data-kakdela-wiki");
+              const mention = target.getAttribute("data-kakdela-mention");
+              const tag = target.getAttribute("data-kakdela-tag");
+              event.preventDefault();
+              activate(
+                view,
+                wiki !== null ? "wiki" : mention !== null ? "mention" : "tag",
+                wiki ?? mention ?? tag ?? "",
+                view.posAtDOM(target, 0),
+              );
+              return true;
+            },
+            focus(view) {
+              query = null;
+              updateQuery(view);
+              return false;
+            },
+            blur() {
+              close();
+              return false;
+            },
+          },
         },
-        focus(view) { query = null; updateQuery(view); return false; },
-        blur() { close(); return false; },
-      },
-    },
-    view(view) {
-      liveView = view;
-      const window = view.dom.ownerDocument.defaultView;
-      const reposition = () => positionPopup(view);
-      window?.addEventListener("resize", reposition);
-      window?.addEventListener("scroll", reposition, true);
-      window?.visualViewport?.addEventListener("resize", reposition);
-      if (options.getBindings) queueMicrotask(() => {
-        if (liveView !== view) return;
-        view.dispatch(hydrate(view.state.tr, options.getBindings!()).setMeta(connectionIdentityKey, "hydrate").setMeta("addToHistory", false));
-      });
-      return {
-        update() {
-          const bindings = editorConnectionBindings(view.state);
-          const serialized = JSON.stringify(bindings);
-          if (serialized !== lastBindings) { lastBindings = serialized; options.onBindingsChange?.(bindings); }
-          updateQuery(view);
+        view(view) {
+          liveView = view;
+          const window = view.dom.ownerDocument.defaultView;
+          const reposition = () => positionPopup(view);
+          window?.addEventListener("resize", reposition);
+          window?.addEventListener("scroll", reposition, true);
+          window?.visualViewport?.addEventListener("resize", reposition);
+          if (options.getBindings)
+            queueMicrotask(() => {
+              if (liveView !== view) return;
+              view.dispatch(
+                hydrate(view.state.tr, options.getBindings!())
+                  .setMeta(connectionIdentityKey, "hydrate")
+                  .setMeta("addToHistory", false),
+              );
+            });
+          return {
+            update() {
+              const bindings = editorConnectionBindings(view.state);
+              const serialized = JSON.stringify(bindings);
+              if (serialized !== lastBindings) {
+                lastBindings = serialized;
+                options.onBindingsChange?.(bindings);
+              }
+              updateQuery(view);
+            },
+            destroy() {
+              close();
+              query = null;
+              liveView = null;
+              window?.removeEventListener("resize", reposition);
+              window?.removeEventListener("scroll", reposition, true);
+              window?.visualViewport?.removeEventListener("resize", reposition);
+            },
+          };
         },
-        destroy() {
-          close(); query = null; liveView = null;
-          window?.removeEventListener("resize", reposition);
-          window?.removeEventListener("scroll", reposition, true);
-          window?.visualViewport?.removeEventListener("resize", reposition);
-        },
-      };
-    },
-  }));
+      }),
+  );
 }

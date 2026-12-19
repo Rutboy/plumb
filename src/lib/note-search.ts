@@ -59,12 +59,15 @@ export function noteContainsQuery(markdown: string, query: string): boolean {
   if (hashtag) return findHashtags(markdown).some((occurrence) => hashtagMatchesQuery(occurrence.normalized, hashtag));
   const mention = parseExactMentionQuery(trimmed);
   if (mention) return findMentions(markdown).some((occurrence) => occurrence.normalized === mention);
-  return trimmed.length > 0 && normalizeForMatch(projectMarkdownForSearch(markdown).text).includes(normalizeForMatch(trimmed));
+  return (
+    trimmed.length > 0 &&
+    normalizeForMatch(projectMarkdownForSearch(markdown).text).includes(normalizeForMatch(trimmed))
+  );
 }
 
 function stripRawHtml(value: string, decodedCharacters: Uint8Array, sourceOffset: number): string {
   let readable = "";
-  for (let index = 0; index < value.length;) {
+  for (let index = 0; index < value.length; ) {
     if (value[index] !== "<" || decodedCharacters[sourceOffset + index]) {
       readable += value[index];
       index += 1;
@@ -104,12 +107,17 @@ export function createMarkdownSearchContext(
   const mention = parseExactMentionQuery(trimmed);
   const occurrence = hashtag
     ? findHashtags(markdown).find((candidate) => hashtagMatchesQuery(candidate.normalized, hashtag))
-    : mention ? findMentions(markdown).find((candidate) => candidate.normalized === mention) : undefined;
+    : mention
+      ? findMentions(markdown).find((candidate) => candidate.normalized === mention)
+      : undefined;
   const projection = projectMarkdownForSearch(markdown);
   const source = projection.text;
-  const index = hashtag || mention
-    ? occurrence ? projection.sourceOffsets[occurrence.from]! : -1
-    : normalizeForMatch(source).indexOf(normalizeForMatch(trimmed));
+  const index =
+    hashtag || mention
+      ? occurrence
+        ? projection.sourceOffsets[occurrence.from]!
+        : -1
+      : normalizeForMatch(source).indexOf(normalizeForMatch(trimmed));
   if (index < 0) return null;
   const from = Math.max(0, index - radius);
   const sourceMatchLength = occurrence
@@ -117,13 +125,21 @@ export function createMarkdownSearchContext(
     : trimmed.length;
   const to = Math.min(source.length, index + sourceMatchLength + radius);
   const before = readableFragment(source.slice(from, index), projection.decodedCharacters, from);
-  const match = occurrence ? `${hashtag ? "#" : "@"}${occurrence.value}` : source.slice(index, index + sourceMatchLength);
+  const match = occurrence
+    ? `${hashtag ? "#" : "@"}${occurrence.value}`
+    : source.slice(index, index + sourceMatchLength);
   const afterFrom = index + sourceMatchLength;
   const after = readableFragment(source.slice(afterFrom, to), projection.decodedCharacters, afterFrom);
   const leading = from > 0 ? "…" : "";
   const prefix = `${leading}${before}${before ? " " : ""}`;
   const suffix = `${after ? ` ${after}` : ""}${to < source.length ? "…" : ""}`;
-  return { spaceId: space.id, spaceName: space.name, snippet: `${prefix}${match}${suffix}`, matchStart: prefix.length, matchLength: match.length };
+  return {
+    spaceId: space.id,
+    spaceName: space.name,
+    snippet: `${prefix}${match}${suffix}`,
+    matchStart: prefix.length,
+    matchLength: match.length,
+  };
 }
 
 export function createSearchResult(
@@ -151,17 +167,21 @@ export function createRegularNoteSearchResult(
   const mention = parseExactMentionQuery(trimmed);
   const titleMatch = hashtag
     ? findHashtags(title).find((candidate) => hashtagMatchesQuery(candidate.normalized, hashtag))
-    : mention ? findMentions(title).find((candidate) => candidate.normalized === mention) : undefined;
-  const titleIndex = hashtag || mention
-    ? titleMatch?.from ?? -1
-    : normalizeForMatch(title).indexOf(normalizeForMatch(trimmed));
+    : mention
+      ? findMentions(title).find((candidate) => candidate.normalized === mention)
+      : undefined;
+  const titleIndex =
+    hashtag || mention ? (titleMatch?.from ?? -1) : normalizeForMatch(title).indexOf(normalizeForMatch(trimmed));
   if (titleIndex >= 0) {
     const matchLength = titleMatch ? titleMatch.to - titleMatch.from : trimmed.length;
     const from = Math.max(0, titleIndex - radius);
     const to = Math.min(title.length, titleIndex + matchLength + radius);
     const before = title.slice(from, titleIndex).replace(/\s+/g, " ").trimStart();
     const match = title.slice(titleIndex, titleIndex + matchLength);
-    const after = title.slice(titleIndex + matchLength, to).replace(/\s+/g, " ").trimEnd();
+    const after = title
+      .slice(titleIndex + matchLength, to)
+      .replace(/\s+/g, " ")
+      .trimEnd();
     const prefix = `${from > 0 ? "…" : ""}${before}`;
     const suffix = `${after}${to < title.length ? "…" : ""}`;
     return {
@@ -175,15 +195,17 @@ export function createRegularNoteSearchResult(
     };
   }
   const markdownResult = createMarkdownSearchContext(markdown, query, radius, space);
-  return markdownResult ? {
-    spaceId: space.id,
-    spaceName: space.name,
-    id,
-    title,
-    snippet: markdownResult.snippet,
-    matchStart: markdownResult.matchStart,
-    matchLength: markdownResult.matchLength,
-  } : null;
+  return markdownResult
+    ? {
+        spaceId: space.id,
+        spaceName: space.name,
+        id,
+        title,
+        snippet: markdownResult.snippet,
+        matchStart: markdownResult.matchStart,
+        matchLength: markdownResult.matchLength,
+      }
+    : null;
 }
 
 /** Context from the current derived Markdown, with an exact identity-selected occurrence. */
@@ -203,9 +225,21 @@ export function createOccurrenceSearchContext(
   const after = readableFragment(projection.text.slice(end, to), projection.decodedCharacters, end);
   const prefix = `${from > 0 ? "…" : ""}${before}${before ? " " : ""}`;
   const suffix = `${after ? ` ${after}` : ""}${to < projection.text.length ? "…" : ""}`;
-  return { spaceId: space.id, spaceName: space.name, snippet: `${prefix}${match}${suffix}`, matchStart: prefix.length, matchLength: match.length };
+  return {
+    spaceId: space.id,
+    spaceName: space.name,
+    snippet: `${prefix}${match}${suffix}`,
+    matchStart: prefix.length,
+    matchLength: match.length,
+  };
 }
 
-export function createOccurrenceSearchResult(date: DateKey, markdown: string, occurrence: { from: number; to: number; label?: string }, radius: number, space: { id: SpaceId; name: string }): NoteSearchResult {
+export function createOccurrenceSearchResult(
+  date: DateKey,
+  markdown: string,
+  occurrence: { from: number; to: number; label?: string },
+  radius: number,
+  space: { id: SpaceId; name: string },
+): NoteSearchResult {
   return { ...createOccurrenceSearchContext(markdown, occurrence, radius, space), date };
 }

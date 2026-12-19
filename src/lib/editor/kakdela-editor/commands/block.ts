@@ -22,13 +22,7 @@ import {
   type Schema,
 } from "@milkdown/kit/prose/model";
 import { closeHistory } from "@milkdown/kit/prose/history";
-import {
-  NodeSelection,
-  Selection,
-  TextSelection,
-  type EditorState,
-  type Transaction,
-} from "@milkdown/kit/prose/state";
+import { NodeSelection, Selection, TextSelection, type EditorState, type Transaction } from "@milkdown/kit/prose/state";
 import { $command } from "@milkdown/kit/utils";
 
 import { calloutSchema } from "../callout";
@@ -49,30 +43,66 @@ export const blockTransformTypes = [
 export type BlockTransformType = (typeof blockTransformTypes)[number] | "heading-4" | "heading-5" | "heading-6";
 
 export const blockTransformLabels: Record<BlockTransformType, string> = {
-  get paragraph() { return editorText("Обычный текст"); },
-  get "heading-1"() { return editorText("Заголовок 1"); },
-  get "heading-2"() { return editorText("Заголовок 2"); },
-  get "heading-3"() { return editorText("Заголовок 3"); },
-  get "heading-4"() { return editorText("Заголовок 4"); },
-  get "heading-5"() { return editorText("Заголовок 5"); },
-  get "heading-6"() { return editorText("Заголовок 6"); },
-  get blockquote() { return editorText("Цитата"); },
-  get callout() { return editorText("Врезка"); },
-  get "bullet-list"() { return editorText("Маркированный список"); },
-  get "ordered-list"() { return editorText("Нумерованный список"); },
-  get "task-list"() { return editorText("Список задач"); },
+  get paragraph() {
+    return editorText("Обычный текст");
+  },
+  get "heading-1"() {
+    return editorText("Заголовок 1");
+  },
+  get "heading-2"() {
+    return editorText("Заголовок 2");
+  },
+  get "heading-3"() {
+    return editorText("Заголовок 3");
+  },
+  get "heading-4"() {
+    return editorText("Заголовок 4");
+  },
+  get "heading-5"() {
+    return editorText("Заголовок 5");
+  },
+  get "heading-6"() {
+    return editorText("Заголовок 6");
+  },
+  get blockquote() {
+    return editorText("Цитата");
+  },
+  get callout() {
+    return editorText("Врезка");
+  },
+  get "bullet-list"() {
+    return editorText("Маркированный список");
+  },
+  get "ordered-list"() {
+    return editorText("Нумерованный список");
+  },
+  get "task-list"() {
+    return editorText("Список задач");
+  },
 };
 
 export const blockInsertTypes = ["divider", "code", "table", "image", "audio", "file"] as const;
 export type BlockInsertType = (typeof blockInsertTypes)[number];
 
 export const blockInsertLabels: Record<BlockInsertType, string> = {
-  get divider() { return editorText("Разделитель"); },
-  get code() { return editorText("Блок кода"); },
-  get table() { return editorText("Таблица"); },
-  get image() { return editorText("Изображение"); },
-  get audio() { return editorText("Аудио"); },
-  get file() { return editorText("Файл"); },
+  get divider() {
+    return editorText("Разделитель");
+  },
+  get code() {
+    return editorText("Блок кода");
+  },
+  get table() {
+    return editorText("Таблица");
+  },
+  get image() {
+    return editorText("Изображение");
+  },
+  get audio() {
+    return editorText("Аудио");
+  },
+  get file() {
+    return editorText("Файл");
+  },
 };
 
 export interface TransformPayload {
@@ -208,15 +238,15 @@ function currentBlock(state: EditorState, ctx: Ctx): CurrentBlock | null {
   return blockAtResolvedPosition(selectionInsideSelectedNode(state), ctx);
 }
 
-export function getBlockTransformContextAtPosition(
-  ctx: Ctx,
-  state: EditorState,
-  position: number,
-) {
+export function getBlockTransformContextAtPosition(ctx: Ctx, state: EditorState, position: number) {
   if (position < 0 || position > state.doc.content.size) return null;
   const directNode = state.doc.nodeAt(position);
   if (directNode && (directNode.type === calloutSchema.type(ctx) || isListNode(directNode))) {
-    return { node: directNode, pos: position, type: getBlockTransformTypeForNode(ctx, directNode)! } satisfies CurrentBlock;
+    return {
+      node: directNode,
+      pos: position,
+      type: getBlockTransformTypeForNode(ctx, directNode)!,
+    } satisfies CurrentBlock;
   }
   const inside = Math.min(Math.max(position + 1, 0), state.doc.content.size);
   return blockAtResolvedPosition(state.doc.resolve(inside), ctx);
@@ -281,15 +311,27 @@ export function getBlockTransformTargets(ctx: Ctx, state: EditorState, blockPosi
         siblings.set(pos, { pos, node, type });
       }
       const blocks = [...siblings.values()];
-      if (blocks.some((block, index) => index > 0
-        && blocks[index - 1]!.pos + blocks[index - 1]!.node.nodeSize !== block.pos)) return null;
+      if (
+        blocks.some(
+          (block, index) => index > 0 && blocks[index - 1]!.pos + blocks[index - 1]!.node.nodeSize !== block.pos,
+        )
+      )
+        return null;
       // Retain explicitly selected nested levels as targets as well. Commands
       // replace only disjoint roots, but list conversion must visit each level.
-      const nestedLists = ordered.filter((candidate) => isListNode(candidate.node)
-        && !siblings.has(candidate.pos));
-      return withSelectedListRanges(ctx, state, [...blocks, ...nestedLists.map(({ node, pos }) => ({
-        node, pos, type: getBlockTransformTypeForNode(ctx, node)!,
-      }))].sort((a, b) => a.pos - b.pos));
+      const nestedLists = ordered.filter((candidate) => isListNode(candidate.node) && !siblings.has(candidate.pos));
+      return withSelectedListRanges(
+        ctx,
+        state,
+        [
+          ...blocks,
+          ...nestedLists.map(({ node, pos }) => ({
+            node,
+            pos,
+            type: getBlockTransformTypeForNode(ctx, node)!,
+          })),
+        ].sort((a, b) => a.pos - b.pos),
+      );
     }
     if (textBlockCount > 1 && ordered.length > 0) {
       const blocks: CurrentBlock[] = [];
@@ -301,8 +343,10 @@ export function getBlockTransformTargets(ctx: Ctx, state: EditorState, blockPosi
       return withSelectedListRanges(ctx, state, blocks);
     }
   }
-  const block = blockPosition === undefined ? currentBlock(state, ctx)
-    : getBlockTransformContextAtPosition(ctx, state, blockPosition);
+  const block =
+    blockPosition === undefined
+      ? currentBlock(state, ctx)
+      : getBlockTransformContextAtPosition(ctx, state, blockPosition);
   return block ? [block] : null;
 }
 
@@ -345,8 +389,12 @@ function isListNode(node: ProseMirrorNode) {
 }
 
 function disjointBlocks(blocks: CurrentBlock[]) {
-  return blocks.filter((block, index) => !blocks.slice(0, index).some((parent) =>
-    parent.pos <= block.pos && parent.pos + parent.node.nodeSize > block.pos));
+  return blocks.filter(
+    (block, index) =>
+      !blocks
+        .slice(0, index)
+        .some((parent) => parent.pos <= block.pos && parent.pos + parent.node.nodeSize > block.pos),
+  );
 }
 
 function isSimpleTextBlock(node: ProseMirrorNode, ctx: Ctx) {
@@ -380,9 +428,9 @@ export function canTransformBlockNode(ctx: Ctx, node: ProseMirrorNode, target: B
 function captureTextPoint(roots: CurrentBlock[], absolutePosition: number): TextPoint | null {
   const positions: TextBlockPosition[] = [];
   roots.forEach((root) => collectTextBlockPositions(root.node, root.pos, positions));
-  const index = positions.findIndex(({ contentStart, size }) => (
-    absolutePosition >= contentStart && absolutePosition <= contentStart + size
-  ));
+  const index = positions.findIndex(
+    ({ contentStart, size }) => absolutePosition >= contentStart && absolutePosition <= contentStart + size,
+  );
   if (index < 0) return null;
   const block = positions[index]!;
   return {
@@ -391,11 +439,7 @@ function captureTextPoint(roots: CurrentBlock[], absolutePosition: number): Text
   };
 }
 
-function collectTextBlockPositions(
-  node: ProseMirrorNode,
-  positionBeforeNode: number,
-  positions: TextBlockPosition[],
-) {
+function collectTextBlockPositions(node: ProseMirrorNode, positionBeforeNode: number, positions: TextBlockPosition[]) {
   if (node.isTextblock) {
     positions.push({ contentStart: positionBeforeNode + 1, size: node.content.size });
     return;
@@ -436,11 +480,7 @@ function restoreTextSelection(
   transaction.setSelection(Selection.near(transaction.doc.resolve(near), 1));
 }
 
-function replacementTransaction(
-  state: EditorState,
-  block: CurrentBlock | CurrentBlock[],
-  nodes: ProseMirrorNode[],
-) {
+function replacementTransaction(state: EditorState, block: CurrentBlock | CurrentBlock[], nodes: ProseMirrorNode[]) {
   const blocks = Array.isArray(block) ? block : [block];
   const from = blocks[0]!.pos;
   const last = blocks.at(-1)!;
@@ -451,11 +491,7 @@ function replacementTransaction(
   if (!$from.sameParent($to) || !$from.parent.canReplace($from.index(), $to.index(), content)) return null;
   const anchor = captureTextPoint(blocks, state.selection.anchor);
   const head = captureTextPoint(blocks, state.selection.head);
-  const transaction = state.tr.replaceWith(
-    from,
-    to,
-    content,
-  );
+  const transaction = state.tr.replaceWith(from, to, content);
   restoreTextSelection(transaction, from, nodes, anchor, head);
   return transaction;
 }
@@ -473,35 +509,23 @@ function paragraphWithContent(ctx: Ctx, node: ProseMirrorNode, clear: boolean) {
   return schemaTypes(ctx).paragraph.create(null, clear ? Fragment.empty : node.content);
 }
 
-function listItemAttrs(
-  target: BlockTransformType,
-  index: number,
-  existing?: ProseMirrorNode,
-  orderedStart = 1,
-) {
+function listItemAttrs(target: BlockTransformType, index: number, existing?: ProseMirrorNode, orderedStart = 1) {
   const ordered = target === "ordered-list";
   return {
     ...(existing?.attrs ?? {}),
     label: ordered ? `${orderedStart + index}.` : "•",
     listType: ordered ? "ordered" : "bullet",
-    checked: target === "task-list"
-      ? typeof existing?.attrs.checked === "boolean" ? existing.attrs.checked : false
-      : null,
+    checked:
+      target === "task-list" ? (typeof existing?.attrs.checked === "boolean" ? existing.attrs.checked : false) : null,
   };
 }
 
-function createList(
-  ctx: Ctx,
-  target: BlockTransformType,
-  blocks: ProseMirrorNode[],
-  clear: boolean,
-) {
+function createList(ctx: Ctx, target: BlockTransformType, blocks: ProseMirrorNode[], clear: boolean) {
   const types = schemaTypes(ctx);
   const listType = target === "ordered-list" ? types.orderedList : types.bulletList;
-  const items = blocks.map((block, index) => types.listItem.create(
-    listItemAttrs(target, index),
-    paragraphWithContent(ctx, block, clear),
-  ));
+  const items = blocks.map((block, index) =>
+    types.listItem.create(listItemAttrs(target, index), paragraphWithContent(ctx, block, clear)),
+  );
   const attrs = target === "ordered-list" ? { order: 1, spread: false } : { spread: false };
   return listType.create(attrs, items);
 }
@@ -512,9 +536,7 @@ function unwrapList(ctx: Ctx, list: ProseMirrorNode) {
   list.forEach((item) => {
     if (item.type !== types.listItem) return;
     item.forEach((child, _offset, index) => {
-      blocks.push(index === 0 && child.isTextblock
-        ? types.paragraph.create(null, child.content)
-        : child);
+      blocks.push(index === 0 && child.isTextblock ? types.paragraph.create(null, child.content) : child);
     });
   });
   return blocks;
@@ -535,20 +557,16 @@ function unwrapCallout(callout: ProseMirrorNode) {
   return blocks;
 }
 
-function changeListType(
-  transaction: Transaction,
-  ctx: Ctx,
-  block: CurrentBlock,
-  target: BlockTransformType,
-) {
+function changeListType(transaction: Transaction, ctx: Ctx, block: CurrentBlock, target: BlockTransformType) {
   const types = schemaTypes(ctx);
   const targetList = target === "ordered-list" ? types.orderedList : types.bulletList;
-  const listAttrs = target === "ordered-list"
-    ? {
-        order: block.node.type === types.orderedList ? Number(block.node.attrs.order) || 1 : 1,
-        spread: Boolean(block.node.attrs.spread),
-      }
-    : { spread: Boolean(block.node.attrs.spread) };
+  const listAttrs =
+    target === "ordered-list"
+      ? {
+          order: block.node.type === types.orderedList ? Number(block.node.attrs.order) || 1 : 1,
+          spread: Boolean(block.node.attrs.spread),
+        }
+      : { spread: Boolean(block.node.attrs.spread) };
   const orderedStart = target === "ordered-list" ? Number(listAttrs.order) || 1 : 1;
 
   transaction.setNodeMarkup(block.pos, targetList, listAttrs);
@@ -585,13 +603,15 @@ function transformPartialLists(state: EditorState, ctx: Ctx, blocks: CurrentBloc
     originalPart(0, from);
     const selected = content.slice(from, to);
     if (target === "paragraph") {
-      unwrapList(ctx, node.copy(Fragment.fromArray(selected))).forEach((child) => segments.push({ node: child, selected: true }));
+      unwrapList(ctx, node.copy(Fragment.fromArray(selected))).forEach((child) =>
+        segments.push({ node: child, selected: true }),
+      );
     } else {
       const listType = target === "ordered-list" ? types.orderedList : types.bulletList;
       const order = node.type === types.orderedList ? (Number(node.attrs.order) || 1) + from : 1;
-      const items = selected.map((item, index) => types.listItem.create(
-        listItemAttrs(target, index, item, order), item.content, item.marks,
-      ));
+      const items = selected.map((item, index) =>
+        types.listItem.create(listItemAttrs(target, index, item, order), item.content, item.marks),
+      );
       segments.push({
         node: listType.create({ ...node.attrs, ...(target === "ordered-list" ? { order } : {}) }, items, node.marks),
         selected: true,
@@ -606,8 +626,12 @@ function transformPartialLists(state: EditorState, ctx: Ctx, blocks: CurrentBloc
   for (const block of roots) {
     if (isListNode(block.node)) segments.push(...visit(block.node));
     else {
-      const texts = block.type === "blockquote" ? quoteTextBlocks(block.node, ctx)
-        : isSimpleTextBlock(block.node, ctx) ? [block.node] : null;
+      const texts =
+        block.type === "blockquote"
+          ? quoteTextBlocks(block.node, ctx)
+          : isSimpleTextBlock(block.node, ctx)
+            ? [block.node]
+            : null;
       if (!texts) return null;
       segments.push({ node: createList(ctx, target, texts, false), selected: true });
     }
@@ -617,14 +641,24 @@ function transformPartialLists(state: EditorState, ctx: Ctx, blocks: CurrentBloc
   const merged: Segment[] = [];
   for (const segment of segments) {
     const previous = merged.at(-1);
-    if (segment.selected && previous?.selected && isListNode(segment.node) && previous.node.type === segment.node.type) {
+    if (
+      segment.selected &&
+      previous?.selected &&
+      isListNode(segment.node) &&
+      previous.node.type === segment.node.type
+    ) {
       const order = Number(previous.node.attrs.order) || 1;
       const items = [...previous.node.content.content, ...segment.node.content.content].map((item, index) =>
-        types.listItem.create(listItemAttrs(target, index, item, order), item.content, item.marks));
+        types.listItem.create(listItemAttrs(target, index, item, order), item.content, item.marks),
+      );
       previous.node = previous.node.copy(Fragment.fromArray(items));
     } else merged.push(segment);
   }
-  return replacementTransaction(state, roots, merged.map((segment) => segment.node));
+  return replacementTransaction(
+    state,
+    roots,
+    merged.map((segment) => segment.node),
+  );
 }
 
 function transformMultipleBlocks(state: EditorState, ctx: Ctx, blocks: CurrentBlock[], payload: TransformPayload) {
@@ -638,7 +672,7 @@ function transformMultipleBlocks(state: EditorState, ctx: Ctx, blocks: CurrentBl
   blocks = disjointBlocks(blocks);
   const types = schemaTypes(ctx);
   if (target === "callout") {
-    const content = blocks.flatMap((block) => block.type === "callout" ? unwrapCallout(block.node) : [block.node]);
+    const content = blocks.flatMap((block) => (block.type === "callout" ? unwrapCallout(block.node) : [block.node]));
     return replacementTransaction(state, blocks, [types.callout.create({ calloutType: "note" }, content)]);
   }
   if (target === "bullet-list" || target === "ordered-list" || target === "task-list") {
@@ -656,46 +690,75 @@ function transformMultipleBlocks(state: EditorState, ctx: Ctx, blocks: CurrentBl
       if (!selectedLists.has(node)) return node.copy(content);
       const listType = target === "ordered-list" ? types.orderedList : types.bulletList;
       const order = node.type === types.orderedList ? Number(node.attrs.order) || 1 : 1;
-      return listType.create({ ...node.attrs, ...(target === "ordered-list" ? { order } : {}) },
-        content.content.map((item, index) => types.listItem.create(
-          listItemAttrs(target, index, item, order), item.content, item.marks,
-        )), node.marks);
+      return listType.create(
+        { ...node.attrs, ...(target === "ordered-list" ? { order } : {}) },
+        content.content.map((item, index) =>
+          types.listItem.create(listItemAttrs(target, index, item, order), item.content, item.marks),
+        ),
+        node.marks,
+      );
     };
     const items: ProseMirrorNode[] = [];
     const order = blocks[0]!.node.type === types.orderedList ? Number(blocks[0]!.node.attrs.order) || 1 : 1;
     for (const block of blocks) {
       if (block.node.type === types.bulletList || block.node.type === types.orderedList) {
-        block.node.forEach((item) => items.push(types.listItem.create(
-          listItemAttrs(target, items.length, item, order), convertSelectedLists(item).content, item.marks,
-        )));
+        block.node.forEach((item) =>
+          items.push(
+            types.listItem.create(
+              listItemAttrs(target, items.length, item, order),
+              convertSelectedLists(item).content,
+              item.marks,
+            ),
+          ),
+        );
       } else {
-        const texts = block.type === "blockquote" ? quoteTextBlocks(block.node, ctx)
-          : isSimpleTextBlock(block.node, ctx) ? [block.node] : null;
+        const texts =
+          block.type === "blockquote"
+            ? quoteTextBlocks(block.node, ctx)
+            : isSimpleTextBlock(block.node, ctx)
+              ? [block.node]
+              : null;
         if (!texts) return null;
-        texts.forEach((node) => items.push(types.listItem.create(
-          listItemAttrs(target, items.length, undefined, order), paragraphWithContent(ctx, node, false),
-        )));
+        texts.forEach((node) =>
+          items.push(
+            types.listItem.create(
+              listItemAttrs(target, items.length, undefined, order),
+              paragraphWithContent(ctx, node, false),
+            ),
+          ),
+        );
       }
     }
     const listType = target === "ordered-list" ? types.orderedList : types.bulletList;
-    const attrs = { ...(target === "ordered-list" ? { order } : {}), spread: blocks.some((block) => block.node.attrs.spread) };
+    const attrs = {
+      ...(target === "ordered-list" ? { order } : {}),
+      spread: blocks.some((block) => block.node.attrs.spread),
+    };
     return replacementTransaction(state, blocks, [listType.create(attrs, items)]);
   }
   const texts: ProseMirrorNode[] = [];
   for (const block of blocks) {
     if (block.type === "callout" && target !== "paragraph") return null;
-    const children = block.type === "callout" ? unwrapCallout(block.node)
-      : block.type === "blockquote" ? unwrapQuote(ctx, block.node)
-        : block.node.type === types.bulletList || block.node.type === types.orderedList ? unwrapList(ctx, block.node)
-          : [block.node];
+    const children =
+      block.type === "callout"
+        ? unwrapCallout(block.node)
+        : block.type === "blockquote"
+          ? unwrapQuote(ctx, block.node)
+          : block.node.type === types.bulletList || block.node.type === types.orderedList
+            ? unwrapList(ctx, block.node)
+            : [block.node];
     // Never leave a nested structural block unchanged as a silent partial
     // heading/paragraph conversion. The whole unsupported range is a no-op.
     if (!children.every((node) => isSimpleTextBlock(node, ctx))) return null;
     texts.push(...children);
   }
   if (target === "blockquote") {
-    return replacementTransaction(state, blocks, [types.blockquote.create(null,
-      texts.map((node) => paragraphWithContent(ctx, node, false)))]);
+    return replacementTransaction(state, blocks, [
+      types.blockquote.create(
+        null,
+        texts.map((node) => paragraphWithContent(ctx, node, false)),
+      ),
+    ]);
   }
   const textTarget = targetTextNodeType(ctx, target);
   if (!textTarget) return null;
@@ -707,10 +770,16 @@ function transformMultipleBlocks(state: EditorState, ctx: Ctx, blocks: CurrentBl
 function transformTransaction(state: EditorState, ctx: Ctx, payload: TransformPayload) {
   // + supplies its prepared paragraph explicitly, including after a nested
   // list. Resolving it as a transform handle would select the ancestor list.
-  const paragraph = payload.clearCurrentText && payload.blockPosition !== undefined
-    ? explicitParagraph(state, ctx, payload.blockPosition) : null;
-  const blocks = payload.clearCurrentText && payload.blockPosition !== undefined
-    ? (paragraph ? [paragraph] : null) : getBlockTransformTargets(ctx, state, payload.blockPosition);
+  const paragraph =
+    payload.clearCurrentText && payload.blockPosition !== undefined
+      ? explicitParagraph(state, ctx, payload.blockPosition)
+      : null;
+  const blocks =
+    payload.clearCurrentText && payload.blockPosition !== undefined
+      ? paragraph
+        ? [paragraph]
+        : null
+      : getBlockTransformTargets(ctx, state, payload.blockPosition);
   if (!blocks) return null;
   if (blocks.length > 1 || blocks.some((block) => hasPartialListRange(block) || selectedBlockType(block) === null)) {
     return transformMultipleBlocks(state, ctx, blocks, payload);
@@ -719,30 +788,19 @@ function transformTransaction(state: EditorState, ctx: Ctx, payload: TransformPa
   if (!block || !canTransformBlockNode(ctx, block.node, payload.type)) return null;
   const clear = Boolean(payload.clearCurrentText);
   const target = !clear && block.type === payload.type ? "paragraph" : payload.type;
-  const sourceIsList = block.type === "bullet-list"
-    || block.type === "ordered-list"
-    || block.type === "task-list";
-  const targetIsList = target === "bullet-list"
-    || target === "ordered-list"
-    || target === "task-list";
+  const sourceIsList = block.type === "bullet-list" || block.type === "ordered-list" || block.type === "task-list";
+  const targetIsList = target === "bullet-list" || target === "ordered-list" || target === "task-list";
 
   if (target === "callout") {
-    const content = clear
-      ? schemaTypes(ctx).paragraph.create()
-      : block.node;
-    const callout = schemaTypes(ctx).callout.create(
-      { calloutType: "note" },
-      content,
-    );
+    const content = clear ? schemaTypes(ctx).paragraph.create() : block.node;
+    const callout = schemaTypes(ctx).callout.create({ calloutType: "note" }, content);
     return replacementTransaction(state, block, [callout]);
   }
 
   if (sourceIsList && targetIsList) return changeListType(state.tr, ctx, block, target);
 
   if (targetIsList) {
-    const sourceBlocks = block.type === "blockquote"
-      ? quoteTextBlocks(block.node, ctx)
-      : [block.node];
+    const sourceBlocks = block.type === "blockquote" ? quoteTextBlocks(block.node, ctx) : [block.node];
     if (!sourceBlocks) return null;
     const list = createList(ctx, target, sourceBlocks, clear);
     return replacementTransaction(state, block, [list]);
@@ -765,17 +823,15 @@ function transformTransaction(state: EditorState, ctx: Ctx, payload: TransformPa
   if (sourceIsList && target.startsWith("heading-")) {
     const textTarget = targetTextNodeType(ctx, target);
     if (!textTarget) return null;
-    const unwrapped = unwrapList(ctx, block.node).map((node) => (
+    const unwrapped = unwrapList(ctx, block.node).map((node) =>
       isSimpleTextBlock(node, ctx)
         ? textTarget.nodeType.create(textTarget.attrs, clear ? Fragment.empty : node.content, node.marks)
-        : node
-    ));
+        : node,
+    );
     return replacementTransaction(state, block, unwrapped);
   }
 
-  const sourceTextBlock = block.type === "blockquote"
-      ? quoteTextBlocks(block.node, ctx)?.[0] ?? null
-      : block.node;
+  const sourceTextBlock = block.type === "blockquote" ? (quoteTextBlocks(block.node, ctx)?.[0] ?? null) : block.node;
   if (!sourceTextBlock) return null;
 
   if (target === "blockquote") {
@@ -801,8 +857,12 @@ export const transformCurrentBlockCommand = $command<TransformPayload, "Transfor
     if (!payload) return false;
     const transaction = transformTransaction(state, ctx, payload);
     if (!transaction?.docChanged) return false;
-    dispatch?.((payload.clearCurrentText && payload.blockPosition !== undefined
-      ? transaction : closeHistory(transaction)).scrollIntoView());
+    dispatch?.(
+      (payload.clearCurrentText && payload.blockPosition !== undefined
+        ? transaction
+        : closeHistory(transaction)
+      ).scrollIntoView(),
+    );
     if (dispatch) view?.focus();
     return true;
   },
@@ -828,20 +888,9 @@ function explicitParagraph(state: EditorState, ctx: Ctx, position: number): Curr
   return node?.type === paragraphSchema.type(ctx) ? { node, pos: position, type: "paragraph" } : null;
 }
 
-function selectedParagraph(
-  state: EditorState,
-  ctx: Ctx,
-  allowContent: boolean,
-  blockPosition?: number,
-) {
-  const block = blockPosition === undefined
-    ? currentBlock(state, ctx)
-    : explicitParagraph(state, ctx, blockPosition);
-  if (
-    !block
-    || block.type !== "paragraph"
-    || (!allowContent && block.node.content.size !== 0)
-  ) return null;
+function selectedParagraph(state: EditorState, ctx: Ctx, allowContent: boolean, blockPosition?: number) {
+  const block = blockPosition === undefined ? currentBlock(state, ctx) : explicitParagraph(state, ctx, blockPosition);
+  if (!block || block.type !== "paragraph" || (!allowContent && block.node.content.size !== 0)) return null;
   return block;
 }
 
@@ -854,11 +903,7 @@ export function canInsertBlock(ctx: Ctx, type: BlockInsertType, schema?: Schema)
   return true;
 }
 
-function createInsertNode(
-  ctx: Ctx,
-  type: BlockInsertType,
-  schema: Schema,
-): ProseMirrorNode | null {
+function createInsertNode(ctx: Ctx, type: BlockInsertType, schema: Schema): ProseMirrorNode | null {
   if (type === "divider") return hrSchema.type(ctx).create();
   if (type === "code") return codeBlockSchema.type(ctx).createAndFill() ?? null;
   if (type === "table") return createTable(ctx, 3, 3);
@@ -873,12 +918,7 @@ export const insertBlockAtEmptyParagraphCommand = $command<InsertPayload, "Inser
   (ctx) => (payload) => (state, dispatch, view) => {
     if (!payload || !canInsertBlock(ctx, payload.type, state.schema)) return false;
     const { type } = payload;
-    const block = selectedParagraph(
-      state,
-      ctx,
-      Boolean(payload.clearCurrentText),
-      payload.blockPosition,
-    );
+    const block = selectedParagraph(state, ctx, Boolean(payload.clearCurrentText), payload.blockPosition);
     if (!block) return false;
 
     const node = createInsertNode(ctx, type, state.schema);
@@ -894,19 +934,18 @@ export const insertBlockAtEmptyParagraphCommand = $command<InsertPayload, "Inser
     } else {
       transaction.setSelection(Selection.near(transaction.doc.resolve(block.pos + 1), 1));
     }
-    dispatch?.((payload.clearCurrentText && payload.blockPosition !== undefined
-      ? transaction : closeHistory(transaction)).scrollIntoView());
+    dispatch?.(
+      (payload.clearCurrentText && payload.blockPosition !== undefined
+        ? transaction
+        : closeHistory(transaction)
+      ).scrollIntoView(),
+    );
     if (dispatch) view?.focus();
     return true;
   },
 );
 
-export function runBlockInsert(
-  ctx: Ctx,
-  type: BlockInsertType,
-  clearCurrentText = false,
-  blockPosition?: number,
-) {
+export function runBlockInsert(ctx: Ctx, type: BlockInsertType, clearCurrentText = false, blockPosition?: number) {
   const result = ctx.get(commandsCtx).call(insertBlockAtEmptyParagraphCommand.key, {
     type,
     clearCurrentText,

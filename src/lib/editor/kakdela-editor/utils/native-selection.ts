@@ -5,8 +5,13 @@ import type { EditorView } from "@milkdown/kit/prose/view";
 export function readNativeTextSelection(view: EditorView): TextSelection | null {
   if (!view.hasFocus() || view.composing || !(view.state.selection instanceof TextSelection)) return null;
   const selection = view.dom.ownerDocument.getSelection();
-  if (!selection?.anchorNode || !selection.focusNode
-    || !view.dom.contains(selection.anchorNode) || !view.dom.contains(selection.focusNode)) return null;
+  if (
+    !selection?.anchorNode ||
+    !selection.focusNode ||
+    !view.dom.contains(selection.anchorNode) ||
+    !view.dom.contains(selection.focusNode)
+  )
+    return null;
   const anchor = view.posAtDOM(selection.anchorNode, selection.anchorOffset);
   const head = view.posAtDOM(selection.focusNode, selection.focusOffset);
   const $anchor = view.state.doc.resolve(anchor);

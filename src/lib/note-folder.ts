@@ -4,18 +4,23 @@ export type NoteFolderId = string & { readonly __noteFolderId: unique symbol };
 
 export const NOTE_FOLDER_NAME_MAX_LENGTH = 200;
 
-export const noteFolderIdSchema = z.string().uuid().transform(
-  (value) => value.toLowerCase() as NoteFolderId,
-);
+export const noteFolderIdSchema = z
+  .string()
+  .uuid()
+  .transform((value) => value.toLowerCase() as NoteFolderId);
 
-export const noteFolderNameSchema = z.string()
+export const noteFolderNameSchema = z
+  .string()
   .transform((value) => value.trim().normalize("NFC"))
-  .pipe(z.string()
-    .min(1, "Название папки не может быть пустым")
-    .max(NOTE_FOLDER_NAME_MAX_LENGTH, `Название папки не может быть длиннее ${NOTE_FOLDER_NAME_MAX_LENGTH} символов`)
-    .refine((value) => value !== "." && value !== "..", "Недопустимое название папки")
-    .refine((value) => !/[\\/]/u.test(value), "Название папки не может содержать / или \\")
-    .refine((value) => !/[\u0000-\u001f\u007f-\u009f]/u.test(value), "Название папки содержит недопустимые символы"));
+  .pipe(
+    z
+      .string()
+      .min(1, "Название папки не может быть пустым")
+      .max(NOTE_FOLDER_NAME_MAX_LENGTH, `Название папки не может быть длиннее ${NOTE_FOLDER_NAME_MAX_LENGTH} символов`)
+      .refine((value) => value !== "." && value !== "..", "Недопустимое название папки")
+      .refine((value) => !/[\\/]/u.test(value), "Название папки не может содержать / или \\")
+      .refine((value) => !/[\u0000-\u001f\u007f-\u009f]/u.test(value), "Название папки содержит недопустимые символы"),
+  );
 
 export function noteFolderNameKey(name: string): string {
   return noteFolderNameSchema.parse(name).toLocaleLowerCase("ru-RU").normalize("NFC");
@@ -49,9 +54,7 @@ export function noteFolderPaths(
     if (!folder) return [];
     if (visiting.has(id)) throw new Error("NOTE_FOLDER_CYCLE");
     visiting.add(id);
-    const path = folder.parentId
-      ? [...resolve(folder.parentId), folder.name]
-      : [folder.name];
+    const path = folder.parentId ? [...resolve(folder.parentId), folder.name] : [folder.name];
     visiting.delete(id);
     memo.set(id, path);
     return path;

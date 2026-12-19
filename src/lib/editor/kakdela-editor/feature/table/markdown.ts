@@ -12,37 +12,43 @@ export const tableBreaksPlugin = $remark("kakDelaTableBreaks", () => remarkTable
 // Tables' upstream triple-click selects a structural cell. A text gesture must
 // instead select its content, before copy/cut serialize selection.content().
 // Explicit CellSelection (grips, ranges, commands) retains upstream semantics.
-export const tableTextSelection = $prose(() => new Plugin({
-  props: {
-    transformCopied(slice, view) {
-      const selection = view.state.selection;
-      if (!(selection instanceof TextSelection)) return slice;
-      const from = cellAround(selection.$from);
-      const to = cellAround(selection.$to);
-      if (!from || from.pos !== to?.pos) return slice;
-      // Selection.content() includes open table ancestors even for TextSelection.
-      // PM stores these in data-pm-slice and reconstructs them on paste. Remove
-      // only that open context, retaining the selected inline nodes and marks.
-      let { content, openStart, openEnd } = slice;
-      while (openStart > 0 && openEnd > 0 && content.childCount === 1
-        && content.firstChild?.type.spec.tableRole) {
-        content = content.firstChild.content;
-        openStart -= 1;
-        openEnd -= 1;
-      }
-      return new Slice(content, openStart, openEnd);
-    },
-    handleTripleClick(view, pos) {
-      const cell = cellAround(view.state.doc.resolve(pos));
-      if (!cell?.nodeAfter) return false;
-      view.dispatch(view.state.tr.setSelection(TextSelection.between(
-        view.state.doc.resolve(cell.pos + 1),
-        view.state.doc.resolve(cell.pos + cell.nodeAfter.nodeSize - 1),
-      )));
-      return true;
-    },
-  },
-}));
+export const tableTextSelection = $prose(
+  () =>
+    new Plugin({
+      props: {
+        transformCopied(slice, view) {
+          const selection = view.state.selection;
+          if (!(selection instanceof TextSelection)) return slice;
+          const from = cellAround(selection.$from);
+          const to = cellAround(selection.$to);
+          if (!from || from.pos !== to?.pos) return slice;
+          // Selection.content() includes open table ancestors even for TextSelection.
+          // PM stores these in data-pm-slice and reconstructs them on paste. Remove
+          // only that open context, retaining the selected inline nodes and marks.
+          let { content, openStart, openEnd } = slice;
+          while (openStart > 0 && openEnd > 0 && content.childCount === 1 && content.firstChild?.type.spec.tableRole) {
+            content = content.firstChild.content;
+            openStart -= 1;
+            openEnd -= 1;
+          }
+          return new Slice(content, openStart, openEnd);
+        },
+        handleTripleClick(view, pos) {
+          const cell = cellAround(view.state.doc.resolve(pos));
+          if (!cell?.nodeAfter) return false;
+          view.dispatch(
+            view.state.tr.setSelection(
+              TextSelection.between(
+                view.state.doc.resolve(cell.pos + 1),
+                view.state.doc.resolve(cell.pos + cell.nodeAfter.nodeSize - 1),
+              ),
+            ),
+          );
+          return true;
+        },
+      },
+    }),
+);
 
 function moveToTableLineBoundary(direction: "start" | "end"): Command {
   return (state, dispatch, view) => {
@@ -121,8 +127,12 @@ export const tableTextKeymap = $useKeymap("kakDelaTableText", {
       const from = cellAround(selection.$from);
       const to = cellAround(selection.$to);
       if (!from || from.pos !== to?.pos) return false;
-      dispatch?.(state.tr.replaceSelectionWith(state.schema.nodes.hardbreak!.create())
-        .setMeta("hardbreak", true).scrollIntoView());
+      dispatch?.(
+        state.tr
+          .replaceSelectionWith(state.schema.nodes.hardbreak!.create())
+          .setMeta("hardbreak", true)
+          .scrollIntoView(),
+      );
       return true;
     },
   },

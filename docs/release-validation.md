@@ -2,12 +2,23 @@
 
 | Area | Coverage |
 | --- | --- |
-| Windows x64 | The release NSIS EXE bundles the offline WebView2 x64 runtime. Installer and installed-payload verification were exercised on 0.1.0. |
 | Windows app | The 0.1.1 desktop smoke uses a release build with an isolated data directory. It exercises opening today's journal, creating the entry only on the first write, note editing and restart persistence, file cards, image and audio playback, synthetic microphone recording, task lists and boards, meetings, settings and native close. The test WebView rejects external HTTP(S) through a loopback proxy and CDP interception. |
 | Local storage | 7 Rust tests cover schema upgrade, journal uniqueness, FTS, optimistic revisions, trash/restore, workspace boundaries, attachment backup, prior-schema restore, recurring task completion and editing/reimporting ICS occurrences. |
 | Frontend | 100 tests cover the editor and Markdown, task dates and recurrence, immediate capture of a rich edit, autosave, live editor localization, calendar navigation and ICS import. TypeScript, Rust formatting and Clippy are checked separately. |
 | Standalone source | Exported the staged project into a separate directory, then installed from the npm cache, built the frontend and ran a locked offline Cargo check. |
-| macOS | The app/DMG build configuration and universal build instructions are present. This Windows environment cannot build or run the macOS packages. Validation on both Apple Silicon and Intel is pending. |
+
+## Desktop builds and installers
+
+| Check | Status |
+| --- | --- |
+| Windows x64 build | Confirmed in CI. |
+| Windows NSIS EXE | Confirmed in CI. The EXE includes the offline WebView2 runtime. |
+| Universal macOS build | Confirmed in CI for Apple Silicon and Intel. |
+| macOS APP and DMG | Both generated in CI. |
+| macOS installation and full runtime acceptance | Pending on Apple Silicon and Intel. |
+| Public release signing and notarization | Pending. |
+
+The [0.1.1 installer run](https://github.com/Rutboy/plumb/actions/runs/50541499407) built the Windows and macOS packages. The Windows installer and installed payload were also exercised locally on 0.1.0.
 
 The Windows machine already had the system WebView2 runtime. A clean Windows image without WebView2, an OS-level disconnect, recording from a physical microphone, dragging a real file from Explorer/Finder, and all native dialogs still need platform acceptance checks.
 
@@ -25,7 +36,7 @@ The Windows machine already had the system WebView2 runtime. A clean Windows ima
 | Cloud backend independence | Static frontend assets, local IPC and filesystem-backed attachments. |
 | Familiar KakDela interface | Uses the production desktop layout and KakDela visual references for the rail, notes context, journal editor, task list, meetings time grid and settings dialog. Notes opens on today's journal. Boards remain available within Tasks. |
 | English and Russian localization | App UI catalogs and runtime switching are in place, including editor menus and notifications. OS controls follow the system language. Full manual coverage on both platforms is pending. |
-| Windows and macOS builds configured | Windows installer built. Universal macOS APP/DMG build and runtime verification remain pending. |
+| Windows and macOS builds | CI built the Windows EXE and universal macOS APP and DMG. Installed-app validation on macOS is pending. |
 | Future mobile support | Storage and frontend logic are separate from desktop adapters. Mobile pickers and media integration still need implementation and device tests. |
 | Tests and current documentation | Test results, architecture, build instructions and migration scope are documented. |
 | Local Git history | Implementation and acceptance changes are recorded locally. |

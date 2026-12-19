@@ -13,9 +13,14 @@ export const blockquoteKeymap = $useKeymap("blockquoteBoundary", {
       const selection = state.selection;
       if (!(selection instanceof TextSelection) || !selection.empty) return false;
       const { $from } = selection;
-      if ($from.parent.type.name !== "paragraph" || $from.parentOffset !== 0
-        || $from.depth < 2 || $from.node(-1).type.name !== "blockquote"
-        || $from.index(-1) !== 0) return false;
+      if (
+        $from.parent.type.name !== "paragraph" ||
+        $from.parentOffset !== 0 ||
+        $from.depth < 2 ||
+        $from.node(-1).type.name !== "blockquote" ||
+        $from.index(-1) !== 0
+      )
+        return false;
       return chainCommands(undoInputRule, joinBackward)(state, dispatch, view);
     },
   },

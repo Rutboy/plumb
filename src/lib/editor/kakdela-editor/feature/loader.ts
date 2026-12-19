@@ -13,11 +13,7 @@ import { table } from "./table";
 import { toolbar } from "./toolbar";
 import { topBar } from "./top-bar";
 
-export function loadFeature<T extends KakDelaFeature>(
-  feature: T,
-  editor: Editor,
-  config?: KakDelaFeatureConfig[T],
-) {
+export function loadFeature<T extends KakDelaFeature>(feature: T, editor: Editor, config?: KakDelaFeatureConfig[T]) {
   switch (feature) {
     case KakDelaFeature.Audio:
       return audio(editor, config as KakDelaFeatureConfig[KakDelaFeature.Audio]);

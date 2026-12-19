@@ -14,13 +14,15 @@ it("uses the chosen language for editor labels and decorations after startup", a
     expect(blockActionsLabel()).toBe("Действия блока");
     expect(imageSizeSelection(25, 100).label).toBe("Маленький");
     await editor.create();
-    editor.editor.action(ctx => {
+    editor.editor.action((ctx) => {
       const { state, dispatch } = ctx.get(editorViewCtx);
       const tx = state.tr.insert(state.doc.content.size, state.schema.nodes.paragraph.create());
       dispatch(tx.setSelection(TextSelection.create(tx.doc, tx.doc.content.size - 1)));
     });
-    expect(root.querySelector(".kakdela-slash-placeholder"))
-      .toHaveAttribute("data-placeholder", "Начните писать или введите /, чтобы открыть меню");
+    expect(root.querySelector(".kakdela-slash-placeholder")).toHaveAttribute(
+      "data-placeholder",
+      "Начните писать или введите /, чтобы открыть меню",
+    );
     setLanguage("en");
     expect(blockActionsLabel()).toBe("Block actions");
     expect(imageSizeSelection(25, 100).label).toBe("Small");

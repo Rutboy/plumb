@@ -14,12 +14,7 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 
 import { EditLink } from "./edit-component";
-import {
-  linkEditTooltip,
-  linkTooltipAPI,
-  linkTooltipConfig,
-  linkTooltipState,
-} from "./state";
+import { linkEditTooltip, linkTooltipAPI, linkTooltipConfig, linkTooltipState } from "./state";
 
 type LinkData = {
   from: number;
@@ -58,13 +53,15 @@ export class LinkEditTooltip implements PluginView {
 
   #render = () => {
     flushSync(() => {
-      this.#root.render(createElement(EditLink, {
-        key: this.#renderVersion,
-        config: this.ctx.get(linkTooltipConfig.key),
-        src: this.#src,
-        onConfirm: this.#confirmEdit,
-        onCancel: this.#reset,
-      }));
+      this.#root.render(
+        createElement(EditLink, {
+          key: this.#renderVersion,
+          config: this.ctx.get(linkTooltipConfig.key),
+          src: this.#src,
+          onConfirm: this.#confirmEdit,
+          onCancel: this.#reset,
+        }),
+      );
     });
   };
 
@@ -85,19 +82,11 @@ export class LinkEditTooltip implements PluginView {
   };
 
   #startOutsideClickListener = () => {
-    this.#ownerDocument.addEventListener(
-      "pointerdown",
-      this.#onOutsidePointerDown,
-      true,
-    );
+    this.#ownerDocument.addEventListener("pointerdown", this.#onOutsidePointerDown, true);
   };
 
   #stopOutsideClickListener = () => {
-    this.#ownerDocument.removeEventListener(
-      "pointerdown",
-      this.#onOutsidePointerDown,
-      true,
-    );
+    this.#ownerDocument.removeEventListener("pointerdown", this.#onOutsidePointerDown, true);
   };
 
   #confirmEdit = (href: string) => {
@@ -135,13 +124,8 @@ export class LinkEditTooltip implements PluginView {
       mode: "edit" as const,
     }));
     const view = this.ctx.get(editorViewCtx);
-    view.dispatch(
-      view.state.tr.setSelection(TextSelection.create(view.state.doc, from, to)),
-    );
-    this.#provider.show(
-      { getBoundingClientRect: () => posToDOMRect(view, from, to) },
-      view,
-    );
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, from, to)));
+    this.#provider.show({ getBoundingClientRect: () => posToDOMRect(view, from, to) }, view);
     this.#startOutsideClickListener();
     const input = this.#content.querySelector<HTMLInputElement>("input");
     input?.focus({ preventScroll: true });
@@ -179,9 +163,7 @@ export class LinkEditTooltip implements PluginView {
 
   removeLink = (from: number, to: number) => {
     const view = this.ctx.get(editorViewCtx);
-    view.dispatch(
-      view.state.tr.removeMark(from, to, linkSchema.type(this.ctx)),
-    );
+    view.dispatch(view.state.tr.removeMark(from, to, linkSchema.type(this.ctx)));
     this.#reset();
   };
 }

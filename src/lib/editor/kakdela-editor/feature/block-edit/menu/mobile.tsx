@@ -17,7 +17,15 @@ export function mobileBlockMenuBounds(viewport: EditorViewportSnapshot) {
 }
 
 /** Non-modal: no focus trap, scroll lock, autofocus or keyboard dismissal. */
-export function MobileBlockMenu({ children, viewport, ownerDocument, host, contentRef, hide, invocation }: {
+export function MobileBlockMenu({
+  children,
+  viewport,
+  ownerDocument,
+  host,
+  contentRef,
+  hide,
+  invocation,
+}: {
   children: ReactNode;
   viewport: EditorViewportSnapshot;
   ownerDocument: Document;
@@ -41,12 +49,17 @@ export function MobileBlockMenu({ children, viewport, ownerDocument, host, conte
   return createPortal(
     <div
       ref={contentRef}
-      role="menu" aria-label={editorText("Добавить блок")}
+      role="menu"
+      aria-label={editorText("Добавить блок")}
       className="kakdela-editor editor-block-type-menu editor-block-add-menu editor-block-mobile-menu milkdown-slash-menu"
-      data-show="true" data-invocation={invocation} data-presentation="mobile"
+      data-show="true"
+      data-invocation={invocation}
+      data-presentation="mobile"
       style={{ ...mobileBlockMenuBounds(viewport), minWidth: 0 }}
       onMouseDown={(event) => event.preventDefault()}
-    >{children}</div>,
+    >
+      {children}
+    </div>,
     ownerDocument.body,
   );
 }

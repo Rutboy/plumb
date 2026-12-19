@@ -16,4 +16,4 @@ export const codeIcon = `
       </clipPath>
     </defs>
   </svg>
-`
+`;

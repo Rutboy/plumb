@@ -16,4 +16,4 @@ export const editIcon = `
       </clipPath>
     </defs>
   </svg>
-`
+`;

@@ -14,4 +14,4 @@ export const bulletIcon = `
       </clipPath>
     </defs>
   </svg>
-`
+`;

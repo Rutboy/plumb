@@ -16,4 +16,4 @@ export const checkBoxCheckedIcon = `
       </clipPath>
     </defs>
   </svg>
-`
+`;

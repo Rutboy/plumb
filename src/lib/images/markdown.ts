@@ -1,11 +1,4 @@
-import type {
-  Definition,
-  Image,
-  ImageReference,
-  Nodes,
-  Parent,
-  Root,
-} from "mdast";
+import type { Definition, Image, ImageReference, Nodes, Parent, Root } from "mdast";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import remarkStringify from "remark-stringify";
@@ -51,10 +44,7 @@ interface LocatedDefinition {
   index: number;
 }
 
-const markdown = unified()
-  .use(remarkParse)
-  .use(remarkGfm)
-  .use(remarkStringify);
+const markdown = unified().use(remarkParse).use(remarkGfm).use(remarkStringify);
 
 export function parseManagedImageHref(href: string): ManagedImageReference | null {
   const assetMatch = ASSET_HREF.exec(href);
@@ -139,10 +129,12 @@ export function parseManagedImageMarkdown(source: string): ManagedImageMarkdown 
       // Validation still resolves every managed asset, but an identity rewrite
       // must not normalize unrelated Markdown or turn an autosave ACK into a
       // transformed document (and strand the next revision on its old baseline).
-      if (located.every(({ reference }) => {
-        const replacement = replacements.get(reference.token);
-        return replacement === undefined || replacement === reference.href;
-      })) {
+      if (
+        located.every(({ reference }) => {
+          const replacement = replacements.get(reference.token);
+          return replacement === undefined || replacement === reference.href;
+        })
+      ) {
         return source;
       }
 
@@ -166,7 +158,6 @@ export function parseManagedImageMarkdown(source: string): ManagedImageMarkdown 
         };
         occurrence.parent.children[occurrence.index] = replacementNode;
       }
-
 
       if (rewrittenDefinitions.size > 0) {
         const remainingReferenceIdentifiers = new Set<string>();

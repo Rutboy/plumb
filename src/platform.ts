@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { formatNoteFileMarkdown } from "./lib/note-files/markdown";
 import type { Attachment, Bootstrap, Language, Mutation, Snapshot, Version } from "./model";
 
-export const systemLanguage = (): Language => navigator.language.toLowerCase().split("-")[0] === "ru" ? "ru" : "en";
+export const systemLanguage = (): Language => (navigator.language.toLowerCase().split("-")[0] === "ru" ? "ru" : "en");
 export const uuid = () => crypto.randomUUID();
 
 export const local = {
@@ -21,8 +21,7 @@ export const local = {
   restore: () => invoke<boolean>("restore_backup"),
   close: (armed: boolean) => invoke<void>("arm_close", { armed }),
   onClose: (callback: () => void) => listen("plumb-close-request", callback),
-  onDrop: (callback: (ticket: string) => void) =>
-    listen<string>("plumb-file-drop", ({ payload }) => callback(payload)),
+  onDrop: (callback: (ticket: string) => void) => listen<string>("plumb-file-drop", ({ payload }) => callback(payload)),
   openExternal: (url: string) => invoke<void>("open_external", { url }),
   async putFile(file: File) {
     const name = new TextEncoder().encode(file.name);
@@ -49,7 +48,7 @@ let mediaRoot: Promise<string> | undefined;
 export async function attachmentUrl(href: string, kind: Attachment["kind"]): Promise<string> {
   const id = attachmentId(href);
   if (!id) return "";
-  const [attachment, root] = await Promise.all([local.attachment(id), mediaRoot ??= invoke<string>("media_root")]);
+  const [attachment, root] = await Promise.all([local.attachment(id), (mediaRoot ??= invoke<string>("media_root"))]);
   if (attachment.kind !== kind) return "";
   return convertFileSrc(`${root}/${attachment.filename}`);
 }

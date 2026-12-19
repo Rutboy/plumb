@@ -11,11 +11,16 @@
     "dev": "tauri dev",
     "dev:web": "vite --configLoader native",
     "typecheck": "tsc --noEmit",
+    "lint": "biome lint",
+    "format": "biome format --write",
+    "format:check": "biome format",
     "build": "npm run typecheck && vite build --configLoader native",
     "build:desktop": "tauri build",
     "tauri": "tauri",
     "test": "vitest run --configLoader native",
     "test:desktop": "node scripts/smoke-desktop.mjs",
+    "licenses:generate": "node scripts/licenses.mjs",
+    "licenses:check": "node scripts/licenses.mjs --check",
     "rust:fmt": "cargo fmt --manifest-path src-tauri/Cargo.toml",
     "rust:check": "cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings",
     "rust:test": "cargo test --locked --manifest-path src-tauri/Cargo.toml"
@@ -47,6 +52,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.11",
     "@playwright/test": "1.64.1",
     "@tailwindcss/vite": "4.3.3",
     "@tauri-apps/cli": "2.13.1",

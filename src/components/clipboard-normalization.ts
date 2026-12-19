@@ -23,8 +23,10 @@ function hasItalicStyle(style: CSSStyleDeclaration) {
 }
 
 function hasStrikethroughStyle(style: CSSStyleDeclaration) {
-  return style.textDecorationLine.split(/\s+/).includes("line-through")
-    || /(^|\s)line-through(\s|$)/.test(style.textDecoration);
+  return (
+    style.textDecorationLine.split(/\s+/).includes("line-through") ||
+    /(^|\s)line-through(\s|$)/.test(style.textDecoration)
+  );
 }
 
 function normalizeGoogleDocsWrappers(fragment: DocumentFragment) {
@@ -33,9 +35,9 @@ function normalizeGoogleDocsWrappers(fragment: DocumentFragment) {
   });
 
   fragment.querySelectorAll("div").forEach((element) => {
-    const meaningfulChildren = Array.from(element.childNodes).filter((node) => (
-      node.nodeType !== Node.TEXT_NODE || node.textContent?.trim()
-    ));
+    const meaningfulChildren = Array.from(element.childNodes).filter(
+      (node) => node.nodeType !== Node.TEXT_NODE || node.textContent?.trim(),
+    );
     if (meaningfulChildren.length === 1 && meaningfulChildren[0] instanceof HTMLTableElement) {
       unwrap(element);
     }
@@ -45,9 +47,9 @@ function normalizeGoogleDocsWrappers(fragment: DocumentFragment) {
 function normalizeTaskListItem(element: Element) {
   if (!(element instanceof HTMLLIElement)) return;
 
-  const checkbox = Array.from(element.children).find((child) => (
-    child instanceof HTMLInputElement && child.type === "checkbox"
-  ));
+  const checkbox = Array.from(element.children).find(
+    (child) => child instanceof HTMLInputElement && child.type === "checkbox",
+  );
   if (!(checkbox instanceof HTMLInputElement)) return;
 
   element.dataset.itemType = "task";
@@ -62,9 +64,9 @@ function replaceConflictingSemanticTag(element: HTMLElement) {
   const disablesStrike = element.style.textDecoration.includes("none");
 
   if (
-    ((tagName === "b" || tagName === "strong") && hasNormalWeight)
-    || ((tagName === "i" || tagName === "em") && hasNormalStyle)
-    || ((tagName === "del" || tagName === "s" || tagName === "strike") && disablesStrike)
+    ((tagName === "b" || tagName === "strong") && hasNormalWeight) ||
+    ((tagName === "i" || tagName === "em") && hasNormalStyle) ||
+    ((tagName === "del" || tagName === "s" || tagName === "strike") && disablesStrike)
   ) {
     const span = element.ownerDocument.createElement("span");
     span.append(...Array.from(element.childNodes));
@@ -77,8 +79,10 @@ function replaceConflictingSemanticTag(element: HTMLElement) {
 
 function allowedAttribute(element: Element, name: string) {
   const tagName = element.tagName.toLowerCase();
-  if ((tagName === "sup" && element.getAttribute("data-type") === "footnote_reference")
-    || (tagName === "dl" && element.getAttribute("data-type") === "footnote_definition")) {
+  if (
+    (tagName === "sup" && element.getAttribute("data-type") === "footnote_reference") ||
+    (tagName === "dl" && element.getAttribute("data-type") === "footnote_definition")
+  ) {
     return name === "data-type" || name === "data-label";
   }
 
@@ -137,10 +141,8 @@ export function normalizePastedHtml(html: string, onImageFallback?: (count: numb
     if (hasItalicStyle(style)) wrapContents(element, "em");
     if (hasStrikethroughStyle(style)) wrapContents(element, "del");
 
-    const tableAlignment = element.matches("th, td")
-      && /^(left|center|right)$/.test(style.textAlign)
-      ? style.textAlign
-      : "";
+    const tableAlignment =
+      element.matches("th, td") && /^(left|center|right)$/.test(style.textAlign) ? style.textAlign : "";
 
     Array.from(element.attributes).forEach((attribute) => {
       if (!allowedAttribute(element, attribute.name)) element.removeAttribute(attribute.name);

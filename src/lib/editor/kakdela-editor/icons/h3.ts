@@ -16,4 +16,4 @@ export const h3Icon = `
       </clipPath>
     </defs>
   </svg>
-`
+`;

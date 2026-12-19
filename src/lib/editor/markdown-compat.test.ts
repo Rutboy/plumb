@@ -9,8 +9,7 @@ describe("Milkdown Markdown compatibility boundary", () => {
   });
 
   it("adds placeholders only to bare task markers in list paragraphs", () => {
-    expect(prepareMarkdownForMilkdown("- [ ]\n- [x]\n  - [X]\n"))
-      .toBe("- [ ] <br />\n- [x] <br />\n  - [X] <br />\n");
+    expect(prepareMarkdownForMilkdown("- [ ]\n- [x]\n  - [X]\n")).toBe("- [ ] <br />\n- [x] <br />\n  - [X] <br />\n");
     const literal = "[ ]\n\n- `[]`\n- \\[x]\n\n```md\n- [ ]\n```\n";
     expect(prepareMarkdownForMilkdown(literal)).toBe(literal);
     const placeholders = "- [ ] <br />\n- [x] <br />\n- [ ] task\n- [x] task\n";
@@ -18,16 +17,7 @@ describe("Milkdown Markdown compatibility boundary", () => {
   });
 
   it("does not rewrite standalone placeholders or code containing br tags", () => {
-    const markdown = [
-      "<br>",
-      "",
-      "`<br>`",
-      "",
-      "```html",
-      "<br>",
-      "```",
-      "",
-    ].join("\n");
+    const markdown = ["<br>", "", "`<br>`", "", "```html", "<br>", "```", ""].join("\n");
 
     expect(prepareMarkdownForMilkdown(markdown)).toBe(markdown);
     expect(prepareMarkdownForMilkdown("| A |\n| - |\n| <br> |\n")).toBe("| A |\n| - |\n| <br> |\n");

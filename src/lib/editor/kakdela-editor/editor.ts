@@ -9,12 +9,15 @@ import { editorKeymap, createEditorKeymap } from "./commands/shortcuts";
 import { blogHeadingGuard } from "./commands/blog-headings";
 import { moveCurrentBlockCommand } from "./commands/move-block";
 import { toggleCurrentTaskCommand } from "./feature/list-item/toggle-task";
-import { createTaskIdentityPlugin, refreshTaskBindings, focusEditorTask, focusTaskMenuAfterMove, type EditorTaskOptions } from "./feature/list-item/tasks";
-import type { DefaultValue, Editor } from "@milkdown/kit/core";
 import {
-  editorViewOptionsCtx,
-  remarkStringifyOptionsCtx,
-} from "@milkdown/kit/core";
+  createTaskIdentityPlugin,
+  refreshTaskBindings,
+  focusEditorTask,
+  focusTaskMenuAfterMove,
+  type EditorTaskOptions,
+} from "./feature/list-item/tasks";
+import type { DefaultValue, Editor } from "@milkdown/kit/core";
+import { editorViewOptionsCtx, remarkStringifyOptionsCtx } from "@milkdown/kit/core";
 import type { Ctx, MilkdownPlugin } from "@milkdown/kit/ctx";
 import { uploadConfig } from "@milkdown/kit/plugin/upload";
 import type { Node as ProseMirrorNode, Slice } from "@milkdown/kit/prose/model";
@@ -25,10 +28,7 @@ import { createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Spinner } from "@/components/ui/spinner";
 
-import {
-  insertBlockAtEmptyParagraphCommand,
-  transformCurrentBlockCommand,
-} from "./commands/block";
+import { insertBlockAtEmptyParagraphCommand, transformCurrentBlockCommand } from "./commands/block";
 import { KakDelaEditorBuilder } from "./core";
 import { KakDelaFeature } from "./feature";
 import type { AudioFeatureConfig } from "./feature/audio/types";
@@ -82,11 +82,7 @@ export interface KakDelaEditorConfig {
   extensions?: MilkdownPlugin[];
   configure?: (ctx: Ctx) => void;
   transformPastedHTML?: (html: string) => string;
-  handlePaste?: (
-    view: EditorView,
-    event: ClipboardEvent,
-    slice: Slice,
-  ) => boolean;
+  handlePaste?: (view: EditorView, event: ClipboardEvent, slice: Slice) => boolean;
   audio?: AudioFeatureConfig;
   noteFiles?: NoteFileConfig;
   tasks?: EditorTaskOptions;
@@ -169,7 +165,7 @@ export class KakDelaEditor {
             onUpload: async (file) => {
               images?.onUploadStart?.();
               try {
-                return await images?.upload(file) ?? "";
+                return (await images?.upload(file)) ?? "";
               } catch {
                 return "";
               }
@@ -242,28 +238,35 @@ export class KakDelaEditor {
             return transformPastedHTML?.(transformed) ?? transformed;
           },
           handlePaste(view, event, slice) {
-            const items = Array.from(event.clipboardData?.items ?? []).flatMap(item => {
+            const items = Array.from(event.clipboardData?.items ?? []).flatMap((item) => {
               const file = item.kind === "file" ? item.getAsFile() : null;
               return file ? [file] : [];
             });
             const files = items.length ? items : Array.from(event.clipboardData?.files ?? []);
             const filePaste = insertNoteFiles(view, files, view.state.selection.to, noteFiles);
-            return pasteClipboardImages(ctx, view, event) || filePaste
-              || (view.state.selection instanceof CellSelection && pasteFootnotes(ctx, view, event, slice,
-                (transaction, content) => cellSelectionPasteTransaction(view, event, content, transaction)))
-              || pasteCellSelection(view, event, slice)
-              || handlePaste?.(view, event, slice)
-              || previousHandlePaste?.(view, event, slice)
-              || false;
+            return (
+              pasteClipboardImages(ctx, view, event) ||
+              filePaste ||
+              (view.state.selection instanceof CellSelection &&
+                pasteFootnotes(ctx, view, event, slice, (transaction, content) =>
+                  cellSelectionPasteTransaction(view, event, content, transaction),
+                )) ||
+              pasteCellSelection(view, event, slice) ||
+              handlePaste?.(view, event, slice) ||
+              previousHandlePaste?.(view, event, slice) ||
+              false
+            );
           },
           handleDrop(view, event, slice, moved) {
             const position = view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos;
-            const fileDrop = position !== undefined && !event.defaultPrevented
-              && insertNoteFiles(view, Array.from(event.dataTransfer?.files ?? []), position, noteFiles);
+            const fileDrop =
+              position !== undefined &&
+              !event.defaultPrevented &&
+              insertNoteFiles(view, Array.from(event.dataTransfer?.files ?? []), position, noteFiles);
             if (fileDrop) event.preventDefault();
-            return dropImageFiles(ctx, view, event) || fileDrop
-              || previousHandleDrop?.(view, event, slice, moved)
-              || false;
+            return (
+              dropImageFiles(ctx, view, event) || fileDrop || previousHandleDrop?.(view, event, slice, moved) || false
+            );
           },
         };
       });
@@ -272,31 +275,37 @@ export class KakDelaEditor {
         enableHtmlFileUploader: true,
         uploadWidgetFactory(position, spec) {
           const roots = new WeakMap<Node, Root>();
-          return Decoration.widget(position, (view) => {
-            const doc = view.dom.ownerDocument;
-            const widget = doc.createElement("span");
-            widget.className = "image-upload-placeholder";
-            widget.setAttribute("role", "status");
-            const spinnerHost = doc.createElement("span");
-            spinnerHost.className = "inline-flex shrink-0";
-            const root = createRoot(spinnerHost);
-            root.render(createElement(Spinner, {
-              "aria-hidden": true,
-              "aria-label": undefined,
-              role: undefined,
-              className: "text-primary motion-reduce:animate-none",
-            }));
-            roots.set(widget, root);
-            widget.append(spinnerHost, editorText("Загрузка изображения…"));
-            return widget;
-          }, {
-            ...spec,
-            destroy(node) {
-              roots.get(node)?.unmount();
-              roots.delete(node);
-              spec?.destroy?.(node);
+          return Decoration.widget(
+            position,
+            (view) => {
+              const doc = view.dom.ownerDocument;
+              const widget = doc.createElement("span");
+              widget.className = "image-upload-placeholder";
+              widget.setAttribute("role", "status");
+              const spinnerHost = doc.createElement("span");
+              spinnerHost.className = "inline-flex shrink-0";
+              const root = createRoot(spinnerHost);
+              root.render(
+                createElement(Spinner, {
+                  "aria-hidden": true,
+                  "aria-label": undefined,
+                  role: undefined,
+                  className: "text-primary motion-reduce:animate-none",
+                }),
+              );
+              roots.set(widget, root);
+              widget.append(spinnerHost, editorText("Загрузка изображения…"));
+              return widget;
             },
-          });
+            {
+              ...spec,
+              destroy(node) {
+                roots.get(node)?.unmount();
+                roots.delete(node);
+                spec?.destroy?.(node);
+              },
+            },
+          );
         },
         async uploader(files, schema) {
           const imageOptions = images;
@@ -306,23 +315,31 @@ export class KakDelaEditor {
           const selectedImages = imageFiles(files);
           if (selectedImages.length === 0) return [];
           imageOptions.onUploadStart?.();
-          const nodes = await Promise.all(selectedImages.map(async (file): Promise<ProseMirrorNode | null> => {
-            try {
-              const src = await imageOptions.upload(file);
-              return src ? imageBlock.createAndFill({ src }) : null;
-            } catch {
-              // The product renders upload errors outside the editor. Returning
-              // successful nodes lets Milkdown remove its loading decoration.
-              return null;
-            }
-          }));
+          const nodes = await Promise.all(
+            selectedImages.map(async (file): Promise<ProseMirrorNode | null> => {
+              try {
+                const src = await imageOptions.upload(file);
+                return src ? imageBlock.createAndFill({ src }) : null;
+              } catch {
+                // The product renders upload errors outside the editor. Returning
+                // successful nodes lets Milkdown remove its loading decoration.
+                return null;
+              }
+            }),
+          );
           return nodes.filter((node): node is ProseMirrorNode => node !== null);
         },
       }));
       configure?.(ctx);
     });
 
-    editor.config(ctx => { ctx.inject(mediaHostCtx, mediaBackground); ctx.inject(mediaTransportCtx, images ? { upload: images.upload, capture: images.captureUpload, start: images.onUploadStart } : undefined); });
+    editor.config((ctx) => {
+      ctx.inject(mediaHostCtx, mediaBackground);
+      ctx.inject(
+        mediaTransportCtx,
+        images ? { upload: images.upload, capture: images.captureUpload, start: images.onUploadStart } : undefined,
+      );
+    });
     editor.use([
       mediaTransferPlugin,
       ...(tasks ? [createTaskIdentityPlugin(tasks)] : []),
@@ -348,7 +365,9 @@ export class KakDelaEditor {
     return this.#builder.editor;
   }
 
-  get markdownCommands() { return this.#markdownCommands.control(this.editor); }
+  get markdownCommands() {
+    return this.#markdownCommands.control(this.editor);
+  }
   taskControl = {
     refreshBindings: (options?: EditorTaskOptions) => refreshTaskBindings(this.editor, options),
     focusTask: (id: string) => focusEditorTask(this.editor, id),

@@ -27,7 +27,7 @@ export function parseCalendar(source: string, calendarId: string, untitled: stri
       for (const period of values) index.set(recurrenceKey(period.start), period);
       periods.set(component, index);
       property.resetType("date-time");
-      property.setValues(values.map(period => period.start));
+      property.setValues(values.map((period) => period.start));
     }
     const event = new ICAL.Event(component, { exceptions: [], strictExceptions: true });
     if (!event.uid) throw new Error("Missing VEVENT UID");
@@ -45,12 +45,20 @@ export function parseCalendar(source: string, calendarId: string, untitled: stri
   let iterations = 0;
   function emit(event: ICAL.Event, start: ICAL.Time, end: ICAL.Time, occurrence?: ICAL.Time, master?: ICAL.Event) {
     if (canceled(event)) return;
-    const encode = (time: ICAL.Time) => time.isDate ? parseDateKey(time.toString()) : new Date(time.toUnixTime() * 1000).toISOString();
+    const encode = (time: ICAL.Time) =>
+      time.isDate ? parseDateKey(time.toString()) : new Date(time.toUnixTime() * 1000).toISOString();
     const importKey = JSON.stringify([event.uid, occurrence ? recurrenceKey(occurrence) : null]);
     result.set(importKey, {
-      id: crypto.randomUUID(), calendarId, importKey, noteId: null, allDay: start.isDate,
-      start: encode(start), end: encode(end), title: event.summary?.trim() || master?.summary?.trim() || untitled,
-      location: event.location ?? master?.location ?? "", description: event.description ?? master?.description ?? "",
+      id: crypto.randomUUID(),
+      calendarId,
+      importKey,
+      noteId: null,
+      allDay: start.isDate,
+      start: encode(start),
+      end: encode(end),
+      title: event.summary?.trim() || master?.summary?.trim() || untitled,
+      location: event.location ?? master?.location ?? "",
+      description: event.description ?? master?.description ?? "",
     });
     if (result.size > 50_000) throw new Error("iCalendar expansion exceeds the import limit");
   }
@@ -65,7 +73,8 @@ export function parseCalendar(source: string, calendarId: string, untitled: stri
         if (++iterations > 150_000) throw new Error("iCalendar expansion exceeds the import limit");
         if (occurrence.isDate ? occurrence.toString() > endDay : occurrence.toUnixTime() * 1000 > last) break;
         const detail: ReturnType<ICAL.Event["getOccurrenceDetails"]> = master.getOccurrenceDetails(occurrence);
-        const period = detail.item === master ? periods.get(master.component)?.get(recurrenceKey(occurrence)) : undefined;
+        const period =
+          detail.item === master ? periods.get(master.component)?.get(recurrenceKey(occurrence)) : undefined;
         if (detail.item === master || detail.item.modifiesFuture()) {
           emit(detail.item, period?.start ?? detail.startDate, period?.getEnd() ?? detail.endDate, occurrence, master);
         }
@@ -80,10 +89,10 @@ export function eventsOnDay(events: EventRecord[], day: DateKey): EventRecord[] 
   const next = nextDateKey(day);
   const start = dateKeyToLocalDate(day).getTime();
   const end = dateKeyToLocalDate(next).getTime();
-  return events.filter(event => {
+  return events.filter((event) => {
     if (event.allDay) return event.start < next && event.end > day;
     const from = Date.parse(event.start);
     const to = Date.parse(event.end);
-    return from < end && (to > start || to === from && from >= start);
+    return from < end && (to > start || (to === from && from >= start));
   });
 }

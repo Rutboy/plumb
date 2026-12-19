@@ -1,10 +1,4 @@
-import type {
-  BlockContent,
-  Blockquote,
-  Paragraph,
-  Parent,
-  Text,
-} from "mdast";
+import type { BlockContent, Blockquote, Paragraph, Parent, Text } from "mdast";
 import type { Processor } from "unified";
 
 export interface CalloutNode extends Parent {
@@ -37,16 +31,10 @@ type MarkdownTracker = {
 };
 
 type MarkdownState = {
-  containerFlow(
-    node: CalloutNode,
-    info: { lineShift: number },
-  ): string;
+  containerFlow(node: CalloutNode, info: { lineShift: number }): string;
   createTracker(info: { lineShift: number }): MarkdownTracker;
   enter(construct: string): () => undefined;
-  indentLines(
-    value: string,
-    map: (line: string, index: number, blank: boolean) => string,
-  ): string;
+  indentLines(value: string, map: (line: string, index: number, blank: boolean) => string): string;
 };
 
 type MarkdownHandler = (
@@ -69,9 +57,7 @@ const calloutTypePattern = /^[A-Za-z][A-Za-z0-9_-]*$/;
 const calloutMarkerPattern = /^\[!([A-Za-z][A-Za-z0-9_-]*)\][\t ]*(?:\r?\n|$)/;
 
 export function normalizeCalloutType(value: unknown): string {
-  return typeof value === "string" && calloutTypePattern.test(value)
-    ? value
-    : "note";
+  return typeof value === "string" && calloutTypePattern.test(value) ? value : "note";
 }
 
 function readCalloutMarker(node: Blockquote) {
@@ -89,10 +75,7 @@ function readCalloutMarker(node: Blockquote) {
   };
 }
 
-function contentWithoutMarker(
-  node: Blockquote,
-  marker: ReturnType<typeof readCalloutMarker> & {},
-): BlockContent[] {
+function contentWithoutMarker(node: Blockquote, marker: ReturnType<typeof readCalloutMarker> & {}): BlockContent[] {
   const paragraph = marker.paragraph as Paragraph;
   const text = marker.text as Text;
   text.value = text.value.slice(marker.markerLength);
@@ -145,9 +128,7 @@ const calloutToMarkdownHandler: MarkdownHandler = (node, _parent, state, info) =
   tracker.shift(2);
   const marker = tracker.move(`[!${normalizeCalloutType(node.calloutType)}]\n`);
   const content = state.containerFlow(node, tracker.current());
-  const value = state.indentLines(`${marker}${content}`, (line, _index, blank) => (
-    `>${blank ? "" : " "}${line}`
-  ));
+  const value = state.indentLines(`${marker}${content}`, (line, _index, blank) => `>${blank ? "" : " "}${line}`);
   exit();
   return value;
 };
@@ -164,8 +145,7 @@ function calloutToMarkdown() {
  */
 export function remarkCallout(this: Processor) {
   const data = this.data() as CalloutProcessorData;
-  const toMarkdownExtensions = data.toMarkdownExtensions
-    ?? (data.toMarkdownExtensions = []);
+  const toMarkdownExtensions = data.toMarkdownExtensions ?? (data.toMarkdownExtensions = []);
   toMarkdownExtensions.push(calloutToMarkdown());
 
   return (tree: TreeNode) => {

@@ -11,17 +11,13 @@ type PreviewLinkProps = {
   onRemove: () => void;
 };
 
-export function PreviewLink({
-  config,
-  src,
-  onEdit,
-  onRemove,
-}: PreviewLinkProps) {
+export function PreviewLink({ config, src, onEdit, onRemove }: PreviewLinkProps) {
   const safeHref = sanitizeLinkHref(src);
 
   const copyLink = () => {
     if (!navigator.clipboard || !src) return;
-    navigator.clipboard.writeText(src)
+    navigator.clipboard
+      .writeText(src)
       .then(() => config.onCopyLink(src))
       .catch((error) => console.error(error));
   };
@@ -37,12 +33,7 @@ export function PreviewLink({
           copyLink();
         }}
       />
-      <a
-        href={safeHref}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="link-display"
-      >
+      <a href={safeHref} target="_blank" rel="noopener noreferrer" className="link-display">
         {src}
       </a>
       <EditorIcon

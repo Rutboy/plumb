@@ -26,7 +26,13 @@ export function normalizeMention(value: string): string {
 
 /** Portable single-token label; identity is always kept outside Markdown. */
 export function memberMentionLabel(name: string): string {
-  return name.normalize("NFC").trim().replace(/\s+/g, "_").replace(/[^\p{L}\p{N}\p{M}_-]/gu, "") || "участник";
+  return (
+    name
+      .normalize("NFC")
+      .trim()
+      .replace(/\s+/g, "_")
+      .replace(/[^\p{L}\p{N}\p{M}_-]/gu, "") || "участник"
+  );
 }
 
 export function findMentions(markdown: string): MentionOccurrence[] {
@@ -42,11 +48,20 @@ export function findMentions(markdown: string): MentionOccurrence[] {
     let value = "";
     while (to < markdown.length && !ignored[to]) {
       const codePoint = String.fromCodePoint(markdown.codePointAt(to)!);
-      if (mentionCharacter.test(codePoint)) { value += codePoint; to += codePoint.length; continue; }
-      if (markdown[to] === "\\" && /[_-]/.test(markdown[to + 1] ?? "")) { value += markdown[to + 1]; to += 2; continue; }
+      if (mentionCharacter.test(codePoint)) {
+        value += codePoint;
+        to += codePoint.length;
+        continue;
+      }
+      if (markdown[to] === "\\" && /[_-]/.test(markdown[to + 1] ?? "")) {
+        value += markdown[to + 1];
+        to += 2;
+        continue;
+      }
       break;
     }
-    if (!value || markdown[to] === "/" || (markdown[to] === "." && /^\.[\p{L}\p{N}]/u.test(markdown.slice(to)))) continue;
+    if (!value || markdown[to] === "/" || (markdown[to] === "." && /^\.[\p{L}\p{N}]/u.test(markdown.slice(to))))
+      continue;
     result.push({ ordinal: result.length, from, to, value, normalized: normalizeMention(value) });
     from = to - 1;
   }
@@ -55,7 +70,8 @@ export function findMentions(markdown: string): MentionOccurrence[] {
 
 export function extractUniqueMentions(markdown: string): Array<{ normalized: string; display: string }> {
   const unique = new Map<string, string>();
-  for (const occurrence of findMentions(markdown)) if (!unique.has(occurrence.normalized)) unique.set(occurrence.normalized, occurrence.value);
+  for (const occurrence of findMentions(markdown))
+    if (!unique.has(occurrence.normalized)) unique.set(occurrence.normalized, occurrence.value);
   return [...unique].map(([normalized, display]) => ({ normalized, display }));
 }
 

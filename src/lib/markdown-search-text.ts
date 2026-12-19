@@ -66,13 +66,19 @@ function literalCodeCharacters(markdown: string): Uint8Array {
     lineStart = newline + 1;
   }
 
-  for (let index = 0; index < markdown.length;) {
-    if (literal[index] || markdown[index] !== "`") { index += 1; continue; }
+  for (let index = 0; index < markdown.length; ) {
+    if (literal[index] || markdown[index] !== "`") {
+      index += 1;
+      continue;
+    }
     let runEnd = index + 1;
     while (markdown[runEnd] === "`") runEnd += 1;
     const delimiter = markdown.slice(index, runEnd);
     const close = markdown.indexOf(delimiter, runEnd);
-    if (close < 0) { index = runEnd; continue; }
+    if (close < 0) {
+      index = runEnd;
+      continue;
+    }
     mark(index, close + delimiter.length);
     index = close + delimiter.length;
   }
@@ -86,7 +92,7 @@ export function projectMarkdownForSearch(markdown: string): MarkdownSearchProjec
   const decodedCharacterIndexes: number[] = [];
   let text = "";
 
-  for (let index = 0; index < markdown.length;) {
+  for (let index = 0; index < markdown.length; ) {
     const outputFrom = text.length;
     let to = index + 1;
     let value = markdown[index]!;
@@ -99,10 +105,10 @@ export function projectMarkdownForSearch(markdown: string): MarkdownSearchProjec
         to = reference.to;
         decodedReference = true;
       } else if (
-        markdown[index] === "\\"
-        && index + 1 < markdown.length
-        && !literal[index + 1]
-        && escapableMarkdownPunctuation.test(markdown[index + 1]!)
+        markdown[index] === "\\" &&
+        index + 1 < markdown.length &&
+        !literal[index + 1] &&
+        escapableMarkdownPunctuation.test(markdown[index + 1]!)
       ) {
         value = markdown[index + 1]!;
         to = index + 2;

@@ -12,22 +12,41 @@ import { getBlockTargetRange, type BlockTarget } from "./block-target";
 import { canMoveBlockTarget } from "./move-block";
 
 const structuralBlocks = new Set([
-  "paragraph", "heading", "blockquote", "callout", "bullet_list", "ordered_list",
-  "list_item", "table", "code_block", "hr", "note-file",
+  "paragraph",
+  "heading",
+  "blockquote",
+  "callout",
+  "bullet_list",
+  "ordered_list",
+  "list_item",
+  "table",
+  "code_block",
+  "hr",
+  "note-file",
 ]);
 const mediaNodes = new Set(["image", "image-block", "audio-block"]);
 
 function containsMediaReference(node: Node) {
-  return mediaNodes.has(node.type.name) || node.type.name === "note-file" && !parseNoteFileHref(node.attrs.src)
-    || node.marks.some(mark =>
-    mark.type.name === "link" && Boolean(parseManagedAudioHref(mark.attrs.href)));
+  return (
+    mediaNodes.has(node.type.name) ||
+    (node.type.name === "note-file" && !parseNoteFileHref(node.attrs.src)) ||
+    node.marks.some((mark) => mark.type.name === "link" && Boolean(parseManagedAudioHref(mark.attrs.href)))
+  );
 }
 
 export function getBlockDuplication(view: EditorView, target: BlockTarget) {
   const { from, to, startIndex, endIndex, $from } = target;
-  if (view.isDestroyed || !view.editable || view.composing || view.state.doc !== $from.doc || endIndex !== startIndex + 1) return null;
+  if (
+    view.isDestroyed ||
+    !view.editable ||
+    view.composing ||
+    view.state.doc !== $from.doc ||
+    endIndex !== startIndex + 1
+  )
+    return null;
   const boundary = getBlockTargetRange(view.state.doc, from, 1);
-  if (!boundary || boundary.to !== to || boundary.startIndex !== startIndex || boundary.$from.pos !== $from.pos) return null;
+  if (!boundary || boundary.to !== to || boundary.startIndex !== startIndex || boundary.$from.pos !== $from.pos)
+    return null;
   const { parent } = boundary.$from;
   const node = parent.child(startIndex);
   const pending = pendingTaskMoveIds(view);
@@ -35,25 +54,45 @@ export function getBlockDuplication(view: EditorView, target: BlockTarget) {
   let containsDefinition = node.type.name === "footnote_definition";
   let hasPendingTask = Boolean(pending?.has(node.attrs.taskId));
   if (!containsMedia && !containsDefinition && structuralBlocks.has(node.type.name)) {
-    node.descendants(child => {
+    node.descendants((child) => {
       containsMedia ||= containsMediaReference(child);
       containsDefinition ||= child.type.name === "footnote_definition";
       hasPendingTask ||= Boolean(pending?.has(child.attrs.taskId));
       return !containsMedia && !containsDefinition;
     });
   }
-  if (containsMedia) return { get disabled() { return editorText("Копирование медиа пока недоступно"); } } as const;
-  if (containsDefinition) return { get disabled() { return editorText("Определение сноски имеет уникальную метку"); } } as const;
+  if (containsMedia)
+    return {
+      get disabled() {
+        return editorText("Копирование медиа пока недоступно");
+      },
+    } as const;
+  if (containsDefinition)
+    return {
+      get disabled() {
+        return editorText("Определение сноски имеет уникальную метку");
+      },
+    } as const;
   if (!structuralBlocks.has(node.type.name)) return null;
-  if (hasPendingTask) return { get disabled() { return editorText("Дождитесь завершения переноса задачи"); } } as const;
+  if (hasPendingTask)
+    return {
+      get disabled() {
+        return editorText("Дождитесь завершения переноса задачи");
+      },
+    } as const;
   if (!canMoveBlockTarget(view, target) || !parent.canReplaceWith(endIndex, endIndex, node.type, node.marks)) {
-    return { get disabled() { return editorText("Этот блок сейчас нельзя дублировать"); } } as const;
+    return {
+      get disabled() {
+        return editorText("Этот блок сейчас нельзя дублировать");
+      },
+    } as const;
   }
   return { node };
 }
 
 export function duplicateBlock(
-  view: EditorView, target: BlockTarget,
+  view: EditorView,
+  target: BlockTarget,
   dispatch: (tr: Transaction, selected: BlockTarget) => void,
 ) {
   const duplication = getBlockDuplication(view, target);
@@ -77,9 +116,10 @@ export function duplicateBlock(
 
   // Table editing owns native cell selection. The structural frame still
   // selects the whole copy, even when the underlying caret sits inside it.
-  const selection = copy.type.name !== "table" && NodeSelection.isSelectable(copy)
-    ? NodeSelection.create(tr.doc, to)
-    : Selection.near(tr.doc.resolve(to + 1));
+  const selection =
+    copy.type.name !== "table" && NodeSelection.isSelectable(copy)
+      ? NodeSelection.create(tr.doc, to)
+      : Selection.near(tr.doc.resolve(to + 1));
   const selected = getBlockTargetRange(tr.doc, to, 1);
   if (!selected) return false;
   dispatch(tr.setSelection(selection).scrollIntoView(), selected);

@@ -1,6 +1,6 @@
-import type { Ctx } from '@milkdown/kit/ctx'
+import type { Ctx } from "@milkdown/kit/ctx";
 
-import { commandsCtx } from '@milkdown/kit/core'
+import { commandsCtx } from "@milkdown/kit/core";
 import {
   emphasisKeymap,
   emphasisSchema,
@@ -13,42 +13,29 @@ import {
   toggleEmphasisCommand,
   toggleInlineCodeCommand,
   toggleStrongCommand,
-} from '@milkdown/kit/preset/commonmark'
-import {
-  strikethroughKeymap,
-  strikethroughSchema,
-  toggleStrikethroughCommand,
-} from '@milkdown/kit/preset/gfm'
+} from "@milkdown/kit/preset/commonmark";
+import { strikethroughKeymap, strikethroughSchema, toggleStrikethroughCommand } from "@milkdown/kit/preset/gfm";
 
-import type { ToolbarFeatureConfig } from '.'
-import type { KeymapRef } from '../../utils/keyboard-shortcut'
-import { markerSchema, toggleMarkerCommand } from '../../marker'
-import { editorKeymap } from '../../commands/shortcuts'
+import type { ToolbarFeatureConfig } from ".";
+import type { KeymapRef } from "../../utils/keyboard-shortcut";
+import { markerSchema, toggleMarkerCommand } from "../../marker";
+import { editorKeymap } from "../../commands/shortcuts";
 
-import {
-  boldIcon,
-  codeIcon,
-  markerIcon,
-  italicIcon,
-  linkIcon,
-  strikethroughIcon,
-} from '../../icons'
-import { GroupBuilder } from '../../utils/group-builder'
-import { keymapRef, resolveKeymapShortcut } from '../../utils/keyboard-shortcut'
-import { getKakDelaFeatures } from '../../core/slice'
-import { KakDelaFeature } from '../index'
-import { toggleLinkCommand } from '../link-tooltip/state'
+import { boldIcon, codeIcon, markerIcon, italicIcon, linkIcon, strikethroughIcon } from "../../icons";
+import { GroupBuilder } from "../../utils/group-builder";
+import { keymapRef, resolveKeymapShortcut } from "../../utils/keyboard-shortcut";
+import { toggleLinkCommand } from "../link-tooltip/state";
 
 export type ToolbarItem = {
-  active: (ctx: Ctx) => boolean
-  icon: string
+  active: (ctx: Ctx) => boolean;
+  icon: string;
   /// Accessible name for the button, rendered as `title` and `aria-label`.
   /// Without it the button exposes no name at all — its only content is an SVG.
-  label?: string
+  label?: string;
   /// Human-readable form of the item's keyboard shortcut, e.g. `⌘B` on macOS or
   /// `Ctrl+B` elsewhere. Appended to the `title` for display only — it is never
   /// used for `aria-keyshortcuts`, which has its own grammar.
-  shortcut?: string
+  shortcut?: string;
   /// The same shortcut in `aria-keyshortcuts` grammar: `+`-joined modifiers from
   /// `Alt` / `Control` / `Shift` / `Meta` / `AltGraph` plus a `KeyboardEvent.key`
   /// value, e.g. `Meta+B` or `Control+Shift+H`. Kept separate from `shortcut`
@@ -57,118 +44,105 @@ export type ToolbarItem = {
   ///
   /// KakDela Editor defaults neither: which combo is bound, and how it is spelled per
   /// platform, is the host's business.
-  ariaKeyshortcuts?: string
+  ariaKeyshortcuts?: string;
   /// A reference to the keymap entry that binds this item's command, e.g.
   /// `keymapRef(strongKeymap.key, 'ToggleBold')`. When set, `shortcut` and
   /// `ariaKeyshortcuts` are derived from it — the single source of truth — so
   /// they follow any host rebinding and never have to be spelled per UI region.
   /// The two string fields above still win when set explicitly, for shortcuts
   /// not backed by a milkdown keymap.
-  keymap?: KeymapRef
-}
+  keymap?: KeymapRef;
+};
 
 export function getGroups(config?: ToolbarFeatureConfig, ctx?: Ctx) {
-  const groupBuilder = new GroupBuilder<ToolbarItem>()
+  const groupBuilder = new GroupBuilder<ToolbarItem>();
 
   groupBuilder
-    .addGroup('formatting', 'Formatting')
-    .addItem('bold', {
+    .addGroup("formatting", "Formatting")
+    .addItem("bold", {
       icon: config?.boldIcon ?? boldIcon,
-      label: config?.boldLabel ?? 'Bold',
-      keymap: keymapRef(strongKeymap.key, 'ToggleBold'),
+      label: config?.boldLabel ?? "Bold",
+      keymap: keymapRef(strongKeymap.key, "ToggleBold"),
       active: (ctx) => {
-        const commands = ctx.get(commandsCtx)
-        return commands.call(isMarkSelectedCommand.key, strongSchema.type(ctx))
+        const commands = ctx.get(commandsCtx);
+        return commands.call(isMarkSelectedCommand.key, strongSchema.type(ctx));
       },
       onRun: (ctx) => {
-        const commands = ctx.get(commandsCtx)
-        commands.call(toggleStrongCommand.key)
+        const commands = ctx.get(commandsCtx);
+        commands.call(toggleStrongCommand.key);
       },
     })
-    .addItem('italic', {
+    .addItem("italic", {
       icon: config?.italicIcon ?? italicIcon,
-      label: config?.italicLabel ?? 'Italic',
-      keymap: keymapRef(emphasisKeymap.key, 'ToggleEmphasis'),
+      label: config?.italicLabel ?? "Italic",
+      keymap: keymapRef(emphasisKeymap.key, "ToggleEmphasis"),
       active: (ctx) => {
-        const commands = ctx.get(commandsCtx)
-        return commands.call(
-          isMarkSelectedCommand.key,
-          emphasisSchema.type(ctx)
-        )
+        const commands = ctx.get(commandsCtx);
+        return commands.call(isMarkSelectedCommand.key, emphasisSchema.type(ctx));
       },
       onRun: (ctx) => {
-        const commands = ctx.get(commandsCtx)
-        commands.call(toggleEmphasisCommand.key)
+        const commands = ctx.get(commandsCtx);
+        commands.call(toggleEmphasisCommand.key);
       },
     })
-    .addItem('strikethrough', {
+    .addItem("strikethrough", {
       icon: config?.strikethroughIcon ?? strikethroughIcon,
-      label: config?.strikethroughLabel ?? 'Strikethrough',
-      keymap: keymapRef(strikethroughKeymap.key, 'ToggleStrikethrough'),
+      label: config?.strikethroughLabel ?? "Strikethrough",
+      keymap: keymapRef(strikethroughKeymap.key, "ToggleStrikethrough"),
       active: (ctx) => {
-        const commands = ctx.get(commandsCtx)
-        return commands.call(
-          isMarkSelectedCommand.key,
-          strikethroughSchema.type(ctx)
-        )
+        const commands = ctx.get(commandsCtx);
+        return commands.call(isMarkSelectedCommand.key, strikethroughSchema.type(ctx));
       },
       onRun: (ctx) => {
-        const commands = ctx.get(commandsCtx)
-        commands.call(toggleStrikethroughCommand.key)
+        const commands = ctx.get(commandsCtx);
+        commands.call(toggleStrikethroughCommand.key);
       },
     })
-    .addItem('marker', {
+    .addItem("marker", {
       icon: config?.markerIcon ?? markerIcon,
-      label: config?.markerLabel ?? 'Marker',
-      keymap: keymapRef(editorKeymap.key, 'ToggleMarker'),
+      label: config?.markerLabel ?? "Marker",
+      keymap: keymapRef(editorKeymap.key, "ToggleMarker"),
       active: (ctx) => {
-        const commands = ctx.get(commandsCtx)
-        return commands.call(
-          isMarkSelectedCommand.key,
-          markerSchema.type(ctx)
-        )
+        const commands = ctx.get(commandsCtx);
+        return commands.call(isMarkSelectedCommand.key, markerSchema.type(ctx));
       },
       onRun: (ctx) => {
-        const commands = ctx.get(commandsCtx)
-        commands.call(toggleMarkerCommand.key)
+        const commands = ctx.get(commandsCtx);
+        commands.call(toggleMarkerCommand.key);
       },
-    })
+    });
 
-  const functionGroup = groupBuilder.addGroup('function', 'Function')
-  functionGroup.addItem('code', {
+  const functionGroup = groupBuilder.addGroup("function", "Function");
+  functionGroup.addItem("code", {
     icon: config?.codeIcon ?? codeIcon,
-    label: config?.codeLabel ?? 'Inline code',
-    keymap: keymapRef(inlineCodeKeymap.key, 'ToggleInlineCode'),
+    label: config?.codeLabel ?? "Inline code",
+    keymap: keymapRef(inlineCodeKeymap.key, "ToggleInlineCode"),
     active: (ctx) => {
-      const commands = ctx.get(commandsCtx)
-      return commands.call(
-        isMarkSelectedCommand.key,
-        inlineCodeSchema.type(ctx)
-      )
+      const commands = ctx.get(commandsCtx);
+      return commands.call(isMarkSelectedCommand.key, inlineCodeSchema.type(ctx));
     },
     onRun: (ctx) => {
-      const commands = ctx.get(commandsCtx)
-      commands.call(toggleInlineCodeCommand.key)
+      const commands = ctx.get(commandsCtx);
+      commands.call(toggleInlineCodeCommand.key);
     },
-  })
+  });
 
-  functionGroup.addItem('link', {
+  functionGroup.addItem("link", {
     icon: config?.linkIcon ?? linkIcon,
-    label: config?.linkLabel ?? 'Link',
+    label: config?.linkLabel ?? "Link",
     active: (ctx) => {
-      const commands = ctx.get(commandsCtx)
-      return commands.call(isMarkSelectedCommand.key, linkSchema.type(ctx))
+      const commands = ctx.get(commandsCtx);
+      return commands.call(isMarkSelectedCommand.key, linkSchema.type(ctx));
     },
     onRun: (ctx) => {
-      const commands = ctx.get(commandsCtx)
-      commands.call(toggleLinkCommand.key)
+      const commands = ctx.get(commandsCtx);
+      commands.call(toggleLinkCommand.key);
     },
-  })
+  });
 
+  config?.buildToolbar?.(groupBuilder);
 
-  config?.buildToolbar?.(groupBuilder)
-
-  const groups = groupBuilder.build()
+  const groups = groupBuilder.build();
 
   // Derive display + `aria-keyshortcuts` from each item's keymap reference —
   // the one place the shortcut is actually bound — so they follow any host
@@ -178,14 +152,14 @@ export function getGroups(config?: ToolbarFeatureConfig, ctx?: Ctx) {
   if (ctx) {
     for (const group of groups) {
       for (const item of group.items) {
-        if (!item.keymap) continue
-        const resolved = resolveKeymapShortcut(ctx, item.keymap)
-        if (!resolved) continue
-        item.shortcut ??= resolved.display
-        item.ariaKeyshortcuts ??= resolved.aria
+        if (!item.keymap) continue;
+        const resolved = resolveKeymapShortcut(ctx, item.keymap);
+        if (!resolved) continue;
+        item.shortcut ??= resolved.display;
+        item.ariaKeyshortcuts ??= resolved.aria;
       }
     }
   }
 
-  return groups
+  return groups;
 }

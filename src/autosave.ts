@@ -8,8 +8,14 @@ export type SaveStatus = "saved" | "saving" | "error";
 
 export function noteProjections(markdown: string) {
   return {
-    tags: extractUniqueHashtags(markdown).map(reference => reference.normalized),
-    links: [...new Set(findWikiLinks(markdown).map(reference => normalizeWikiLinkTarget(reference.target)).filter(Boolean))],
+    tags: extractUniqueHashtags(markdown).map((reference) => reference.normalized),
+    links: [
+      ...new Set(
+        findWikiLinks(markdown)
+          .map((reference) => normalizeWikiLinkTarget(reference.target))
+          .filter(Boolean),
+      ),
+    ],
   };
 }
 
@@ -43,27 +49,35 @@ export class Autosave {
     }
     this.onStatus("saving");
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => { void this.flush(); }, 180);
+    this.timer = setTimeout(() => {
+      void this.flush();
+    }, 180);
   }
 
   async flush(): Promise<boolean> {
     clearTimeout(this.timer);
     if (this.writing) {
-      if (!await this.writing) return false;
+      if (!(await this.writing)) return false;
       return this.dirty ? this.flush() : true;
     }
     if (!this.dirty) return true;
     this.writing = this.commit();
     const saved = await this.writing;
     this.writing = undefined;
-    return saved && (!this.dirty || await this.flush());
+    return saved && (!this.dirty || (await this.flush()));
   }
 
   private async commit(): Promise<boolean> {
     const draft = this.draft;
     this.onStatus("saving");
     try {
-      this.revision = await this.save({ kind: "saveNote", id: this.id, revision: this.revision, ...draft, ...noteProjections(draft.markdown) });
+      this.revision = await this.save({
+        kind: "saveNote",
+        id: this.id,
+        revision: this.revision,
+        ...draft,
+        ...noteProjections(draft.markdown),
+      });
       this.committed = draft;
       this.onSaved(draft, this.revision);
       this.onStatus(this.dirty ? "saving" : "saved");

@@ -1,10 +1,6 @@
 import type { Ctx } from "@milkdown/kit/ctx";
 import type { Node as ProseMirrorNode } from "@milkdown/kit/prose/model";
-import type {
-  EditorView,
-  NodeView,
-  ViewMutationRecord,
-} from "@milkdown/kit/prose/view";
+import type { EditorView, NodeView, ViewMutationRecord } from "@milkdown/kit/prose/view";
 
 import { tableSchema } from "@milkdown/kit/preset/gfm";
 import { $view } from "@milkdown/kit/utils";
@@ -61,19 +57,16 @@ export class KakDelaTableNodeView implements NodeView {
 
   stopEvent(event: Event) {
     if (event.type === "drop" || event.type.startsWith("drag")) return true;
-    const eventDocument = event.target instanceof Node
-      ? event.target.ownerDocument
-      : this.view?.dom.ownerDocument;
+    const eventDocument = event.target instanceof Node ? event.target.ownerDocument : this.view?.dom.ownerDocument;
     const ownerWindow = eventDocument?.defaultView ?? window;
     if (
-      (event.type === "mousedown" || event.type === "pointerdown")
-      && event.target instanceof ownerWindow.Node
-      && this.contentDOM.contains(event.target)
-    ) return false;
-    if (
-      event.target instanceof ownerWindow.Element
-      && event.target.closest("button, .cell-handle, .line-handle")
-    ) return true;
+      (event.type === "mousedown" || event.type === "pointerdown") &&
+      event.target instanceof ownerWindow.Node &&
+      this.contentDOM.contains(event.target)
+    )
+      return false;
+    if (event.target instanceof ownerWindow.Element && event.target.closest("button, .cell-handle, .line-handle"))
+      return true;
     return false;
   }
 
@@ -92,7 +85,5 @@ export class KakDelaTableNodeView implements NodeView {
 
 export const kakDelaTableView = $view(
   tableSchema.node,
-  (ctx) => (
-    (node, view, getPos) => new KakDelaTableNodeView(ctx, node, view, getPos)
-  ),
+  (ctx) => (node, view, getPos) => new KakDelaTableNodeView(ctx, node, view, getPos),
 );

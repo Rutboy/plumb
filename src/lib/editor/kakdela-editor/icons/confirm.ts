@@ -18,4 +18,4 @@ export const confirmIcon = `
       </clipPath>
     </defs>
   </svg>
-`
+`;

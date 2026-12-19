@@ -35,17 +35,39 @@ function startFileUpload(view: EditorView, position: number, file: File, config:
   if (!parseNoteFileName(file.name)) throw new Error(editorText("Этот формат файла не поддерживается"));
   if (!file.size) throw new Error(editorText("Выберите непустой файл"));
   const uploadAnchor = node.attrs.uploadAnchor || crypto.randomUUID();
-  if (!node.attrs.uploadAnchor) view.dispatch(view.state.tr.setNodeAttribute(position, "uploadAnchor", uploadAnchor).setMeta("addToHistory", false));
-  const transfer = beginMediaTransfer(view, { kind: "file", from: position, to: position + 1, src: "", occurrenceId: uploadAnchor });
+  if (!node.attrs.uploadAnchor)
+    view.dispatch(
+      view.state.tr.setNodeAttribute(position, "uploadAnchor", uploadAnchor).setMeta("addToHistory", false),
+    );
+  const transfer = beginMediaTransfer(view, {
+    kind: "file",
+    from: position,
+    to: position + 1,
+    src: "",
+    occurrenceId: uploadAnchor,
+  });
   if (!transfer) throw new Error(editorText("Не удалось начать загрузку для этой заметки"));
-  try { void transfer.start([file], config.captureUpload()); }
-  catch (error) { transfer.cancel(); throw error; }
+  try {
+    void transfer.start([file], config.captureUpload());
+  } catch (error) {
+    transfer.cancel();
+    throw error;
+  }
   return transfer;
 }
 
-function FileCard({ node, editable, start, findTransfer, config }: {
-  node: ProseMirrorNode; editable: boolean; start(file: File): MediaTransfer | undefined;
-  findTransfer(): MediaTransfer | undefined; config: NoteFileConfig;
+function FileCard({
+  node,
+  editable,
+  start,
+  findTransfer,
+  config,
+}: {
+  node: ProseMirrorNode;
+  editable: boolean;
+  start(file: File): MediaTransfer | undefined;
+  findTransfer(): MediaTransfer | undefined;
+  config: NoteFileConfig;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const chooserRef = useRef<HTMLButtonElement>(null);
@@ -86,7 +108,7 @@ function FileCard({ node, editable, start, findTransfer, config }: {
           ? await (check === 0 ? config.cachedMetadata()?.catch(() => undefined) : undefined)
           : await config.metadata(localUpload || check > 0);
         if (!active) return;
-        if (!files?.has(id) && editable && await config.confirmSave() && active) files = await config.metadata(true);
+        if (!files?.has(id) && editable && (await config.confirmSave()) && active) files = await config.metadata(true);
         if (!active) return;
         const confirmed = files?.get(id);
         setFile(confirmed);
@@ -95,15 +117,21 @@ function FileCard({ node, editable, start, findTransfer, config }: {
         if (active) setMetadataError(true);
       }
     })();
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, [check, config, editable, id, localUpload]);
 
   function choose(candidate: File | undefined) {
     if (!candidate) return;
     transfer?.cancel();
     setLocalError("");
-    try { setTransfer(start(candidate)); }
-    catch (error) { setTransfer(undefined); setLocalError(error instanceof Error ? error.message : editorText("Не удалось загрузить файл")); }
+    try {
+      setTransfer(start(candidate));
+    } catch (error) {
+      setTransfer(undefined);
+      setLocalError(error instanceof Error ? error.message : editorText("Не удалось загрузить файл"));
+    }
   }
 
   async function download() {
@@ -112,8 +140,11 @@ function FileCard({ node, editable, start, findTransfer, config }: {
     setDownloadError(false);
     try {
       await local.exportAttachment(file.assetId);
-    } catch { setDownloadError(true); }
-    finally { setDownloading(false); }
+    } catch {
+      setDownloadError(true);
+    } finally {
+      setDownloading(false);
+    }
   }
 
   const uploading = !src && state === "uploading";
@@ -122,57 +153,143 @@ function FileCard({ node, editable, start, findTransfer, config }: {
   const formatted = file && parseNoteFileName(file.name);
   const pendingText = editorText("Сохранение файла…");
   return (
-    <div className="editor-note-file" data-ready={Boolean(file && !downloadError) || undefined}
-      data-upload-error={Boolean(!src && error) || undefined} onDragOver={event => {
-      if (!editable || src || uploading || !Array.from(event.dataTransfer.types).includes("Files")) return;
-      event.preventDefault();
-      event.stopPropagation();
-      setDragging(true);
-    }} onDragLeave={() => setDragging(false)} onDrop={event => {
-      if (!editable || src || uploading || event.dataTransfer.files.length !== 1 || imageFiles(event.dataTransfer.files).length) return;
-      event.preventDefault();
-      event.stopPropagation();
-      setDragging(false);
-      choose(event.dataTransfer.files[0]);
-    }}>
-      <span className="editor-note-file-icon"><Paperclip size={16} aria-hidden /></span>
+    <div
+      className="editor-note-file"
+      data-ready={Boolean(file && !downloadError) || undefined}
+      data-upload-error={Boolean(!src && error) || undefined}
+      onDragOver={(event) => {
+        if (!editable || src || uploading || !Array.from(event.dataTransfer.types).includes("Files")) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setDragging(true);
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(event) => {
+        if (
+          !editable ||
+          src ||
+          uploading ||
+          event.dataTransfer.files.length !== 1 ||
+          imageFiles(event.dataTransfer.files).length
+        )
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        setDragging(false);
+        choose(event.dataTransfer.files[0]);
+      }}
+    >
+      <span className="editor-note-file-icon">
+        <Paperclip size={16} aria-hidden />
+      </span>
       <div className="editor-note-file-description">
-        {file && formatted ? <>
-          <div className="editor-note-file-name ui-label" aria-label={file.name} title={file.name}>
-            <span>{file.name}</span>
-          </div>
-          <div className="ui-meta">{formatted.extension.toUpperCase()} · {formatBytes(file.byteSize)}</div>
-          {downloadError && <div className="ui-body text-destructive" role="alert">{editorText("Скачивание временно недоступно")}</div>}
-        </> : src ? <span className="ui-label" role={metadataError ? "status" : undefined}>{metadataError ? editorText("Файл недоступен") : editorText("Проверяем вложение…")}</span>
-          : <><span className="ui-label">{filename || (dragging ? editorText("Отпустите файл здесь") : editorText("Прикрепить файл"))}</span>
+        {file && formatted ? (
+          <>
+            <div className="editor-note-file-name ui-label" aria-label={file.name} title={file.name}>
+              <span>{file.name}</span>
+            </div>
+            <div className="ui-meta">
+              {formatted.extension.toUpperCase()} · {formatBytes(file.byteSize)}
+            </div>
+            {downloadError && (
+              <div className="ui-body text-destructive" role="alert">
+                {editorText("Скачивание временно недоступно")}
+              </div>
+            )}
+          </>
+        ) : src ? (
+          <span className="ui-label" role={metadataError ? "status" : undefined}>
+            {metadataError ? editorText("Файл недоступен") : editorText("Проверяем вложение…")}
+          </span>
+        ) : (
+          <>
+            <span className="ui-label">
+              {filename || (dragging ? editorText("Отпустите файл здесь") : editorText("Прикрепить файл"))}
+            </span>
             {pendingBytes !== undefined && <div className="ui-meta">{formatBytes(pendingBytes)}</div>}
-          </>}
-        {uploading && <span role="status" className="editor-note-file-progress ui-meta"><Spinner aria-hidden />{pendingText}</span>}
+          </>
+        )}
+        {uploading && (
+          <span role="status" className="editor-note-file-progress ui-meta">
+            <Spinner aria-hidden />
+            {pendingText}
+          </span>
+        )}
       </div>
-      {!src && error && <div className="editor-note-file-error ui-label" role="alert">
-        <CircleAlert size={16} aria-hidden />
-        <div>
-          <div>{error}</div>
+      {!src && error && (
+        <div className="editor-note-file-error ui-label" role="alert">
+          <CircleAlert size={16} aria-hidden />
+          <div>
+            <div>{error}</div>
+          </div>
         </div>
-      </div>}
+      )}
       <div className="editor-note-file-actions">
-        {file && <Button type="button" variant="outline" size={downloadError ? "compact" : "icon"}
-          aria-label={downloadError ? undefined : editorText("Скачать")} title={downloadError ? undefined : editorText("Скачать")}
-          disabled={downloading} onClick={() => void download()}>
-          <Download aria-hidden />{downloadError && editorText("Повторить")}
-        </Button>}
-        {src && metadataError && <Button type="button" variant="outline" size="compact"
-          onClick={() => { setMetadataError(false); setCheck(value => value + 1); }}>{editorText("Повторить")}</Button>}
-        {editable && !src && <>
-          <input ref={inputRef} type="file" hidden aria-label={editorText("Выбрать файл")}
-            onChange={event => { choose(event.currentTarget.files?.[0]); event.currentTarget.value = ""; }} />
-          {uploading ? <Button type="button" variant="ghost" size="compact" onClick={() => transfer?.cancel()}>{editorText("Отменить")}</Button> : !dragging && <>
-            {failure && filename && <Button type="button" variant="ghost" size="compact" onClick={() => transfer?.retry()}>{editorText("Повторить")}</Button>}
-            <Button ref={chooserRef} type="button" variant="outline" size="compact" onClick={() => inputRef.current?.click()}>
-              {error ? editorText("Другой файл") : editorText("Выбрать файл")}
-            </Button>
-          </>}
-        </>}
+        {file && (
+          <Button
+            type="button"
+            variant="outline"
+            size={downloadError ? "compact" : "icon"}
+            aria-label={downloadError ? undefined : editorText("Скачать")}
+            title={downloadError ? undefined : editorText("Скачать")}
+            disabled={downloading}
+            onClick={() => void download()}
+          >
+            <Download aria-hidden />
+            {downloadError && editorText("Повторить")}
+          </Button>
+        )}
+        {src && metadataError && (
+          <Button
+            type="button"
+            variant="outline"
+            size="compact"
+            onClick={() => {
+              setMetadataError(false);
+              setCheck((value) => value + 1);
+            }}
+          >
+            {editorText("Повторить")}
+          </Button>
+        )}
+        {editable && !src && (
+          <>
+            <input
+              ref={inputRef}
+              type="file"
+              hidden
+              aria-label={editorText("Выбрать файл")}
+              onChange={(event) => {
+                choose(event.currentTarget.files?.[0]);
+                event.currentTarget.value = "";
+              }}
+            />
+            {uploading ? (
+              <Button type="button" variant="ghost" size="compact" onClick={() => transfer?.cancel()}>
+                {editorText("Отменить")}
+              </Button>
+            ) : (
+              !dragging && (
+                <>
+                  {failure && filename && (
+                    <Button type="button" variant="ghost" size="compact" onClick={() => transfer?.retry()}>
+                      {editorText("Повторить")}
+                    </Button>
+                  )}
+                  <Button
+                    ref={chooserRef}
+                    type="button"
+                    variant="outline"
+                    size="compact"
+                    onClick={() => inputRef.current?.click()}
+                  >
+                    {error ? editorText("Другой файл") : editorText("Выбрать файл")}
+                  </Button>
+                </>
+              )
+            )}
+          </>
+        )}
       </div>
     </div>
   );
@@ -188,17 +305,22 @@ function formatBytes(bytes: number) {
 
 export function installNoteFiles(editor: Editor, config: NoteFileConfig) {
   const views = new Set<() => void>();
-  const refreshReadonly = $prose(() => new Plugin({
-    view(view) {
-      let editable = view.editable;
-      return { update() {
-        if (editable !== view.editable) {
-          editable = view.editable;
-          views.forEach(render => render());
-        }
-      } };
-    },
-  }));
+  const refreshReadonly = $prose(
+    () =>
+      new Plugin({
+        view(view) {
+          let editable = view.editable;
+          return {
+            update() {
+              if (editable !== view.editable) {
+                editable = view.editable;
+                views.forEach((render) => render());
+              }
+            },
+          };
+        },
+      }),
+  );
   const fileView = $view(noteFileSchema.node, () => (initial, view, getPos) => {
     const dom = view.dom.ownerDocument.createElement("div");
     dom.className = "editor-note-file-host";
@@ -209,9 +331,19 @@ export function installNoteFiles(editor: Editor, config: NoteFileConfig) {
       const src = String(node.attrs.src);
       if (parseNoteFileHref(src)) dom.dataset.noteFilePrintLabel = String(node.attrs.label);
       else delete dom.dataset.noteFilePrintLabel;
-      root.render(<FileCard key={src} node={node} editable={view.editable} config={config}
-      findTransfer={() => getNoteFileTransfer(view, node.attrs.uploadAnchor)}
-      start={file => { const position = getPos(); return position === undefined ? undefined : startFileUpload(view, position, file, config); }} />);
+      root.render(
+        <FileCard
+          key={src}
+          node={node}
+          editable={view.editable}
+          config={config}
+          findTransfer={() => getNoteFileTransfer(view, node.attrs.uploadAnchor)}
+          start={(file) => {
+            const position = getPos();
+            return position === undefined ? undefined : startFileUpload(view, position, file, config);
+          }}
+        />,
+      );
     };
     views.add(render);
     render();
@@ -228,16 +360,20 @@ export function installNoteFiles(editor: Editor, config: NoteFileConfig) {
         return target instanceof Element && Boolean(target.closest("button,input"));
       },
       ignoreMutation: () => true,
-      destroy() { views.delete(render); queueMicrotask(() => root.unmount()); },
+      destroy() {
+        views.delete(render);
+        queueMicrotask(() => root.unmount());
+      },
     };
   });
-  editor.config(kakDelaFeatureConfig(KakDelaFeature.NoteFile))
+  editor
+    .config(kakDelaFeatureConfig(KakDelaFeature.NoteFile))
     .use([noteFileSchema, noteFileRemarkPlugin, fileView, refreshReadonly].flat());
 }
 
 export function insertNoteFiles(view: EditorView, candidates: File[], position: number, config?: NoteFileConfig) {
   if (!config?.canUpload() || !view.editable) return false;
-  const supported = candidates.filter(file => parseNoteFileName(file.name) && !imageFiles([file]).length);
+  const supported = candidates.filter((file) => parseNoteFileName(file.name) && !imageFiles([file]).length);
   const type = view.state.schema.nodes["note-file"];
   if (!type || !supported.length) return false;
   const files = supported;
@@ -247,8 +383,13 @@ export function insertNoteFiles(view: EditorView, candidates: File[], position: 
   view.dispatch(closeHistory(view.state.tr.insert(at, blocks)));
   // The mapped linear range is stable; each atom holds one block position.
   files.forEach((file, index) => {
-    try { startFileUpload(view, at + index, file, config); }
-    catch (error) { toast.error(error instanceof Error ? error.message : editorText("Не удалось загрузить файл"), { id: "note-file-upload" }); }
+    try {
+      startFileUpload(view, at + index, file, config);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : editorText("Не удалось загрузить файл"), {
+        id: "note-file-upload",
+      });
+    }
   });
   return true;
 }

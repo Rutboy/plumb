@@ -1,7 +1,14 @@
 import { editorText, getLanguage } from "@/i18n";
 import type { Mark } from "@milkdown/kit/prose/model";
 import { closeHistory, isHistoryTransaction, undo } from "@milkdown/kit/prose/history";
-import { NodeSelection, Plugin, PluginKey, Selection, TextSelection, type EditorState } from "@milkdown/kit/prose/state";
+import {
+  NodeSelection,
+  Plugin,
+  PluginKey,
+  Selection,
+  TextSelection,
+  type EditorState,
+} from "@milkdown/kit/prose/state";
 import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/view";
 import { $prose } from "@milkdown/kit/utils";
 import { toast } from "sonner";
@@ -19,11 +26,19 @@ import {
 } from "../../commands/block-target";
 import { duplicateBlock, getBlockDuplication } from "../../commands/duplicate-block";
 import { BlockDuplicateStep } from "../../commands/block-duplicate-step";
-import { canMoveBlockTarget, getBlockMove, lastMoveIndex, moveBlock, type BlockDestination, type MoveDirection } from "../../commands/move-block";
+import {
+  canMoveBlockTarget,
+  getBlockMove,
+  lastMoveIndex,
+  moveBlock,
+  type BlockDestination,
+  type MoveDirection,
+} from "../../commands/move-block";
 import { BlockMoveStep } from "../../commands/block-move-step";
 
 export type BlockActionsPresentation = "desktop" | "compact";
-type BlockActionId = "whole-list" | "select-neighbors" | "move-up" | "move-down" | "choose-destination" | "duplicate" | "remove-note-file";
+type BlockActionId =
+  "whole-list" | "select-neighbors" | "move-up" | "move-down" | "choose-destination" | "duplicate" | "remove-note-file";
 type MoveBoundary = { position: number; index: number };
 type BlockAction = { id: BlockActionId; target: BlockTarget; disabled?: boolean; reason?: string };
 type SelectionSnapshot = { selection: Selection; marks: readonly Mark[] | null };
@@ -70,21 +85,29 @@ export function openBlockActions(
   const { selection, storedMarks: marks, doc } = view.state;
   // The desktop grip explicitly chooses a node when starting at a caret,
   // retaining native cut/copy. A text range or cell selection stays native.
-  const pickNode = presentation === "desktop" && target.endIndex === target.startIndex + 1
-    && ((selection instanceof TextSelection && selection.empty)
-      || (selection instanceof NodeSelection && selection.from !== target.from))
-    && node.type.name !== "table" && NodeSelection.isSelectable(node);
+  const pickNode =
+    presentation === "desktop" &&
+    target.endIndex === target.startIndex + 1 &&
+    ((selection instanceof TextSelection && selection.empty) ||
+      (selection instanceof NodeSelection && selection.from !== target.from)) &&
+    node.type.name !== "table" &&
+    NodeSelection.isSelectable(node);
   const restore = previousMenu?.restore ?? (pickNode ? { selection, marks } : undefined);
-  show(view, {
-    selected: target === selected ? selected : undefined,
-    menu: { target, presentation, keyboard, restore },
-  }, pickNode ? { selection: NodeSelection.create(doc, target.from), marks: null } : undefined);
+  show(
+    view,
+    {
+      selected: target === selected ? selected : undefined,
+      menu: { target, presentation, keyboard, restore },
+    },
+    pickNode ? { selection: NodeSelection.create(doc, target.from), marks: null } : undefined,
+  );
   return true;
 }
 
 export function closeBlockActions(view: EditorView, clearSelection = false) {
   const current = getBlockActions(view.state);
-  if (current) show(view, !clearSelection && current.selected ? { selected: current.selected } : null, current.menu?.restore);
+  if (current)
+    show(view, !clearSelection && current.selected ? { selected: current.selected } : null, current.menu?.restore);
 }
 
 function findMoveBoundary(view: EditorView, target: BlockTarget, index: number, step: 1 | -1): MoveBoundary | null {
@@ -103,8 +126,9 @@ function findMoveBoundary(view: EditorView, target: BlockTarget, index: number, 
 }
 
 function firstMoveBoundary(view: EditorView, target: BlockTarget) {
-  return findMoveBoundary(view, target, target.endIndex + 1, 1)
-    ?? findMoveBoundary(view, target, target.startIndex - 1, -1);
+  return (
+    findMoveBoundary(view, target, target.endIndex + 1, 1) ?? findMoveBoundary(view, target, target.startIndex - 1, -1)
+  );
 }
 
 function getAvailableItems(view: EditorView, target: BlockTarget): BlockAction[] {
@@ -117,10 +141,11 @@ function getAvailableItems(view: EditorView, target: BlockTarget): BlockAction[]
   ];
   const list = getWholeListTarget(target);
   if (list) items.push({ id: "whole-list", target: list });
-  if (target.$from.depth === 0 && target.endIndex - target.startIndex === 1
-    && target.$from.parent.childCount > 1) items.push({ id: "select-neighbors", target });
+  if (target.$from.depth === 0 && target.endIndex - target.startIndex === 1 && target.$from.parent.childCount > 1)
+    items.push({ id: "select-neighbors", target });
   const duplication = getBlockDuplication(view, target);
-  if (duplication) items.push({ id: "duplicate", target, disabled: Boolean(duplication.disabled), reason: duplication.disabled });
+  if (duplication)
+    items.push({ id: "duplicate", target, disabled: Boolean(duplication.disabled), reason: duplication.disabled });
   const node = target.$from.nodeAfter;
   if (target.endIndex === target.startIndex + 1 && node?.type.name === "note-file" && node.attrs.src) {
     items.push({ id: "remove-note-file", target });
@@ -163,15 +188,30 @@ function showBlockFeedback(view: EditorView, message: string, reverted: string, 
 export function commitBlockMove(view: EditorView, target: BlockTarget, destination: BlockDestination) {
   const current = getBlockActions(view.state);
   const restore = current?.menu?.restore;
-  const moved = moveBlock(view.state, target, destination, (tr, selected) => {
-    // The grip's temporary Copy/Cut selection is UI state. History should
-    // bookmark the actual selection the user had before opening the menu.
-    if (restore) show(view, current, restore);
-    view.dispatch(tr.setMeta(key, { selected } satisfies BlockActionsSession));
-  }, view, restore?.selection, restore?.marks);
+  const moved = moveBlock(
+    view.state,
+    target,
+    destination,
+    (tr, selected) => {
+      // The grip's temporary Copy/Cut selection is UI state. History should
+      // bookmark the actual selection the user had before opening the menu.
+      if (restore) show(view, current, restore);
+      view.dispatch(tr.setMeta(key, { selected } satisfies BlockActionsSession));
+    },
+    view,
+    restore?.selection,
+    restore?.marks,
+  );
   if (!moved) return false;
-  showBlockFeedback(view, target.endIndex - target.startIndex > 1 ? editorText("Блоки перемещены")
-    : target.$from.nodeAfter?.type.name === "table" ? editorText("Таблица перемещена") : editorText("Блок перемещён"), editorText("Перемещение отменено"));
+  showBlockFeedback(
+    view,
+    target.endIndex - target.startIndex > 1
+      ? editorText("Блоки перемещены")
+      : target.$from.nodeAfter?.type.name === "table"
+        ? editorText("Таблица перемещена")
+        : editorText("Блок перемещён"),
+    editorText("Перемещение отменено"),
+  );
   return true;
 }
 
@@ -181,14 +221,16 @@ function commitBlockDuplication(view: EditorView, target: BlockTarget) {
   const duplicated = duplicateBlock(view, target, (tr, selected) => {
     // Bookmark the source for Undo, including when its table grip was
     // opened from a different caret without changing native selection.
-    const inSource = (selection: Selection) => selection.from >= target.from && selection.from < target.to && selection.to <= target.to;
+    const inSource = (selection: Selection) =>
+      selection.from >= target.from && selection.from < target.to && selection.to <= target.to;
     if (restore && inSource(restore.selection)) {
       show(view, current, restore);
     } else if (!inSource(view.state.selection)) {
       const node = target.$from.nodeAfter;
-      const source = node?.isAtom && NodeSelection.isSelectable(node)
-        ? NodeSelection.create(view.state.doc, target.from)
-        : Selection.findFrom(target.$from, 1, true);
+      const source =
+        node?.isAtom && NodeSelection.isSelectable(node)
+          ? NodeSelection.create(view.state.doc, target.from)
+          : Selection.findFrom(target.$from, 1, true);
       if (source && inSource(source)) show(view, current, { selection: source, marks: null });
     }
     view.dispatch(tr.setMeta(key, { selected } satisfies BlockActionsSession));
@@ -220,7 +262,13 @@ export function getMoveBoundaryAtCoords(view: EditorView, target: BlockTarget, x
   if (!(element instanceof HTMLElement)) return null;
   const rect = element.getBoundingClientRect();
   const before = y < rect.top + rect.height / 2;
-  return { element, rect, before, position: before ? sibling.from : sibling.to, index: before ? sibling.startIndex : sibling.endIndex };
+  return {
+    element,
+    rect,
+    before,
+    position: before ? sibling.from : sibling.to,
+    index: before ? sibling.startIndex : sibling.endIndex,
+  };
 }
 
 export function runBlockAction(view: EditorView, id: BlockActionId) {
@@ -248,22 +296,32 @@ export function runBlockAction(view: EditorView, id: BlockActionId) {
     const menu = current.menu!;
     const feedback = blockFeedback.get(view);
     if (feedback !== undefined) toast.dismiss(feedback);
-    show(view, { selected: current.selected, moving: { source: target, candidate, presentation: menu.presentation } }, menu.restore);
+    show(
+      view,
+      { selected: current.selected, moving: { source: target, candidate, presentation: menu.presentation } },
+      menu.restore,
+    );
     return true;
   }
   if (id === "whole-list") {
     const menu = getBlockActions(view.state)!.menu!;
     const native = view.state.selection;
     const container = target.$from.parent.child(target.startIndex);
-    const selectContainer = menu.presentation === "desktop" && native instanceof NodeSelection
-      && native.from === menu.target.from && NodeSelection.isSelectable(container);
-    const restore = menu.restore ?? (selectContainer ? { selection: native, marks: view.state.storedMarks } : undefined);
-    show(view, { selected: target, menu: { ...menu, target, restore } }, selectContainer
-      ? { selection: NodeSelection.create(view.state.doc, target.from), marks: null }
-      : undefined);
+    const selectContainer =
+      menu.presentation === "desktop" &&
+      native instanceof NodeSelection &&
+      native.from === menu.target.from &&
+      NodeSelection.isSelectable(container);
+    const restore =
+      menu.restore ?? (selectContainer ? { selection: native, marks: view.state.storedMarks } : undefined);
+    show(
+      view,
+      { selected: target, menu: { ...menu, target, restore } },
+      selectContainer ? { selection: NodeSelection.create(view.state.doc, target.from), marks: null } : undefined,
+    );
   } else {
-    const candidate = getBlockTargetAtIndex(target, target.endIndex)
-      ?? getBlockTargetAtIndex(target, target.startIndex - 1);
+    const candidate =
+      getBlockTargetAtIndex(target, target.endIndex) ?? getBlockTargetAtIndex(target, target.startIndex - 1);
     if (!candidate) return false;
     const menu = getBlockActions(view.state)!.menu!;
     show(view, { picker: { anchor: target, candidate, presentation: menu.presentation } }, menu.restore);
@@ -273,8 +331,14 @@ export function runBlockAction(view: EditorView, id: BlockActionId) {
 
 export function completeBlockRange(view: EditorView, end: BlockTarget) {
   const picker = getBlockActions(view.state)?.picker;
-  if (!view.editable || view.composing || !picker || end.from === picker.anchor.from
-    || end.$from.doc !== view.state.doc) return false;
+  if (
+    !view.editable ||
+    view.composing ||
+    !picker ||
+    end.from === picker.anchor.from ||
+    end.$from.doc !== view.state.doc
+  )
+    return false;
   const selected = extendBlockTarget(picker.anchor, end);
   if (!selected) return false;
   show(view, { selected });
@@ -286,27 +350,48 @@ export function blockTargetLabel(target: BlockTarget): string {
   if (count > 1) {
     const ending = count % 100 >= 11 && count % 100 <= 14 ? 0 : count % 10;
     const language = getLanguage();
-    const name = language === "en" ? editorText("блоков")
-      : ending === 1 ? editorText("блок") : ending >= 2 && ending <= 4 ? editorText("блока") : editorText("блоков");
+    const name =
+      language === "en"
+        ? editorText("блоков")
+        : ending === 1
+          ? editorText("блок")
+          : ending >= 2 && ending <= 4
+            ? editorText("блока")
+            : editorText("блоков");
     return `${new Intl.NumberFormat(language).format(count)} ${name}`;
   }
   const node = target.$from.parent.child(target.startIndex);
   switch (node.type.name) {
-    case "paragraph": return editorText("Абзац");
-    case "heading": return editorText("Заголовок");
-    case "table": return editorText("Таблица");
-    case "blockquote": return editorText("Цитата");
-    case "callout": return editorText("Врезка");
-    case "list_item": return node.attrs.checked != null ? editorText("Пункт задачи") : editorText("Пункт списка");
-    case "bullet_list": return node.firstChild?.attrs.checked != null ? editorText("Список задач") : editorText("Маркированный список");
-    case "ordered_list": return editorText("Нумерованный список");
-    case "code_block": return editorText("Блок кода");
-    case "hr": return editorText("Разделитель");
-    case "image-block": return editorText("Изображение");
-    case "audio-block": return editorText("Аудио");
-    case "note-file": return editorText("Файл");
-    case "footnote_definition": return editorText("Сноска");
-    default: return editorText("Блок");
+    case "paragraph":
+      return editorText("Абзац");
+    case "heading":
+      return editorText("Заголовок");
+    case "table":
+      return editorText("Таблица");
+    case "blockquote":
+      return editorText("Цитата");
+    case "callout":
+      return editorText("Врезка");
+    case "list_item":
+      return node.attrs.checked != null ? editorText("Пункт задачи") : editorText("Пункт списка");
+    case "bullet_list":
+      return node.firstChild?.attrs.checked != null ? editorText("Список задач") : editorText("Маркированный список");
+    case "ordered_list":
+      return editorText("Нумерованный список");
+    case "code_block":
+      return editorText("Блок кода");
+    case "hr":
+      return editorText("Разделитель");
+    case "image-block":
+      return editorText("Изображение");
+    case "audio-block":
+      return editorText("Аудио");
+    case "note-file":
+      return editorText("Файл");
+    case "footnote_definition":
+      return editorText("Сноска");
+    default:
+      return editorText("Блок");
   }
 }
 
@@ -316,48 +401,65 @@ function decorate(doc: EditorState["doc"], session: BlockActionsSession) {
   // Keep the browser's own text highlight when a native multi-block range
   // invokes the menu. Explicit ranges instead decorate the full siblings.
   const showScope = !session.menu || session.selected || target.endIndex - target.startIndex === 1;
-  const decorations = showScope ? getBlockTargetRanges(target).map(({ from, to }) =>
-    Decoration.node(from, to, { class: "kakdela-block-actions-scope" })) : [];
+  const decorations = showScope
+    ? getBlockTargetRanges(target).map(({ from, to }) =>
+        Decoration.node(from, to, { class: "kakdela-block-actions-scope" }),
+      )
+    : [];
   const candidate = session.picker?.candidate;
   if (candidate) {
-    decorations.push(Decoration.node(candidate.from, candidate.to, {
-      class: "kakdela-block-actions-candidate",
-    }));
-    decorations.push(Decoration.widget(candidate.to, (view) => {
-      const button = view.dom.ownerDocument.createElement("button");
-      button.type = "button";
-      button.className = "editor-block-range-end";
-      button.textContent = editorText("Выбрать до этого блока");
-      button.addEventListener("mousedown", (event) => event.preventDefault());
-      button.addEventListener("click", () => {
-        if (completeBlockRange(view, candidate) && !view.hasFocus()) view.focus();
-      });
-      return button;
-    }, { side: -1, stopEvent: () => true }));
+    decorations.push(
+      Decoration.node(candidate.from, candidate.to, {
+        class: "kakdela-block-actions-candidate",
+      }),
+    );
+    decorations.push(
+      Decoration.widget(
+        candidate.to,
+        (view) => {
+          const button = view.dom.ownerDocument.createElement("button");
+          button.type = "button";
+          button.className = "editor-block-range-end";
+          button.textContent = editorText("Выбрать до этого блока");
+          button.addEventListener("mousedown", (event) => event.preventDefault());
+          button.addEventListener("click", () => {
+            if (completeBlockRange(view, candidate) && !view.hasFocus()) view.focus();
+          });
+          return button;
+        },
+        { side: -1, stopEvent: () => true },
+      ),
+    );
   }
   const moving = session.moving;
   if (moving) {
-    decorations.push(Decoration.widget(moving.candidate.position, (view) => {
-      const owner = view.dom.ownerDocument;
-      const line = owner.createElement("div");
-      line.className = "editor-block-move-destination";
-      line.setAttribute("data-block-actions-control", "");
-      const button = owner.createElement("button");
-      button.type = "button";
-      button.className = "editor-block-move-insert";
-      // Lucide ArrowDownToLine, mounted with the ProseMirror widget.
-      const svg = owner.createElementNS("http://www.w3.org/2000/svg", "svg");
-      svg.setAttribute("viewBox", "0 0 24 24");
-      svg.setAttribute("aria-hidden", "true");
-      const path = owner.createElementNS(svg.namespaceURI, "path");
-      path.setAttribute("d", "M12 2v14m-5-5 5 5 5-5M5 22h14");
-      svg.append(path);
-      button.append(svg, editorText("Вставить сюда"));
-      button.addEventListener("mousedown", (event) => event.preventDefault());
-      button.addEventListener("click", () => commitBlockMove(view, moving.source, moving.candidate.position));
-      line.append(button);
-      return line;
-    }, { side: -1, stopEvent: () => true }));
+    decorations.push(
+      Decoration.widget(
+        moving.candidate.position,
+        (view) => {
+          const owner = view.dom.ownerDocument;
+          const line = owner.createElement("div");
+          line.className = "editor-block-move-destination";
+          line.setAttribute("data-block-actions-control", "");
+          const button = owner.createElement("button");
+          button.type = "button";
+          button.className = "editor-block-move-insert";
+          // Lucide ArrowDownToLine, mounted with the ProseMirror widget.
+          const svg = owner.createElementNS("http://www.w3.org/2000/svg", "svg");
+          svg.setAttribute("viewBox", "0 0 24 24");
+          svg.setAttribute("aria-hidden", "true");
+          const path = owner.createElementNS(svg.namespaceURI, "path");
+          path.setAttribute("d", "M12 2v14m-5-5 5 5 5-5M5 22h14");
+          svg.append(path);
+          button.append(svg, editorText("Вставить сюда"));
+          button.addEventListener("mousedown", (event) => event.preventDefault());
+          button.addEventListener("click", () => commitBlockMove(view, moving.source, moving.candidate.position));
+          line.append(button);
+          return line;
+        },
+        { side: -1, stopEvent: () => true },
+      ),
+    );
   }
   return DecorationSet.create(doc, decorations);
 }
@@ -370,11 +472,14 @@ export const blockActions = $prose(() => {
       apply(transaction, previous, oldState) {
         let session = transaction.getMeta(key) as BlockActionsSession | null | undefined;
         if (transaction.docChanged && isHistoryTransaction(transaction)) {
-          const index = transaction.steps.findIndex(step => step instanceof BlockMoveStep
-            || (step instanceof BlockDuplicateStep && step.from === step.to));
+          const index = transaction.steps.findIndex(
+            (step) => step instanceof BlockMoveStep || (step instanceof BlockDuplicateStep && step.from === step.to),
+          );
           const step = transaction.steps[index];
           if (step instanceof BlockMoveStep || step instanceof BlockDuplicateStep) {
-            const from = transaction.mapping.slice(index + 1).map(step instanceof BlockMoveStep ? step.movedFrom : step.from, 1);
+            const from = transaction.mapping
+              .slice(index + 1)
+              .map(step instanceof BlockMoveStep ? step.movedFrom : step.from, 1);
             const selected = getBlockTargetRange(transaction.doc, from, step.slice.content.childCount);
             if (selected) session = { selected };
           }
@@ -383,9 +488,14 @@ export const blockActions = $prose(() => {
           // A trailing paragraph can be appended to a structural operation.
           const appended = transaction.getMeta("appendedTransaction") as typeof transaction | undefined;
           const selected = previous?.selected;
-          const keepsScope = appended?.getMeta(key)?.selected || appended?.steps.some(step => step instanceof BlockMoveStep);
-          if (keepsScope && selected && transaction.doc.content.size >= selected.to
-            && oldState.doc.slice(selected.from, selected.to).eq(transaction.doc.slice(selected.from, selected.to))) {
+          const keepsScope =
+            appended?.getMeta(key)?.selected || appended?.steps.some((step) => step instanceof BlockMoveStep);
+          if (
+            keepsScope &&
+            selected &&
+            transaction.doc.content.size >= selected.to &&
+            oldState.doc.slice(selected.from, selected.to).eq(transaction.doc.slice(selected.from, selected.to))
+          ) {
             const next = { selected: { ...selected, $from: transaction.doc.resolve(selected.from) } };
             return { ...next, decorations: decorate(transaction.doc, next) };
           }
@@ -405,18 +515,34 @@ export const blockActions = $prose(() => {
       const ownsControl = (target: Element) => {
         const control = target.closest("[data-block-actions-control]");
         const root = view.dom.parentElement;
-        return control && (root?.contains(control) || (control.id && control.id === root
-          ?.querySelector('[data-block-actions-control][aria-expanded="true"]')?.getAttribute("aria-controls")));
+        return (
+          control &&
+          (root?.contains(control) ||
+            (control.id &&
+              control.id ===
+                root
+                  ?.querySelector('[data-block-actions-control][aria-expanded="true"]')
+                  ?.getAttribute("aria-controls")))
+        );
       };
       const pointerDown = (event: PointerEvent) => {
         suppressClick = false;
         const current = getBlockActions(view.state);
         const target = event.target;
-        if (!current) { syncListening(); return; }
+        if (!current) {
+          syncListening();
+          return;
+        }
         if (!(target instanceof Element) || ownsControl(target)) return;
         if ((current.picker || current.moving) && view.dom.contains(target)) {
-          if (!view.editable || view.composing || event.button !== 0 || event.isPrimary === false
-            || target.closest(".editor-block-range-end")) return;
+          if (
+            !view.editable ||
+            view.composing ||
+            event.button !== 0 ||
+            event.isPrimary === false ||
+            target.closest(".editor-block-range-end")
+          )
+            return;
           pickerPointer = event.pointerId;
           suppressClick = true;
           tap.start(event);
@@ -448,22 +574,35 @@ export const blockActions = $prose(() => {
         const { moving, selected } = getBlockActions(view.state) ?? {};
         if (!moving) return;
         const hit = getMoveBoundaryAtCoords(view, moving.source, x, y);
-        if (hit && hit.position !== moving.candidate.position && getBlockMove(view.state, moving.source, hit.position, view)) {
+        if (
+          hit &&
+          hit.position !== moving.candidate.position &&
+          getBlockMove(view.state, moving.source, hit.position, view)
+        ) {
           show(view, { selected, moving: { ...moving, candidate: { position: hit.position, index: hit.index } } });
         }
       };
       const scroll = (event: Event) => {
         const win = ownerDocument.defaultView;
-        if (!win || scrollFrame || !getBlockActions(view.state)?.moving
-          || (event.target !== ownerDocument && !(event.target instanceof Element && event.target.contains(view.dom)))) return;
+        if (
+          !win ||
+          scrollFrame ||
+          !getBlockActions(view.state)?.moving ||
+          (event.target !== ownerDocument && !(event.target instanceof Element && event.target.contains(view.dom)))
+        )
+          return;
         scrollFrame = win.requestAnimationFrame(() => {
           scrollFrame = 0;
           const rect = view.dom.getBoundingClientRect();
           const container = event.target instanceof Element ? event.target.getBoundingClientRect() : rect;
           const topBar = view.dom.parentElement?.querySelector(".milkdown-top-bar")?.getBoundingClientRect();
           const top = Math.max(0, rect.top, container.top, topBar?.bottom ?? 0, win.visualViewport?.offsetTop ?? 0);
-          const bottom = Math.min(rect.bottom, container.bottom, win.innerHeight,
-            (win.visualViewport?.height ?? win.innerHeight) + (win.visualViewport?.offsetTop ?? 0));
+          const bottom = Math.min(
+            rect.bottom,
+            container.bottom,
+            win.innerHeight,
+            (win.visualViewport?.height ?? win.innerHeight) + (win.visualViewport?.offsetTop ?? 0),
+          );
           if (bottom > top) updateMoveBoundary(rect.left + Math.min(rect.width / 2, 20), (top + bottom) / 2);
         });
       };
@@ -474,15 +613,26 @@ export const blockActions = $prose(() => {
         tap.cancel();
       };
       const click = (event: MouseEvent) => {
-        if (!suppressClick || !event.detail || !(event.target instanceof Node) || !view.dom.contains(event.target)) return;
+        if (!suppressClick || !event.detail || !(event.target instanceof Node) || !view.dom.contains(event.target))
+          return;
         suppressClick = false;
         event.preventDefault();
         event.stopPropagation();
         syncListening();
       };
       const escape = (event: KeyboardEvent) => {
-        if (event.key !== "Escape" || event.altKey || event.ctrlKey || event.metaKey || event.isComposing
-          || view.composing || !view.editable || view.dom.dataset.dragging === "true" || !getBlockActions(view.state)) return;
+        if (
+          event.key !== "Escape" ||
+          event.altKey ||
+          event.ctrlKey ||
+          event.metaKey ||
+          event.isComposing ||
+          view.composing ||
+          !view.editable ||
+          view.dom.dataset.dragging === "true" ||
+          !getBlockActions(view.state)
+        )
+          return;
         const target = event.target;
         if (!(target instanceof Element) || (!view.dom.contains(target) && !ownsControl(target))) return;
         // Consume this Escape before table controls use it to reveal their
@@ -523,9 +673,10 @@ export const blockActions = $prose(() => {
         update(view) {
           const current = getBlockActions(view.state);
           syncListening();
-          if (!view.editable && current) queueMicrotask(() => {
-            if (!view.isDestroyed && !view.editable) closeBlockActions(view, true);
-          });
+          if (!view.editable && current)
+            queueMicrotask(() => {
+              if (!view.isDestroyed && !view.editable) closeBlockActions(view, true);
+            });
         },
         destroy: removeListeners,
       };
@@ -557,10 +708,11 @@ export const blockActions = $prose(() => {
           }
           if (selected && !current.menu && !mod && !event.altKey && !event.shiftKey && event.key === "Enter") {
             const selection = view.state.selection;
-            const caret = selection instanceof TextSelection
-              ? Selection.near(selection.$head)
-              : Selection.findFrom(view.state.doc.resolve(selected.from), 1, true)
-                ?? Selection.findFrom(view.state.doc.resolve(selected.to), -1, true);
+            const caret =
+              selection instanceof TextSelection
+                ? Selection.near(selection.$head)
+                : (Selection.findFrom(view.state.doc.resolve(selected.from), 1, true) ??
+                  Selection.findFrom(view.state.doc.resolve(selected.to), -1, true));
             closeBlockActions(view, true);
             if (caret) show(view, null, { selection: caret, marks: view.state.storedMarks });
             event.preventDefault();
@@ -575,7 +727,10 @@ export const blockActions = $prose(() => {
             if (delta) {
               event.preventDefault();
               const next = picker.candidate.startIndex + delta;
-              const candidate = getBlockTargetAtIndex(picker.anchor, next === picker.anchor.startIndex ? next + delta : next);
+              const candidate = getBlockTargetAtIndex(
+                picker.anchor,
+                next === picker.anchor.startIndex ? next + delta : next,
+              );
               if (candidate) {
                 show(view, { picker: { ...picker, candidate } });
                 const element = view.nodeDOM(candidate.from);

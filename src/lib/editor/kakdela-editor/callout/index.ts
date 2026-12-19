@@ -2,20 +2,13 @@ import type { MilkdownPlugin } from "@milkdown/kit/ctx";
 import { paragraphSchema } from "@milkdown/kit/preset/commonmark";
 import type { ResolvedPos } from "@milkdown/kit/prose/model";
 import { TextSelection, type Command } from "@milkdown/kit/prose/state";
-import {
-  $nodeSchema,
-  $remark,
-  $useKeymap,
-} from "@milkdown/kit/utils";
+import { $nodeSchema, $remark, $useKeymap } from "@milkdown/kit/utils";
 
 import { normalizeCalloutType, remarkCallout } from "./remark-callout";
 
 export { remarkCallout } from "./remark-callout";
 
-export const remarkCalloutPlugin = $remark<"remarkCallout", undefined>(
-  "remarkCallout",
-  () => remarkCallout,
-);
+export const remarkCalloutPlugin = $remark<"remarkCallout", undefined>("remarkCallout", () => remarkCallout);
 
 export const calloutSchema = $nodeSchema("callout", () => ({
   attrs: {
@@ -25,14 +18,14 @@ export const calloutSchema = $nodeSchema("callout", () => ({
   group: "block",
   defining: true,
   draggable: true,
-  parseDOM: [{
-    tag: "aside[data-kakdela-callout]",
-    getAttrs: (dom) => ({
-      calloutType: normalizeCalloutType(
-        dom instanceof HTMLElement ? dom.dataset.kakdelaCallout : undefined,
-      ),
-    }),
-  }],
+  parseDOM: [
+    {
+      tag: "aside[data-kakdela-callout]",
+      getAttrs: (dom) => ({
+        calloutType: normalizeCalloutType(dom instanceof HTMLElement ? dom.dataset.kakdelaCallout : undefined),
+      }),
+    },
+  ],
   toDOM: (node) => {
     const calloutType = normalizeCalloutType(node.attrs.calloutType);
     return [
@@ -78,11 +71,12 @@ function exitCalloutAtEnd(ctx: Parameters<typeof paragraphSchema.type>[0]): Comm
   return (state, dispatch) => {
     const { $cursor } = state.selection as TextSelection;
     if (
-      !$cursor
-      || $cursor.parent.type !== paragraphSchema.type(ctx)
-      || $cursor.parent.content.size !== 0
-      || $cursor.parentOffset !== 0
-    ) return false;
+      !$cursor ||
+      $cursor.parent.type !== paragraphSchema.type(ctx) ||
+      $cursor.parent.content.size !== 0 ||
+      $cursor.parentOffset !== 0
+    )
+      return false;
 
     const depth = directCalloutDepth($cursor);
     if (depth < 0 || $cursor.depth !== depth + 1) return false;
@@ -94,14 +88,10 @@ function exitCalloutAtEnd(ctx: Parameters<typeof paragraphSchema.type>[0]): Comm
       const emptyParagraph = $cursor.parent;
       const removeEmptyTail = callout.childCount > 1;
       const emptyParagraphPosition = $cursor.before($cursor.depth);
-      const insertionPosition = calloutPosition + callout.nodeSize
-        - (removeEmptyTail ? emptyParagraph.nodeSize : 0);
+      const insertionPosition = calloutPosition + callout.nodeSize - (removeEmptyTail ? emptyParagraph.nodeSize : 0);
       const transaction = state.tr;
       if (removeEmptyTail) {
-        transaction.delete(
-          emptyParagraphPosition,
-          emptyParagraphPosition + emptyParagraph.nodeSize,
-        );
+        transaction.delete(emptyParagraphPosition, emptyParagraphPosition + emptyParagraph.nodeSize);
       }
       transaction.insert(insertionPosition, paragraphSchema.type(ctx).create());
       transaction.setSelection(TextSelection.create(transaction.doc, insertionPosition + 1));
@@ -115,11 +105,12 @@ function unwrapEmptyCallout(ctx: Parameters<typeof paragraphSchema.type>[0]): Co
   return (state, dispatch) => {
     const { $cursor } = state.selection as TextSelection;
     if (
-      !$cursor
-      || $cursor.parent.type !== paragraphSchema.type(ctx)
-      || $cursor.parent.content.size !== 0
-      || $cursor.parentOffset !== 0
-    ) return false;
+      !$cursor ||
+      $cursor.parent.type !== paragraphSchema.type(ctx) ||
+      $cursor.parent.content.size !== 0 ||
+      $cursor.parentOffset !== 0
+    )
+      return false;
 
     const depth = directCalloutDepth($cursor);
     if (depth < 0 || $cursor.depth !== depth + 1) return false;
@@ -129,11 +120,7 @@ function unwrapEmptyCallout(ctx: Parameters<typeof paragraphSchema.type>[0]): Co
     const calloutPosition = $cursor.before(depth);
     if (dispatch) {
       const paragraph = paragraphSchema.type(ctx).create();
-      const transaction = state.tr.replaceWith(
-        calloutPosition,
-        calloutPosition + callout.nodeSize,
-        paragraph,
-      );
+      const transaction = state.tr.replaceWith(calloutPosition, calloutPosition + callout.nodeSize, paragraph);
       transaction.setSelection(TextSelection.create(transaction.doc, calloutPosition + 1));
       dispatch(transaction.scrollIntoView());
     }
@@ -154,8 +141,4 @@ export const calloutKeymap = $useKeymap("callout", {
   },
 });
 
-export const callout: MilkdownPlugin[] = [
-  remarkCalloutPlugin,
-  calloutSchema,
-  calloutKeymap,
-].flat();
+export const callout: MilkdownPlugin[] = [remarkCalloutPlugin, calloutSchema, calloutKeymap].flat();

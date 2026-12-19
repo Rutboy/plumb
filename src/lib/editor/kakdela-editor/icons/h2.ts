@@ -16,4 +16,4 @@ export const h2Icon = `
       </clipPath>
     </defs>
   </svg>
-`
+`;

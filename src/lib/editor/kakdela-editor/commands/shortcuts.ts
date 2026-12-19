@@ -16,10 +16,13 @@ import { moveSelectedBlocks } from "../feature/block-edit/block-actions";
 export function createEditorKeymap(mac = browser.mac, allowHeading1 = true) {
   const mod = mac === browser.mac ? "Mod" : mac ? "Meta" : "Ctrl";
   const blockModifiers = `${mod}-${mac ? "Alt" : "Shift"}`;
-  const focused = (command: (ctx: Ctx) => Command) => (ctx: Ctx): Command => (state, dispatch, view) => {
-    if (!view?.editable || !view.hasFocus()) return false;
-    return command(ctx)(state, dispatch, view);
-  };
+  const focused =
+    (command: (ctx: Ctx) => Command) =>
+    (ctx: Ctx): Command =>
+    (state, dispatch, view) => {
+      if (!view?.editable || !view.hasFocus()) return false;
+      return command(ctx)(state, dispatch, view);
+    };
   const transform = (digit: number, type: BlockTransformType) => ({
     shortcuts: `${blockModifiers}-${digit}`,
     priority: 100,
@@ -43,11 +46,13 @@ export function createEditorKeymap(mac = browser.mac, allowHeading1 = true) {
       priority: 100,
       command: focused((ctx) => () => ctx.get(commandsCtx).call(toggleCurrentTaskCommand.key)),
     },
-    Heading1: allowHeading1 ? transform(1, "heading-1") : {
-      shortcuts: `${blockModifiers}-1`,
-      priority: 100,
-      command: focused(() => () => true),
-    },
+    Heading1: allowHeading1
+      ? transform(1, "heading-1")
+      : {
+          shortcuts: `${blockModifiers}-1`,
+          priority: 100,
+          command: focused(() => () => true),
+        },
     Heading2: transform(2, "heading-2"),
     Heading3: transform(3, "heading-3"),
     TaskList: transform(4, "task-list"),

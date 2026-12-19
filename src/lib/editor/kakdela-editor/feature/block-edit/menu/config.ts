@@ -58,10 +58,7 @@ const listItems: TransformItem[] = [
   { key: "task-list", type: "task-list", icon: CheckSquare2 },
 ];
 
-function addTransformItems(
-  group: ReturnType<GroupBuilder<SlashMenuItem>["addGroup"]>,
-  items: TransformItem[],
-) {
+function addTransformItems(group: ReturnType<GroupBuilder<SlashMenuItem>["addGroup"]>, items: TransformItem[]) {
   for (const item of items) {
     group.addItem(item.key, {
       label: blockTransformLabels[item.type],
@@ -87,19 +84,21 @@ function addInsertItem(
 }
 
 /** The original + menu is the canonical model for every insertion entry point. */
-export function getGroups(
-  filter?: string,
-  config?: BlockEditFeatureConfig,
-  ctx?: Ctx,
-) {
+export function getGroups(filter?: string, config?: BlockEditFeatureConfig, ctx?: Ctx) {
   const features = ctx && getKakDelaFeatures(ctx).get();
   const builder = new GroupBuilder<SlashMenuItem>();
 
   const textGroup = builder.addGroup("text", editorText("Текст"));
-  addTransformItems(textGroup, config?.showHeading1 === false ? textItems.filter((item) => item.key !== "h1") : textItems);
+  addTransformItems(
+    textGroup,
+    config?.showHeading1 === false ? textItems.filter((item) => item.key !== "h1") : textItems,
+  );
 
   const listGroup = builder.addGroup("list", editorText("Списки"));
-  addTransformItems(listGroup, config?.showTaskList === false ? listItems.filter((item) => item.key !== "task-list") : listItems);
+  addTransformItems(
+    listGroup,
+    config?.showTaskList === false ? listItems.filter((item) => item.key !== "task-list") : listItems,
+  );
 
   const advancedGroup = builder.addGroup("advanced", editorText("Дополнительно"));
   addInsertItem(advancedGroup, "divider", "divider", Minus);
@@ -131,7 +130,10 @@ export function getGroups(
       kind: "insert",
       isPremium: () => config?.canCreateAudio?.() === false,
       onRun: (ctx: Ctx, blockPosition?: number) => {
-        if (config?.canCreateAudio?.() === false) { config.onAudioEntitlementRequired?.(); return; }
+        if (config?.canCreateAudio?.() === false) {
+          config.onAudioEntitlementRequired?.();
+          return;
+        }
         runBlockInsert(ctx, "audio", true, blockPosition);
       },
     });
@@ -153,9 +155,9 @@ export function getGroups(
       }
       const mark = inlineCodeSchema.type(ctx);
       const marks = view.state.storedMarks ?? view.state.selection.$from.marks();
-      view.dispatch(mark.isInSet(marks)
-        ? view.state.tr.removeStoredMark(mark)
-        : view.state.tr.addStoredMark(mark.create()));
+      view.dispatch(
+        mark.isInSet(marks) ? view.state.tr.removeStoredMark(mark) : view.state.tr.addStoredMark(mark.create()),
+      );
     },
   });
   let groups = builder.build();
@@ -164,11 +166,12 @@ export function getGroups(
     groups = groups
       .map((group) => ({
         ...group,
-        items: group.items.filter((item) => (
-          item.label.toLocaleLowerCase("ru").includes(normalizedFilter)
-          || (item.key === "audio" && "audio".includes(normalizedFilter))
-          || (item.key === "file" && "file".includes(normalizedFilter))
-        )),
+        items: group.items.filter(
+          (item) =>
+            item.label.toLocaleLowerCase("ru").includes(normalizedFilter) ||
+            (item.key === "audio" && "audio".includes(normalizedFilter)) ||
+            (item.key === "file" && "file".includes(normalizedFilter)),
+        ),
       }))
       .filter((group) => group.items.length > 0);
   }

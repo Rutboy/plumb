@@ -16,15 +16,18 @@ export interface ImageBlockViewConfig {
   maxHeight?: number;
 }
 
-export const imageBlockConfig = $ctx({
-  imageIcon: "",
-  captionIcon: "",
-  uploadButton: "Upload file",
-  confirmButton: "Confirm",
-  uploadPlaceholderText: "or paste the image link ...",
-  captionPlaceholderText: "Image caption",
-  onUpload: (file) => Promise.resolve(URL.createObjectURL(file)),
-} as ImageBlockViewConfig, "kakDelaImageBlockConfigCtx");
+export const imageBlockConfig = $ctx(
+  {
+    imageIcon: "",
+    captionIcon: "",
+    uploadButton: "Upload file",
+    confirmButton: "Confirm",
+    uploadPlaceholderText: "or paste the image link ...",
+    captionPlaceholderText: "Image caption",
+    onUpload: (file) => Promise.resolve(URL.createObjectURL(file)),
+  } as ImageBlockViewConfig,
+  "kakDelaImageBlockConfigCtx",
+);
 
 export interface InlineImageViewConfig {
   captureUpload?: () => ((file: File, signal?: AbortSignal) => Promise<string | null>) | undefined;
@@ -36,10 +39,13 @@ export interface InlineImageViewConfig {
   proxyDomURL?: (url: string) => Promise<string> | string;
 }
 
-export const inlineImageConfig = $ctx({
-  imageIcon: "",
-  uploadButton: "Upload",
-  confirmButton: "Confirm",
-  uploadPlaceholderText: "or paste link",
-  onUpload: (file) => Promise.resolve(URL.createObjectURL(file)),
-} as InlineImageViewConfig, "kakDelaInlineImageConfigCtx");
+export const inlineImageConfig = $ctx(
+  {
+    imageIcon: "",
+    uploadButton: "Upload",
+    confirmButton: "Confirm",
+    uploadPlaceholderText: "or paste link",
+    onUpload: (file) => Promise.resolve(URL.createObjectURL(file)),
+  } as InlineImageViewConfig,
+  "kakDelaInlineImageConfigCtx",
+);

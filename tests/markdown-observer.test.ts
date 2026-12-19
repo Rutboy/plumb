@@ -10,10 +10,13 @@ it("captures a rich edit synchronously before leaving the note", async () => {
   try {
     await editor.create();
     expect(save).not.toHaveBeenCalled();
-    editor.editor.action(ctx => {
+    editor.editor.action((ctx) => {
       const view = ctx.get(editorViewCtx);
       view.dispatch(view.state.tr.insertText("Rich edit"));
       expect(save).toHaveBeenLastCalledWith("Rich edit\n");
     });
-  } finally { await editor.destroy(); root.remove(); }
+  } finally {
+    await editor.destroy();
+    root.remove();
+  }
 });

@@ -15,13 +15,16 @@ export interface TableBlockConfig {
   renderButton: (type: TableControlType) => string;
 }
 
-export const tableBlockConfig = $ctx({
-  renderButton(type) {
-    if (type === "add_row" || type === "add_col") return "+";
-    if (type === "delete_row" || type === "delete_col") return "-";
-    if (type === "align_col_left") return "left";
-    if (type === "align_col_center") return "center";
-    if (type === "align_col_right") return "right";
-    return "=";
-  },
-} as TableBlockConfig, "kakDelaTableBlockConfigCtx");
+export const tableBlockConfig = $ctx(
+  {
+    renderButton(type) {
+      if (type === "add_row" || type === "add_col") return "+";
+      if (type === "delete_row" || type === "delete_col") return "-";
+      if (type === "align_col_left") return "left";
+      if (type === "align_col_center") return "center";
+      if (type === "align_col_right") return "right";
+      return "=";
+    },
+  } as TableBlockConfig,
+  "kakDelaTableBlockConfigCtx",
+);

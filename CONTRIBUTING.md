@@ -9,8 +9,8 @@ Use the platform setup in [Build and test](docs/build.md). Keep pull requests fo
 1. Run `npm ci` and `npm run dev` from the Plumb checkout.
 2. Read [Architecture](docs/architecture.md) and [Data model and backups](docs/storage.md) before changing persistence or IPC.
 3. Add both language variants when changing UI copy. Exercise keyboard navigation and a compact window when changing controls.
-4. Run `npm run build` (includes TypeScript), `npm test`, `npm run rust:fmt -- --check`, `npm run rust:check`, and `npm run rust:test`. Run the installation checklist for platform or packaging changes.
-5. Commit source, tests, lockfiles and relevant documentation. Keep generated binaries, real libraries, credentials and test profiles outside commits.
+4. Run `npm run lint`, `npm run format:check`, `npm run build` (includes TypeScript), `npm test`, `npm run rust:fmt -- --check`, `npm run rust:check`, and `npm run rust:test`. Run the installation checklist for platform or packaging changes.
+5. Follow the [dependency license update process](docs/dependency-licenses.md) whenever the lockfiles change. Commit source, tests, lockfiles and relevant documentation. Keep generated binaries, real libraries, credentials and test profiles outside commits.
 
 ## Contribution terms
 

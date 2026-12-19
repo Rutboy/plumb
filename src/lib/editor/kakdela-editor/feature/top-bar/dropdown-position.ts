@@ -10,19 +10,13 @@ const MIN_USABLE_HEIGHT = 44 + 2 * (4 + 1);
 export type TopBarDropdownAnchor = Pick<DOMRect, "top" | "bottom" | "left">;
 
 /** Keeps the portalled selector inside the current visual viewport, including with a mobile keyboard open. */
-export function getTopBarDropdownPosition(
-  anchor: TopBarDropdownAnchor,
-  viewport: EditorViewportSnapshot,
-) {
+export function getTopBarDropdownPosition(anchor: TopBarDropdownAnchor, viewport: EditorViewportSnapshot) {
   const viewportLeft = viewport.offsetLeft;
   const viewportTop = viewport.offsetTop;
   const viewportRight = viewportLeft + viewport.width;
   const viewportBottom = viewportTop + viewport.height;
   const width = Math.max(0, Math.min(DROPDOWN_WIDTH, viewport.width - DROPDOWN_GAP * 2));
-  const left = Math.max(
-    viewportLeft + DROPDOWN_GAP,
-    Math.min(anchor.left, viewportRight - DROPDOWN_GAP - width),
-  );
+  const left = Math.max(viewportLeft + DROPDOWN_GAP, Math.min(anchor.left, viewportRight - DROPDOWN_GAP - width));
   const preferredTop = Math.max(viewportTop + DROPDOWN_GAP, anchor.bottom + DROPDOWN_OFFSET);
   const roomBelow = Math.max(0, viewportBottom - DROPDOWN_GAP - preferredTop);
   const roomAbove = Math.max(0, anchor.top - DROPDOWN_OFFSET - viewportTop - DROPDOWN_GAP);
@@ -43,10 +37,7 @@ export function getTopBarDropdownPosition(
     };
   }
 
-  const maxHeight = Math.max(
-    0,
-    Math.min(DROPDOWN_MAX_HEIGHT, viewport.height - DROPDOWN_GAP * 2),
-  );
+  const maxHeight = Math.max(0, Math.min(DROPDOWN_MAX_HEIGHT, viewport.height - DROPDOWN_GAP * 2));
   return {
     left,
     top: Math.max(viewportTop + DROPDOWN_GAP, viewportBottom - DROPDOWN_GAP - maxHeight),

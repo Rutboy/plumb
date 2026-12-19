@@ -1,9 +1,4 @@
-import {
-  useId,
-  useRef,
-  useState,
-  type KeyboardEvent,
-} from "react";
+import { useId, useRef, useState, type KeyboardEvent } from "react";
 
 import { EditorIcon } from "../../utils/icon";
 import type { LinkTooltipConfig } from "./state";
@@ -15,12 +10,7 @@ type EditLinkProps = {
   onCancel: () => void;
 };
 
-export function EditLink({
-  config,
-  src,
-  onConfirm,
-  onCancel,
-}: EditLinkProps) {
+export function EditLink({ config, src, onConfirm, onCancel }: EditLinkProps) {
   const [hasLink, setHasLink] = useState(Boolean(src));
   const input = useRef<HTMLInputElement>(null);
   const inputId = useId();

@@ -28,10 +28,7 @@ export function parseImageMarkdownMetadata(value: unknown): ImageMarkdownMetadat
   return { alt: match[1] ?? "", displayWidth };
 }
 
-export function serializeImageMarkdownMetadata(
-  alt: unknown,
-  displayWidth: unknown,
-): string {
+export function serializeImageMarkdownMetadata(alt: unknown, displayWidth: unknown): string {
   const text = typeof alt === "string" ? alt : "";
   const width = normalizeImageDisplayWidth(displayWidth);
   return width === null ? text : `${text}|${width}`;

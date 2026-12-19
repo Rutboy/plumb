@@ -12,7 +12,7 @@ Plumb is a free, open-source desktop workspace for notes, tasks, meetings, and p
 
 ![Plumb showing a new daily journal and the monthly calendar](docs/screenshots/journal.png)
 
-The interface is available in English and Russian. Windows x64 is the validated desktop target. macOS builds target Apple Silicon and Intel, with installed-app validation pending. Android and iOS apps are outside the current release scope. Plumb Cloud is planned as an optional paid service. The current app works locally and has no cloud sync.
+The interface is available in English and Russian. CI has built the Windows x64 EXE and the universal macOS APP and DMG for Apple Silicon and Intel. Installed-app validation on macOS and public release signing and notarization are pending. Android and iOS apps are outside the current release scope. Plumb Cloud is planned as an optional paid service. The current app works locally and has no cloud sync.
 
 ## Install or build
 

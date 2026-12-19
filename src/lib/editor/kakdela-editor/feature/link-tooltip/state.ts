@@ -10,10 +10,7 @@ export interface LinkToolTipState {
   mode: "preview" | "edit";
 }
 
-export const linkTooltipState = $ctx(
-  { mode: "preview" } as LinkToolTipState,
-  "kakDelaLinkTooltipStateCtx",
-);
+export const linkTooltipState = $ctx({ mode: "preview" } as LinkToolTipState, "kakDelaLinkTooltipStateCtx");
 
 export interface LinkTooltipAPI {
   addLink: (from: number, to: number) => void;
@@ -21,11 +18,14 @@ export interface LinkTooltipAPI {
   removeLink: (from: number, to: number) => void;
 }
 
-export const linkTooltipAPI = $ctx({
-  addLink: () => {},
-  editLink: () => {},
-  removeLink: () => {},
-} as LinkTooltipAPI, "kakDelaLinkTooltipAPICtx");
+export const linkTooltipAPI = $ctx(
+  {
+    addLink: () => {},
+    editLink: () => {},
+    removeLink: () => {},
+  } as LinkTooltipAPI,
+  "kakDelaLinkTooltipAPICtx",
+);
 
 export interface LinkTooltipConfig {
   linkIcon: string;
@@ -36,31 +36,32 @@ export interface LinkTooltipConfig {
   inputPlaceholder: string;
 }
 
-export const linkTooltipConfig = $ctx({
-  linkIcon: "",
-  editButton: "",
-  removeButton: "",
-  confirmButton: "",
-  onCopyLink: () => {},
-  inputPlaceholder: "Paste link...",
-} as LinkTooltipConfig, "kakDelaLinkTooltipConfigCtx");
+export const linkTooltipConfig = $ctx(
+  {
+    linkIcon: "",
+    editButton: "",
+    removeButton: "",
+    confirmButton: "",
+    onCopyLink: () => {},
+    inputPlaceholder: "Paste link...",
+  } as LinkTooltipConfig,
+  "kakDelaLinkTooltipConfigCtx",
+);
 
 export const linkPreviewTooltip = tooltipFactory("KAKDELA_LINK_PREVIEW");
 export const linkEditTooltip = tooltipFactory("KAKDELA_LINK_EDIT");
 
-export const toggleLinkCommand = $command("KakDelaToggleLink", (ctx) => (
-  () => (state) => {
-    const { doc, selection } = state;
-    const mark = linkSchema.type(ctx);
-    if (doc.rangeHasMark(selection.from, selection.to, mark)) {
-      ctx.get(linkTooltipAPI.key).removeLink(selection.from, selection.to);
-      return true;
-    }
-
-    ctx.get(linkTooltipAPI.key).addLink(selection.from, selection.to);
+export const toggleLinkCommand = $command("KakDelaToggleLink", (ctx) => () => (state) => {
+  const { doc, selection } = state;
+  const mark = linkSchema.type(ctx);
+  if (doc.rangeHasMark(selection.from, selection.to, mark)) {
+    ctx.get(linkTooltipAPI.key).removeLink(selection.from, selection.to);
     return true;
   }
-));
+
+  ctx.get(linkTooltipAPI.key).addLink(selection.from, selection.to);
+  return true;
+});
 
 export const linkTooltipPlugin: MilkdownPlugin[] = [
   linkTooltipState,

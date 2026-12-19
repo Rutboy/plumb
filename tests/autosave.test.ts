@@ -4,7 +4,9 @@ import { Autosave, noteProjections } from "../src/autosave";
 describe("local note autosave", () => {
   it("serializes saves, preserving a new edit made during the previous write", async () => {
     let complete!: (revision: number) => void;
-    const ongoing = new Promise<number>(resolve => { complete = resolve; });
+    const ongoing = new Promise<number>((resolve) => {
+      complete = resolve;
+    });
     const save = vi.fn().mockReturnValueOnce(ongoing).mockResolvedValueOnce(2);
     const committed = vi.fn();
     const draft = new Autosave("note", { title: "", markdown: "", revision: 0 }, save, vi.fn(), committed);
@@ -33,7 +35,8 @@ describe("local note autosave", () => {
 
   it("projects links and tags without reinterpreting code", () => {
     expect(noteProjections("# Heading\n\n#work #work [[Project]] `#hidden [[other]]`")).toEqual({
-      tags: ["work"], links: ["project"],
+      tags: ["work"],
+      links: ["project"],
     });
   });
 });

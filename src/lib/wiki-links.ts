@@ -31,7 +31,13 @@ export function findWikiLinks(markdown: string, options?: { inTable?: boolean })
   for (const image of structure.images) ignored.fill(1, image.from, image.to);
   const result: WikiLinkOccurrence[] = [];
   for (let from = 0; from < markdown.length - 3; from += 1) {
-    if (ignored[from] || markdown.slice(from, from + 2) !== "[[" || isMarkdownEscaped(markdown, from) || markdown[from - 1] === "!") continue;
+    if (
+      ignored[from] ||
+      markdown.slice(from, from + 2) !== "[[" ||
+      isMarkdownEscaped(markdown, from) ||
+      markdown[from - 1] === "!"
+    )
+      continue;
     const cell = structure.tableCells.find((candidate) => candidate.from <= from && candidate.to > from);
     const inTable = options?.inTable ?? Boolean(cell);
     const rawBody = markdown.slice(from + 2, cell?.to ?? markdown.length);
@@ -50,14 +56,28 @@ export function findWikiLinks(markdown: string, options?: { inTable?: boolean })
     const body = text.slice(0, end);
     let separator = -1;
     for (let index = 0; index < body.length; index += 1) {
-      if (body[index] === "|" && !isMarkdownEscaped(body, index)) { separator = index; break; }
+      if (body[index] === "|" && !isMarkdownEscaped(body, index)) {
+        separator = index;
+        break;
+      }
     }
     const unescape = (value: string) => value.replace(/\\([\\|\[\]])/g, "$1").trim();
     const target = unescape(body.slice(0, separator < 0 ? undefined : separator));
     if (!target) continue;
     const alias = separator < 0 ? null : unescape(body.slice(separator + 1)) || null;
     const date = dateKeySchema.safeParse(target);
-    result.push({ ordinal: result.length, from, to: to + 2, target, alias, raw: markdown.slice(from, to + 2), date: date.success ? date.data : null, targetFrom: from + 2, targetTo: separator < 0 ? to : rawOffset(separator), ...(inTable ? { inTable: true as const } : {}) });
+    result.push({
+      ordinal: result.length,
+      from,
+      to: to + 2,
+      target,
+      alias,
+      raw: markdown.slice(from, to + 2),
+      date: date.success ? date.data : null,
+      targetFrom: from + 2,
+      targetTo: separator < 0 ? to : rawOffset(separator),
+      ...(inTable ? { inTable: true as const } : {}),
+    });
     from = to + 1;
   }
   return result;
