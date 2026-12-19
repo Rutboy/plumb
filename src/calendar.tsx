@@ -9,6 +9,9 @@ import { addCalendarDaysToDateKey, addCalendarMonthsToDateKey, calendarWeekday, 
 import type { EventRecord, Language, Mutation, Snapshot } from "./model";
 import { local, uuid } from "./platform";
 
+const calendarViews = ["Day", "Week", "Month"] as const;
+type CalendarView = typeof calendarViews[number];
+
 export function Calendar({ data, language, mutate, nameForm, report, notify, openNote }: {
   data: Snapshot; language: Language; mutate(change: Mutation): Promise<void>; nameForm(form: NameForm): void;
   report(error: unknown): void; notify(message: string): void; openNote(id: string): void;
@@ -16,14 +19,30 @@ export function Calendar({ data, language, mutate, nameForm, report, notify, ope
   const t = tFor(language);
   const today = localDateToDateKey(new Date());
   const [selected, setSelected] = useState(today);
-  const [month, setMonth] = useState(parseDateKey(today.slice(0, 7) + "-01"));
+  const [view, setView] = useState<CalendarView>("Month");
   const [calendarId, setCalendarId] = useState("");
   const [draft, setDraft] = useState<EventRecord>();
   const [importing, setImporting] = useState(false);
   const calendar = data.calendars.find(item => item.id === calendarId);
   const events = data.events.filter(item => !calendar || item.calendarId === calendar.id);
-  const cells = Array.from({ length: 42 }, (_, index) => addCalendarDaysToDateKey(month, index - calendarWeekday(month)));
+  const month = parseDateKey(selected.slice(0, 7) + "-01");
+  const anchor = view === "Month" ? month : selected;
+  const firstDay = addCalendarDaysToDateKey(anchor, -calendarWeekday(anchor));
+  const cells = Array.from({ length: view === "Month" ? 42 : 7 }, (_, index) => addCalendarDaysToDateKey(firstDay, index));
+  const dailyEvents = eventsOnDay(events, selected);
   const time = new Intl.DateTimeFormat(language, { timeStyle: "short" });
+  const eventTime = (event: EventRecord) => event.allDay ? t("All day") : time.format(new Date(event.start));
+  const periodLabel = view === "Month"
+    ? dateFormat(language, month, { month: "long", year: "numeric" })
+    : view === "Week"
+      ? dateFormat(language, firstDay, { dateStyle: "medium" }) + " – " + dateFormat(language, cells[6], { dateStyle: "medium" })
+      : dateFormat(language, selected, { dateStyle: "full" });
+
+  function navigate(direction: number) {
+    setSelected(day => view === "Month"
+      ? addCalendarMonthsToDateKey(day, direction)
+      : addCalendarDaysToDateKey(day, view === "Week" ? direction * 7 : direction));
+  }
 
   function createCalendar(edit = false) {
     nameForm({
@@ -43,11 +62,11 @@ export function Calendar({ data, language, mutate, nameForm, report, notify, ope
     await mutate({ kind: "calendar", id, name: t("Calendar") });
     return id;
   }
-  async function newEvent() {
+  async function newEvent(day = selected) {
     try {
       const id = await getCalendar();
       setDraft({
-        id: uuid(), calendarId: id, title: "", start: selected, end: nextDateKey(selected), allDay: true,
+        id: uuid(), calendarId: id, title: "", start: day, end: nextDateKey(day), allDay: true,
         location: "", description: "", noteId: null, importKey: null,
       });
     } catch (error) { report(error); }
@@ -89,25 +108,41 @@ export function Calendar({ data, language, mutate, nameForm, report, notify, ope
       <Control icon={Plus} tone="primary" label={t("New event")} onClick={() => void newEvent()} />
     </div>
     <div className="toolbar">
-      <Control icon={ChevronLeft} compact label={t("Previous month")} onClick={() => setMonth(addCalendarMonthsToDateKey(month, -1))} />
-      <Control icon={ChevronRight} compact label={t("Next month")} onClick={() => setMonth(addCalendarMonthsToDateKey(month, 1))} />
-      <h2>{dateFormat(language, month, { month: "long", year: "numeric" })}</h2>
+      <Control icon={ChevronLeft} compact label={t("Previous period")} onClick={() => navigate(-1)} />
+      <Control icon={ChevronRight} compact label={t("Next period")} onClick={() => navigate(1)} />
+      <h2 aria-live="polite">{periodLabel}</h2>
       <div className="spacer" />
-      <Control label={t("Today")} onClick={() => { setSelected(today); setMonth(parseDateKey(today.slice(0, 7) + "-01")); }} />
+      <Control label={t("Today")} onClick={() => setSelected(today)} />
+      <select className="field" aria-label={t("Calendar view")} value={view} onChange={event => {
+        const selectedView = calendarViews.find(mode => mode === event.target.value);
+        if (selectedView) setView(selectedView);
+      }}>
+        {calendarViews.map(mode => <option key={mode} value={mode}>{t(mode)}</option>)}
+      </select>
     </div>
-    <div className="calendar">
+    {view !== "Day" && <div className={view === "Week" ? "calendar calendar-week" : "calendar"}>
       {cells.slice(0, 7).map(day => <div key={day} className="weekday">{dateFormat(language, day, { weekday: "short" })}</div>)}
-      {cells.map(day => <div className={["calendar-cell", day === selected ? "selected" : "", day.slice(0, 7) === month.slice(0, 7) ? "" : "outside"].join(" ")} key={day}>
-        <button aria-pressed={day === selected} aria-label={dateFormat(language, day)} onClick={() => setSelected(day)}>{dateFormat(language, day, { day: "numeric" })}</button>
-        {eventsOnDay(events, day).slice(0, 3).map(event => <button className="event-chip truncate" key={event.id} title={event.title} onClick={() => setDraft(event)}>{event.title}</button>)}
-      </div>)}
-    </div>
+      {cells.map(day => {
+        const dayEvents = eventsOnDay(events, day);
+        return <div className={["calendar-cell", day === selected ? "selected" : "", view === "Month" && day.slice(0, 7) !== month.slice(0, 7) ? "outside" : ""].join(" ")} key={day}>
+          <div className="calendar-cell-header">
+            <button aria-pressed={day === selected} aria-current={day === today ? "date" : undefined} aria-label={dateFormat(language, day)} onClick={() => setSelected(day)}>{dateFormat(language, day, { day: "numeric" })}</button>
+            {view === "Week" && <button aria-label={t("New event on this day") + " · " + dateFormat(language, day)}
+              onClick={() => { setSelected(day); void newEvent(day); }}><Plus size={14} /></button>}
+          </div>
+          {(view === "Month" ? dayEvents.slice(0, 3) : dayEvents).map(event => <button className="event-chip truncate" key={event.id} title={event.title}
+            onClick={() => { setSelected(day); setDraft(event); }}>
+            {view === "Week" && !event.allDay ? eventTime(event) + " · " : ""}{event.title}
+          </button>)}
+        </div>;
+      })}
+    </div>}
     <section className="event-agenda">
-      <h2>{dateFormat(language, selected, { dateStyle: "full" })}</h2>
-      {eventsOnDay(events, selected).map(event => <button key={event.id} className="event-row" onClick={() => setDraft(event)}>
-        <span className="muted">{event.allDay ? t("All day") : time.format(new Date(event.start))}</span><span>{event.title}</span>
+      {view !== "Day" && <h2>{dateFormat(language, selected, { dateStyle: "full" })}</h2>}
+      {dailyEvents.map(event => <button key={event.id} className="event-row" onClick={() => setDraft(event)}>
+        <span className="muted">{eventTime(event)}</span><span>{event.title}</span>
       </button>)}
-      {!eventsOnDay(events, selected).length && <p className="muted">{t("No events scheduled")}</p>}
+      {!dailyEvents.length && <p className="muted">{t("No events scheduled")}</p>}
     </section>
     {draft && <CalendarInput key={draft.id} event={draft} existing={data.events.some(event => event.id === draft.id)} language={language} data={data}
       close={() => setDraft(undefined)} mutate={mutate} report={report} openNote={id => { setDraft(undefined); openNote(id); }} />}

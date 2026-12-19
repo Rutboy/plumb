@@ -20,7 +20,7 @@ const template = `<cropper-canvas background>
   </cropper-selection>
 </cropper-canvas>`;
 
-const aspects = [editorText("Свободно"), editorText("Исходные"), "1:1", "4:3", "3:4", "16:9"] as const;
+const aspects = ["free", "original", "1:1", "4:3", "3:4", "16:9"] as const;
 type Aspect = typeof aspects[number];
 type Props = { src: string; mobile: boolean; onClose(): void; onSave(file: File): Promise<void> };
 
@@ -33,7 +33,7 @@ export function PhotoEditor({ src, mobile, onClose, onSave }: Props) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [aspect, setAspect] = useState<Aspect>(editorText("Свободно"));
+  const [aspect, setAspect] = useState<Aspect>("free");
   const savingRef = useRef(false);
   const alive = useRef(true);
   const changingImage = useRef(false);
@@ -122,7 +122,7 @@ export function PhotoEditor({ src, mobile, onClose, onSave }: Props) {
     setAspect(value);
     const selection = cropper.current?.getCropperSelection();
     if (!selection || !initial.current) return;
-    const ratio = value === editorText("Свободно") ? NaN : value === editorText("Исходные") ? initial.current.ratio : Number(value.split(":")[0]) / Number(value.split(":")[1]);
+    const ratio = value === "free" ? NaN : value === "original" ? initial.current.ratio : Number(value.split(":")[0]) / Number(value.split(":")[1]);
     selection.aspectRatio = ratio;
     const image = cropper.current!.getCropperImage()!;
     const surface = cropper.current!.getCropperCanvas()!;
@@ -144,7 +144,7 @@ export function PhotoEditor({ src, mobile, onClose, onSave }: Props) {
     changingImage.current = true;
     try {
       image.$setTransform(next.matrix);
-      if (action === "left" || action === "right") { selection.aspectRatio = NaN; setAspect(editorText("Свободно")); }
+      if (action === "left" || action === "right") { selection.aspectRatio = NaN; setAspect("free"); }
       const frame = fitPhotoRect(next.rect, photoCropBounds(image.$getTransform(), sourceSize.current, { width: canvas.clientWidth, height: canvas.clientHeight }), selection.aspectRatio);
       selection.$change(frame.x, frame.y, frame.width, frame.height);
     } finally { changingImage.current = false; }
@@ -160,7 +160,7 @@ export function PhotoEditor({ src, mobile, onClose, onSave }: Props) {
       selection.aspectRatio = NaN;
       selection.$change(saved.x, saved.y, saved.width, saved.height);
     } finally { changingImage.current = false; }
-    setAspect(editorText("Свободно")); setError(null);
+    setAspect("free"); setError(null);
   };
   const save = async () => {
     if (savingRef.current || !ready) return;
@@ -210,7 +210,7 @@ export function PhotoEditor({ src, mobile, onClose, onSave }: Props) {
       </div>
       <fieldset className="photo-editor-tools" disabled={!ready || saving}>
         <div className="photo-editor-aspects" role="group" aria-label={editorText("Пропорции кадрирования")}>
-          {aspects.map((value) => <Button key={value} variant={aspect === value ? "secondary" : "ghost"} size="compact" aria-pressed={aspect === value} onClick={() => chooseAspect(value)}>{value}</Button>)}
+          {aspects.map((value) => <Button key={value} variant={aspect === value ? "secondary" : "ghost"} size="compact" aria-pressed={aspect === value} onClick={() => chooseAspect(value)}>{value === "free" ? editorText("Свободно") : value === "original" ? editorText("Исходные") : value}</Button>)}
         </div>
         <div className="photo-editor-transforms" role="group" aria-label={editorText("Поворот и отражение")}>
           <Button variant="ghost" size="icon" aria-label={editorText("Повернуть влево на 90°")} title={editorText("Повернуть влево")} onClick={() => transform("left")}><RotateCcw aria-hidden /></Button>

@@ -183,3 +183,120 @@ fn invalid_ipc_input_and_cross_workspace_links_are_rejected() {
     .is_err());
     assert!(store.attachment("../../secret").is_err());
 }
+
+#[test]
+fn updating_an_imported_event_keeps_its_identity_across_reimports() {
+    let dir = tempdir().unwrap();
+    let mut store = Store::open(dir.path().into()).unwrap();
+    let workspace = workspace(&mut store);
+    let calendar = id();
+    mutation(
+        &mut store,
+        &workspace,
+        json!({"kind":"calendar","id":calendar,"name":"Calendar"}),
+    )
+    .unwrap();
+    let event_id = id();
+    let original = json!({
+        "id":event_id,"calendarId":calendar,"title":"Imported","start":"2026-03-01",
+        "end":"2026-03-02","allDay":true,"location":"","description":"","importKey":"occurrence"
+    });
+    mutation(
+        &mut store,
+        &workspace,
+        json!({"kind":"importEvents","events":[original]}),
+    )
+    .unwrap();
+    let mut edit = original.clone();
+    edit["title"] = json!("Edited locally");
+    mutation(&mut store, &workspace, json!({"kind":"event","event":edit})).unwrap();
+    let mut duplicate = original.clone();
+    duplicate["id"] = json!(id());
+    mutation(
+        &mut store,
+        &workspace,
+        json!({"kind":"importEvents","events":[original,duplicate]}),
+    )
+    .unwrap();
+    let snapshot = store.snapshot(&workspace).unwrap();
+    let events = snapshot["events"].as_array().unwrap();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0]["id"], event_id);
+    assert_eq!(events[0]["title"], "Edited locally");
+}
+
+#[test]
+fn repeated_completion_keeps_one_successor_with_the_same_anchor() {
+    let dir = tempdir().unwrap();
+    let mut store = Store::open(dir.path().into()).unwrap();
+    let workspace = workspace(&mut store);
+    let board = id();
+    mutation(
+        &mut store,
+        &workspace,
+        json!({"kind":"board","id":board,"name":"Board"}),
+    )
+    .unwrap();
+    let task = id();
+    let first = id();
+    let second = id();
+    let mut initial = json!({
+        "kind":"task","id":task,"boardId":board,"title":"Repeat","status":"done",
+        "dueDay":"2026-01-31","recurrence":"monthly","next":{"id":first,"day":"2026-02-28"}
+    });
+    mutation(&mut store, &workspace, initial.clone()).unwrap();
+    initial["status"] = json!("todo");
+    initial["next"] = Value::Null;
+    mutation(&mut store, &workspace, initial.clone()).unwrap();
+    initial["status"] = json!("done");
+    initial["next"] = json!({"id":id(),"day":"2026-02-28"});
+    mutation(&mut store, &workspace, initial).unwrap();
+    mutation(
+        &mut store,
+        &workspace,
+        json!({
+            "kind":"task","id":first,"boardId":board,"title":"Repeat","status":"done",
+            "dueDay":"2026-02-28","recurrence":"monthly","next":{"id":second,"day":"2026-03-31"}
+        }),
+    )
+    .unwrap();
+    let snapshot = store.snapshot(&workspace).unwrap();
+    let tasks = snapshot["tasks"].as_array().unwrap();
+    assert_eq!(tasks.len(), 3);
+    let successor = tasks.iter().find(|row| row["id"] == second).unwrap();
+    assert_eq!(successor["dueDay"], "2026-03-31");
+    assert_eq!(successor["repeatAnchor"], "2026-01-31");
+}
+
+#[test]
+fn restores_task_data_from_the_previous_backup_schema() {
+    let dir = tempdir().unwrap();
+    let backup = dir.path().join("old-backup");
+    fs::create_dir_all(backup.join("media")).unwrap();
+    let old = Connection::open(backup.join("plumb.sqlite3")).unwrap();
+    for sql in &MIGRATIONS[..2] {
+        old.execute_batch(sql).unwrap();
+    }
+    old.pragma_update(None, "user_version", 2).unwrap();
+    let workspace = id();
+    let board = id();
+    old.execute("INSERT INTO workspaces VALUES (?1,'Old')", [&workspace])
+        .unwrap();
+    old.execute(
+        "INSERT INTO boards VALUES (?1,?2,'Board')",
+        [&board, &workspace],
+    )
+    .unwrap();
+    let task = id();
+    old.execute(
+        "INSERT INTO tasks VALUES (?1,?2,?3,'Repeat','done','2026-01-31','monthly')",
+        [&task, &workspace, &board],
+    )
+    .unwrap();
+    drop(old);
+    let mut store = Store::open(dir.path().join("live")).unwrap();
+    store.restore(&backup).unwrap();
+    let snapshot = store.snapshot(&workspace).unwrap();
+    assert_eq!(snapshot["tasks"][0]["id"], task);
+    assert_eq!(snapshot["tasks"][0]["repeatAnchor"], "2026-01-31");
+}

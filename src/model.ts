@@ -10,7 +10,7 @@ export type Note = Version & { id: string; folderId: string | null; day: string 
 export type Reference = { noteId: string; kind: "tag" | "wiki"; value: string };
 export type TaskStatus = "todo" | "doing" | "done" | "canceled";
 export type Recurrence = "daily" | "weekly" | "monthly";
-export type Task = { id: string; boardId: string; title: string; status: TaskStatus; dueDay: string | null; recurrence: Recurrence | null };
+export type Task = { id: string; boardId: string; title: string; status: TaskStatus; dueDay: string | null; recurrence: Recurrence | null; repeatAnchor: string | null };
 export type EventRecord = {
   id: string;
   calendarId: string;
@@ -32,7 +32,7 @@ export type Mutation =
   | { kind: "createNote"; id: string; folderId: string | null; day: string | null; area?: Area }
   | { kind: "saveNote"; id: string; revision: number; title: string; markdown: string; tags: string[]; links: string[] }
   | { kind: "moveNote"; id: string; folderId: string | null; area?: Area }
-  | ({ kind: "task"; next?: { id: string; day: string } } & Task)
+  | ({ kind: "task"; next?: { id: string; day: string } } & Omit<Task, "repeatAnchor">)
   | { kind: "event"; event: EventRecord }
   | { kind: "importEvents"; events: EventRecord[] }
   | { kind: "deleteFolder" | "trashNote" | "restoreNote" | "deleteNote" | "deleteBoard" | "deleteTask" | "deleteCalendar" | "deleteEvent"; id: string };

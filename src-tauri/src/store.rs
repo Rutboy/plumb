@@ -7,6 +7,7 @@ use uuid::Uuid;
 pub const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/001_initial.sql"),
     include_str!("../migrations/002_event_time.sql"),
+    include_str!("../migrations/003_task_recurrence.sql"),
 ];
 
 pub struct Store {
@@ -62,7 +63,7 @@ impl Store {
         let notes = array(&self.db, "SELECT json_object('id',id,'title',title,'markdown',markdown,'folderId',folder_id,'day',day,'revision',revision,'updatedAt',updated_at,'deletedAt',deleted_at,'area',area) FROM notes WHERE workspace_id=?1 ORDER BY updated_at DESC, rowid DESC", p)?;
         let refs = array(&self.db, "SELECT json_object('noteId',r.note_id,'kind',r.kind,'value',r.value) FROM references_index r JOIN notes n ON n.id=r.note_id WHERE n.workspace_id=?1 AND n.deleted_at IS NULL ORDER BY r.value", p)?;
         let boards = array(&self.db, "SELECT json_object('id',id,'name',name) FROM boards WHERE workspace_id=?1 ORDER BY rowid", p)?;
-        let tasks = array(&self.db, "SELECT json_object('id',id,'boardId',board_id,'title',title,'status',status,'dueDay',due_day,'recurrence',recurrence) FROM tasks WHERE workspace_id=?1 ORDER BY rowid", p)?;
+        let tasks = array(&self.db, "SELECT json_object('id',id,'boardId',board_id,'title',title,'status',status,'dueDay',due_day,'recurrence',recurrence,'repeatAnchor',repeat_anchor) FROM tasks WHERE workspace_id=?1 ORDER BY rowid", p)?;
         let calendars = array(&self.db, "SELECT json_object('id',id,'name',name) FROM calendars WHERE workspace_id=?1 ORDER BY rowid", p)?;
         let events = array(&self.db, "SELECT json_object('id',id,'calendarId',calendar_id,'title',title,'start',start,'end',end,'allDay',json(iif(all_day,'true','false')),'location',location,'description',description,'noteId',note_id,'importKey',import_key) FROM events WHERE workspace_id=?1 ORDER BY start", p)?;
         Ok(
@@ -171,7 +172,7 @@ fn valid_folder(tx: &Transaction, workspace: &str, folder: Option<&str>) -> Resu
     Ok(())
 }
 
-fn save_event(tx: &Transaction, workspace: &str, event: EventInput) -> Result<()> {
+fn save_event(tx: &Transaction, workspace: &str, event: EventInput, importing: bool) -> Result<()> {
     valid_id(&event.id)?;
     if event.all_day {
         valid_day(tx, &event.start)?;
@@ -202,12 +203,15 @@ fn save_event(tx: &Transaction, workspace: &str, event: EventInput) -> Result<()
         event.note_id,
         event.import_key
     ];
-    tx.execute(
-        "INSERT INTO events VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,strftime('%Y-%m-%dT%H:%M:%fZ','now'))
-         ON CONFLICT(calendar_id,import_key) DO NOTHING
-         ON CONFLICT(id) DO UPDATE SET calendar_id=excluded.calendar_id,title=excluded.title,start=excluded.start,end=excluded.end,all_day=excluded.all_day,location=excluded.location,description=excluded.description,note_id=excluded.note_id,updated_at=excluded.updated_at WHERE events.workspace_id=excluded.workspace_id",
-        bindings,
-    )?;
+    let insert = "INSERT INTO events VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,strftime('%Y-%m-%dT%H:%M:%fZ','now'))";
+    if importing {
+        tx.execute(&format!("{insert} ON CONFLICT DO NOTHING"), bindings)?;
+    } else {
+        changed(tx.execute(
+            &format!("{insert} ON CONFLICT(id) DO UPDATE SET calendar_id=excluded.calendar_id,title=excluded.title,start=excluded.start,end=excluded.end,all_day=excluded.all_day,location=excluded.location,description=excluded.description,note_id=excluded.note_id,updated_at=excluded.updated_at WHERE events.workspace_id=excluded.workspace_id"),
+            bindings,
+        )?)?;
+    }
     Ok(())
 }
 
@@ -345,28 +349,63 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
             if recurrence.is_some() && due_day.is_none() {
                 return Err(Error::Invalid);
             }
-            if let Some(next) = next {
+            let previous = tx
+                .query_row(
+                    "SELECT status,due_day,recurrence,repeat_anchor,next_generated FROM tasks WHERE workspace_id=?1 AND id=?2",
+                    params![workspace, id],
+                    |row| {
+                        Ok((
+                            row.get::<_, String>(0)?,
+                            row.get::<_, Option<String>>(1)?,
+                            row.get::<_, Option<String>>(2)?,
+                            row.get::<_, Option<String>>(3)?,
+                            row.get::<_, bool>(4)?,
+                        ))
+                    },
+                )
+                .optional()?;
+            let same_rule = previous
+                .as_ref()
+                .filter(|(_, due, rule, _, _)| *due == due_day && *rule == recurrence);
+            let anchor = recurrence.as_ref().and_then(|_| {
+                same_rule
+                    .and_then(|(_, _, _, date, _)| date.as_deref())
+                    .or(due_day.as_deref())
+            });
+            let mut generated = same_rule.is_some_and(|(_, _, _, _, value)| *value);
+            if let Some(next) = &next {
                 valid_id(&next.id)?;
                 valid_day(tx, &next.day)?;
-                if status != "done"
+                if next.id == id
+                    || status != "done"
                     || recurrence.is_none()
                     || due_day.as_ref().is_none_or(|day| next.day <= *day)
                 {
                     return Err(Error::Invalid);
                 }
-                tx.execute("INSERT INTO tasks SELECT ?3, workspace_id, ?4, ?5, 'todo', ?6, ?7 FROM tasks WHERE workspace_id=?1 AND id=?2 AND status!='done'", params![workspace,id,next.id,board_id,name(&title)?,next.day,recurrence])?;
             }
-            changed(tx.execute("INSERT INTO tasks VALUES (?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(id) DO UPDATE SET board_id=excluded.board_id,title=excluded.title,status=excluded.status,due_day=excluded.due_day,recurrence=excluded.recurrence WHERE tasks.workspace_id=excluded.workspace_id", params![id,workspace,board_id,name(&title)?,status,due_day,recurrence])?)?;
+            let successor = next.filter(|_| {
+                !generated
+                    && previous
+                        .as_ref()
+                        .is_none_or(|(status, ..)| status != "done")
+            });
+            generated |= successor.is_some();
+            let title = name(&title)?;
+            changed(tx.execute("INSERT INTO tasks(id,workspace_id,board_id,title,status,due_day,recurrence,repeat_anchor,next_generated) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9) ON CONFLICT(id) DO UPDATE SET board_id=excluded.board_id,title=excluded.title,status=excluded.status,due_day=excluded.due_day,recurrence=excluded.recurrence,repeat_anchor=excluded.repeat_anchor,next_generated=excluded.next_generated WHERE tasks.workspace_id=excluded.workspace_id", params![id,workspace,board_id,title,status,due_day,recurrence,anchor,generated])?)?;
+            if let Some(successor) = successor {
+                tx.execute("INSERT INTO tasks(id,workspace_id,board_id,title,status,due_day,recurrence,repeat_anchor) VALUES (?1,?2,?3,?4,'todo',?5,?6,?7)", params![successor.id,workspace,board_id,title,successor.day,recurrence,anchor])?;
+            }
         }
         Mutation::DeleteTask { id } => delete_named(tx, "tasks", workspace, &id)?,
         Mutation::Calendar { id, name: label } => {
             save_named(tx, "calendars", workspace, &id, &label)?
         }
         Mutation::DeleteCalendar { id } => delete_named(tx, "calendars", workspace, &id)?,
-        Mutation::Event { event } => save_event(tx, workspace, event)?,
+        Mutation::Event { event } => save_event(tx, workspace, event, false)?,
         Mutation::ImportEvents { events } => {
             for event in events {
-                save_event(tx, workspace, event)?;
+                save_event(tx, workspace, event, true)?;
             }
         }
         Mutation::DeleteEvent { id } => delete_named(tx, "events", workspace, &id)?,

@@ -3,21 +3,15 @@ import { Check, MoreHorizontal, Plus } from "lucide-react";
 import { Control, dateFormat, Modal } from "./components";
 import type { NameForm } from "./app";
 import { tFor, type Message } from "./i18n";
-import { parseDateKey } from "./lib/date";
+import { localDateToDateKey } from "./lib/date";
 import { parseMarkdownTasks, setTaskMarkdownStatus } from "./lib/tasks/markdown";
-import { nextRecurrenceDate } from "./lib/tasks/recurrence";
 import { uuid } from "./platform";
+import { taskMutation, tasksByDate, type TaskDateFilter } from "./task-dates";
 import type { Language, Mutation, Note, Recurrence, Snapshot, Task, TaskStatus } from "./model";
 
 const statuses = [["todo", "To do"], ["doing", "In progress"], ["done", "Done"], ["canceled", "Canceled"]] satisfies [TaskStatus, Message][];
 const repeats = [["", "Never"], ["daily", "Daily"], ["weekly", "Weekly"], ["monthly", "Monthly"]] as const;
-
-function nextTask(task: Task, next: TaskStatus) {
-  if (next !== "done" || task.status === "done" || !task.recurrence || !task.dueDay) return undefined;
-  const date = parseDateKey(task.dueDay);
-  const unit = { daily: "DAY", weekly: "WEEK", monthly: "MONTH" } as const;
-  return { id: uuid(), day: nextRecurrenceDate({ version: 1, interval: 1, unit: unit[task.recurrence], startDate: date }, date) };
-}
+const taskDates = [["all", "All dates"], ["today", "Today"], ["overdue", "Overdue"], ["upcoming", "Upcoming"], ["undated", "No due date"]] satisfies [TaskDateFilter, Message][];
 
 export function TaskBoard({ data, language, mutate, nameForm, report, openNote, updateChecklist }: {
   data: Snapshot; language: Language; mutate(change: Mutation): Promise<void>;
@@ -27,8 +21,10 @@ export function TaskBoard({ data, language, mutate, nameForm, report, openNote, 
   const t = tFor(language);
   const [chosen, setChosen] = useState("");
   const [draft, setDraft] = useState<Task>();
+  const [filter, setFilter] = useState<TaskDateFilter>("all");
   const board = data.boards.find(item => item.id === chosen) ?? data.boards[0];
   const onBoard = data.tasks.filter(task => task.boardId === board?.id);
+  const visible = tasksByDate(onBoard, filter, localDateToDateKey(new Date()));
   const checklist = data.notes.filter(note => !note.deletedAt && note.area === "notes").flatMap(note =>
     parseMarkdownTasks(note.markdown).map(task => ({ note, task })),
   );
@@ -45,7 +41,7 @@ export function TaskBoard({ data, language, mutate, nameForm, report, openNote, 
     });
   }
   function move(task: Task, status: TaskStatus) {
-    if (task.status !== status) void mutate({ kind: "task", ...task, status, next: nextTask(task, status) }).catch(report);
+    if (task.status !== status) void mutate(taskMutation({ ...task, status }, task)).catch(report);
   }
   return <section className="page">
     <h1>{t("Tasks")}</h1>
@@ -55,7 +51,10 @@ export function TaskBoard({ data, language, mutate, nameForm, report, openNote, 
       </select>}
       <Control icon={Plus} tone={board ? "outline" : "primary"} label={t("New board")} onClick={() => boardForm(false)} />
       {board && <>
-        <Control icon={Plus} tone="primary" label={t("New task")} onClick={() => setDraft({ id: uuid(), boardId: board.id, title: "", dueDay: null, status: "todo", recurrence: null })} />
+        <Control icon={Plus} tone="primary" label={t("New task")} onClick={() => setDraft({ id: uuid(), boardId: board.id, title: "", dueDay: null, status: "todo", recurrence: null, repeatAnchor: null })} />
+        <select className="field" aria-label={t("Task dates")} value={filter} onChange={event => setFilter(event.target.value as TaskDateFilter)}>
+          {taskDates.map(([key, label]) => <option key={key} value={key}>{t(label)}</option>)}
+        </select>
         <details className="menu">
           <summary className="control icon" aria-label={t("Boards")}><MoreHorizontal size={17} /></summary>
           <div className="menu-content" onClick={event => event.currentTarget.closest("details")?.removeAttribute("open")}>
@@ -73,8 +72,8 @@ export function TaskBoard({ data, language, mutate, nameForm, report, openNote, 
         const task = onBoard.find(item => item.id === event.dataTransfer.getData("text/plumb-task"));
         if (task) move(task, id);
       }}>
-      <h2 className="kanban-title">{t(label)} <span className="muted">{new Intl.NumberFormat(language).format(onBoard.filter(task => task.status === id).length)}</span></h2>
-      {onBoard.filter(task => task.status === id).map(task => <article className="task" key={task.id}
+      <h2 className="kanban-title">{t(label)} <span className="muted">{new Intl.NumberFormat(language).format(visible.filter(task => task.status === id).length)}</span></h2>
+      {visible.filter(task => task.status === id).map(task => <article className="task" key={task.id}
         draggable onDragStart={event => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plumb-task", task.id); }}>
         <button className="task-title" onClick={() => setDraft(task)}>{task.title}</button>
         {task.dueDay && <span className="muted">{dateFormat(language, task.dueDay, { dateStyle: "medium" })}</span>}
@@ -97,8 +96,7 @@ export function TaskBoard({ data, language, mutate, nameForm, report, openNote, 
       <form onSubmit={event => {
         event.preventDefault();
         const previous = data.tasks.find(task => task.id === draft.id);
-        const next = previous && nextTask({ ...draft, status: previous.status }, draft.status);
-        if (draft.title.trim()) void mutate({ kind: "task", ...draft, next }).then(() => setDraft(undefined)).catch(report);
+        if (draft.title.trim()) void mutate(taskMutation(draft, previous)).then(() => setDraft(undefined)).catch(report);
       }}>
         <label>{t("Title")}<input className="field" required autoFocus value={draft.title} onChange={event => setDraft({ ...draft, title: event.target.value })} /></label>
         <label>{t("Status")}<select className="field" value={draft.status} onChange={event => setDraft({ ...draft, status: event.target.value as TaskStatus })}>
@@ -116,5 +114,22 @@ export function TaskBoard({ data, language, mutate, nameForm, report, openNote, 
         </footer>
       </form>
     </Modal>}
+  </section>;
+}
+
+export function JournalTasks({ day, tasks, language, mutate, report }: {
+  day: string; tasks: Task[]; language: Language; mutate(change: Mutation): Promise<void>; report(error: unknown): void;
+}) {
+  const t = tFor(language);
+  const due = tasksByDate(tasks, "today", day);
+  if (!due.length) return null;
+  return <section aria-label={t("Tasks for this day")}>
+    <h2 className="sidebar-label">{t("Tasks for this day")}</h2>
+    {due.map(task => <div key={task.id} className="nav-row">
+      <Control icon={Check} aria-pressed={task.status === "done"} disabled={task.status === "canceled"}
+        onClick={() => void mutate(taskMutation({ ...task, status: task.status === "done" ? "todo" : "done" }, task)).catch(report)}>
+        <span className="truncate">{task.title}</span>
+      </Control>
+    </div>)}
   </section>;
 }

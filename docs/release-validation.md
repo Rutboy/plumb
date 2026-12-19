@@ -3,20 +3,39 @@
 | Area | Coverage |
 | --- | --- |
 | Windows x64 | Built a release NSIS EXE with the offline WebView2 x64 runtime. Verified the Microsoft signature of the embedded runtime and matched the installed binary to the NSIS payload. |
-| Installed app | Exercised account-free startup, rich and source editing, note autosave and history, smart folders, journal, image preview, local audio loading, file cards, tasks/boards, a local event, light/dark theme, language switching, IPC validation, native window close and restart persistence. The WebView2 smoke run blocked external DNS resolution and observed no external HTTP requests from the page. |
-| Local storage | Rust tests cover a schema upgrade, journal uniqueness, FTS, optimistic revision checks, trash/restore, repeated opening of the database, workspace boundaries, attachment backup and database restoration. |
-| Frontend | 96 tests cover transferred editor and Markdown functionality, task parsing and recurrence, immediate capture of a rich edit, local autosave and ICS import with recurrence and time zones. TypeScript, Rust formatting and Clippy are checked separately from the tests. |
+| Installed app | The Windows run exercised account-free startup, note editing and restart persistence, smart folders, journal, file cards, image preview, audio playback, due-date filters and journal task reminders, calendar modes, language and theme settings, IPC validation and native close. Recording, playback and persistence passed with a synthetic microphone. The test WebView rejected external HTTP(S) through a loopback proxy and CDP interception and observed no external requests from the page. |
+| Local storage | 7 Rust tests cover schema upgrade, journal uniqueness, FTS, optimistic revisions, trash/restore, workspace boundaries, attachment backup, prior-schema restore, recurring task completion and editing/reimporting ICS occurrences. |
+| Frontend | 100 tests cover the editor and Markdown, task dates and recurrence, immediate capture of a rich edit, autosave, live editor localization, calendar navigation and ICS import. TypeScript, Rust formatting and Clippy are checked separately. |
 | Standalone source | Exported the staged project into a separate directory, then installed from the npm cache, built the frontend and ran a locked offline Cargo check. |
 | macOS | The app/DMG build configuration and universal build instructions are present. This Windows environment cannot build or run the macOS packages. Validation on both Apple Silicon and Intel is pending. |
 
-The Windows machine already had the system WebView2 runtime. Installing on a clean Windows image with no runtime, switching off the OS network adapter, recording from a physical microphone, dragging a real file from Explorer/Finder, and running all native dialogs still need platform acceptance checks.
+The Windows machine already had the system WebView2 runtime. A clean Windows image without WebView2, an OS-level disconnect, recording from a physical microphone, dragging a real file from Explorer/Finder, and all native dialogs still need platform acceptance checks.
+
+## Acceptance checklist
+
+| Criterion | Status |
+| --- | --- |
+| Independent local Plumb repository | Local Git, project lockfiles and independent source build. |
+| KakDela source preserved | The reference checkout remains at the reviewed revision with a clean worktree. |
+| Tauri 2 and Rust local kernel | Implemented with typed IPC and SQLite. |
+| Account-free, offline startup | Covered on Windows with external HTTP(S) denied for the test WebView. |
+| Main KakDela offline scenarios | Core workflows are available. Embedded checklist scheduling and several calendar workflows remain below source parity. |
+| Local data survives restart | Covered by native storage and installed Windows tests. |
+| Attachments and media | Installed smoke covers files, images, local playback and synthetic recording. Platform interaction checks remain. |
+| Cloud backend independence | Static frontend assets, local IPC and filesystem-backed attachments. |
+| Familiar KakDela interface | Reused editor, components, tokens and core navigation patterns. The desktop shell and board/calendar layouts are adapted. |
+| English and Russian localization | App UI catalogs and runtime switching are in place, including editor menus and notifications. OS controls follow the system language. Full manual coverage on both platforms is pending. |
+| Windows and macOS builds configured | Windows installer built. Universal macOS APP/DMG build and runtime verification remain pending. |
+| Future mobile support | Storage and frontend logic are separate from desktop adapters. Mobile pickers and media integration still need implementation and device tests. |
+| Tests and current documentation | Test results, architecture, build instructions and migration scope are documented. |
+| Local Git history | Implementation and acceptance changes are recorded locally. |
 
 ## v1 scope
 
 - Notes, journal, workspaces, folders, text/tag smart filters, search, archive, templates, trash and version history are local workflows.
 - The Crepe-derived Markdown editor includes CommonMark, GFM, the inherited marker, callout and checklist behavior, wiki links, tags and managed media. Wiki links resolve by title or journal date. Historical cloud media requires the actual files to be imported locally.
-- Task boards have local cards, four statuses and simple repeat schedules. Embedded Markdown checklist items remain in their notes.
-- Meetings have local calendars, a month grid, a daily agenda and optional note links. ICS import materializes recurring events up to two years ahead, with safety bounds on unusually large or dense files. It does not subscribe to the source file.
+- Task boards have local cards, four statuses, due-date filters and journal reminders. Repetition retains its original calendar anchor. Embedded Markdown checklist items remain in their notes and can be toggled from Tasks. They do not have their own schedule.
+- Meetings have day, week and month views and one optional note link per event. ICS import materializes recurring events up to two years ahead, with safety bounds on unusually large or dense files. Imported occurrences can be edited locally. Recurring meeting authoring, time-grid drag/resize and multiple note links per meeting remain below source parity.
 - Native media support is subject to OS codec and microphone permissions. Local backups include referenced and retained media. Automatic pruning of unreferenced assets is deferred.
 - Registration, cloud or external calendar connections, collaboration, public sharing, billing, ads, telemetry, AI, transcription and sync are outside this release.
 - Plumb remains a local Git repository. The owner’s open-source license decision and public distribution signing are pending.

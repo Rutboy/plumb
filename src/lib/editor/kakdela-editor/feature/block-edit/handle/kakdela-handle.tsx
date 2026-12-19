@@ -270,14 +270,14 @@ function EditorBlockHandle({
         </DropdownMenu>
       )}
 
-        <ActionTooltip label={blockActionsLabel}>
+        <ActionTooltip label={blockActionsLabel()}>
           <Button
             ref={actionsTrigger}
             type="button"
             variant="ghost"
             size="icon"
             className={`operation-item editor-block-handle-button${dragAvailable ? " editor-block-drag-handle" : ""}`}
-            aria-label={blockActionsLabel}
+            aria-label={blockActionsLabel()}
             aria-haspopup={getBlockActionsPopupRole(view.state, "desktop", activePosition)}
             aria-controls={actionsOpen ? actionId : undefined}
             aria-expanded={actionsOpen}

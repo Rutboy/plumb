@@ -55,14 +55,24 @@ fn mutate(state: State<AppState>, workspace: String, mutation: Mutation) -> Resu
 
 #[tauri::command]
 async fn pick_attachments(app: tauri::AppHandle, kind: Option<String>) -> Result<Vec<Attachment>> {
+    let state = app.state::<AppState>();
+    let russian: bool = state.store()?.db.query_row(
+        "SELECT coalesce(language = 'ru', 0) FROM settings WHERE id=1",
+        [],
+        |row| row.get(0),
+    )?;
     let mut dialog = app.dialog().file();
     dialog = match kind.as_deref() {
         Some("image") => dialog.add_filter(
-            "Image",
+            if russian {
+                "Изображения"
+            } else {
+                "Images"
+            },
             &["png", "jpg", "jpeg", "gif", "webp", "bmp", "avif"],
         ),
         Some("audio") => dialog.add_filter(
-            "Audio",
+            if russian { "Аудио" } else { "Audio" },
             &["mp3", "m4a", "aac", "wav", "ogg", "opus", "webm", "flac"],
         ),
         _ => dialog,
@@ -70,7 +80,6 @@ async fn pick_attachments(app: tauri::AppHandle, kind: Option<String>) -> Result
     let Some(paths) = dialog.blocking_pick_files() else {
         return Ok(Vec::new());
     };
-    let state = app.state::<AppState>();
     let store = state.store()?;
     paths
         .into_iter()
@@ -163,26 +172,35 @@ fn open_external(app: tauri::AppHandle, url: String) -> Result<()> {
         .map_err(|_| Error::File)
 }
 
+#[cfg(desktop)]
+fn pick_backup_folder(app: &tauri::AppHandle) -> Result<Option<PathBuf>> {
+    app.dialog()
+        .file()
+        .blocking_pick_folder()
+        .map(|path| path.into_path().map_err(|_| Error::Invalid))
+        .transpose()
+}
+
+#[cfg(mobile)]
+fn pick_backup_folder(_app: &tauri::AppHandle) -> Result<Option<PathBuf>> {
+    Err(Error::Backup)
+}
+
 #[tauri::command]
 async fn create_backup(app: tauri::AppHandle) -> Result<Option<String>> {
-    let Some(parent) = app.dialog().file().blocking_pick_folder() else {
+    let Some(parent) = pick_backup_folder(&app)? else {
         return Ok(None);
     };
-    let path = app
-        .state::<AppState>()
-        .store()?
-        .backup(&parent.into_path().map_err(|_| Error::Invalid)?)?;
+    let path = app.state::<AppState>().store()?.backup(&parent)?;
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 
 #[tauri::command]
 async fn restore_backup(app: tauri::AppHandle) -> Result<bool> {
-    let Some(path) = app.dialog().file().blocking_pick_folder() else {
+    let Some(path) = pick_backup_folder(&app)? else {
         return Ok(false);
     };
-    app.state::<AppState>()
-        .store()?
-        .restore(&path.into_path().map_err(|_| Error::Invalid)?)?;
+    app.state::<AppState>().store()?.restore(&path)?;
     Ok(true)
 }
 

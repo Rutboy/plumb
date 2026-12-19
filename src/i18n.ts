@@ -25,6 +25,7 @@ const ru = {
   "Saved": "Сохранено", "Saving…": "Сохранение…", "Retry save": "Повторить сохранение", "Could not save your changes": "Не удалось сохранить изменения",
   "Loading Plumb…": "Plumb загружается…", "Could not open Plumb": "Не удалось открыть Plumb", "Retry": "Повторить",
   "Save": "Сохранить", "Cancel": "Отмена", "Close": "Закрыть", "Name": "Название", "Edit": "Изменить", "Delete": "Удалить",
+  "Notifications": "Уведомления",
   "Language": "Язык", "Theme": "Тема", "System": "Системная", "Light": "Светлая", "Dark": "Тёмная",
   "Backups": "Резервные копии", "Create backup": "Создать копию", "Restore backup": "Восстановить копию",
   "Select the Plumb backup folder. Restoring will replace the current library.": "Выберите папку резервной копии Plumb. Восстановление заменит текущую библиотеку.",
@@ -34,11 +35,15 @@ const ru = {
   "Note checklists": "Чек-листы в заметках", "No tasks yet": "Задач пока нет", "Status": "Статус",
   "To do": "К выполнению", "In progress": "В работе", "Done": "Выполнено", "Canceled": "Отменено",
   "Due date": "Срок", "Repeat": "Повтор", "Never": "Не повторять", "Daily": "Каждый день",
+  "Task dates": "Сроки задач", "All dates": "Все сроки", "Overdue": "Просроченные",
+  "Upcoming": "Предстоящие", "No due date": "Без срока", "Tasks for this day": "Задачи на этот день",
   "Weekly": "Каждую неделю", "Monthly": "Каждый месяц",
   "New calendar": "Новый календарь", "Rename calendar": "Переименовать календарь", "Delete calendar and its events?": "Удалить календарь и все его события?",
   "All calendars": "Все календари", "New event": "Новое событие", "Edit event": "Изменить событие", "Delete event?": "Удалить событие?",
   "Import ICS": "Импортировать ICS", "No events scheduled": "Событий пока нет", "Previous month": "Предыдущий месяц",
   "Next month": "Следующий месяц", "All day": "Весь день", "Start": "Начало", "End": "Окончание",
+  "Day": "День", "Week": "Неделя", "Month": "Месяц", "Calendar view": "Вид календаря",
+  "Previous period": "Предыдущий период", "Next period": "Следующий период", "New event on this day": "Новое событие в этот день",
   "Location": "Место", "Description": "Описание", "Linked note": "Связанная заметка", "None": "Нет",
   "Import complete": "Импорт завершён", "Recurring events are included up to two years ahead.": "Повторяющиеся события добавлены на срок до двух лет вперёд.",
   "Could not read the calendar file": "Не удалось прочитать файл календаря", "Event title is required": "Укажите название события",
@@ -63,6 +68,8 @@ export function setLanguage(language: Language) {
   current = language;
   document.documentElement.lang = language;
 }
+
+export const getLanguage = () => current;
 
 export function editorText(key: string) {
   return current === "ru" ? key : editorTranslations[key] ?? key;

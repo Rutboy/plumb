@@ -8,10 +8,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
 export const IMAGE_SIZE_PRESETS = [
-  { value: "small", label: editorText("Маленький"), fraction: 0.25 },
-  { value: "medium", label: editorText("Средний"), fraction: 0.5 },
-  { value: "large", label: editorText("Большой"), fraction: 0.75 },
-  { value: "full", label: editorText("По ширине"), fraction: 1 },
+  { value: "small", get label() { return editorText("Маленький"); }, fraction: 0.25 },
+  { value: "medium", get label() { return editorText("Средний"); }, fraction: 0.5 },
+  { value: "large", get label() { return editorText("Большой"); }, fraction: 0.75 },
+  { value: "full", get label() { return editorText("По ширине"); }, fraction: 1 },
 ] as const;
 
 export function imagePresetWidth(columnWidth: number, fraction: number) {

@@ -23,6 +23,8 @@ const fixture = randomUUID().slice(0, 8);
 const failures = [];
 const network = [];
 const runFile = promisify(execFile);
+const localHosts = ["tauri.localhost", "ipc.localhost", "asset.localhost"];
+const testRecording = process.env.PLUMB_TEST_RECORD === "1";
 
 async function getPort() {
   const server = createServer().listen(0, "127.0.0.1");
@@ -35,6 +37,9 @@ async function getPort() {
 async function run(perform) {
   const port = await getPort();
   const endpoint = `http://127.0.0.1:${port}`;
+  // The test WebView has a loopback-only reject proxy even before CDP attaches.
+  const rejectProxy = createServer(socket => socket.destroy()).listen(0, "127.0.0.1");
+  await once(rejectProxy, "listening");
   const processHandle = spawn(exe, [], {
     cwd: scratch, stdio: "ignore",
     env: {
@@ -43,7 +48,10 @@ async function run(perform) {
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: [
         `--remote-debugging-port=${port}`, "--remote-debugging-address=127.0.0.1",
         '--host-resolver-rules="MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE tauri.localhost, EXCLUDE ipc.localhost, EXCLUDE asset.localhost"',
-        "--disable-background-networking", "--no-proxy-server",
+        `--proxy-server=http://127.0.0.1:${rejectProxy.address().port}`,
+        `--proxy-bypass-list=localhost;127.0.0.1;${localHosts.join(";")}`,
+        "--disable-background-networking", "--disable-quic",
+        ...(testRecording ? ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] : []),
       ].join(" "),
     },
   });
@@ -58,9 +66,9 @@ async function run(perform) {
     const context = browser.contexts()[0];
     const page = context.pages()[0] ?? await context.waitForEvent("page", { timeout: 10000 });
     page.on("pageerror", error => failures.push(error.message));
-    page.on("request", request => {
-      const url = new URL(request.url());
-      if (["http:", "https:"].includes(url.protocol) && !["tauri.localhost", "ipc.localhost", "asset.localhost"].includes(url.hostname)) network.push(url.origin);
+    await context.route(url => ["http:", "https:"].includes(url.protocol) && !localHosts.includes(url.hostname), async route => {
+      network.push(new URL(route.request().url()).origin);
+      await route.abort("internetdisconnected");
     });
     await expect(page.locator("nav.rail")).toBeVisible({ timeout: 20000 });
     await perform(page);
@@ -74,6 +82,7 @@ async function run(perform) {
   } finally {
     await browser?.close().catch(() => undefined);
     if (processHandle.exitCode === null) processHandle.kill();
+    await new Promise(resolve => rejectProxy.close(resolve));
   }
 }
 
@@ -109,6 +118,12 @@ function silentWav() {
   wav.write("data", 36);
   wav.writeUInt32LE(samples * 2, 40);
   return wav;
+}
+
+async function playAudio(audio) {
+  await expect.poll(() => audio.evaluate(node => node.readyState)).toBeGreaterThan(0);
+  await audio.evaluate(node => node.play());
+  await expect.poll(() => audio.evaluate(node => node.currentTime)).toBeGreaterThan(0);
 }
 
 await run(async page => {
@@ -168,8 +183,21 @@ await run(async page => {
   }
   await expect.poll(() => image.evaluate(node => ({ loaded: node.complete && node.naturalWidth > 0, url: new URL(node.src).hostname })))
     .toMatchObject({ loaded: true });
-  await expect.poll(() => rich.locator("audio").evaluate(audio => audio.readyState)).toBeGreaterThan(0);
+  await playAudio(rich.locator('audio[aria-label="Smoke audio"]'));
   await expect(rich.getByText("smoke.txt", { exact: true })).toBeVisible();
+  if (testRecording) {
+    await rich.press("Control+End");
+    await rich.press("Enter");
+    await page.keyboard.type("/audio");
+    await page.getByRole("menuitem", { name: "Audio", exact: true }).click();
+    await button("Record").click();
+    await expect(button("Stop recording")).toBeVisible();
+    await delay(1100);
+    await button("Stop recording").click();
+    const recorded = rich.locator('audio:not([aria-label="Smoke audio"])');
+    await playAudio(recorded);
+    await expect(page.locator(".status")).toHaveText("Saved");
+  }
   await page.getByRole("button", { name: "New smart folder", exact: true }).click();
   await page.getByRole("dialog").getByLabel("Name", { exact: true }).fill(`Smart ${fixture}`);
   await page.getByRole("dialog").getByLabel("Search filter", { exact: true }).fill("#work");
@@ -190,13 +218,31 @@ await run(async page => {
   await page.getByLabel("Name", { exact: true }).fill(`Board ${fixture}`);
   await button("Save").click();
   await button("New task").click();
-  await page.getByLabel("Title", { exact: true }).fill("Schedule review");
+  const taskTitle = `Schedule review ${fixture}`;
+  await page.getByLabel("Title", { exact: true }).fill(taskTitle);
+  await page.getByLabel("Due date", { exact: true }).fill(journal.day);
   await button("Save").click();
-  await expect(page.getByRole("button", { name: "Schedule review" })).toBeVisible();
+  await expect(button(taskTitle)).toBeVisible();
+  await page.getByLabel("Task dates", { exact: true }).selectOption("undated");
+  await expect(button(taskTitle)).toHaveCount(0);
+  await page.getByLabel("Task dates", { exact: true }).selectOption("all");
+  await expect(button(taskTitle)).toBeVisible();
+  await nav.getByRole("button", { name: "Journal" }).click();
+  const reminders = page.getByRole("region", { name: "Tasks for this day" });
+  const review = reminders.getByRole("button", { name: taskTitle, exact: true });
+  await review.click();
+  await expect(review).toHaveAttribute("aria-pressed", "true");
   await nav.getByRole("button", { name: "Calendar" }).click();
   await button("New event").click();
   await page.getByLabel("Title", { exact: true }).fill(`Meeting ${fixture}`);
   await button("Save").click();
+  await expect(page.locator(".event-agenda")).toContainText(`Meeting ${fixture}`);
+  const calendarView = page.getByLabel("Calendar view", { exact: true });
+  await calendarView.selectOption("Week");
+  await expect(page.locator(".calendar-week .calendar-cell")).toHaveCount(7);
+  await expect(page.locator(".calendar-week .event-chip").filter({ hasText: `Meeting ${fixture}` })).toBeVisible();
+  await calendarView.selectOption("Day");
+  await expect(page.locator(".calendar")).toHaveCount(0);
   await expect(page.locator(".event-agenda")).toContainText(`Meeting ${fixture}`);
   await assert.rejects(ipc(page, "mutate", { workspace, mutation: { kind: "trashNote", id: "missing" } }));
   await assert.rejects(ipc(page, "import_drop", { ticket: "unregistered-ticket" }));
@@ -214,10 +260,14 @@ await run(async page => {
   assert(snapshot.notes.some(note => note.day && note.markdown.includes("Offline journal " + fixture)), "Journal text did not survive a restart");
   const note = page.locator("aside").getByRole("button", { name: `Smoke ${fixture}`, exact: true });
   await note.click();
-  await expect(page.getByRole("textbox", { name: "Notes", exact: true })).toContainText("Offline task");
+  const rich = page.getByRole("textbox", { name: "Notes", exact: true });
+  await expect(rich).toContainText("Offline task");
+  await playAudio(rich.locator('audio[aria-label="Smoke audio"]'));
+  if (testRecording) await expect(rich.locator('audio:not([aria-label="Smoke audio"])')).toHaveCount(1);
   await page.screenshot({ path: join(scratch, "installed-app.png") });
 });
 
 assert.deepEqual(failures, [], "Installed page raised unhandled errors");
 assert.deepEqual(network, [], "Installed page attempted an external HTTP request");
 console.log("Installed Windows smoke passed: launch, editor, save, history, files, image, audio, smart folder, journal, board, event, IPC validation, bilingual UI, native close, restart and network checks.");
+if (testRecording) console.log("Synthetic microphone recording, playback and persistence passed.");

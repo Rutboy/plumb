@@ -117,6 +117,9 @@ button, select, summary { cursor: pointer; }
 .calendar > * { border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); min-width: 0; }
 .weekday { text-align: center; font-size: 11px; text-transform: capitalize; color: var(--text-secondary); padding: 4px 1px; }
 .calendar-cell { min-height: 70px; padding: 3px; display: flex; flex-direction: column; align-items: stretch; gap: 2px; }
+.calendar-week .calendar-cell { min-height: 140px; }
+.calendar-cell-header { display: flex; justify-content: space-between; align-items: center; gap: 2px; }
+.calendar-cell-header button[aria-current="date"] { color: var(--primary); font-weight: 650; }
 .calendar-cell.outside { background: var(--sidebar); }
 .calendar-cell.selected { box-shadow: inset 0 0 0 1px var(--primary); }
 .calendar-cell button { text-align: left; border-radius: 4px; padding: 2px 4px; min-height: 20px; }

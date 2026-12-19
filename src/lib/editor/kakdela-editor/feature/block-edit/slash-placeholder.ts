@@ -3,8 +3,6 @@ import { Plugin } from "@milkdown/kit/prose/state";
 import { Decoration, DecorationSet } from "@milkdown/kit/prose/view";
 import { $prose } from "@milkdown/kit/utils";
 
-const SLASH_PLACEHOLDER = editorText("Начните писать или введите /, чтобы открыть меню");
-
 /** Prompt slash discovery only on reusable empty top-level paragraphs. */
 export const slashPlaceholderPlugin = $prose(() => new Plugin({
   props: {
@@ -24,7 +22,7 @@ export const slashPlaceholderPlugin = $prose(() => new Plugin({
       return DecorationSet.create(state.doc, [
         Decoration.node(from, from + block.nodeSize, {
           class: "kakdela-slash-placeholder",
-          "data-placeholder": SLASH_PLACEHOLDER,
+          "data-placeholder": editorText("Начните писать или введите /, чтобы открыть меню"),
         }),
       ]);
     },

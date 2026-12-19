@@ -310,7 +310,7 @@ impl Store {
         backup.execute_batch("PRAGMA trusted_schema=OFF;")?;
         let version: i64 = backup.pragma_query_value(None, "user_version", |r| r.get(0))?;
         let check: String = backup.pragma_query_value(None, "quick_check", |r| r.get(0))?;
-        if version != MIGRATIONS.len() as i64 || check != "ok" {
+        if !(2..=MIGRATIONS.len() as i64).contains(&version) || check != "ok" {
             return Err(Error::Backup);
         }
         for table in TABLES {
@@ -348,7 +348,17 @@ impl Store {
                 tx.execute_batch(&format!("DELETE FROM main.{table};"))?;
             }
             for table in TABLES {
-                tx.execute_batch(&format!("INSERT INTO main.{table} SELECT * FROM temp.restore_{table}; DROP TABLE temp.restore_{table};"))?;
+                if version == 2 && *table == "tasks" {
+                    tx.execute_batch(
+                        "INSERT INTO main.tasks(id,workspace_id,board_id,title,status,due_day,recurrence,repeat_anchor,next_generated)
+                         SELECT id,workspace_id,board_id,title,status,due_day,recurrence,
+                             CASE WHEN recurrence IS NOT NULL THEN due_day END,
+                             (recurrence IS NOT NULL AND status='done') FROM temp.restore_tasks;
+                         DROP TABLE temp.restore_tasks;",
+                    )?;
+                } else {
+                    tx.execute_batch(&format!("INSERT INTO main.{table} SELECT * FROM temp.restore_{table}; DROP TABLE temp.restore_{table};"))?;
+                }
             }
             tx.commit()?;
             Ok(())

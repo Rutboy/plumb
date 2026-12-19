@@ -19,16 +19,16 @@ import {
 } from "./block-actions";
 import { mobileBlockMenuBounds } from "./menu/mobile";
 
-export const blockActionsLabel = editorText("Действия блока");
+export const blockActionsLabel = () => editorText("Действия блока");
 
 const actionPresentation = {
-  "move-up": { Icon: ArrowUp, label: editorText("Переместить выше") },
-  "move-down": { Icon: ArrowDown, label: editorText("Переместить ниже") },
-  "whole-list": { Icon: ListChecks, label: editorText("Выбрать весь список") },
-  "select-neighbors": { Icon: ListEnd, label: editorText("Выделить соседние блоки") },
-  "choose-destination": { Icon: ArrowDownToLine, label: editorText("Выбрать место") },
-  duplicate: { Icon: Copy, label: editorText("Дублировать") },
-  "remove-note-file": { Icon: Trash2, label: editorText("Удалить блок") },
+  "move-up": { Icon: ArrowUp, get label() { return editorText("Переместить выше"); } },
+  "move-down": { Icon: ArrowDown, get label() { return editorText("Переместить ниже"); } },
+  "whole-list": { Icon: ListChecks, get label() { return editorText("Выбрать весь список"); } },
+  "select-neighbors": { Icon: ListEnd, get label() { return editorText("Выделить соседние блоки"); } },
+  "choose-destination": { Icon: ArrowDownToLine, get label() { return editorText("Выбрать место"); } },
+  duplicate: { Icon: Copy, get label() { return editorText("Дублировать"); } },
+  "remove-note-file": { Icon: Trash2, get label() { return editorText("Удалить блок"); } },
 };
 
 export function BlockActionsMenu({ view, presentation, trigger, id }: {
@@ -98,7 +98,7 @@ export function BlockActionsMenu({ view, presentation, trigger, id }: {
       className={`kakdela-editor editor-block-actions-menu${compact ? " editor-block-mobile-menu" : ""}`}
       role={items.length ? "menu" : "dialog"}
       tabIndex={-1}
-      aria-label={`${blockActionsLabel} · ${title}`}
+      aria-label={`${blockActionsLabel()} · ${title}`}
       onMouseDown={(event) => event.preventDefault()}
       onKeyDown={(event) => {
         if (event.key === "Tab") {

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Control, Modal } from "./components";
 import { tFor } from "./i18n";
-import { localDateToDateKey, nextDateKey, parseDateKey } from "./lib/date";
+import { dateKeySchema, localDateToDateKey, nextDateKey } from "./lib/date";
 import type { EventRecord, Language, Mutation, Snapshot } from "./model";
 
 function localInput(instant: string) {
@@ -24,8 +24,16 @@ export function CalendarInput({ event, existing, language, data, close, mutate, 
     <form onSubmit={submit => {
       submit.preventDefault();
       if (!draft.title.trim()) { setError(t("Event title is required")); return; }
-      const from = draft.allDay ? draft.start : new Date(draft.start).toISOString();
-      const to = draft.allDay ? draft.end : new Date(draft.end).toISOString();
+      const start = dateKeySchema.safeParse(draft.start.slice(0, 10));
+      const end = dateKeySchema.safeParse(draft.end.slice(0, 10));
+      const startTime = new Date(draft.start);
+      const endTime = new Date(draft.end);
+      if (!start.success || !end.success || (!draft.allDay && [startTime, endTime].some(value => Number.isNaN(value.getTime())))) {
+        setError(t("Invalid value"));
+        return;
+      }
+      const from = draft.allDay ? start.data : startTime.toISOString();
+      const to = draft.allDay ? end.data : endTime.toISOString();
       if (to < from || draft.allDay && to === from) { setError(t("End must follow start")); return; }
       void mutate({ kind: "event", event: { ...draft, start: from, end: to } }).then(close).catch(report);
     }}>
@@ -35,8 +43,12 @@ export function CalendarInput({ event, existing, language, data, close, mutate, 
       </select></label>
       <label className="inline-check"><input type="checkbox" checked={draft.allDay} onChange={change => {
         const allDay = change.target.checked;
-        const start = draft.start.slice(0, 10);
-        setDraft({ ...draft, allDay, start: allDay ? start : start + "T09:00", end: allDay ? nextDateKey(parseDateKey(start)) : start + "T10:00" });
+        const start = dateKeySchema.safeParse(draft.start.slice(0, 10));
+        if (!start.success) {
+          setDraft({ ...draft, allDay, start: "", end: "" });
+          return;
+        }
+        setDraft({ ...draft, allDay, start: allDay ? start.data : start.data + "T09:00", end: allDay ? nextDateKey(start.data) : start.data + "T10:00" });
       }} />{t("All day")}</label>
       <label>{t("Start")}<input required className="field" type={draft.allDay ? "date" : "datetime-local"} value={draft.start} onChange={change => setDraft({ ...draft, start: change.target.value })} /></label>
       <label>{t("End")}<input required className="field" type={draft.allDay ? "date" : "datetime-local"} value={draft.end} onChange={change => setDraft({ ...draft, end: change.target.value })} /></label>

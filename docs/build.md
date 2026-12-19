@@ -51,7 +51,8 @@ The Windows automated smoke script connects to a disposable installed app’s We
 
 ```powershell
 $env:PLUMB_TEST_INSTALL = 'C:\path\to\installed\plumb.exe'
+$env:PLUMB_TEST_RECORD = '1'
 npm run test:desktop
 ```
 
-Use an empty Plumb data directory or a profile created by this smoke script. It writes fixtures through the installed app and refuses an existing library it did not create. The script uses a temporary WebView2 profile, blocks external DNS resolution for the test process and records external HTTP requests attempted by the page.
+Use an empty Plumb data directory or a profile created by this smoke script. It writes fixtures through the installed app and refuses an existing library it did not create. The script uses a temporary WebView2 profile, a loopback proxy that rejects outbound traffic from the test process, and CDP request interception. `PLUMB_TEST_RECORD` enables a synthetic microphone in that test WebView to exercise the recording controls without accessing the physical microphone.

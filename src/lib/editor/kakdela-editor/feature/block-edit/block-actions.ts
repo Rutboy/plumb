@@ -1,4 +1,4 @@
-import { editorText } from "@/i18n";
+import { editorText, getLanguage } from "@/i18n";
 import type { Mark } from "@milkdown/kit/prose/model";
 import { closeHistory, isHistoryTransaction, undo } from "@milkdown/kit/prose/history";
 import { NodeSelection, Plugin, PluginKey, Selection, TextSelection, type EditorState } from "@milkdown/kit/prose/state";
@@ -285,7 +285,10 @@ export function blockTargetLabel(target: BlockTarget): string {
   const count = target.endIndex - target.startIndex;
   if (count > 1) {
     const ending = count % 100 >= 11 && count % 100 <= 14 ? 0 : count % 10;
-    return `${count} ${ending === 1 ? editorText("блок") : ending >= 2 && ending <= 4 ? editorText("блока") : editorText("блоков")}`;
+    const language = getLanguage();
+    const name = language === "en" ? editorText("блоков")
+      : ending === 1 ? editorText("блок") : ending >= 2 && ending <= 4 ? editorText("блока") : editorText("блоков");
+    return `${new Intl.NumberFormat(language).format(count)} ${name}`;
   }
   const node = target.$from.parent.child(target.startIndex);
   switch (node.type.name) {

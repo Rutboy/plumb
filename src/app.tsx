@@ -12,7 +12,7 @@ import { addCalendarDaysToDateKey, localDateToDateKey, parseDateKey } from "./li
 import { hashtagMatchesQuery } from "./lib/hashtags";
 import { resolveInternalNoteLink } from "./lib/internal-note-links";
 import { attachmentId, attachmentMarkdown, local, systemLanguage, uuid } from "./platform";
-import { TaskBoard } from "./task-board";
+import { JournalTasks, TaskBoard } from "./task-board";
 import type { Area, Attachment, Bootstrap, Folder, Mutation, Named, Note, Settings, Snapshot } from "./model";
 
 type Route = "journal" | "notes" | "tasks" | "calendar" | "settings";
@@ -365,6 +365,7 @@ export function App() {
           <Control icon={ChevronRight} compact label={t("Next day")} onClick={() => void visitDay(addCalendarDaysToDateKey(day, 1))} />
           <Control label={t("Today")} onClick={() => void visitDay(localDateToDateKey(new Date()))} />
         </div>}
+        {route === "journal" && <JournalTasks day={day} tasks={data.tasks} language={language} mutate={mutate} report={report} />}
         {quickFolders.map(([id, label, icon]) => <div className="nav-row" key={id}>
           <Control icon={icon} label={t(label)} aria-current={route === "notes" && selection === id} onClick={() => selectBucket(id)} />
         </div>)}
@@ -464,6 +465,7 @@ export function App() {
       </form>
     </Modal>}
     {notice && <div className="notice" role="status">{notice}<Control compact icon={X} label={t("Close")} onClick={() => setNotice("")} /></div>}
-    <Toaster theme={bootstrap.settings.theme} position="bottom-right" />
+    <Toaster theme={bootstrap.settings.theme} position="bottom-right" containerAriaLabel={t("Notifications")}
+      toastOptions={{ closeButtonAriaLabel: t("Close") }} />
   </div>;
 }

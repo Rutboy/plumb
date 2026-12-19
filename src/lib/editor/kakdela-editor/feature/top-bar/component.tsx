@@ -365,8 +365,8 @@ export function TopBar({ ctx, view, version, config }: TopBarProps) {
             className="top-bar-item"
             data-top-bar-action="block-actions"
             data-block-actions-control
-            aria-label={blockActionsLabel}
-            title={blockActionsLabel}
+            aria-label={blockActionsLabel()}
+            title={blockActionsLabel()}
             aria-haspopup={actionsPopupRole}
             aria-expanded={actionsOpen}
             aria-controls={actionsOpen ? actionsId : undefined}
