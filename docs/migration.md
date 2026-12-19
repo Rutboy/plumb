@@ -16,4 +16,4 @@ Source reviewed at `3352679a0c42151764ebebb6d788dff994d4bc78` (3.1.1). KakDela u
 | Workers | Exclude import queues, calendar sync, AI jobs, S3 repair/GC, policy and payment workers | Synchronous local transactions, retryable file operations and bounded ICS expansion |
 | Later | AI providers, transcription, calendar integrations, sync and collaboration | Deferred |
 | Tests | Reuse pure editor/Markdown/task tests and add local scenarios | Keep cloud API, entitlement, server integration and provider tests with KakDela |
-| Licenses | Review source notices and used dependency metadata | Preserve Crepe, marker and Inter notices, and review final licensing before distribution |
+| Licenses | Preserve upstream notices and review dependency metadata | Plumb source uses [AGPL-3.0-only](../LICENSE). The [third-party notices](../THIRD_PARTY_NOTICES.md) document upstream material. |

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and discussions
+    url: https://github.com/Rutboy/plumb/discussions
+    about: Ask about using Plumb or discuss an idea.
+  - name: Private vulnerability report
+    url: https://github.com/Rutboy/plumb/security/advisories/new
+    about: Send security details privately to the maintainer.

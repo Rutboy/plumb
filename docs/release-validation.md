@@ -38,4 +38,4 @@ The Windows machine already had the system WebView2 runtime. A clean Windows ima
 - Meetings have day, week and month views and one optional note link per event. ICS import materializes recurring events up to two years ahead, with safety bounds on unusually large or dense files. Imported occurrences can be edited locally. Recurring meeting authoring, time-grid drag/resize and multiple note links per meeting remain below source parity.
 - Native media support is subject to OS codec and microphone permissions. Local backups include referenced and retained media. Automatic pruning of unreferenced assets is deferred.
 - Registration, cloud or external calendar connections, collaboration, public sharing, billing, ads, telemetry, AI, transcription and sync are outside this release.
-- Plumb remains a local Git repository. The owner’s open-source license decision and public distribution signing are pending.
+- Plumb source is licensed under [AGPL-3.0-only](../LICENSE). Public distribution signing is pending.

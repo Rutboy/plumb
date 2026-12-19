@@ -178,7 +178,7 @@ libc@0.2.191 | MIT OR Apache-2.0 | LICENSE-APACHE, LICENSE-MIT
 libdbus-sys@0.2.7 | Apache-2.0/MIT | LICENSE-APACHE, LICENSE-MIT
 libloading@0.9.1 | ISC | LICENSE
 libredox@0.1.25 | MIT | LICENSE
-libsqlite3-sys@0.38.2 | MIT | LICENSE
+libsqlite3-sys@0.39.1 | MIT | LICENSE
 link-section@0.19.5 | Apache-2.0 OR MIT | LICENSE-APACHE, LICENSE-MIT
 linux-raw-sys@0.12.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | LICENSE-APACHE, LICENSE-Apache-2.0_WITH_LLVM-exception, LICENSE-MIT
 litemap@0.8.3 | Unicode-3.0 | LICENSE
@@ -256,7 +256,7 @@ regex@1.13.2 | MIT OR Apache-2.0 | LICENSE-APACHE, LICENSE-MIT
 reqwest@0.13.5 | MIT OR Apache-2.0 | LICENSE-APACHE, LICENSE-MIT
 rfd@0.18.0 | MIT | LICENSE
 rsqlite-vfs@0.1.1 | MIT | no top-level notice file
-rusqlite@0.40.2 | MIT | LICENSE
+rusqlite@0.41.1 | MIT | LICENSE
 rustc_version@0.4.1 | MIT OR Apache-2.0 | LICENSE-APACHE, LICENSE-MIT
 rustc-hash@2.1.5 | Apache-2.0 OR MIT | LICENSE-APACHE, LICENSE-MIT
 rustix@1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | LICENSE-APACHE, LICENSE-Apache-2.0_WITH_LLVM-exception, LICENSE-MIT
@@ -8512,8 +8512,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-libsqlite3-sys@0.38.2 / LICENSE
-rusqlite@0.40.2 / LICENSE
+libsqlite3-sys@0.39.1 / LICENSE
+rusqlite@0.41.1 / LICENSE
 
 Copyright (c) 2014 The rusqlite developers
 

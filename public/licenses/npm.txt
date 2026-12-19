@@ -5,37 +5,9 @@
 @babel/types@7.29.20 | MIT | LICENSE
 @base-ui/react@1.8.0 | MIT | LICENSE
 @base-ui/utils@0.4.0 | MIT | LICENSE
-@codemirror/autocomplete@6.20.4 | MIT | LICENSE
-@codemirror/commands@6.11.2 | MIT | LICENSE
-@codemirror/lang-angular@0.1.4 | MIT | LICENSE
-@codemirror/lang-cpp@6.0.3 | MIT | LICENSE
-@codemirror/lang-css@6.3.1 | MIT | LICENSE
-@codemirror/lang-go@6.0.1 | MIT | LICENSE
-@codemirror/lang-html@6.4.12 | MIT | LICENSE
-@codemirror/lang-java@6.0.3 | MIT | LICENSE
-@codemirror/lang-javascript@6.2.5 | MIT | LICENSE
-@codemirror/lang-jinja@6.0.1 | MIT | LICENSE
-@codemirror/lang-json@6.0.2 | MIT | LICENSE
-@codemirror/lang-less@6.0.2 | MIT | LICENSE
-@codemirror/lang-liquid@6.3.4 | MIT | LICENSE
-@codemirror/lang-markdown@6.5.3 | MIT | LICENSE
-@codemirror/lang-php@6.0.2 | MIT | LICENSE
-@codemirror/lang-python@6.2.1 | MIT | LICENSE
-@codemirror/lang-rust@6.0.2 | MIT | LICENSE
-@codemirror/lang-sass@6.0.2 | MIT | LICENSE
-@codemirror/lang-sql@6.10.0 | MIT | LICENSE
-@codemirror/lang-vue@0.1.3 | MIT | LICENSE
-@codemirror/lang-wast@6.0.2 | MIT | LICENSE
-@codemirror/lang-xml@6.1.0 | MIT | LICENSE
-@codemirror/lang-yaml@6.1.4 | MIT | LICENSE
-@codemirror/language-data@6.5.2 | MIT | LICENSE
 @codemirror/language@6.13.1 | MIT | LICENSE
-@codemirror/legacy-modes@6.5.5 | MIT | LICENSE
-@codemirror/lint@6.9.8 | MIT | LICENSE
-@codemirror/search@6.7.3 | MIT | LICENSE
 @codemirror/state@6.7.6 | MIT | LICENSE
 @codemirror/streamparser@6.0.0 | MIT | LICENSE
-@codemirror/theme-one-dark@6.1.3 | MIT | LICENSE
 @codemirror/view@6.44.3 | MIT | LICENSE
 @cropper/element-canvas@2.3.1 | MIT | LICENSE
 @cropper/element-crosshair@2.3.1 | MIT | LICENSE
@@ -55,47 +27,33 @@
 @floating-ui/utils@0.2.13 | MIT | LICENSE
 @jridgewell/sourcemap-codec@1.6.0 | MIT | LICENSE
 @lezer/common@1.5.7 | MIT | LICENSE
-@lezer/cpp@1.1.6 | MIT | LICENSE
-@lezer/css@1.3.9 | MIT | LICENSE
-@lezer/go@1.0.3 | MIT | LICENSE
 @lezer/highlight@1.2.5 | MIT | LICENSE
-@lezer/html@1.3.14 | MIT | LICENSE
-@lezer/java@1.2.4 | MIT | LICENSE
-@lezer/javascript@1.5.8 | MIT | LICENSE
-@lezer/json@1.0.3 | MIT | LICENSE
 @lezer/lr@1.4.14 | MIT | LICENSE
-@lezer/markdown@1.8.3 | MIT | LICENSE
-@lezer/php@1.0.6 | MIT | LICENSE
-@lezer/python@1.1.22 | MIT | LICENSE
-@lezer/rust@1.0.3 | MIT | LICENSE
-@lezer/sass@1.1.0 | MIT | LICENSE
-@lezer/xml@1.0.7 | MIT | LICENSE
-@lezer/yaml@1.1.0 | MIT | LICENSE
 @marijn/find-cluster-break@1.0.4 | MIT | LICENSE
-@milkdown/components@7.22.1 | MIT | LICENSE
-@milkdown/core@7.22.1 | MIT | LICENSE
-@milkdown/crepe@7.22.1 | MIT | LICENSE
-@milkdown/ctx@7.22.1 | MIT | LICENSE
-@milkdown/exception@7.22.1 | MIT | LICENSE
-@milkdown/kit@7.22.1 | MIT | LICENSE
-@milkdown/plugin-block@7.22.1 | MIT | LICENSE
-@milkdown/plugin-clipboard@7.22.1 | MIT | LICENSE
-@milkdown/plugin-cursor@7.22.1 | MIT | LICENSE
-@milkdown/plugin-diff@7.22.1 | MIT | LICENSE
-@milkdown/plugin-history@7.22.1 | MIT | LICENSE
-@milkdown/plugin-indent@7.22.1 | MIT | LICENSE
-@milkdown/plugin-listener@7.22.1 | MIT | LICENSE
-@milkdown/plugin-slash@7.22.1 | MIT | LICENSE
-@milkdown/plugin-streaming@7.22.1 | MIT | LICENSE
-@milkdown/plugin-tooltip@7.22.1 | MIT | LICENSE
-@milkdown/plugin-trailing@7.22.1 | MIT | LICENSE
-@milkdown/plugin-upload@7.22.1 | MIT | LICENSE
-@milkdown/preset-commonmark@7.22.1 | MIT | LICENSE
-@milkdown/preset-gfm@7.22.1 | MIT | LICENSE
-@milkdown/prose@7.22.1 | MIT | LICENSE
-@milkdown/react@7.22.1 | MIT | LICENSE
-@milkdown/transformer@7.22.1 | MIT | LICENSE
-@milkdown/utils@7.22.1 | MIT | LICENSE
+@milkdown/components@7.26.0 | MIT | LICENSE
+@milkdown/core@7.26.0 | MIT | LICENSE
+@milkdown/ctx@7.26.0 | MIT | LICENSE
+@milkdown/exception@7.26.0 | MIT | LICENSE
+@milkdown/kit@7.26.0 | MIT | LICENSE
+@milkdown/plugin-block@7.26.0 | MIT | LICENSE
+@milkdown/plugin-clipboard@7.26.0 | MIT | LICENSE
+@milkdown/plugin-cursor@7.26.0 | MIT | LICENSE
+@milkdown/plugin-diff@7.26.0 | MIT | LICENSE
+@milkdown/plugin-history@7.26.0 | MIT | LICENSE
+@milkdown/plugin-indent@7.26.0 | MIT | LICENSE
+@milkdown/plugin-listener@7.26.0 | MIT | LICENSE
+@milkdown/plugin-mdx@7.26.0 | MIT | LICENSE
+@milkdown/plugin-slash@7.26.0 | MIT | LICENSE
+@milkdown/plugin-streaming@7.26.0 | MIT | LICENSE
+@milkdown/plugin-tooltip@7.26.0 | MIT | LICENSE
+@milkdown/plugin-trailing@7.26.0 | MIT | LICENSE
+@milkdown/plugin-upload@7.26.0 | MIT | LICENSE
+@milkdown/preset-commonmark@7.26.0 | MIT | LICENSE
+@milkdown/preset-gfm@7.26.0 | MIT | LICENSE
+@milkdown/prose@7.26.0 | MIT | LICENSE
+@milkdown/react@7.26.0 | MIT | LICENSE
+@milkdown/transformer@7.26.0 | MIT | LICENSE
+@milkdown/utils@7.26.0 | MIT | LICENSE
 @ocavue/utils@1.14.0 | MIT | LICENSE
 @radix-ui/number@1.1.3 | MIT | LICENSE
 @radix-ui/primitive@1.1.7 | MIT | LICENSE
@@ -159,8 +117,9 @@
 @radix-ui/rect@1.1.3 | MIT | LICENSE
 @tauri-apps/api@2.13.0 | Apache-2.0 OR MIT | LICENSE-APACHE-2.0, LICENSE-MIT
 @types/debug@4.1.13 | MIT | LICENSE
+@types/estree-jsx@1.0.5 | MIT | LICENSE
+@types/estree@1.0.11 | MIT | LICENSE
 @types/hast@3.0.5 | MIT | LICENSE
-@types/katex@0.16.8 | MIT | LICENSE
 @types/lodash-es@4.17.12 | MIT | LICENSE
 @types/lodash@4.17.28 | MIT | LICENSE
 @types/mdast@4.0.4 | MIT | LICENSE
@@ -168,6 +127,7 @@
 @types/react-dom@19.3.0 | MIT | LICENSE
 @types/react@19.3.0 | MIT | LICENSE
 @types/trusted-types@2.0.7 | MIT | LICENSE
+@types/unist@2.0.11 | MIT | LICENSE
 @types/unist@3.0.3 | MIT | LICENSE
 @vue/compiler-core@3.5.48 | MIT | LICENSE
 @vue/compiler-dom@3.5.48 | MIT | LICENSE
@@ -178,15 +138,17 @@
 @vue/runtime-dom@3.5.48 | MIT | LICENSE
 @vue/server-renderer@3.5.48 | MIT | LICENSE
 @vue/shared@3.5.48 | MIT | LICENSE
+acorn-jsx@5.3.2 | MIT | LICENSE
+acorn@8.19.2 | MIT | LICENSE
 aria-hidden@1.2.6 | MIT | LICENSE
 bail@2.0.2 | MIT | license
 ccount@2.0.1 | MIT | license
+character-entities-html4@2.1.0 | MIT | license
+character-entities-legacy@3.0.0 | MIT | license
 character-entities@2.0.2 | MIT | license
+character-reference-invalid@2.0.1 | MIT | license
 class-variance-authority@0.7.1 | Apache-2.0 | LICENSE
 clsx@2.1.1 | MIT | license
-codemirror@6.0.2 | MIT | LICENSE
-commander@15.1.0 | MIT | LICENSE
-commander@8.3.0 | MIT | LICENSE
 crelt@1.0.7 | MIT | LICENSE
 cropperjs@2.1.1 | MIT | LICENSE
 csstype@3.2.4 | MIT | LICENSE
@@ -196,17 +158,21 @@ decode-named-character-reference@1.3.0 | MIT | license
 dequal@2.0.3 | MIT | license
 detect-node-es@1.1.0 | MIT | LICENSE
 devlop@1.1.0 | MIT | license
-dompurify@3.4.17 | (MPL-2.0 OR Apache-2.0) | LICENSE, LICENSE-MPL
+dompurify@3.5.1 | (MPL-2.0 OR Apache-2.0) | LICENSE, LICENSE-MPL
 entities@7.0.1 | BSD-2-Clause | LICENSE
 escape-string-regexp@5.0.0 | MIT | license
-estree-walker@2.0.2 | MIT | LICENSE
+estree-util-is-identifier-name@3.0.0 | MIT | license
+estree-util-visit@2.0.0 | MIT | license
 estree-walker@2.0.2 | MIT | LICENSE
 extend@3.0.2 | MIT | LICENSE
+get-east-asian-width@1.7.0 | MIT | license
 get-nonce@1.0.1 | MIT | LICENSE
 ical.js@2.2.1 | MPL-2.0 | LICENSE
+is-alphabetical@2.0.1 | MIT | license
+is-alphanumerical@2.0.1 | MIT | license
+is-decimal@2.0.1 | MIT | license
+is-hexadecimal@2.0.1 | MIT | license
 is-plain-obj@4.1.0 | MIT | license
-katex@0.16.47 | MIT | LICENSE
-katex@0.18.10 | MIT | LICENSE
 lodash-es@4.18.1 | MIT | LICENSE
 longest-streak@3.1.0 | MIT | license
 lucide-react@1.48.0 | ISC | LICENSE
@@ -221,11 +187,17 @@ mdast-util-gfm-strikethrough@2.0.1 | MIT | license
 mdast-util-gfm-table@2.0.1 | MIT | license
 mdast-util-gfm-task-list-item@2.0.1 | MIT | license
 mdast-util-gfm@3.1.0 | MIT | license
-mdast-util-math@3.0.0 | MIT | license
+mdast-util-mdx-expression@2.0.1 | MIT | license
+mdast-util-mdx-jsx@3.2.2 | MIT | license
+mdast-util-mdx@3.0.0 | MIT | license
+mdast-util-mdxjs-esm@2.0.1 | MIT | license
 mdast-util-phrasing@4.1.0 | MIT | license
+mdast-util-to-markdown-cjk-friendly@1.0.3 | MIT | LICENSE
 mdast-util-to-markdown@2.2.6 | MIT | license
 mdast-util-to-string@4.0.0 | MIT | license
 micromark-core-commonmark@2.0.4 | MIT | license
+micromark-extension-cjk-friendly-util@3.0.2 | MIT | LICENSE
+micromark-extension-cjk-friendly@2.0.3 | MIT | LICENSE
 micromark-extension-gfm-autolink-literal@2.1.0 | MIT | license
 micromark-extension-gfm-footnote@2.1.0 | MIT | license
 micromark-extension-gfm-strikethrough@2.1.0 | MIT | license
@@ -233,9 +205,14 @@ micromark-extension-gfm-table@2.1.2 | MIT | license
 micromark-extension-gfm-tagfilter@2.0.0 | MIT | license
 micromark-extension-gfm-task-list-item@2.1.0 | MIT | license
 micromark-extension-gfm@3.0.0 | MIT | license
-micromark-extension-math@3.1.0 | MIT | license
+micromark-extension-mdx-expression@3.0.1 | MIT | license
+micromark-extension-mdx-jsx@3.0.2 | MIT | license
+micromark-extension-mdx-md@2.0.0 | MIT | license
+micromark-extension-mdxjs-esm@3.0.0 | MIT | license
+micromark-extension-mdxjs@3.0.0 | MIT | license
 micromark-factory-destination@2.0.1 | MIT | license
 micromark-factory-label@2.0.1 | MIT | license
+micromark-factory-mdx-expression@2.0.3 | MIT | license
 micromark-factory-space@2.1.0 | MIT | license
 micromark-factory-title@2.0.1 | MIT | license
 micromark-factory-whitespace@2.0.1 | MIT | license
@@ -247,6 +224,7 @@ micromark-util-decode-numeric-character-reference@2.0.2 | MIT | license
 micromark-util-decode-string@2.0.1 | MIT | license
 micromark-util-edit-map@1.0.0 | MIT | license
 micromark-util-encode@2.0.1 | MIT | license
+micromark-util-events-to-acorn@2.0.3 | MIT | license
 micromark-util-html-tag-name@2.0.1 | MIT | license
 micromark-util-normalize-identifier@2.0.1 | MIT | license
 micromark-util-resolve-all@2.0.1 | MIT | license
@@ -259,6 +237,7 @@ ms@2.1.3 | MIT | license.md
 nanoid@3.3.20 | MIT | LICENSE
 nanoid@6.0.2 | MIT | LICENSE
 orderedmap@2.1.1 | MIT | LICENSE
+parse-entities@4.0.2 | MIT | license
 picocolors@1.1.1 | ISC | LICENSE
 postcss@8.5.35 | MIT | LICENSE
 prosemirror-changeset@2.4.7 | MIT | LICENSE
@@ -285,7 +264,7 @@ react-style-singleton@2.2.3 | MIT | LICENSE
 react@19.3.1 | MIT | LICENSE
 remark-gfm@4.0.1 | MIT | license
 remark-inline-links@7.0.0 | MIT | license
-remark-math@6.0.0 | MIT | no top-level notice file
+remark-mdx@3.1.1 | MIT | license
 remark-parse@11.0.0 | MIT | license
 remark-stringify@11.0.0 | MIT | license
 remark@15.0.1 | MIT | license
@@ -294,6 +273,7 @@ rope-sequence@1.3.4 | MIT | LICENSE
 scheduler@0.28.0 | MIT | LICENSE
 sonner@2.0.8 | MIT | LICENSE.md
 source-map-js@1.3.0 | BSD-3-Clause | LICENSE
+stringify-entities@4.0.5 | MIT | license
 style-mod@4.1.5 | MIT | LICENSE
 tailwind-merge@3.7.0 | MIT | LICENSE.md
 trough@2.2.0 | MIT | license
@@ -301,7 +281,7 @@ tslib@2.9.1 | 0BSD | LICENSE.txt
 typescript@6.0.3 | Apache-2.0 | LICENSE.txt
 unified@11.0.5 | MIT | license
 unist-util-is@6.0.1 | MIT | license
-unist-util-remove-position@5.0.0 | MIT | license
+unist-util-position-from-estree@2.0.0 | MIT | license
 unist-util-stringify-position@4.0.0 | MIT | license
 unist-util-visit-parents@6.1.0 | MIT | license
 unist-util-visit@5.2.0 | MIT | license
@@ -394,115 +374,14 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-@codemirror/autocomplete@6.20.4 / LICENSE
-@codemirror/commands@6.11.2 / LICENSE
-@codemirror/lang-angular@0.1.4 / LICENSE
-@codemirror/lang-cpp@6.0.3 / LICENSE
-@codemirror/lang-css@6.3.1 / LICENSE
-@codemirror/lang-html@6.4.12 / LICENSE
-@codemirror/lang-java@6.0.3 / LICENSE
-@codemirror/lang-javascript@6.2.5 / LICENSE
-@codemirror/lang-json@6.0.2 / LICENSE
-@codemirror/lang-less@6.0.2 / LICENSE
-@codemirror/lang-markdown@6.5.3 / LICENSE
-@codemirror/lang-php@6.0.2 / LICENSE
-@codemirror/lang-python@6.2.1 / LICENSE
-@codemirror/lang-rust@6.0.2 / LICENSE
-@codemirror/lang-sass@6.0.2 / LICENSE
-@codemirror/lang-sql@6.10.0 / LICENSE
-@codemirror/lang-vue@0.1.3 / LICENSE
-@codemirror/lang-wast@6.0.2 / LICENSE
-@codemirror/lang-xml@6.1.0 / LICENSE
-@codemirror/language-data@6.5.2 / LICENSE
 @codemirror/language@6.13.1 / LICENSE
-@codemirror/legacy-modes@6.5.5 / LICENSE
-@codemirror/lint@6.9.8 / LICENSE
-@codemirror/search@6.7.3 / LICENSE
 @codemirror/state@6.7.6 / LICENSE
 @codemirror/streamparser@6.0.0 / LICENSE
-@codemirror/theme-one-dark@6.1.3 / LICENSE
 @codemirror/view@6.44.3 / LICENSE
-codemirror@6.0.2 / LICENSE
 
 MIT License
 
 Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
-
-
-@codemirror/lang-go@6.0.1 / LICENSE
-@codemirror/lang-yaml@6.1.4 / LICENSE
-
-MIT License
-
-Copyright (C) 2024 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
-
-
-@codemirror/lang-jinja@6.0.1 / LICENSE
-
-MIT License
-
-Copyright (C) 2025 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
-
-
-@codemirror/lang-liquid@6.3.4 / LICENSE
-
-MIT License
-
-Copyright (C) 2018-2023 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -611,98 +490,12 @@ SOFTWARE.
 
 
 @lezer/common@1.5.7 / LICENSE
-@lezer/css@1.3.9 / LICENSE
 @lezer/highlight@1.2.5 / LICENSE
-@lezer/html@1.3.14 / LICENSE
-@lezer/javascript@1.5.8 / LICENSE
 @lezer/lr@1.4.14 / LICENSE
-@lezer/php@1.0.6 / LICENSE
-@lezer/rust@1.0.3 / LICENSE
-@lezer/sass@1.1.0 / LICENSE
-@lezer/xml@1.0.7 / LICENSE
 
 MIT License
 
 Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
-
-
-@lezer/cpp@1.1.6 / LICENSE
-@lezer/go@1.0.3 / LICENSE
-@lezer/java@1.2.4 / LICENSE
-@lezer/markdown@1.8.3 / LICENSE
-@lezer/python@1.1.22 / LICENSE
-
-MIT License
-
-Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
-
-
-@lezer/json@1.0.3 / LICENSE
-
-MIT License
-
-Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin>, Arun Srinivasan <rulfzid@gmail.com>, and others
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
-
-
-@lezer/yaml@1.1.0 / LICENSE
-
-MIT License
-
-Copyright (C) 2024 by Marijn Haverbeke <marijnh@gmail.com> and others
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -748,30 +541,30 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 
-@milkdown/components@7.22.1 / LICENSE
-@milkdown/core@7.22.1 / LICENSE
-@milkdown/crepe@7.22.1 / LICENSE
-@milkdown/ctx@7.22.1 / LICENSE
-@milkdown/exception@7.22.1 / LICENSE
-@milkdown/kit@7.22.1 / LICENSE
-@milkdown/plugin-block@7.22.1 / LICENSE
-@milkdown/plugin-clipboard@7.22.1 / LICENSE
-@milkdown/plugin-cursor@7.22.1 / LICENSE
-@milkdown/plugin-diff@7.22.1 / LICENSE
-@milkdown/plugin-history@7.22.1 / LICENSE
-@milkdown/plugin-indent@7.22.1 / LICENSE
-@milkdown/plugin-listener@7.22.1 / LICENSE
-@milkdown/plugin-slash@7.22.1 / LICENSE
-@milkdown/plugin-streaming@7.22.1 / LICENSE
-@milkdown/plugin-tooltip@7.22.1 / LICENSE
-@milkdown/plugin-trailing@7.22.1 / LICENSE
-@milkdown/plugin-upload@7.22.1 / LICENSE
-@milkdown/preset-commonmark@7.22.1 / LICENSE
-@milkdown/preset-gfm@7.22.1 / LICENSE
-@milkdown/prose@7.22.1 / LICENSE
-@milkdown/react@7.22.1 / LICENSE
-@milkdown/transformer@7.22.1 / LICENSE
-@milkdown/utils@7.22.1 / LICENSE
+@milkdown/components@7.26.0 / LICENSE
+@milkdown/core@7.26.0 / LICENSE
+@milkdown/ctx@7.26.0 / LICENSE
+@milkdown/exception@7.26.0 / LICENSE
+@milkdown/kit@7.26.0 / LICENSE
+@milkdown/plugin-block@7.26.0 / LICENSE
+@milkdown/plugin-clipboard@7.26.0 / LICENSE
+@milkdown/plugin-cursor@7.26.0 / LICENSE
+@milkdown/plugin-diff@7.26.0 / LICENSE
+@milkdown/plugin-history@7.26.0 / LICENSE
+@milkdown/plugin-indent@7.26.0 / LICENSE
+@milkdown/plugin-listener@7.26.0 / LICENSE
+@milkdown/plugin-mdx@7.26.0 / LICENSE
+@milkdown/plugin-slash@7.26.0 / LICENSE
+@milkdown/plugin-streaming@7.26.0 / LICENSE
+@milkdown/plugin-tooltip@7.26.0 / LICENSE
+@milkdown/plugin-trailing@7.26.0 / LICENSE
+@milkdown/plugin-upload@7.26.0 / LICENSE
+@milkdown/preset-commonmark@7.26.0 / LICENSE
+@milkdown/preset-gfm@7.26.0 / LICENSE
+@milkdown/prose@7.26.0 / LICENSE
+@milkdown/react@7.26.0 / LICENSE
+@milkdown/transformer@7.26.0 / LICENSE
+@milkdown/utils@7.26.0 / LICENSE
 
 The MIT License (MIT)
 
@@ -1113,8 +906,9 @@ SOFTWARE.
 
 
 @types/debug@4.1.13 / LICENSE
+@types/estree-jsx@1.0.5 / LICENSE
+@types/estree@1.0.11 / LICENSE
 @types/hast@3.0.5 / LICENSE
-@types/katex@0.16.8 / LICENSE
 @types/lodash-es@4.17.12 / LICENSE
 @types/lodash@4.17.28 / LICENSE
 @types/mdast@4.0.4 / LICENSE
@@ -1122,6 +916,7 @@ SOFTWARE.
 @types/react-dom@19.3.0 / LICENSE
 @types/react@19.3.0 / LICENSE
 @types/trusted-types@2.0.7 / LICENSE
+@types/unist@2.0.11 / LICENSE
 @types/unist@3.0.3 / LICENSE
 
 MIT License
@@ -1181,6 +976,54 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 
+acorn-jsx@5.3.2 / LICENSE
+
+Copyright (C) 2012-2017 by Ingvar Stepanyan
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+
+acorn@8.19.2 / LICENSE
+
+MIT License
+
+Copyright (C) 2012-2022 by various contributors (see AUTHORS)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+
 aria-hidden@1.2.6 / LICENSE
 react-remove-scroll@2.7.2 / LICENSE
 react-style-singleton@2.2.3 / LICENSE
@@ -1212,7 +1055,10 @@ SOFTWARE.
 
 bail@2.0.2 / license
 ccount@2.0.1 / license
+character-entities-html4@2.1.0 / license
+character-entities-legacy@3.0.0 / license
 character-entities@2.0.2 / license
+character-reference-invalid@2.0.1 / license
 mdast-util-to-string@4.0.0 / license
 remark-inline-links@7.0.0 / license
 
@@ -1447,33 +1293,6 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 
-commander@15.1.0 / LICENSE
-commander@8.3.0 / LICENSE
-
-(The MIT License)
-
-Copyright (c) 2011 TJ Holowaychuk <tj@vision-media.ca>
-
-Permission is hereby granted, free of charge, to any person obtaining
-a copy of this software and associated documentation files (the
-'Software'), to deal in the Software without restriction, including
-without limitation the rights to use, copy, modify, merge, publish,
-distribute, sublicense, and/or sell copies of the Software, and to
-permit persons to whom the Software is furnished to do so, subject to
-the following conditions:
-
-The above copyright notice and this permission notice shall be
-included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND,
-EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
-IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
-TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
-SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-
-
 crelt@1.0.7 / LICENSE
 
 Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin>
@@ -1578,11 +1397,14 @@ mdast-util-gfm-strikethrough@2.0.1 / license
 mdast-util-gfm-table@2.0.1 / license
 mdast-util-gfm-task-list-item@2.0.1 / license
 mdast-util-gfm@3.1.0 / license
+mdast-util-mdx-jsx@3.2.2 / license
 mdast-util-to-markdown@2.2.6 / license
 micromark-core-commonmark@2.0.4 / license
 micromark-extension-gfm-table@2.1.2 / license
+micromark-extension-mdx-expression@3.0.1 / license
 micromark-factory-destination@2.0.1 / license
 micromark-factory-label@2.0.1 / license
+micromark-factory-mdx-expression@2.0.3 / license
 micromark-factory-space@2.1.0 / license
 micromark-factory-title@2.0.1 / license
 micromark-factory-whitespace@2.0.1 / license
@@ -1594,6 +1416,7 @@ micromark-util-decode-numeric-character-reference@2.0.2 / license
 micromark-util-decode-string@2.0.1 / license
 micromark-util-edit-map@1.0.0 / license
 micromark-util-encode@2.0.1 / license
+micromark-util-events-to-acorn@2.0.3 / license
 micromark-util-html-tag-name@2.0.1 / license
 micromark-util-normalize-identifier@2.0.1 / license
 micromark-util-resolve-all@2.0.1 / license
@@ -1707,7 +1530,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 
-dompurify@3.4.17 / LICENSE
+dompurify@3.5.1 / LICENSE
 
 Apache License
                            Version 2.0, January 2004
@@ -1912,7 +1735,7 @@ Apache License
    limitations under the License.
 
 
-dompurify@3.4.17 / LICENSE-MPL
+dompurify@3.5.1 / LICENSE-MPL
 
 Mozilla Public License Version 2.0
 ==================================
@@ -2305,6 +2128,7 @@ EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 escape-string-regexp@5.0.0 / license
+get-east-asian-width@1.7.0 / license
 is-plain-obj@4.1.0 / license
 
 MIT License
@@ -2318,7 +2142,72 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 
-estree-walker@2.0.2 / LICENSE
+estree-util-is-identifier-name@3.0.0 / license
+mdast-util-mdx-expression@2.0.1 / license
+mdast-util-mdx@3.0.0 / license
+mdast-util-mdxjs-esm@2.0.1 / license
+micromark-extension-gfm-autolink-literal@2.1.0 / license
+micromark-extension-gfm-strikethrough@2.1.0 / license
+micromark-extension-gfm-tagfilter@2.0.0 / license
+micromark-extension-gfm-task-list-item@2.1.0 / license
+micromark-extension-gfm@3.0.0 / license
+micromark-extension-mdx-jsx@3.0.2 / license
+micromark-extension-mdx-md@2.0.0 / license
+micromark-extension-mdxjs-esm@3.0.0 / license
+micromark-extension-mdxjs@3.0.0 / license
+
+(The MIT License)
+
+Copyright (c) 2020 Titus Wormer <tituswormer@gmail.com>
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+'Software'), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+
+estree-util-visit@2.0.0 / license
+micromark-extension-gfm-footnote@2.1.0 / license
+unist-util-position-from-estree@2.0.0 / license
+
+(The MIT License)
+
+Copyright (c) 2021 Titus Wormer <tituswormer@gmail.com>
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+'Software'), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+
 estree-walker@2.0.2 / LICENSE
 
 Copyright (c) 2015-20 [these people](https://github.com/Rich-Harris/estree-walker/graphs/contributors)
@@ -2758,30 +2647,35 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
   defined by the Mozilla Public License, v. 2.0.
 
 
-katex@0.16.47 / LICENSE
-katex@0.18.10 / LICENSE
+is-alphabetical@2.0.1 / license
+is-alphanumerical@2.0.1 / license
+is-decimal@2.0.1 / license
+is-hexadecimal@2.0.1 / license
+unist-util-stringify-position@4.0.0 / license
+zwitch@2.0.4 / license
 
-The MIT License (MIT)
+(The MIT License)
 
-Copyright (c) 2013-2020 Khan Academy and other contributors
+Copyright (c) 2016 Titus Wormer <tituswormer@gmail.com>
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+'Software'), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 
 lodash-es@4.18.1 / LICENSE
@@ -2945,38 +2839,6 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 
-mdast-util-math@3.0.0 / license
-micromark-extension-gfm-autolink-literal@2.1.0 / license
-micromark-extension-gfm-strikethrough@2.1.0 / license
-micromark-extension-gfm-tagfilter@2.0.0 / license
-micromark-extension-gfm-task-list-item@2.1.0 / license
-micromark-extension-gfm@3.0.0 / license
-micromark-extension-math@3.1.0 / license
-
-(The MIT License)
-
-Copyright (c) 2020 Titus Wormer <tituswormer@gmail.com>
-
-Permission is hereby granted, free of charge, to any person obtaining
-a copy of this software and associated documentation files (the
-'Software'), to deal in the Software without restriction, including
-without limitation the rights to use, copy, modify, merge, publish,
-distribute, sublicense, and/or sell copies of the Software, and to
-permit persons to whom the Software is furnished to do so, subject to
-the following conditions:
-
-The above copyright notice and this permission notice shall be
-included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND,
-EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
-IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
-TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
-SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-
-
 mdast-util-phrasing@4.1.0 / license
 
 (The MIT License)
@@ -3004,11 +2866,81 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 
-micromark-extension-gfm-footnote@2.1.0 / license
+mdast-util-to-markdown-cjk-friendly@1.0.3 / LICENSE
+
+Copyright (c) 2025 Tatsunori Uchino <tats.u@live.jp>
+
+MIT LICENSE
+
+Based on remark-gfm:
 
 (The MIT License)
 
-Copyright (c) 2021 Titus Wormer <tituswormer@gmail.com>
+Copyright (c) Titus Wormer <tituswormer@gmail.com>
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+'Software'), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+
+micromark-extension-cjk-friendly-util@3.0.2 / LICENSE
+
+Copyright (c) 2025 Tatsunori Uchino <tats.u@live.jp>
+
+MIT LICENSE
+
+Based on micromark's sub-packages (micromark-util-character, micromark-util-symbol, and micromark-util-classify-character)
+
+(The MIT License)
+
+Copyright (c) Titus Wormer <tituswormer@gmail.com>
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+'Software'), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+
+micromark-extension-cjk-friendly@2.0.3 / LICENSE
+
+Copyright (c) 2025 Tatsunori Uchino <tats.u@live.jp>
+
+MIT LICENSE
+
+Based on micromark and micromark-core-commonmark
+
+(The MIT License)
+
+Copyright (c) Titus Wormer <tituswormer@gmail.com>
 
 Permission is hereby granted, free of charge, to any person obtaining
 a copy of this software and associated documentation files (the
@@ -3125,6 +3057,33 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+
+parse-entities@4.0.2 / license
+stringify-entities@4.0.5 / license
+
+(The MIT License)
+
+Copyright (c) Titus Wormer <mailto:tituswormer@gmail.com>
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+'Software'), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 
 picocolors@1.1.1 / LICENSE
@@ -3350,6 +3309,31 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+
+remark-mdx@3.1.1 / license
+
+(The MIT License)
+
+Copyright (c) 2020 Titus Wormer <tituswormer@gmail.com>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
 
 
 remark-parse@11.0.0 / license
@@ -3662,34 +3646,6 @@ unist-util-is@6.0.1 / license
 (The MIT license)
 
 Copyright (c) 2015 Titus Wormer <tituswormer@gmail.com>
-
-Permission is hereby granted, free of charge, to any person obtaining
-a copy of this software and associated documentation files (the
-'Software'), to deal in the Software without restriction, including
-without limitation the rights to use, copy, modify, merge, publish,
-distribute, sublicense, and/or sell copies of the Software, and to
-permit persons to whom the Software is furnished to do so, subject to
-the following conditions:
-
-The above copyright notice and this permission notice shall be
-included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND,
-EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
-IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
-TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
-SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-
-
-unist-util-remove-position@5.0.0 / license
-unist-util-stringify-position@4.0.0 / license
-zwitch@2.0.4 / license
-
-(The MIT License)
-
-Copyright (c) 2016 Titus Wormer <tituswormer@gmail.com>
 
 Permission is hereby granted, free of charge, to any person obtaining
 a copy of this software and associated documentation files (the

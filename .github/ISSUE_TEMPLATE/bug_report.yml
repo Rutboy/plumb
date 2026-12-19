@@ -1,0 +1,23 @@
+name: Bug report
+description: Report a problem in Plumb.
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Plumb version or commit
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Operating system, version, and architecture
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: What happened?
+      description: Explain what you expected and how to reproduce the problem. Remove private notes, credentials, and personal details from attachments.
+    validations:
+      required: true

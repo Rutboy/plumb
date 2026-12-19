@@ -1,26 +1,41 @@
 # Plumb
 
-Plumb is a local desktop workspace for Markdown notes, a daily journal, tasks and meetings. It opens to a personal workspace on first launch. Notes, versions, settings and calendar data live in SQLite, and attachments live in the same application data directory. The interface supports English and Russian.
+Plumb is a free, open-source desktop workspace for notes, tasks, meetings, and personal knowledge. It opens directly into your workspace. You can write, search, organize your library, and make backups offline without creating an account.
 
-## Run from source
+## What you can do
 
-Install Node.js 24 and the platform prerequisites in [Build and test](docs/build.md).
+- Write Markdown notes or keep a daily journal with a rich editor, wiki links, tags, and attachments.
+- Organize your library with workspaces, folders, templates, search, and smart filters. Recover earlier versions of notes or restore items from the trash.
+- Track tasks on boards or in note checklists. Set due dates and repeat schedules for board tasks.
+- View meetings by day, week, or month, import ICS calendars, and link notes to events.
+- Keep your notes and settings in a local SQLite database. Attachments stay on your device, and you can back up and restore your library from Settings.
+
+![Plumb showing a new daily journal and the monthly calendar](docs/screenshots/journal.png)
+
+The interface is available in English and Russian. Windows x64 is the validated desktop target. macOS builds target Apple Silicon and Intel, with installed-app validation pending. Android and iOS apps are outside the current release scope. Plumb Cloud is planned as an optional paid service. The current app works locally and has no cloud sync.
+
+## Install or build
+
+See [GitHub Releases](https://github.com/Rutboy/plumb/releases) for published installers when available. To run or package Plumb from source, install Node.js 24 and the platform prerequisites in [Build and test](docs/build.md).
 
 ```sh
+git clone https://github.com/Rutboy/plumb.git
+cd plumb
 npm ci
 npm run dev
 ```
 
-In the app, use **New note** or **Ctrl/Cmd+N** to start a note, **Journal** to write by date, and **Ctrl/Cmd+F** or **Ctrl/Cmd+K** to find notes. **Settings → Backups** creates or restores a local copy of the library.
+Use the [Windows and macOS build commands](docs/build.md) to create a desktop package. The frontend uses React, TypeScript, Vite, Tailwind CSS, and a Milkdown-based editor. Tauri 2 and Rust provide the native shell and local operations, with SQLite for storage.
 
-## Project documentation
+## Contribute
 
-- [Migration from KakDela](docs/migration.md)
+Use [Issues](https://github.com/Rutboy/plumb/issues) for bugs and feature requests and [Discussions](https://github.com/Rutboy/plumb/discussions) for questions and ideas. See the [contribution guide](CONTRIBUTING.md) for development and validation and the [security policy](SECURITY.md) for private vulnerability reports.
+
 - [Architecture](docs/architecture.md)
 - [Data model and backups](docs/storage.md)
-- [Build and test](docs/build.md)
+- [Migration from KakDela](docs/migration.md)
 - [Release validation](docs/release-validation.md)
-- [Contributing](CONTRIBUTING.md)
-- [Source provenance and license proposal](THIRD_PARTY_NOTICES.md)
 
-The project is prepared for open-source release. A license for repository-owned code still needs the owner’s approval.
+## License and brand
+
+The Plumb source code is licensed under the [GNU Affero General Public License, version 3 only](LICENSE) (`AGPL-3.0-only`). See [Third-party notices](THIRD_PARTY_NOTICES.md) for components with their own terms. The source-code license does not automatically grant rights to the Plumb name, logo, or other brand assets. The planned Plumb Cloud service is outside the scope of this repository and its license.

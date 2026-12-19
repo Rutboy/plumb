@@ -15,6 +15,12 @@ npm run build
 
 `npm run build` generates frontend assets. It does not create an installer.
 
+## GitHub Actions
+
+CI checks the frontend once, then compiles the desktop application on Windows x64 and macOS Apple Silicon. Rust formatting, Clippy, and native unit tests run on Windows.
+
+To create installers for a commit on `main`, open the [CI workflow](https://github.com/Rutboy/plumb/actions/workflows/ci.yml), select **Run workflow**, and enable **Build unsigned Windows and universal macOS installers**. Download the Windows NSIS EXE or macOS universal DMG and its matching source archive from the run's artifacts. Maintainers can create a GitHub Release manually after completing the installed-product checks and arranging release signing.
+
 ## Windows x64
 
 Install Visual Studio Build Tools with **Desktop development with C++**, the Windows SDK, and Microsoft Edge WebView2 Runtime for development. Use the x64 MSVC Rust toolchain.

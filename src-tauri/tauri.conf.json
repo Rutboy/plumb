@@ -27,6 +27,14 @@
   },
   "bundle": {
     "active": true,
+    "license": "AGPL-3.0-only",
+    "licenseFile": "../LICENSE",
+    "resources": {
+      "../LICENSE": "licenses/AGPL-3.0-only.txt",
+      "../THIRD_PARTY_NOTICES.md": "licenses/THIRD_PARTY_NOTICES.md",
+      "../public/fonts/OFL.inter.txt": "licenses/OFL.inter.txt",
+      "../public/licenses/": "licenses/"
+    },
     "useLocalToolsDir": true,
     "icon": ["icons/icon.png", "icons/icon.ico", "icons/icon.icns"],
     "category": "Productivity",
