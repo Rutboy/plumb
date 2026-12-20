@@ -129,7 +129,7 @@ export const tableTextKeymap = $useKeymap("kakDelaTableText", {
       if (!from || from.pos !== to?.pos) return false;
       dispatch?.(
         state.tr
-          .replaceSelectionWith(state.schema.nodes.hardbreak!.create())
+          .replaceSelectionWith(state.schema.nodes.hardbreak!.create(), false)
           .setMeta("hardbreak", true)
           .scrollIntoView(),
       );

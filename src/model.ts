@@ -5,7 +5,15 @@ export type Named = { id: string; name: string };
 export type Bootstrap = { workspaces: Named[]; settings: Settings };
 export type Folder = Named & { parentId: string | null; filter: string | null };
 export type Area = "notes" | "archive" | "templates";
-export type Version = { revision: number; title: string; markdown: string; updatedAt: string };
+export type WikiBinding = { kind: "WIKI"; ordinal: number; targetId: string };
+export type Version = {
+  revision: number;
+  title: string;
+  markdown: string;
+  updatedAt: string;
+  wikiBindings?: WikiBinding[];
+};
+export type HistoryPage = { revisions: Pick<Version, "revision" | "updatedAt">[]; nextCursor: number | null };
 export type Note = Version & {
   id: string;
   folderId: string | null;
@@ -14,6 +22,12 @@ export type Note = Version & {
   area: Area;
 };
 export type Reference = { noteId: string; kind: "tag" | "wiki"; value: string };
+export type WikiRenameEdit = { ordinal: number; from: number; to: number; expected: string; replacement: string };
+export type WikiRenamePlan = {
+  token: string;
+  sources: { id: string; revision: number; edits: WikiRenameEdit[]; links: string[] }[];
+};
+export type WikiRenameSave = { revision: number; markdown: string; wikiTarget: string; sources: Note[] };
 export type TaskStatus = "todo" | "doing" | "done" | "canceled";
 export type Recurrence = "daily" | "weekly" | "monthly";
 export type Task = {
@@ -51,8 +65,18 @@ export type Mutation =
   | ({ kind: "workspace" | "board" | "calendar" } & Named)
   | ({ kind: "settings" } & Settings)
   | ({ kind: "folder" } & Folder)
-  | { kind: "createNote"; id: string; folderId: string | null; day: string | null; area?: Area }
-  | { kind: "saveNote"; id: string; revision: number; title: string; markdown: string; tags: string[]; links: string[] }
+  | { kind: "createNote"; id: string; folderId: string | null; day: string | null; area?: Area; title?: string }
+  | {
+      kind: "saveNote";
+      id: string;
+      revision: number;
+      title: string;
+      markdown: string;
+      tags: string[];
+      links: string[];
+      wikiBindings?: WikiBinding[];
+      wikiRename?: WikiRenamePlan;
+    }
   | { kind: "moveNote"; id: string; folderId: string | null; area?: Area }
   | ({ kind: "task"; next?: { id: string; day: string } } & Omit<Task, "repeatAnchor">)
   | { kind: "event"; event: EventRecord }

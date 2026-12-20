@@ -14,6 +14,15 @@ in adapters and verify platform behavior on the target OS before claiming suppor
   Consult the read-only reference checkout when available and verify the actual
   implementation, tests and relevant product or design contract for the flow.
   Keep approved Plumb adaptations and the scope of the product task.
+- **Port the original source first.** Trace the KakDela components, client logic,
+  styles, primitives and assertions that own the flow. Bring them into Plumb
+  with their existing behavior and replace the old implementation at its normal
+  entry points. Keep rendering and interaction logic in the ported component.
+  Adapt routing, persistence and service calls at the local host boundary.
+- Record the KakDela revision, source and destination paths, and the precise
+  technical reason for any source that needs a local adaptation. Use screenshots
+  and live side-by-side runs to verify the port. Start implementation from the
+  source code and reuse its applicable regression tests.
 - Port only the requested behavior. New functionality, UX changes and deviations
   from the reference beyond documented adaptations require an explicit product
   decision. If the reference is unavailable or ambiguous, identify the missing
@@ -28,7 +37,7 @@ in adapters and verify platform behavior on the target OS before claiming suppor
 
 ## Working in the repository
 
-- Check the starting HEAD, version and working tree. Preserve existing work and
+- Record the starting HEAD, version and working tree. Preserve existing work and
   inspect relevant code, tests and contracts before editing. Search for reusable
   components, variants and helpers first. Choose the smallest complete change.
   Prefer installed dependencies. Avoid unrelated refactors, speculative
@@ -72,5 +81,12 @@ in adapters and verify platform behavior on the target OS before claiming suppor
   prerequisites. They require no project MCP server or machine-specific Codex
   configuration.
 - Inspect the final diff and keep tests and assertions intact. Report the checked
-  platform, results, blockers and version decision. Agent instructions, tests and
-  internal tooling alone leave the application version unchanged.
+  platform, results and blockers.
+
+## Completion and version
+
+Follow the [application versioning policy](docs/versioning.md) for every task.
+After implementation and verification, classify the actual user-facing result
+and check whether a bump already covers it. If needed, use the policy's
+centralized bump command and verify the final state. Report the resulting
+version and the reason for the decision.

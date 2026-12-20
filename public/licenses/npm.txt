@@ -5,9 +5,37 @@
 @babel/types@7.29.20 | MIT | Frontend runtime | https://registry.npmjs.org/@babel/types/-/types-7.29.20.tgz | LICENSE
 @base-ui/react@1.8.0 | MIT | Frontend runtime | https://registry.npmjs.org/@base-ui/react/-/react-1.8.0.tgz | LICENSE
 @base-ui/utils@0.4.0 | MIT | Frontend runtime | https://registry.npmjs.org/@base-ui/utils/-/utils-0.4.0.tgz | LICENSE
+@codemirror/autocomplete@6.20.4 | MIT | Frontend runtime | https://registry.npmjs.org/@codemirror/autocomplete/-/autocomplete-6.20.4.tgz | LICENSE
+@codemirror/commands@6.11.2 | MIT | Frontend runtime | https://registry.npmjs.org/@codemirror/commands/-/commands-6.11.2.tgz | LICENSE
+@codemirror/lang-angular@0.1.4 | MIT | Frontend runtime | https://registry.npmjs.org/@codemirror/lang-angular/-/lang-angular-0.1.4.tgz | LICENSE
+@codemirror/lang-cpp@6.0.3 | MIT | Frontend runtime | https://registry.npmjs.org/@codemirror/lang-cpp/-/lang-cpp-6.0.3.tgz | LICENSE
+@codemirror/lang-css@6.3.1 | MIT | Frontend runtime | https://registry.npmjs.org/@codemirror/lang-css/-/lang-css-6.3.1.tgz | LICENSE
+@codemirror/lang-go@6.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/@codemirror/lang-go/-/lang-go-6.0.1.tgz | LICENSE
+@codemirror/lang-html@6.4.12 | MIT | Frontend runtime | https://registry.npmjs.org/@codemirror/lang-html/-/lang-html-6.4.12.tgz | LICENSE
+@codemirror/lang-java@6.0.3 | MIT | Frontend runtime | https://registry.npmjs.org/@codemirror/lang-java/-/lang-java-6.0.3.tgz | LICENSE
+@codemirror/lang-javascript@6.2.5 | MIT | Frontend runtime | https://registry.npmjs.org/@codemirror/lang-javascript/-/lang-javascript-6.2.5.tgz | LICENSE
+@codemirror/lang-jinja@6.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/@codemirror/lang-jinja/-/lang-jinja-6.0.1.tgz | LICENSE
+@codemirror/lang-json@6.0.2 | MIT | Frontend runtime | https://registry.npmjs.org/@codemirror/lang-json/-/lang-json-6.0.2.tgz | LICENSE
+@codemirror/lang-less@6.0.2 | MIT | Frontend runtime | https://registry.npmjs.org/@codemirror/lang-less/-/lang-less-6.0.2.tgz | LICENSE
+@codemirror/lang-liquid@6.3.4 | MIT | Frontend runtime | https://registry.npmjs.org/@codemirror/lang-liquid/-/lang-liquid-6.3.4.tgz | LICENSE
+@codemirror/lang-markdown@6.5.3 | MIT | Frontend runtime | https://registry.npmjs.org/@codemirror/lang-markdown/-/lang-markdown-6.5.3.tgz | LICENSE
+@codemirror/lang-php@6.0.2 | MIT | Frontend runtime | https://registry.npmjs.org/@codemirror/lang-php/-/lang-php-6.0.2.tgz | LICENSE
+@codemirror/lang-python@6.2.1 | MIT | Frontend runtime | https://registry.npmjs.org/@codemirror/lang-python/-/lang-python-6.2.1.tgz | LICENSE
+@codemirror/lang-rust@6.0.2 | MIT | Frontend runtime | https://registry.npmjs.org/@codemirror/lang-rust/-/lang-rust-6.0.2.tgz | LICENSE
+@codemirror/lang-sass@6.0.2 | MIT | Frontend runtime | https://registry.npmjs.org/@codemirror/lang-sass/-/lang-sass-6.0.2.tgz | LICENSE
+@codemirror/lang-sql@6.10.0 | MIT | Frontend runtime | https://registry.npmjs.org/@codemirror/lang-sql/-/lang-sql-6.10.0.tgz | LICENSE
+@codemirror/lang-vue@0.1.3 | MIT | Frontend runtime | https://registry.npmjs.org/@codemirror/lang-vue/-/lang-vue-0.1.3.tgz | LICENSE
+@codemirror/lang-wast@6.0.2 | MIT | Frontend runtime | https://registry.npmjs.org/@codemirror/lang-wast/-/lang-wast-6.0.2.tgz | LICENSE
+@codemirror/lang-xml@6.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/@codemirror/lang-xml/-/lang-xml-6.1.0.tgz | LICENSE
+@codemirror/lang-yaml@6.1.4 | MIT | Frontend runtime | https://registry.npmjs.org/@codemirror/lang-yaml/-/lang-yaml-6.1.4.tgz | LICENSE
+@codemirror/language-data@6.5.2 | MIT | Frontend runtime | https://registry.npmjs.org/@codemirror/language-data/-/language-data-6.5.2.tgz | LICENSE
 @codemirror/language@6.13.1 | MIT | Frontend runtime | https://registry.npmjs.org/@codemirror/language/-/language-6.13.1.tgz | LICENSE
+@codemirror/legacy-modes@6.5.5 | MIT | Frontend runtime | https://registry.npmjs.org/@codemirror/legacy-modes/-/legacy-modes-6.5.5.tgz | LICENSE
+@codemirror/lint@6.9.8 | MIT | Frontend runtime | https://registry.npmjs.org/@codemirror/lint/-/lint-6.9.8.tgz | LICENSE
+@codemirror/search@6.7.3 | MIT | Frontend runtime | https://registry.npmjs.org/@codemirror/search/-/search-6.7.3.tgz | LICENSE
 @codemirror/state@6.7.6 | MIT | Frontend runtime | https://registry.npmjs.org/@codemirror/state/-/state-6.7.6.tgz | LICENSE
 @codemirror/streamparser@6.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/@codemirror/streamparser/-/streamparser-6.0.0.tgz | LICENSE
+@codemirror/theme-one-dark@6.1.3 | MIT | Frontend runtime | https://registry.npmjs.org/@codemirror/theme-one-dark/-/theme-one-dark-6.1.3.tgz | LICENSE
 @codemirror/view@6.44.3 | MIT | Frontend runtime | https://registry.npmjs.org/@codemirror/view/-/view-6.44.3.tgz | LICENSE
 @cropper/element-canvas@2.3.1 | MIT | Frontend runtime | https://registry.npmjs.org/@cropper/element-canvas/-/element-canvas-2.3.1.tgz | LICENSE
 @cropper/element-crosshair@2.3.1 | MIT | Frontend runtime | https://registry.npmjs.org/@cropper/element-crosshair/-/element-crosshair-2.3.1.tgz | LICENSE
@@ -27,33 +55,47 @@
 @floating-ui/utils@0.2.13 | MIT | Frontend runtime | https://registry.npmjs.org/@floating-ui/utils/-/utils-0.2.13.tgz | LICENSE
 @jridgewell/sourcemap-codec@1.6.0 | MIT | Frontend runtime | https://registry.npmjs.org/@jridgewell/sourcemap-codec/-/sourcemap-codec-1.6.0.tgz | LICENSE
 @lezer/common@1.5.7 | MIT | Frontend runtime | https://registry.npmjs.org/@lezer/common/-/common-1.5.7.tgz | LICENSE
+@lezer/cpp@1.1.6 | MIT | Frontend runtime | https://registry.npmjs.org/@lezer/cpp/-/cpp-1.1.6.tgz | LICENSE
+@lezer/css@1.3.9 | MIT | Frontend runtime | https://registry.npmjs.org/@lezer/css/-/css-1.3.9.tgz | LICENSE
+@lezer/go@1.0.3 | MIT | Frontend runtime | https://registry.npmjs.org/@lezer/go/-/go-1.0.3.tgz | LICENSE
 @lezer/highlight@1.2.5 | MIT | Frontend runtime | https://registry.npmjs.org/@lezer/highlight/-/highlight-1.2.5.tgz | LICENSE
+@lezer/html@1.3.14 | MIT | Frontend runtime | https://registry.npmjs.org/@lezer/html/-/html-1.3.14.tgz | LICENSE
+@lezer/java@1.2.4 | MIT | Frontend runtime | https://registry.npmjs.org/@lezer/java/-/java-1.2.4.tgz | LICENSE
+@lezer/javascript@1.5.8 | MIT | Frontend runtime | https://registry.npmjs.org/@lezer/javascript/-/javascript-1.5.8.tgz | LICENSE
+@lezer/json@1.0.3 | MIT | Frontend runtime | https://registry.npmjs.org/@lezer/json/-/json-1.0.3.tgz | LICENSE
 @lezer/lr@1.4.14 | MIT | Frontend runtime | https://registry.npmjs.org/@lezer/lr/-/lr-1.4.14.tgz | LICENSE
+@lezer/markdown@1.8.3 | MIT | Frontend runtime | https://registry.npmjs.org/@lezer/markdown/-/markdown-1.8.3.tgz | LICENSE
+@lezer/php@1.0.6 | MIT | Frontend runtime | https://registry.npmjs.org/@lezer/php/-/php-1.0.6.tgz | LICENSE
+@lezer/python@1.1.22 | MIT | Frontend runtime | https://registry.npmjs.org/@lezer/python/-/python-1.1.22.tgz | LICENSE
+@lezer/rust@1.0.3 | MIT | Frontend runtime | https://registry.npmjs.org/@lezer/rust/-/rust-1.0.3.tgz | LICENSE
+@lezer/sass@1.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/@lezer/sass/-/sass-1.1.0.tgz | LICENSE
+@lezer/xml@1.0.7 | MIT | Frontend runtime | https://registry.npmjs.org/@lezer/xml/-/xml-1.0.7.tgz | LICENSE
+@lezer/yaml@1.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/@lezer/yaml/-/yaml-1.1.0.tgz | LICENSE
 @marijn/find-cluster-break@1.0.4 | MIT | Frontend runtime | https://registry.npmjs.org/@marijn/find-cluster-break/-/find-cluster-break-1.0.4.tgz | LICENSE
-@milkdown/components@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/components/-/components-7.26.0.tgz | LICENSE
-@milkdown/core@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/core/-/core-7.26.0.tgz | LICENSE
-@milkdown/ctx@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/ctx/-/ctx-7.26.0.tgz | LICENSE
-@milkdown/exception@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/exception/-/exception-7.26.0.tgz | LICENSE
-@milkdown/kit@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/kit/-/kit-7.26.0.tgz | LICENSE
-@milkdown/plugin-block@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/plugin-block/-/plugin-block-7.26.0.tgz | LICENSE
-@milkdown/plugin-clipboard@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/plugin-clipboard/-/plugin-clipboard-7.26.0.tgz | LICENSE
-@milkdown/plugin-cursor@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/plugin-cursor/-/plugin-cursor-7.26.0.tgz | LICENSE
-@milkdown/plugin-diff@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/plugin-diff/-/plugin-diff-7.26.0.tgz | LICENSE
-@milkdown/plugin-history@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/plugin-history/-/plugin-history-7.26.0.tgz | LICENSE
-@milkdown/plugin-indent@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/plugin-indent/-/plugin-indent-7.26.0.tgz | LICENSE
-@milkdown/plugin-listener@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/plugin-listener/-/plugin-listener-7.26.0.tgz | LICENSE
-@milkdown/plugin-mdx@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/plugin-mdx/-/plugin-mdx-7.26.0.tgz | LICENSE
-@milkdown/plugin-slash@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/plugin-slash/-/plugin-slash-7.26.0.tgz | LICENSE
-@milkdown/plugin-streaming@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/plugin-streaming/-/plugin-streaming-7.26.0.tgz | LICENSE
-@milkdown/plugin-tooltip@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/plugin-tooltip/-/plugin-tooltip-7.26.0.tgz | LICENSE
-@milkdown/plugin-trailing@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/plugin-trailing/-/plugin-trailing-7.26.0.tgz | LICENSE
-@milkdown/plugin-upload@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/plugin-upload/-/plugin-upload-7.26.0.tgz | LICENSE
-@milkdown/preset-commonmark@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/preset-commonmark/-/preset-commonmark-7.26.0.tgz | LICENSE
-@milkdown/preset-gfm@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/preset-gfm/-/preset-gfm-7.26.0.tgz | LICENSE
-@milkdown/prose@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/prose/-/prose-7.26.0.tgz | LICENSE
-@milkdown/react@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/react/-/react-7.26.0.tgz | LICENSE
-@milkdown/transformer@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/transformer/-/transformer-7.26.0.tgz | LICENSE
-@milkdown/utils@7.26.0 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/utils/-/utils-7.26.0.tgz | LICENSE
+@milkdown/components@7.22.1 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/components/-/components-7.22.1.tgz | LICENSE
+@milkdown/core@7.22.1 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/core/-/core-7.22.1.tgz | LICENSE
+@milkdown/crepe@7.22.1 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/crepe/-/crepe-7.22.1.tgz | LICENSE
+@milkdown/ctx@7.22.1 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/ctx/-/ctx-7.22.1.tgz | LICENSE
+@milkdown/exception@7.22.1 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/exception/-/exception-7.22.1.tgz | LICENSE
+@milkdown/kit@7.22.1 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/kit/-/kit-7.22.1.tgz | LICENSE
+@milkdown/plugin-block@7.22.1 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/plugin-block/-/plugin-block-7.22.1.tgz | LICENSE
+@milkdown/plugin-clipboard@7.22.1 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/plugin-clipboard/-/plugin-clipboard-7.22.1.tgz | LICENSE
+@milkdown/plugin-cursor@7.22.1 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/plugin-cursor/-/plugin-cursor-7.22.1.tgz | LICENSE
+@milkdown/plugin-diff@7.22.1 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/plugin-diff/-/plugin-diff-7.22.1.tgz | LICENSE
+@milkdown/plugin-history@7.22.1 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/plugin-history/-/plugin-history-7.22.1.tgz | LICENSE
+@milkdown/plugin-indent@7.22.1 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/plugin-indent/-/plugin-indent-7.22.1.tgz | LICENSE
+@milkdown/plugin-listener@7.22.1 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/plugin-listener/-/plugin-listener-7.22.1.tgz | LICENSE
+@milkdown/plugin-slash@7.22.1 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/plugin-slash/-/plugin-slash-7.22.1.tgz | LICENSE
+@milkdown/plugin-streaming@7.22.1 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/plugin-streaming/-/plugin-streaming-7.22.1.tgz | LICENSE
+@milkdown/plugin-tooltip@7.22.1 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/plugin-tooltip/-/plugin-tooltip-7.22.1.tgz | LICENSE
+@milkdown/plugin-trailing@7.22.1 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/plugin-trailing/-/plugin-trailing-7.22.1.tgz | LICENSE
+@milkdown/plugin-upload@7.22.1 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/plugin-upload/-/plugin-upload-7.22.1.tgz | LICENSE
+@milkdown/preset-commonmark@7.22.1 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/preset-commonmark/-/preset-commonmark-7.22.1.tgz | LICENSE
+@milkdown/preset-gfm@7.22.1 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/preset-gfm/-/preset-gfm-7.22.1.tgz | LICENSE
+@milkdown/prose@7.22.1 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/prose/-/prose-7.22.1.tgz | LICENSE
+@milkdown/react@7.22.1 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/react/-/react-7.22.1.tgz | LICENSE
+@milkdown/transformer@7.22.1 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/transformer/-/transformer-7.22.1.tgz | LICENSE
+@milkdown/utils@7.22.1 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/utils/-/utils-7.22.1.tgz | LICENSE
 @ocavue/utils@1.14.0 | MIT | Frontend runtime | https://registry.npmjs.org/@ocavue/utils/-/utils-1.14.0.tgz | LICENSE
 @radix-ui/number@1.1.3 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/number/-/number-1.1.3.tgz | LICENSE
 @radix-ui/primitive@1.1.7 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/primitive/-/primitive-1.1.7.tgz | LICENSE
@@ -126,17 +168,16 @@
 @vue/runtime-dom@3.5.48 | MIT | Frontend runtime | https://registry.npmjs.org/@vue/runtime-dom/-/runtime-dom-3.5.48.tgz | LICENSE
 @vue/server-renderer@3.5.48 | MIT | Frontend runtime | https://registry.npmjs.org/@vue/server-renderer/-/server-renderer-3.5.48.tgz | LICENSE
 @vue/shared@3.5.48 | MIT | Frontend runtime | https://registry.npmjs.org/@vue/shared/-/shared-3.5.48.tgz | LICENSE
-acorn-jsx@5.3.2 | MIT | Frontend runtime | https://registry.npmjs.org/acorn-jsx/-/acorn-jsx-5.3.2.tgz | LICENSE
-acorn@8.19.2 | MIT | Frontend runtime | https://registry.npmjs.org/acorn/-/acorn-8.19.2.tgz | LICENSE
 aria-hidden@1.2.6 | MIT | Frontend runtime | https://registry.npmjs.org/aria-hidden/-/aria-hidden-1.2.6.tgz | LICENSE
 bail@2.0.2 | MIT | Frontend runtime | https://registry.npmjs.org/bail/-/bail-2.0.2.tgz | license
 ccount@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/ccount/-/ccount-2.0.1.tgz | license
-character-entities-html4@2.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/character-entities-html4/-/character-entities-html4-2.1.0.tgz | license
-character-entities-legacy@3.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/character-entities-legacy/-/character-entities-legacy-3.0.0.tgz | license
 character-entities@2.0.2 | MIT | Frontend runtime | https://registry.npmjs.org/character-entities/-/character-entities-2.0.2.tgz | license
-character-reference-invalid@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/character-reference-invalid/-/character-reference-invalid-2.0.1.tgz | license
+chrono-node@2.10.1 | MIT | Frontend runtime | https://registry.npmjs.org/chrono-node/-/chrono-node-2.10.1.tgz | LICENSE.txt
 class-variance-authority@0.7.1 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/class-variance-authority/-/class-variance-authority-0.7.1.tgz | LICENSE
 clsx@2.1.1 | MIT | Frontend runtime | https://registry.npmjs.org/clsx/-/clsx-2.1.1.tgz | license
+codemirror@6.0.2 | MIT | Frontend runtime | https://registry.npmjs.org/codemirror/-/codemirror-6.0.2.tgz | LICENSE
+commander@15.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/commander/-/commander-15.1.0.tgz | LICENSE
+commander@8.3.0 | MIT | Frontend runtime | https://registry.npmjs.org/commander/-/commander-8.3.0.tgz | LICENSE
 crelt@1.0.7 | MIT | Frontend runtime | https://registry.npmjs.org/crelt/-/crelt-1.0.7.tgz | LICENSE
 cropperjs@2.1.1 | MIT | Frontend runtime | https://registry.npmjs.org/cropperjs/-/cropperjs-2.1.1.tgz | LICENSE
 csstype@3.2.4 | MIT | Frontend runtime | https://registry.npmjs.org/csstype/-/csstype-3.2.4.tgz | LICENSE
@@ -150,19 +191,14 @@ dompurify@3.5.1 | (MPL-2.0 OR Apache-2.0) | Frontend runtime | https://registry.
   Distribution terms used: Apache-2.0
 entities@7.0.1 | BSD-2-Clause | Frontend runtime | https://registry.npmjs.org/entities/-/entities-7.0.1.tgz | LICENSE
 escape-string-regexp@5.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/escape-string-regexp/-/escape-string-regexp-5.0.0.tgz | license
-estree-util-is-identifier-name@3.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/estree-util-is-identifier-name/-/estree-util-is-identifier-name-3.0.0.tgz | license
-estree-util-visit@2.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/estree-util-visit/-/estree-util-visit-2.0.0.tgz | license
 estree-walker@2.0.2 | MIT | Frontend runtime | https://registry.npmjs.org/estree-walker/-/estree-walker-2.0.2.tgz | LICENSE
 estree-walker@2.0.2 | MIT | Frontend runtime | https://registry.npmjs.org/estree-walker/-/estree-walker-2.0.2.tgz | LICENSE
 extend@3.0.2 | MIT | Frontend runtime | https://registry.npmjs.org/extend/-/extend-3.0.2.tgz | LICENSE
-get-east-asian-width@1.7.0 | MIT | Frontend runtime | https://registry.npmjs.org/get-east-asian-width/-/get-east-asian-width-1.7.0.tgz | license
 get-nonce@1.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/get-nonce/-/get-nonce-1.0.1.tgz | LICENSE
 ical.js@2.2.1 | MPL-2.0 | Frontend runtime | https://registry.npmjs.org/ical.js/-/ical.js-2.2.1.tgz | LICENSE
-is-alphabetical@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/is-alphabetical/-/is-alphabetical-2.0.1.tgz | license
-is-alphanumerical@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/is-alphanumerical/-/is-alphanumerical-2.0.1.tgz | license
-is-decimal@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/is-decimal/-/is-decimal-2.0.1.tgz | license
-is-hexadecimal@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/is-hexadecimal/-/is-hexadecimal-2.0.1.tgz | license
 is-plain-obj@4.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/is-plain-obj/-/is-plain-obj-4.1.0.tgz | license
+katex@0.16.47 | MIT | Frontend runtime | https://registry.npmjs.org/katex/-/katex-0.16.47.tgz | LICENSE
+katex@0.18.10 | MIT | Frontend runtime | https://registry.npmjs.org/katex/-/katex-0.18.10.tgz | LICENSE
 lodash-es@4.18.1 | MIT | Frontend runtime | https://registry.npmjs.org/lodash-es/-/lodash-es-4.18.1.tgz | LICENSE
 longest-streak@3.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/longest-streak/-/longest-streak-3.1.0.tgz | license
 lucide-react@1.48.0 | ISC | Frontend runtime | https://registry.npmjs.org/lucide-react/-/lucide-react-1.48.0.tgz | LICENSE
@@ -177,17 +213,11 @@ mdast-util-gfm-strikethrough@2.0.1 | MIT | Frontend runtime | https://registry.n
 mdast-util-gfm-table@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/mdast-util-gfm-table/-/mdast-util-gfm-table-2.0.1.tgz | license
 mdast-util-gfm-task-list-item@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/mdast-util-gfm-task-list-item/-/mdast-util-gfm-task-list-item-2.0.1.tgz | license
 mdast-util-gfm@3.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/mdast-util-gfm/-/mdast-util-gfm-3.1.0.tgz | license
-mdast-util-mdx-expression@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/mdast-util-mdx-expression/-/mdast-util-mdx-expression-2.0.1.tgz | license
-mdast-util-mdx-jsx@3.2.2 | MIT | Frontend runtime | https://registry.npmjs.org/mdast-util-mdx-jsx/-/mdast-util-mdx-jsx-3.2.2.tgz | license
-mdast-util-mdx@3.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/mdast-util-mdx/-/mdast-util-mdx-3.0.0.tgz | license
-mdast-util-mdxjs-esm@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/mdast-util-mdxjs-esm/-/mdast-util-mdxjs-esm-2.0.1.tgz | license
+mdast-util-math@3.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/mdast-util-math/-/mdast-util-math-3.0.0.tgz | license
 mdast-util-phrasing@4.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/mdast-util-phrasing/-/mdast-util-phrasing-4.1.0.tgz | license
-mdast-util-to-markdown-cjk-friendly@1.0.3 | MIT | Frontend runtime | https://registry.npmjs.org/mdast-util-to-markdown-cjk-friendly/-/mdast-util-to-markdown-cjk-friendly-1.0.3.tgz | LICENSE
 mdast-util-to-markdown@2.2.6 | MIT | Frontend runtime | https://registry.npmjs.org/mdast-util-to-markdown/-/mdast-util-to-markdown-2.2.6.tgz | license
 mdast-util-to-string@4.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/mdast-util-to-string/-/mdast-util-to-string-4.0.0.tgz | license
 micromark-core-commonmark@2.0.4 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-core-commonmark/-/micromark-core-commonmark-2.0.4.tgz | license
-micromark-extension-cjk-friendly-util@3.0.2 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-extension-cjk-friendly-util/-/micromark-extension-cjk-friendly-util-3.0.2.tgz | LICENSE
-micromark-extension-cjk-friendly@2.0.3 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-extension-cjk-friendly/-/micromark-extension-cjk-friendly-2.0.3.tgz | LICENSE
 micromark-extension-gfm-autolink-literal@2.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-extension-gfm-autolink-literal/-/micromark-extension-gfm-autolink-literal-2.1.0.tgz | license
 micromark-extension-gfm-footnote@2.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-extension-gfm-footnote/-/micromark-extension-gfm-footnote-2.1.0.tgz | license
 micromark-extension-gfm-strikethrough@2.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-extension-gfm-strikethrough/-/micromark-extension-gfm-strikethrough-2.1.0.tgz | license
@@ -195,14 +225,9 @@ micromark-extension-gfm-table@2.1.2 | MIT | Frontend runtime | https://registry.
 micromark-extension-gfm-tagfilter@2.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-extension-gfm-tagfilter/-/micromark-extension-gfm-tagfilter-2.0.0.tgz | license
 micromark-extension-gfm-task-list-item@2.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-extension-gfm-task-list-item/-/micromark-extension-gfm-task-list-item-2.1.0.tgz | license
 micromark-extension-gfm@3.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-extension-gfm/-/micromark-extension-gfm-3.0.0.tgz | license
-micromark-extension-mdx-expression@3.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-extension-mdx-expression/-/micromark-extension-mdx-expression-3.0.1.tgz | license
-micromark-extension-mdx-jsx@3.0.2 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-extension-mdx-jsx/-/micromark-extension-mdx-jsx-3.0.2.tgz | license
-micromark-extension-mdx-md@2.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-extension-mdx-md/-/micromark-extension-mdx-md-2.0.0.tgz | license
-micromark-extension-mdxjs-esm@3.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-extension-mdxjs-esm/-/micromark-extension-mdxjs-esm-3.0.0.tgz | license
-micromark-extension-mdxjs@3.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-extension-mdxjs/-/micromark-extension-mdxjs-3.0.0.tgz | license
+micromark-extension-math@3.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-extension-math/-/micromark-extension-math-3.1.0.tgz | license
 micromark-factory-destination@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-factory-destination/-/micromark-factory-destination-2.0.1.tgz | license
 micromark-factory-label@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-factory-label/-/micromark-factory-label-2.0.1.tgz | license
-micromark-factory-mdx-expression@2.0.3 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-factory-mdx-expression/-/micromark-factory-mdx-expression-2.0.3.tgz | license
 micromark-factory-space@2.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-factory-space/-/micromark-factory-space-2.1.0.tgz | license
 micromark-factory-title@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-factory-title/-/micromark-factory-title-2.0.1.tgz | license
 micromark-factory-whitespace@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-factory-whitespace/-/micromark-factory-whitespace-2.0.1.tgz | license
@@ -214,7 +239,6 @@ micromark-util-decode-numeric-character-reference@2.0.2 | MIT | Frontend runtime
 micromark-util-decode-string@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-util-decode-string/-/micromark-util-decode-string-2.0.1.tgz | license
 micromark-util-edit-map@1.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-util-edit-map/-/micromark-util-edit-map-1.0.0.tgz | license
 micromark-util-encode@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-util-encode/-/micromark-util-encode-2.0.1.tgz | license
-micromark-util-events-to-acorn@2.0.3 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-util-events-to-acorn/-/micromark-util-events-to-acorn-2.0.3.tgz | license
 micromark-util-html-tag-name@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-util-html-tag-name/-/micromark-util-html-tag-name-2.0.1.tgz | license
 micromark-util-normalize-identifier@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-util-normalize-identifier/-/micromark-util-normalize-identifier-2.0.1.tgz | license
 micromark-util-resolve-all@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-util-resolve-all/-/micromark-util-resolve-all-2.0.1.tgz | license
@@ -227,7 +251,6 @@ ms@2.1.3 | MIT | Frontend runtime | https://registry.npmjs.org/ms/-/ms-2.1.3.tgz
 nanoid@3.3.20 | MIT | Frontend runtime | https://registry.npmjs.org/nanoid/-/nanoid-3.3.20.tgz | LICENSE
 nanoid@6.0.2 | MIT | Frontend runtime | https://registry.npmjs.org/nanoid/-/nanoid-6.0.2.tgz | LICENSE
 orderedmap@2.1.1 | MIT | Frontend runtime | https://registry.npmjs.org/orderedmap/-/orderedmap-2.1.1.tgz | LICENSE
-parse-entities@4.0.2 | MIT | Frontend runtime | https://registry.npmjs.org/parse-entities/-/parse-entities-4.0.2.tgz | license
 picocolors@1.1.1 | ISC | Frontend runtime | https://registry.npmjs.org/picocolors/-/picocolors-1.1.1.tgz | LICENSE
 postcss@8.5.35 | MIT | Frontend runtime | https://registry.npmjs.org/postcss/-/postcss-8.5.35.tgz | LICENSE
 prosemirror-changeset@2.4.7 | MIT | Frontend runtime | https://registry.npmjs.org/prosemirror-changeset/-/prosemirror-changeset-2.4.7.tgz | LICENSE
@@ -254,7 +277,7 @@ react-style-singleton@2.2.3 | MIT | Frontend runtime | https://registry.npmjs.or
 react@19.3.1 | MIT | Frontend runtime | https://registry.npmjs.org/react/-/react-19.3.1.tgz | LICENSE
 remark-gfm@4.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/remark-gfm/-/remark-gfm-4.0.1.tgz | license
 remark-inline-links@7.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/remark-inline-links/-/remark-inline-links-7.0.0.tgz | license
-remark-mdx@3.1.1 | MIT | Frontend runtime | https://registry.npmjs.org/remark-mdx/-/remark-mdx-3.1.1.tgz | license
+remark-math@6.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/remark-math/-/remark-math-6.0.0.tgz | upstream remark-math-6.0.0-LICENSE.txt (https://github.com/remarkjs/remark-math/blob/d5d0660b150810a535bbb07eac6cc96a4510aa24/license)
 remark-parse@11.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/remark-parse/-/remark-parse-11.0.0.tgz | license
 remark-stringify@11.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/remark-stringify/-/remark-stringify-11.0.0.tgz | license
 remark@15.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/remark/-/remark-15.0.1.tgz | license
@@ -263,7 +286,6 @@ rope-sequence@1.3.4 | MIT | Frontend runtime | https://registry.npmjs.org/rope-s
 scheduler@0.28.0 | MIT | Frontend runtime | https://registry.npmjs.org/scheduler/-/scheduler-0.28.0.tgz | LICENSE
 sonner@2.0.8 | MIT | Frontend runtime | https://registry.npmjs.org/sonner/-/sonner-2.0.8.tgz | LICENSE.md
 source-map-js@1.3.0 | BSD-3-Clause | Frontend runtime | https://registry.npmjs.org/source-map-js/-/source-map-js-1.3.0.tgz | LICENSE
-stringify-entities@4.0.5 | MIT | Frontend runtime | https://registry.npmjs.org/stringify-entities/-/stringify-entities-4.0.5.tgz | license
 style-mod@4.1.5 | MIT | Frontend runtime | https://registry.npmjs.org/style-mod/-/style-mod-4.1.5.tgz | LICENSE
 tailwind-merge@3.7.0 | MIT | Frontend runtime | https://registry.npmjs.org/tailwind-merge/-/tailwind-merge-3.7.0.tgz | LICENSE.md
 tailwindcss@4.3.3 | MIT | Frontend build output | https://registry.npmjs.org/tailwindcss/-/tailwindcss-4.3.3.tgz | LICENSE
@@ -272,7 +294,7 @@ tslib@2.9.1 | 0BSD | Frontend runtime | https://registry.npmjs.org/tslib/-/tslib
 typescript@6.0.3 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/typescript/-/typescript-6.0.3.tgz | LICENSE.txt
 unified@11.0.5 | MIT | Frontend runtime | https://registry.npmjs.org/unified/-/unified-11.0.5.tgz | license
 unist-util-is@6.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/unist-util-is/-/unist-util-is-6.0.1.tgz | license
-unist-util-position-from-estree@2.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/unist-util-position-from-estree/-/unist-util-position-from-estree-2.0.0.tgz | license
+unist-util-remove-position@5.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/unist-util-remove-position/-/unist-util-remove-position-5.0.0.tgz | license
 unist-util-stringify-position@4.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/unist-util-stringify-position/-/unist-util-stringify-position-4.0.0.tgz | license
 unist-util-visit-parents@6.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/unist-util-visit-parents/-/unist-util-visit-parents-6.1.0.tgz | license
 unist-util-visit@5.2.0 | MIT | Frontend runtime | https://registry.npmjs.org/unist-util-visit/-/unist-util-visit-5.2.0.tgz | license
@@ -362,14 +384,112 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+@codemirror/autocomplete@6.20.4 / LICENSE
+@codemirror/commands@6.11.2 / LICENSE
+@codemirror/lang-angular@0.1.4 / LICENSE
+@codemirror/lang-cpp@6.0.3 / LICENSE
+@codemirror/lang-css@6.3.1 / LICENSE
+@codemirror/lang-html@6.4.12 / LICENSE
+@codemirror/lang-java@6.0.3 / LICENSE
+@codemirror/lang-javascript@6.2.5 / LICENSE
+@codemirror/lang-json@6.0.2 / LICENSE
+@codemirror/lang-less@6.0.2 / LICENSE
+@codemirror/lang-markdown@6.5.3 / LICENSE
+@codemirror/lang-php@6.0.2 / LICENSE
+@codemirror/lang-python@6.2.1 / LICENSE
+@codemirror/lang-rust@6.0.2 / LICENSE
+@codemirror/lang-sass@6.0.2 / LICENSE
+@codemirror/lang-sql@6.10.0 / LICENSE
+@codemirror/lang-vue@0.1.3 / LICENSE
+@codemirror/lang-wast@6.0.2 / LICENSE
+@codemirror/lang-xml@6.1.0 / LICENSE
+@codemirror/language-data@6.5.2 / LICENSE
 @codemirror/language@6.13.1 / LICENSE
+@codemirror/legacy-modes@6.5.5 / LICENSE
+@codemirror/lint@6.9.8 / LICENSE
+@codemirror/search@6.7.3 / LICENSE
 @codemirror/state@6.7.6 / LICENSE
 @codemirror/streamparser@6.0.0 / LICENSE
+@codemirror/theme-one-dark@6.1.3 / LICENSE
 @codemirror/view@6.44.3 / LICENSE
+codemirror@6.0.2 / LICENSE
 
 MIT License
 
 Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+@codemirror/lang-go@6.0.1 / LICENSE
+@codemirror/lang-yaml@6.1.4 / LICENSE
+
+MIT License
+
+Copyright (C) 2024 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+@codemirror/lang-jinja@6.0.1 / LICENSE
+
+MIT License
+
+Copyright (C) 2025 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+@codemirror/lang-liquid@6.3.4 / LICENSE
+
+MIT License
+
+Copyright (C) 2018-2023 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -474,12 +594,95 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 @lezer/common@1.5.7 / LICENSE
+@lezer/css@1.3.9 / LICENSE
 @lezer/highlight@1.2.5 / LICENSE
+@lezer/html@1.3.14 / LICENSE
+@lezer/javascript@1.5.8 / LICENSE
 @lezer/lr@1.4.14 / LICENSE
+@lezer/php@1.0.6 / LICENSE
+@lezer/rust@1.0.3 / LICENSE
+@lezer/sass@1.1.0 / LICENSE
+@lezer/xml@1.0.7 / LICENSE
 
 MIT License
 
 Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+@lezer/cpp@1.1.6 / LICENSE
+@lezer/go@1.0.3 / LICENSE
+@lezer/java@1.2.4 / LICENSE
+@lezer/markdown@1.8.3 / LICENSE
+@lezer/python@1.1.22 / LICENSE
+
+MIT License
+
+Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+@lezer/json@1.0.3 / LICENSE
+
+MIT License
+
+Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin>, Arun Srinivasan <rulfzid@gmail.com>, and others
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+@lezer/yaml@1.1.0 / LICENSE
+
+MIT License
+
+Copyright (C) 2024 by Marijn Haverbeke <marijnh@gmail.com> and others
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -523,30 +726,30 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
-@milkdown/components@7.26.0 / LICENSE
-@milkdown/core@7.26.0 / LICENSE
-@milkdown/ctx@7.26.0 / LICENSE
-@milkdown/exception@7.26.0 / LICENSE
-@milkdown/kit@7.26.0 / LICENSE
-@milkdown/plugin-block@7.26.0 / LICENSE
-@milkdown/plugin-clipboard@7.26.0 / LICENSE
-@milkdown/plugin-cursor@7.26.0 / LICENSE
-@milkdown/plugin-diff@7.26.0 / LICENSE
-@milkdown/plugin-history@7.26.0 / LICENSE
-@milkdown/plugin-indent@7.26.0 / LICENSE
-@milkdown/plugin-listener@7.26.0 / LICENSE
-@milkdown/plugin-mdx@7.26.0 / LICENSE
-@milkdown/plugin-slash@7.26.0 / LICENSE
-@milkdown/plugin-streaming@7.26.0 / LICENSE
-@milkdown/plugin-tooltip@7.26.0 / LICENSE
-@milkdown/plugin-trailing@7.26.0 / LICENSE
-@milkdown/plugin-upload@7.26.0 / LICENSE
-@milkdown/preset-commonmark@7.26.0 / LICENSE
-@milkdown/preset-gfm@7.26.0 / LICENSE
-@milkdown/prose@7.26.0 / LICENSE
-@milkdown/react@7.26.0 / LICENSE
-@milkdown/transformer@7.26.0 / LICENSE
-@milkdown/utils@7.26.0 / LICENSE
+@milkdown/components@7.22.1 / LICENSE
+@milkdown/core@7.22.1 / LICENSE
+@milkdown/crepe@7.22.1 / LICENSE
+@milkdown/ctx@7.22.1 / LICENSE
+@milkdown/exception@7.22.1 / LICENSE
+@milkdown/kit@7.22.1 / LICENSE
+@milkdown/plugin-block@7.22.1 / LICENSE
+@milkdown/plugin-clipboard@7.22.1 / LICENSE
+@milkdown/plugin-cursor@7.22.1 / LICENSE
+@milkdown/plugin-diff@7.22.1 / LICENSE
+@milkdown/plugin-history@7.22.1 / LICENSE
+@milkdown/plugin-indent@7.22.1 / LICENSE
+@milkdown/plugin-listener@7.22.1 / LICENSE
+@milkdown/plugin-slash@7.22.1 / LICENSE
+@milkdown/plugin-streaming@7.22.1 / LICENSE
+@milkdown/plugin-tooltip@7.22.1 / LICENSE
+@milkdown/plugin-trailing@7.22.1 / LICENSE
+@milkdown/plugin-upload@7.22.1 / LICENSE
+@milkdown/preset-commonmark@7.22.1 / LICENSE
+@milkdown/preset-gfm@7.22.1 / LICENSE
+@milkdown/prose@7.22.1 / LICENSE
+@milkdown/react@7.22.1 / LICENSE
+@milkdown/transformer@7.22.1 / LICENSE
+@milkdown/utils@7.22.1 / LICENSE
 
 The MIT License (MIT)
 
@@ -939,52 +1142,6 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
-acorn-jsx@5.3.2 / LICENSE
-
-Copyright (C) 2012-2017 by Ingvar Stepanyan
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
-
-acorn@8.19.2 / LICENSE
-
-MIT License
-
-Copyright (C) 2012-2022 by various contributors (see AUTHORS)
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
-
 aria-hidden@1.2.6 / LICENSE
 react-remove-scroll@2.7.2 / LICENSE
 react-style-singleton@2.2.3 / LICENSE
@@ -1015,10 +1172,7 @@ SOFTWARE.
 
 bail@2.0.2 / license
 ccount@2.0.1 / license
-character-entities-html4@2.1.0 / license
-character-entities-legacy@3.0.0 / license
 character-entities@2.0.2 / license
-character-reference-invalid@2.0.1 / license
 mdast-util-to-string@4.0.0 / license
 remark-inline-links@7.0.0 / license
 
@@ -1044,6 +1198,30 @@ IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
 CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
 TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+chrono-node@2.10.1 / LICENSE.txt
+
+The MIT License
+
+Copyright (c) 2014, Wanasit Tanakitrungruang
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
 
 class-variance-authority@0.7.1 / LICENSE
 
@@ -1250,6 +1428,32 @@ The above copyright notice and this permission notice shall be included in all c
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+commander@15.1.0 / LICENSE
+commander@8.3.0 / LICENSE
+
+(The MIT License)
+
+Copyright (c) 2011 TJ Holowaychuk <tj@vision-media.ca>
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+'Software'), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
 crelt@1.0.7 / LICENSE
 
 Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin>
@@ -1350,14 +1554,11 @@ mdast-util-gfm-strikethrough@2.0.1 / license
 mdast-util-gfm-table@2.0.1 / license
 mdast-util-gfm-task-list-item@2.0.1 / license
 mdast-util-gfm@3.1.0 / license
-mdast-util-mdx-jsx@3.2.2 / license
 mdast-util-to-markdown@2.2.6 / license
 micromark-core-commonmark@2.0.4 / license
 micromark-extension-gfm-table@2.1.2 / license
-micromark-extension-mdx-expression@3.0.1 / license
 micromark-factory-destination@2.0.1 / license
 micromark-factory-label@2.0.1 / license
-micromark-factory-mdx-expression@2.0.3 / license
 micromark-factory-space@2.1.0 / license
 micromark-factory-title@2.0.1 / license
 micromark-factory-whitespace@2.0.1 / license
@@ -1369,7 +1570,6 @@ micromark-util-decode-numeric-character-reference@2.0.2 / license
 micromark-util-decode-string@2.0.1 / license
 micromark-util-edit-map@1.0.0 / license
 micromark-util-encode@2.0.1 / license
-micromark-util-events-to-acorn@2.0.3 / license
 micromark-util-html-tag-name@2.0.1 / license
 micromark-util-normalize-identifier@2.0.1 / license
 micromark-util-resolve-all@2.0.1 / license
@@ -2078,7 +2278,6 @@ THIS IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRE
 EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 escape-string-regexp@5.0.0 / license
-get-east-asian-width@1.7.0 / license
 is-plain-obj@4.1.0 / license
 
 MIT License
@@ -2090,70 +2289,6 @@ Permission is hereby granted, free of charge, to any person obtaining a copy of 
 The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-
-estree-util-is-identifier-name@3.0.0 / license
-mdast-util-mdx-expression@2.0.1 / license
-mdast-util-mdx@3.0.0 / license
-mdast-util-mdxjs-esm@2.0.1 / license
-micromark-extension-gfm-autolink-literal@2.1.0 / license
-micromark-extension-gfm-strikethrough@2.1.0 / license
-micromark-extension-gfm-tagfilter@2.0.0 / license
-micromark-extension-gfm-task-list-item@2.1.0 / license
-micromark-extension-gfm@3.0.0 / license
-micromark-extension-mdx-jsx@3.0.2 / license
-micromark-extension-mdx-md@2.0.0 / license
-micromark-extension-mdxjs-esm@3.0.0 / license
-micromark-extension-mdxjs@3.0.0 / license
-
-(The MIT License)
-
-Copyright (c) 2020 Titus Wormer <tituswormer@gmail.com>
-
-Permission is hereby granted, free of charge, to any person obtaining
-a copy of this software and associated documentation files (the
-'Software'), to deal in the Software without restriction, including
-without limitation the rights to use, copy, modify, merge, publish,
-distribute, sublicense, and/or sell copies of the Software, and to
-permit persons to whom the Software is furnished to do so, subject to
-the following conditions:
-
-The above copyright notice and this permission notice shall be
-included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND,
-EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
-IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
-TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
-SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-
-estree-util-visit@2.0.0 / license
-micromark-extension-gfm-footnote@2.1.0 / license
-unist-util-position-from-estree@2.0.0 / license
-
-(The MIT License)
-
-Copyright (c) 2021 Titus Wormer <tituswormer@gmail.com>
-
-Permission is hereby granted, free of charge, to any person obtaining
-a copy of this software and associated documentation files (the
-'Software'), to deal in the Software without restriction, including
-without limitation the rights to use, copy, modify, merge, publish,
-distribute, sublicense, and/or sell copies of the Software, and to
-permit persons to whom the Software is furnished to do so, subject to
-the following conditions:
-
-The above copyright notice and this permission notice shall be
-included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND,
-EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
-IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
-TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
-SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 estree-walker@2.0.2 / LICENSE
 estree-walker@2.0.2 / LICENSE
@@ -2591,35 +2726,30 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
   This Source Code Form is "Incompatible With Secondary Licenses", as
   defined by the Mozilla Public License, v. 2.0.
 
-is-alphabetical@2.0.1 / license
-is-alphanumerical@2.0.1 / license
-is-decimal@2.0.1 / license
-is-hexadecimal@2.0.1 / license
-unist-util-stringify-position@4.0.0 / license
-zwitch@2.0.4 / license
+katex@0.16.47 / LICENSE
+katex@0.18.10 / LICENSE
 
-(The MIT License)
+The MIT License (MIT)
 
-Copyright (c) 2016 Titus Wormer <tituswormer@gmail.com>
+Copyright (c) 2013-2020 Khan Academy and other contributors
 
-Permission is hereby granted, free of charge, to any person obtaining
-a copy of this software and associated documentation files (the
-'Software'), to deal in the Software without restriction, including
-without limitation the rights to use, copy, modify, merge, publish,
-distribute, sublicense, and/or sell copies of the Software, and to
-permit persons to whom the Software is furnished to do so, subject to
-the following conditions:
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
 
-The above copyright notice and this permission notice shall be
-included in all copies or substantial portions of the Software.
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
 
-THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND,
-EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
-IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
-TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
-SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 lodash-es@4.18.1 / LICENSE
 
@@ -2777,6 +2907,37 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
 TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+mdast-util-math@3.0.0 / license
+micromark-extension-gfm-autolink-literal@2.1.0 / license
+micromark-extension-gfm-strikethrough@2.1.0 / license
+micromark-extension-gfm-tagfilter@2.0.0 / license
+micromark-extension-gfm-task-list-item@2.1.0 / license
+micromark-extension-gfm@3.0.0 / license
+micromark-extension-math@3.1.0 / license
+
+(The MIT License)
+
+Copyright (c) 2020 Titus Wormer <tituswormer@gmail.com>
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+'Software'), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
 mdast-util-phrasing@4.1.0 / license
 
 (The MIT License)
@@ -2803,79 +2964,11 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
 TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-mdast-util-to-markdown-cjk-friendly@1.0.3 / LICENSE
-
-Copyright (c) 2025 Tatsunori Uchino <tats.u@live.jp>
-
-MIT LICENSE
-
-Based on remark-gfm:
+micromark-extension-gfm-footnote@2.1.0 / license
 
 (The MIT License)
 
-Copyright (c) Titus Wormer <tituswormer@gmail.com>
-
-Permission is hereby granted, free of charge, to any person obtaining
-a copy of this software and associated documentation files (the
-'Software'), to deal in the Software without restriction, including
-without limitation the rights to use, copy, modify, merge, publish,
-distribute, sublicense, and/or sell copies of the Software, and to
-permit persons to whom the Software is furnished to do so, subject to
-the following conditions:
-
-The above copyright notice and this permission notice shall be
-included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND,
-EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
-IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
-TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
-SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-
-micromark-extension-cjk-friendly-util@3.0.2 / LICENSE
-
-Copyright (c) 2025 Tatsunori Uchino <tats.u@live.jp>
-
-MIT LICENSE
-
-Based on micromark's sub-packages (micromark-util-character, micromark-util-symbol, and micromark-util-classify-character)
-
-(The MIT License)
-
-Copyright (c) Titus Wormer <tituswormer@gmail.com>
-
-Permission is hereby granted, free of charge, to any person obtaining
-a copy of this software and associated documentation files (the
-'Software'), to deal in the Software without restriction, including
-without limitation the rights to use, copy, modify, merge, publish,
-distribute, sublicense, and/or sell copies of the Software, and to
-permit persons to whom the Software is furnished to do so, subject to
-the following conditions:
-
-The above copyright notice and this permission notice shall be
-included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND,
-EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
-IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
-TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
-SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-
-micromark-extension-cjk-friendly@2.0.3 / LICENSE
-
-Copyright (c) 2025 Tatsunori Uchino <tats.u@live.jp>
-
-MIT LICENSE
-
-Based on micromark and micromark-core-commonmark
-
-(The MIT License)
-
-Copyright (c) Titus Wormer <tituswormer@gmail.com>
+Copyright (c) 2021 Titus Wormer <tituswormer@gmail.com>
 
 Permission is hereby granted, free of charge, to any person obtaining
 a copy of this software and associated documentation files (the
@@ -2988,32 +3081,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
-
-parse-entities@4.0.2 / license
-stringify-entities@4.0.5 / license
-
-(The MIT License)
-
-Copyright (c) Titus Wormer <mailto:tituswormer@gmail.com>
-
-Permission is hereby granted, free of charge, to any person obtaining
-a copy of this software and associated documentation files (the
-'Software'), to deal in the Software without restriction, including
-without limitation the rights to use, copy, modify, merge, publish,
-distribute, sublicense, and/or sell copies of the Software, and to
-permit persons to whom the Software is furnished to do so, subject to
-the following conditions:
-
-The above copyright notice and this permission notice shall be
-included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND,
-EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
-IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
-TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
-SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 picocolors@1.1.1 / LICENSE
 
@@ -3231,11 +3298,11 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-remark-mdx@3.1.1 / license
+remark-math@6.0.0 / upstream remark-math-6.0.0-LICENSE.txt (https://github.com/remarkjs/remark-math/blob/d5d0660b150810a535bbb07eac6cc96a4510aa24/license)
 
 (The MIT License)
 
-Copyright (c) 2020 Titus Wormer <tituswormer@gmail.com>
+Copyright (c) 2017 Junyoung Choi <fluke8259@gmail.com>
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -3244,16 +3311,16 @@ to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
 copies of the Software, and to permit persons to whom the Software is
 furnished to do so, subject to the following conditions:
 
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
 FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
 AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 remark-parse@11.0.0 / license
 remark-stringify@11.0.0 / license
@@ -3578,6 +3645,33 @@ unist-util-is@6.0.1 / license
 (The MIT license)
 
 Copyright (c) 2015 Titus Wormer <tituswormer@gmail.com>
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+'Software'), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+unist-util-remove-position@5.0.0 / license
+unist-util-stringify-position@4.0.0 / license
+zwitch@2.0.4 / license
+
+(The MIT License)
+
+Copyright (c) 2016 Titus Wormer <tituswormer@gmail.com>
 
 Permission is hereby granted, free of charge, to any person obtaining
 a copy of this software and associated documentation files (the

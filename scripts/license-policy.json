@@ -28,6 +28,17 @@
     "Zlib OR Apache-2.0 OR MIT"
   ],
   "reviewed": {
+    "npm:remark-math@6.0.0": {
+      "expression": "MIT",
+      "scope": "Frontend runtime",
+      "reason": "The published npm tarball omits its MIT license. Include the notice from the exact published npm gitHead commit.",
+      "materials": [
+        {
+          "file": "remark-math-6.0.0-LICENSE.txt",
+          "source": "https://github.com/remarkjs/remark-math/blob/d5d0660b150810a535bbb07eac6cc96a4510aa24/license"
+        }
+      ]
+    },
     "cargo:alloc-stdlib@0.3.0": {
       "expression": "BSD-3-Clause",
       "scope": "Windows x64, macOS arm64, macOS x64",

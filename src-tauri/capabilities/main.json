@@ -15,6 +15,7 @@
     "allow-read-calendar",
     "allow-paste-attachment",
     "allow-save-attachment",
+    "allow-save-note-markdown",
     "allow-attachment-src",
     "allow-media-root",
     "allow-open-external",

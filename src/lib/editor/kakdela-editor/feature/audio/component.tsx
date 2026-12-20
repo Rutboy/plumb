@@ -1,14 +1,352 @@
-﻿import { useEffect, useState, useSyncExternalStore } from "react";
-import { Download, Mic, Paperclip, Square, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { AudioLines, Download, Mic, MoreHorizontal, Pause, Play, Square, Trash2, Upload } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Slider } from "@/components/ui/slider";
+import { Spinner } from "@/components/ui/spinner";
+import { editorText, getLanguage } from "@/i18n";
 import { attachmentId, attachmentUrl, local } from "@/platform";
-import { tFor } from "@/i18n";
-import type { AudioBlockSession } from "./types";
+import { toast } from "sonner";
+import { MAX_RECORDING_SECONDS, type AudioBlockSession, type AudioBlockSnapshot } from "./types";
+
+export function audioTime(seconds: number, hours = seconds >= 3600) {
+  const safe = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
+  const prefix = hours
+    ? `${Math.floor(safe / 3600)
+        .toString()
+        .padStart(2, "0")}:`
+    : "";
+  return `${prefix}${Math.floor((hours ? safe % 3600 : safe) / 60)
+    .toString()
+    .padStart(2, "0")}:${(safe % 60).toString().padStart(2, "0")}`;
+}
+
+const playbackRates: readonly number[] = [0.5, 1, 1.5, 2];
+const playbackRateLabel = (rate: number) => `${new Intl.NumberFormat(getLanguage()).format(rate)}×`;
+
+function AudioMenu({
+  src,
+  editable,
+  chooseFile,
+  remove,
+  clear,
+}: {
+  src?: string;
+  editable: boolean;
+  chooseFile(): void;
+  remove(): void;
+  clear(): void;
+}) {
+  const [downloading, setDownloading] = useState(false);
+  const id = src ? attachmentId(src) : undefined;
+  if (!src && !editable) return null;
+  async function download() {
+    if (!id || downloading) return;
+    setDownloading(true);
+    try {
+      await local.exportAttachment(id);
+    } catch {
+      toast.error(editorText("Скачивание временно недоступно"));
+    } finally {
+      setDownloading(false);
+    }
+  }
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-compact"
+          className="kakdela-audio-more"
+          aria-label={editorText("Действия с аудио")}
+        >
+          <MoreHorizontal aria-hidden />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-max max-w-[calc(100vw-2rem)]">
+        {src && (
+          <DropdownMenuItem
+            disabled={!id || downloading}
+            onSelect={() => void download()}
+            aria-label={editorText("Скачать аудио")}
+          >
+            <Download aria-hidden />
+            {editorText("Скачать")}
+          </DropdownMenuItem>
+        )}
+        {src && editable && (
+          <>
+            <DropdownMenuItem onSelect={chooseFile}>
+              <Upload aria-hidden />
+              {editorText("Заменить файл")}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={clear}>
+              <AudioLines aria-hidden />
+              {editorText("Убрать файл, оставить блок")}
+            </DropdownMenuItem>
+          </>
+        )}
+        {editable && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" onSelect={remove}>
+              <Trash2 aria-hidden />
+              {editorText("Удалить блок")}
+            </DropdownMenuItem>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function Recorder({
+  state,
+  editable,
+  canEdit,
+  session,
+}: {
+  state: AudioBlockSnapshot;
+  editable: boolean;
+  canEdit(): boolean;
+  session: AudioBlockSession;
+}) {
+  return (
+    <>
+      <div className="kakdela-audio-recorder">
+        <span className="kakdela-audio-recording-dot" data-paused={state.phase === "paused"} aria-hidden />
+        <div className="kakdela-audio-intro">
+          <output aria-label={editorText("Длительность записи")}>{audioTime(state.elapsed)}</output>
+          <span className="kakdela-audio-hint">
+            {editorText(state.phase === "paused" ? "На паузе" : "Идёт запись")}
+          </span>
+        </div>
+        <div className="kakdela-audio-recorder-controls">
+          {state.phase === "paused" ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={editorText("Продолжить запись")}
+              disabled={!editable}
+              onClick={() => {
+                if (canEdit()) session.resume();
+              }}
+            >
+              <Mic aria-hidden />
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={editorText("Приостановить запись")}
+              onClick={() => session.pause()}
+            >
+              <Pause aria-hidden />
+            </Button>
+          )}
+          <Button type="button" aria-label={editorText("Завершить запись")} onClick={() => session.finish()}>
+            <Square aria-hidden />
+            {editorText("Завершить")}
+          </Button>
+        </div>
+      </div>
+      {state.elapsed >= MAX_RECORDING_SECONDS - 5 * 60 && (
+        <p className="kakdela-audio-notice kakdela-audio-hint" role="status">
+          {editorText("На 03:00:00 запись завершится и сохранится автоматически.")}
+        </p>
+      )}
+    </>
+  );
+}
+
+function UploadFailure({
+  state,
+  editable,
+  canEdit,
+  session,
+  chooseFile,
+}: {
+  state: AudioBlockSnapshot;
+  editable: boolean;
+  canEdit(): boolean;
+  session: AudioBlockSession;
+  chooseFile(): void;
+}) {
+  return (
+    <div className="kakdela-audio-actions kakdela-audio-failure" role="alert">
+      <span>{state.error || editorText("Не удалось загрузить аудио")}</span>
+      {editable && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="compact"
+          onClick={() => {
+            if (canEdit()) void session.retryUpload();
+          }}
+        >
+          {editorText("Повторить")}
+        </Button>
+      )}
+      {editable && (
+        <Button type="button" variant="ghost" size="compact" onClick={chooseFile}>
+          {editorText("Выбрать другой файл")}
+        </Button>
+      )}
+      {session.downloadDraft && (
+        <Button type="button" variant="ghost" size="compact" onClick={() => session.downloadDraft?.()}>
+          <Download aria-hidden />
+          {editorText("Скачать запись")}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function AudioPlayer({
+  src,
+  label,
+  editable,
+  chooseFile,
+  remove,
+  clear,
+}: {
+  src: string;
+  label: string;
+  editable: boolean;
+  chooseFile(): void;
+  remove(): void;
+  clear(): void;
+}) {
+  const audio = useRef<HTMLAudioElement>(null);
+  const [url, setUrl] = useState("");
+  const [playing, setPlaying] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [playbackRate, setPlaybackRate] = useState(1);
+  const [playbackError, setPlaybackError] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void attachmentUrl(src, "audio").then(
+      (value) => {
+        if (active) {
+          setUrl(value);
+          setPlaybackError(!value);
+        }
+      },
+      () => {
+        if (active) setPlaybackError(true);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [src]);
+
+  function changeRate() {
+    const rate = playbackRates[(playbackRates.indexOf(playbackRate) + 1) % playbackRates.length]!;
+    if (audio.current) audio.current.playbackRate = rate;
+    setPlaybackRate(rate);
+  }
+  return (
+    <>
+      {url && (
+        <audio
+          ref={audio}
+          src={url}
+          aria-label={label || editorText("Аудиозапись")}
+          preload="metadata"
+          onLoadedMetadata={(event) => {
+            event.currentTarget.playbackRate = playbackRate;
+            setDuration(event.currentTarget.duration);
+            setPlaybackError(false);
+          }}
+          onDurationChange={(event) => setDuration(event.currentTarget.duration)}
+          onTimeUpdate={(event) => setElapsed(event.currentTarget.currentTime)}
+          onPlay={() => {
+            setPlaying(true);
+            setPlaybackError(false);
+          }}
+          onPause={() => setPlaying(false)}
+          onEnded={() => setPlaying(false)}
+          onError={() => setPlaybackError(true)}
+        />
+      )}
+      <div className="kakdela-audio-player">
+        <Button
+          type="button"
+          size="icon"
+          disabled={!url}
+          aria-label={editorText(playing ? "Приостановить воспроизведение" : "Воспроизвести аудио")}
+          onClick={() => {
+            if (playing) audio.current?.pause();
+            else void audio.current?.play().catch(() => setPlaybackError(true));
+          }}
+        >
+          {playing ? <Pause aria-hidden /> : <Play aria-hidden />}
+        </Button>
+        <div className="kakdela-audio-timeline">
+          <Slider
+            aria-label={editorText("Позиция воспроизведения")}
+            min={0}
+            max={Number.isFinite(duration) && duration > 0 ? duration : 1}
+            step={0.1}
+            value={[elapsed]}
+            disabled={!Number.isFinite(duration) || duration <= 0}
+            onValueChange={([value]) => {
+              if (value === undefined) return;
+              if (audio.current) audio.current.currentTime = value;
+              setElapsed(value);
+            }}
+          />
+          <span className="kakdela-audio-time">
+            <span>{audioTime(elapsed, duration >= 3600)}</span>
+            <span className="kakdela-audio-time-separator" aria-hidden>
+              {" "}
+              /{" "}
+            </span>
+            <span>{audioTime(duration)}</span>
+          </span>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="compact"
+          className="kakdela-audio-speed"
+          aria-label={editorText("Скорость воспроизведения: {rate}. Изменить скорость").replace(
+            "{rate}",
+            playbackRateLabel(playbackRate),
+          )}
+          onClick={changeRate}
+        >
+          {playbackRateLabel(playbackRate)}
+        </Button>
+        <AudioMenu src={src} editable={editable} chooseFile={chooseFile} remove={remove} clear={clear} />
+      </div>
+      {playbackError && (
+        <p className="kakdela-audio-notice kakdela-audio-error" role="alert">
+          {editorText("Не удалось воспроизвести аудио. Попробуйте скачать запись.")}
+        </p>
+      )}
+    </>
+  );
+}
 
 export function AudioBlock({
   session,
   label,
-  editable,
   remove,
+  clear,
+  editable,
+  canEdit,
 }: {
   session: AudioBlockSession;
   label: string;
@@ -17,83 +355,108 @@ export function AudioBlock({
   remove(): void;
   clear(): void;
 }) {
-  const t = tFor(document.documentElement.lang === "ru" ? "ru" : "en");
-  const { src, phase, error } = useSyncExternalStore(session.subscribe, session.getSnapshot);
-  const [url, setUrl] = useState("");
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    let active = true;
-    setUrl("");
-    setFailed(false);
-    if (src)
-      void attachmentUrl(src, "audio").then(
-        (value) => {
-          if (active) {
-            setUrl(value);
-            setFailed(!value);
-          }
-        },
-        () => {
-          if (active) setFailed(true);
-        },
-      );
-    return () => {
-      active = false;
-    };
-  }, [src]);
-  const id = attachmentId(src);
-  const busy = phase === "recording" || phase === "requesting" || phase === "uploading";
+  const state = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot);
+  const recording = state.phase === "recording" || state.phase === "paused";
+  const busy = state.phase === "uploading" || state.phase === "requesting";
+  const canDrop = !state.src && !busy && !recording && editable;
+  const chooseFile = () => {
+    if (canEdit()) void session.pick();
+  };
+  const removeBlock = () => {
+    if (canEdit() && session.confirmDiscard?.() !== false) remove();
+  };
+  const clearReference = () => {
+    if (canEdit() && session.confirmDiscard?.() !== false) clear();
+  };
   return (
-    <div className="local-audio" contentEditable={false}>
-      {url && <audio controls src={url} aria-label={label || t("Audio recording")} onError={() => setFailed(true)} />}
-      {phase === "recording" && (
+    <section
+      className="kakdela-audio"
+      aria-label={label || editorText("Аудиоблок")}
+      data-phase={state.phase}
+      onDragOver={(event) => {
+        if (canDrop && event.dataTransfer.types.includes("Files")) event.preventDefault();
+      }}
+      onDrop={(event) => {
+        const file = event.dataTransfer.files[0];
+        if (!canDrop || !file || !canEdit()) return;
+        event.preventDefault();
+        event.stopPropagation();
+        void session.upload(file);
+      }}
+    >
+      {!state.src && !busy && !recording && (
         <>
-          <span>{t("Recording…")}</span>
-          <button className="control outline" onClick={session.finish}>
-            <Square size={14} />
-            {t("Stop recording")}
-          </button>
-        </>
-      )}
-      {editable && !busy && (
-        <>
-          {!src && (
-            <button className="control outline" onClick={() => void session.record()}>
-              <Mic size={14} />
-              {t("Record")}
-            </button>
+          <div className="kakdela-audio-empty">
+            <div className="kakdela-audio-heading">
+              <AudioLines aria-hidden />
+              <div className="kakdela-audio-intro">
+                <strong>{editorText("Аудио")}</strong>
+                <span className="kakdela-audio-hint">{editorText("Запись до 3 часов · аудиофайл")}</span>
+              </div>
+            </div>
+            {state.phase !== "upload-error" && editable && (
+              <div className="kakdela-audio-empty-actions">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="compact"
+                  aria-label={editorText("Начать запись")}
+                  onClick={() => {
+                    if (canEdit()) void session.record();
+                  }}
+                >
+                  <Mic aria-hidden />
+                  {editorText("Записать")}
+                </Button>
+                <Button type="button" variant="ghost" size="compact" onClick={chooseFile}>
+                  <Upload aria-hidden />
+                  {editorText("Загрузить")}
+                </Button>
+              </div>
+            )}
+            <AudioMenu editable={editable} chooseFile={chooseFile} remove={removeBlock} clear={clearReference} />
+          </div>
+          {state.phase !== "upload-error" && !editable && (
+            <div className="kakdela-audio-notice kakdela-audio-hint">{editorText("Аудио не добавлено")}</div>
           )}
-          <button className="control outline" onClick={() => void session.pick()}>
-            <Paperclip size={14} />
-            {t(src ? "Replace audio" : "Choose audio")}
-          </button>
-          <button
-            className="control icon"
-            title={t("Remove audio block")}
-            aria-label={t("Remove audio block")}
-            onClick={remove}
-          >
-            <Trash2 size={15} />
-          </button>
         </>
       )}
-      {id && (
-        <button
-          className="control icon"
-          title={t("Save file")}
-          aria-label={t("Save file")}
-          onClick={() => void local.exportAttachment(id).catch(() => setFailed(true))}
-        >
-          <Download size={15} />
-        </button>
+      {busy && (
+        <div className="kakdela-audio-status" role="status">
+          <Spinner aria-hidden />
+          <div className="kakdela-audio-intro">
+            <span>{editorText(state.phase === "requesting" ? "Подключаем микрофон…" : "Сохраняем аудио…")}</span>
+            <span className="kakdela-audio-hint">
+              {editorText(
+                state.phase === "requesting"
+                  ? "Разрешите доступ к микрофону"
+                  : "Запись появится здесь после сохранения",
+              )}
+            </span>
+          </div>
+        </div>
       )}
-      {error && <span role="alert">{error}</span>}
-      {phase === "upload-error" && (
-        <button className="control" onClick={() => void session.retryUpload()}>
-          {t("Retry")}
-        </button>
+      {recording && <Recorder state={state} editable={editable} canEdit={canEdit} session={session} />}
+      {state.src && !busy && !recording && (
+        <AudioPlayer
+          key={state.src}
+          src={state.src}
+          label={label}
+          editable={editable}
+          chooseFile={chooseFile}
+          remove={removeBlock}
+          clear={clearReference}
+        />
       )}
-      {failed && <span role="alert">{t("Could not load audio")}</span>}
-    </div>
+      {state.phase === "upload-error" ? (
+        <UploadFailure state={state} editable={editable} canEdit={canEdit} session={session} chooseFile={chooseFile} />
+      ) : (
+        state.error && (
+          <p className="kakdela-audio-notice kakdela-audio-error" role="alert">
+            {state.error}
+          </p>
+        )
+      )}
+    </section>
   );
 }

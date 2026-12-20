@@ -186,7 +186,8 @@ function FileCard({
         {file && formatted ? (
           <>
             <div className="editor-note-file-name ui-label" aria-label={file.name} title={file.name}>
-              <span>{file.name}</span>
+              <span>{file.name.slice(0, -formatted.extension.length - 1)}</span>
+              <span>{file.name.slice(-formatted.extension.length - 1)}</span>
             </div>
             <div className="ui-meta">
               {formatted.extension.toUpperCase()} · {formatBytes(file.byteSize)}

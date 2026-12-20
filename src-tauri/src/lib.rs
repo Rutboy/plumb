@@ -1,10 +1,12 @@
 mod media;
+#[cfg(windows)]
+mod microphone;
 mod model;
 mod store;
 #[cfg(test)]
 mod tests;
 
-use model::{Attachment, Error, Mutation, Result};
+use model::{Attachment, Error, HistoryRequest, Mutation, Result};
 use serde_json::Value;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -22,9 +24,59 @@ struct AppState {
     dropped_files: Mutex<HashMap<String, Vec<PathBuf>>>,
 }
 
+#[derive(Clone, serde::Serialize)]
+struct FileDrop {
+    ticket: String,
+    x: f64,
+    y: f64,
+}
+
 impl AppState {
     fn store(&self) -> Result<MutexGuard<'_, Store>> {
         self.store.lock().map_err(|_| Error::Database)
+    }
+
+    fn record_file_drop(
+        &self,
+        label: &str,
+        event: &tauri::WindowEvent,
+        scale: f64,
+    ) -> Option<FileDrop> {
+        let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop {
+            paths, position, ..
+        }) = event
+        else {
+            return None;
+        };
+        if label != "main" || paths.is_empty() {
+            return None;
+        }
+        let ticket = uuid::Uuid::new_v4().to_string();
+        let mut pending = self.dropped_files.lock().ok()?;
+        if pending.len() >= 32 {
+            pending.clear();
+        }
+        pending.insert(ticket.clone(), paths.clone());
+        Some(FileDrop {
+            ticket,
+            x: position.x * scale,
+            y: position.y * scale,
+        })
+    }
+
+    fn import_file_drop(&self, ticket: &str, audio_only: bool) -> Result<Vec<Attachment>> {
+        let paths = self
+            .dropped_files
+            .lock()
+            .map_err(|_| Error::Database)?
+            .remove(ticket)
+            .ok_or(Error::Missing)?;
+        let store = self.store()?;
+        if audio_only {
+            let path = paths.first().ok_or(Error::Invalid)?;
+            return Ok(vec![store.import_audio_file(path)?]);
+        }
+        paths.iter().map(|path| store.import_file(path)).collect()
     }
 }
 
@@ -34,8 +86,13 @@ fn bootstrap(state: State<AppState>, language: String) -> Result<Value> {
 }
 
 #[tauri::command]
-fn snapshot(state: State<AppState>, workspace: String) -> Result<Value> {
-    state.store()?.snapshot(&workspace)
+fn snapshot(state: State<AppState>, workspace: String, wiki_rename: Option<bool>) -> Result<Value> {
+    let store = state.store()?;
+    if wiki_rename == Some(true) {
+        store.wiki_rename_snapshot(&workspace)
+    } else {
+        store.snapshot(&workspace)
+    }
 }
 
 #[tauri::command]
@@ -44,8 +101,20 @@ fn search(state: State<AppState>, workspace: String, query: String) -> Result<Va
 }
 
 #[tauri::command]
-fn history(state: State<AppState>, workspace: String, id: String) -> Result<Value> {
-    state.store()?.history(&workspace, &id)
+fn history(
+    state: State<AppState>,
+    workspace: String,
+    id: String,
+    request: Option<HistoryRequest>,
+) -> Result<Value> {
+    let store = state.store()?;
+    match request {
+        Some(HistoryRequest::Page { before }) => store.history_page(&workspace, &id, before),
+        Some(HistoryRequest::Snapshot { revision }) => {
+            store.history_snapshot(&workspace, &id, revision)
+        }
+        None => store.history(&workspace, &id),
+    }
 }
 
 #[tauri::command]
@@ -88,16 +157,13 @@ async fn pick_attachments(app: tauri::AppHandle, kind: Option<String>) -> Result
 }
 
 #[tauri::command]
-async fn import_drop(app: tauri::AppHandle, ticket: String) -> Result<Vec<Attachment>> {
-    let state = app.state::<AppState>();
-    let paths = state
-        .dropped_files
-        .lock()
-        .map_err(|_| Error::Database)?
-        .remove(&ticket)
-        .ok_or(Error::Missing)?;
-    let store = state.store()?;
-    paths.iter().map(|path| store.import_file(path)).collect()
+async fn import_drop(
+    app: tauri::AppHandle,
+    ticket: String,
+    audio_only: Option<bool>,
+) -> Result<Vec<Attachment>> {
+    app.state::<AppState>()
+        .import_file_drop(&ticket, audio_only == Some(true))
 }
 
 #[tauri::command]
@@ -159,6 +225,61 @@ async fn save_attachment(app: tauri::AppHandle, id: String) -> Result<bool> {
         .store()?
         .export_file(&id, &path.into_path().map_err(|_| Error::Invalid)?)?;
     Ok(true)
+}
+
+fn markdown_filename(title: &str, russian: bool) -> String {
+    let title: String = title
+        .chars()
+        .map(|ch| {
+            if ch.is_control() || "<>:\"/\\|?*".contains(ch) {
+                ' '
+            } else {
+                ch
+            }
+        })
+        .collect();
+    let mut name = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    name.truncate(name.trim_end_matches([' ', '.']).len());
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase();
+    if matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || matches!(
+            stem.as_bytes(),
+            [b'C', b'O', b'M', b'1'..=b'9'] | [b'L', b'P', b'T', b'1'..=b'9']
+        )
+    {
+        name.insert(0, '_');
+    }
+    let name: String = name.chars().take(120).collect();
+    let name = match name.trim_end_matches([' ', '.']) {
+        "" if russian => "Без названия",
+        "" => "Untitled",
+        value => value,
+    };
+    format!("{name}.md")
+}
+
+#[tauri::command]
+async fn save_note_markdown(
+    app: tauri::AppHandle,
+    workspace: String,
+    id: String,
+) -> Result<String> {
+    let state = app.state::<AppState>();
+    let (title, markdown, russian) = state.store()?.note_export(&workspace, &id)?;
+    let downloads = app.path().download_dir().map_err(|_| Error::File)?;
+    let path = state.store()?.write_note_download(
+        &downloads,
+        &markdown_filename(&title, russian),
+        markdown.as_bytes(),
+    )?;
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .map(str::to_owned)
+        .ok_or(Error::Invalid)
 }
 
 #[tauri::command]
@@ -253,10 +374,14 @@ pub fn run() {
                 close_guard: AtomicBool::new(false),
                 dropped_files: Mutex::new(HashMap::new()),
             });
+            #[cfg(windows)]
+            if let Some(window) = app.get_webview_window("main") {
+                microphone::install(window)?;
+            }
             Ok(())
         })
-        .on_window_event(|window, event| {
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::CloseRequested { api, .. } => {
                 if window
                     .state::<AppState>()
                     .close_guard
@@ -266,19 +391,19 @@ pub fn run() {
                     let _ = window.emit("plumb-close-request", ());
                 }
             }
-        })
-        .on_webview_event(|view, event| {
-            if let tauri::WebviewEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
-                let ticket = uuid::Uuid::new_v4().to_string();
-                let state = view.state::<AppState>();
-                if let Ok(mut pending) = state.dropped_files.lock() {
-                    if pending.len() >= 32 {
-                        pending.clear();
-                    }
-                    pending.insert(ticket.clone(), paths.clone());
-                    let _ = view.emit("plumb-file-drop", ticket);
+            tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { .. }) => {
+                let state = window.state::<AppState>();
+                // WKWebView supplies AppKit points. WebView2 supplies physical pixels.
+                let scale = if cfg!(target_os = "macos") {
+                    window.scale_factor().unwrap_or(1.0)
+                } else {
+                    1.0
                 };
+                if let Some(drop) = state.record_file_drop(window.label(), event, scale) {
+                    let _ = window.emit("plumb-file-drop", drop);
+                }
             }
+            _ => {}
         })
         .invoke_handler(tauri::generate_handler![
             bootstrap,
@@ -291,6 +416,7 @@ pub fn run() {
             read_calendar,
             paste_attachment,
             save_attachment,
+            save_note_markdown,
             attachment_src,
             media_root,
             open_external,

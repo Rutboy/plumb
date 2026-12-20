@@ -61,31 +61,12 @@ export function getBlockDuplication(view: EditorView, target: BlockTarget) {
       return !containsMedia && !containsDefinition;
     });
   }
-  if (containsMedia)
-    return {
-      get disabled() {
-        return editorText("Копирование медиа пока недоступно");
-      },
-    } as const;
-  if (containsDefinition)
-    return {
-      get disabled() {
-        return editorText("Определение сноски имеет уникальную метку");
-      },
-    } as const;
+  if (containsMedia) return { disabled: editorText("Копирование медиа пока недоступно") } as const;
+  if (containsDefinition) return { disabled: editorText("Определение сноски имеет уникальную метку") } as const;
   if (!structuralBlocks.has(node.type.name)) return null;
-  if (hasPendingTask)
-    return {
-      get disabled() {
-        return editorText("Дождитесь завершения переноса задачи");
-      },
-    } as const;
+  if (hasPendingTask) return { disabled: editorText("Дождитесь завершения переноса задачи") } as const;
   if (!canMoveBlockTarget(view, target) || !parent.canReplaceWith(endIndex, endIndex, node.type, node.marks)) {
-    return {
-      get disabled() {
-        return editorText("Этот блок сейчас нельзя дублировать");
-      },
-    } as const;
+    return { disabled: editorText("Этот блок сейчас нельзя дублировать") } as const;
   }
   return { node };
 }

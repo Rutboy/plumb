@@ -1,7 +1,7 @@
 import { editorViewCtx } from "@milkdown/kit/core";
 import { expect, it, vi } from "vitest";
 import { KakDelaEditor } from "../src/lib/editor/kakdela-editor";
-import { observeMarkdown } from "../src/lib/editor/markdown-observer";
+import { observeMarkdown } from "../src/test/markdown-observer";
 
 it("captures a rich edit synchronously before leaving the note", async () => {
   const root = document.body.appendChild(document.createElement("div"));

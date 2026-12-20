@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
+import { lockfileHeader } from "./license-inventory.mjs";
 
 const check = process.argv[2] === "--check";
 const output = "public/licenses";
@@ -226,7 +227,7 @@ renderNotices(crates, "cargo", (item, collect) => collect(item.root), "rust.txt"
 
 function inventory(items, lockfile) {
   return [
-    `# ${lockfile} SHA-256 ${digest(readText(lockfile))}`,
+    lockfileHeader(lockfile, readFileSync(lockfile, "utf8")),
     "# Package | Declared license | Scope | Source | npm lockfile location",
     ...items
       .map((item) =>

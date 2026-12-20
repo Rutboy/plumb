@@ -78,6 +78,24 @@ export function editorConnectionBindings(state: EditorState): EditorConnectionBi
   );
 }
 
+export function bindWikiTarget(editor: Editor, ordinal: number, target: string, targetId: string): boolean {
+  return editor.action((ctx) => {
+    const view = ctx.get(editorViewCtx);
+    if (!view.editable) return false;
+    const occurrence = occurrences(view.state.doc).find((item) => item.kind === "WIKI" && item.ordinal === ordinal);
+    if (!occurrence?.mark || occurrence.value !== target) return false;
+    if (occurrence.mark.attrs.targetId !== targetId) {
+      view.dispatch(
+        view.state.tr
+          .removeMark(occurrence.from, occurrence.to, occurrence.mark)
+          .addMark(occurrence.from, occurrence.to, occurrence.mark.type.create({ ...occurrence.mark.attrs, targetId }))
+          .setMeta(connectionIdentityKey, "bind"),
+      );
+    }
+    return true;
+  });
+}
+
 function hydrate(transaction: Transaction, bindings: readonly EditorConnectionBinding[]) {
   const map = new Map(bindings.map((binding) => [`${binding.kind}:${binding.ordinal}`, binding.targetId]));
   for (const item of occurrences(transaction.doc)) {
@@ -270,10 +288,11 @@ export function createConnectionsPlugin(options: EditorConnectionsOptions) {
   };
   const activate = (view: EditorView, kind: EditorConnectionKind, target: string, position: number) => {
     const kindKey = kind === "wiki" ? "WIKI" : "MEMBER";
-    const ordinal =
-      occurrences(view.state.doc).find((item) => item.kind === kindKey && item.from <= position && item.to > position)
-        ?.ordinal ?? 0;
-    options.onActivate({ kind, target, ordinal });
+    const occurrence = occurrences(view.state.doc).find(
+      (item) => item.kind === kindKey && item.from <= position && item.to > position,
+    );
+    const targetId = occurrence?.mark?.attrs.targetId as string | undefined;
+    options.onActivate({ kind, target, ordinal: occurrence?.ordinal ?? 0, ...(targetId ? { targetId } : {}) });
   };
   const choose = (view: EditorView, index: number) => {
     const current = activeQuery(view);

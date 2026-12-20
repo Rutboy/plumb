@@ -15,15 +15,7 @@ import {
 import { parseMarkdownTasks } from "./lib/tasks/markdown";
 import type { Language, Note } from "./model";
 
-export function SidebarSection({
-  title,
-  children,
-  actions,
-}: {
-  title: string;
-  children: ReactNode;
-  actions?: ReactNode;
-}) {
+export function SidebarSection({ title, children }: { title: string; children: ReactNode }) {
   const [expanded, setExpanded] = useState(true);
   const content = useId();
   return (
@@ -41,7 +33,6 @@ export function SidebarSection({
             {expanded ? <ChevronDown size={16} aria-hidden /> : <ChevronRight size={16} aria-hidden />}
           </button>
         </h2>
-        {actions}
       </div>
       <div id={content} hidden={!expanded}>
         {children}

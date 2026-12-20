@@ -1,4 +1,4 @@
-import type { ListItem, Parent, Root } from "mdast";
+import type { ListItem, Paragraph, Parent, Root } from "mdast";
 import type { Processor } from "unified";
 
 declare module "mdast" {
@@ -10,8 +10,8 @@ declare module "mdast" {
   }
 }
 
-type Handler = (node: ListItem, parent: Parent | undefined, state: unknown, info: unknown) => string;
-type Extension = { extensions?: Extension[]; handlers?: { listItem?: Handler } };
+type Handler = (node: Paragraph, parent: Parent | undefined, state: unknown, info: unknown) => string;
+type Extension = { extensions?: Extension[]; handlers?: { paragraph?: Handler } };
 
 /** Portable NotePlan-style cancellation, shared with read-only Markdown pipelines. */
 export function remarkCanceledTasks(this: Processor) {
@@ -20,16 +20,19 @@ export function remarkCanceledTasks(this: Processor) {
   let previous: Handler | undefined;
   const find = (extension: Extension) => {
     extension.extensions?.forEach(find);
-    if (extension.handlers?.listItem) previous = extension.handlers.listItem;
+    if (extension.handlers?.paragraph) previous = extension.handlers.paragraph;
   };
   extensions.forEach(find);
   if (previous) {
     const serialize = previous;
+    // The GFM task extension writes the checkbox on the item's first paragraph.
     extensions.push({
       handlers: {
-        listItem(node, parent, state, info) {
+        paragraph(node, parent, state, info) {
           const value = serialize(node, parent, state, info);
-          return node.canceled ? value.replace(/^((?:[*+-]|\d+[.)])\s+)\[[ xX]\]/, "$1[-]") : value;
+          const item = parent?.type === "listItem" ? (parent as ListItem) : undefined;
+          const firstContent = item?.children.find((child) => child.type !== "definition");
+          return item?.canceled && firstContent === node ? value.replace(/^\[[ xX]\]/, "[-]") : value;
         },
       },
     });

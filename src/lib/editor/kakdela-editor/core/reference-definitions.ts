@@ -39,8 +39,15 @@ export const referenceDefinitionDocument = $node("doc", () => ({
   toMarkdown: {
     match: (node) => node.type.name === "doc",
     runner: (state, node) => {
+      // Match the standard document serializer's handling of the typing line
+      // after the last block. Keep explicit empty paragraphs between blocks.
+      const last = node.lastChild;
+      const content =
+        last?.type.name === "paragraph" && last.content.size === 0
+          ? node.content.cut(0, node.content.size - last.nodeSize)
+          : node.content;
       // Some transient editor blocks intentionally produce no Markdown.
-      state.openNode("root", undefined, { children: [] }).next(node.content);
+      state.openNode("root", undefined, { children: [] }).next(content);
       for (const definition of node.attrs[referenceDefinitionsAttribute] as Definition[]) {
         state.openNode("definition", undefined, { ...definition }).closeNode();
       }

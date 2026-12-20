@@ -15,6 +15,53 @@ pub enum Error {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum HistoryRequest {
+    Page { before: Option<i64> },
+    Snapshot { revision: i64 },
+}
+
+#[derive(Deserialize, serde::Serialize)]
+pub enum WikiBindingKind {
+    #[serde(rename = "WIKI")]
+    Wiki,
+}
+
+#[derive(Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WikiBinding {
+    pub kind: WikiBindingKind,
+    pub ordinal: usize,
+    pub target_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WikiRenameEdit {
+    pub ordinal: usize,
+    pub from: usize,
+    pub to: usize,
+    pub expected: String,
+    pub replacement: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WikiRenameSource {
+    pub id: String,
+    pub revision: i64,
+    pub edits: Vec<WikiRenameEdit>,
+    pub links: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WikiRenamePlan {
+    pub token: String,
+    pub sources: Vec<WikiRenameSource>,
+}
+
 impl From<rusqlite::Error> for Error {
     fn from(error: rusqlite::Error) -> Self {
         match error {
@@ -80,6 +127,7 @@ pub enum Mutation {
         folder_id: Option<String>,
         day: Option<String>,
         area: Option<String>,
+        title: Option<String>,
     },
     SaveNote {
         id: String,
@@ -88,6 +136,8 @@ pub enum Mutation {
         markdown: String,
         tags: Vec<String>,
         links: Vec<String>,
+        wiki_bindings: Option<Vec<WikiBinding>>,
+        wiki_rename: Option<WikiRenamePlan>,
     },
     MoveNote {
         id: String,

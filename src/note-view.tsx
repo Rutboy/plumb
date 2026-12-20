@@ -1,19 +1,54 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { editorViewCtx, parserCtx } from "@milkdown/kit/core";
-import { ArrowLeft, Check, Code, History, LoaderCircle, MoreHorizontal, Paperclip, Trash2 } from "lucide-react";
-import { Autosave, type SaveStatus } from "./autosave";
+import { Check, CircleAlert, LoaderCircle, Lock } from "lucide-react";
+import { toast } from "sonner";
+import { Autosave, wikiBindingsEqual, type SaveStatus } from "./autosave";
 import { Control, dateFormat, Modal } from "./components";
-import { tFor, type Translate } from "./i18n";
+import { tFor } from "./i18n";
 import { normalizePastedHtml } from "./components/clipboard-normalization";
-import { KakDelaEditor } from "./lib/editor/kakdela-editor";
+import type { MarkdownEditorRuntime } from "./components/markdown-editor";
+import { NoteContentEditor } from "./components/note-content-editor";
+import { Button } from "./components/ui/button";
+import { Skeleton } from "./components/ui/skeleton";
+import {
+  KakDelaEditor,
+  type KakDelaEditorExperience,
+  type KakDelaEditorImageOptions,
+} from "./lib/editor/kakdela-editor";
+import { resolveAuthoredWikiBindings, rewriteWikiTitle } from "./lib/connections-rename";
+import { dateKeySchema, parseDateKey } from "./lib/date";
+import { readAutoDateLinksPreference } from "./lib/editor/editor-preferences";
 import { prepareMarkdownForMilkdown } from "./lib/editor/markdown-compat";
-import { observeMarkdown } from "./lib/editor/markdown-observer";
+import {
+  applyExternalMarkdown,
+  clearStoredMarksAtTextblockEnd,
+  configureReliableImageBlockSchema,
+  configureReliableImageClipboardSchema,
+  createReliableMarkdownListener,
+  replaceMarkdownDiscardingLocalDraft,
+  type MarkdownPersistenceController,
+} from "./lib/editor/milkdown-reliability";
+import {
+  captureNativeDrop,
+  finishNativeDrop,
+  nativeDropTracking,
+  trackNativeDrop,
+} from "./lib/editor/native-file-drop";
+import { createInternalNoteLinkSupport } from "./lib/editor/date-link-plugin";
+import { createCaretVisibilityPlugin, createMobileFocusPlugin } from "./lib/editor/product-plugins";
+import { resolveInternalNoteLink } from "./lib/internal-note-links";
+import { localWikiTargets, type WikiNoteTarget } from "./lib/editor/wiki-note-targets";
 import type { NoteFileResponse } from "./lib/note-files/contract";
-import { normalizeWikiLinkTarget } from "./lib/wiki-links";
+import { findWikiLinks, normalizeWikiLinkTarget } from "./lib/wiki-links";
 import type { MediaTransfer } from "./lib/editor/kakdela-editor/media-transfer";
 import { createLocalAudio } from "./local-audio";
-import { attachmentHref, attachmentMarkdown, attachmentUrl, local } from "./platform";
-import type { Attachment, Folder, Language, Note, Reference, Version } from "./model";
+import { attachmentHref, attachmentUrl, local, type NativeFileDrop } from "./platform";
+import type { Folder, Language, Note, Reference, Version, WikiBinding } from "./model";
+import { NoteHeader, RegularNoteHeader } from "./note-header";
+import { NoteActionsMenu } from "./note-actions-menu";
+import { NoteConnectionsDialog, connectionExcerpt } from "./note-connections-dialog";
+import { NoteHistoryDialog } from "./note-history-dialog";
+import { NoteDeleteConfirmation } from "./note-delete-confirmation";
 import "./note-view.css";
 
 type Props = {
@@ -28,11 +63,14 @@ type Props = {
   journalOverview?: ReactNode;
   onBack?: () => void;
   guard: RefObject<(() => Promise<boolean>) | undefined>;
-  addFiles: RefObject<((load: () => Promise<Attachment[]>) => void) | undefined>;
-  onSaved(note: Note): void;
-  onOpen(id: string): void;
+  dropFiles: RefObject<((drop: NativeFileDrop) => void) | undefined>;
+  onSaved(note: Note, sources?: Note[]): void;
+  onOpen(id: string, ordinal?: number): void;
+  referenceToFocus?: { ordinal: number };
+  onOpenDay(day: string): void;
+  onCreateWikiNote(title: string, folderId: string | null): Promise<string | undefined>;
   onTag(tag: string): void;
-  onAction(action: "trash" | "restore" | "delete" | "copy" | "move"): void;
+  onAction(action: "trash" | "restore" | "delete"): Promise<boolean>;
   onError(error: unknown): void;
 };
 
@@ -43,89 +81,190 @@ export function NoteView(props: Props) {
   latest.current = props;
   const [title, setTitle] = useState(note.title);
   const [markdown, setMarkdown] = useState(note.markdown);
-  const [status, setStatus] = useState<SaveStatus>("saved");
-  const [source, setSource] = useState(false);
+  const [storageStatus, setStorageStatus] = useState<SaveStatus>("saved");
+  const [editorDirty, setEditorDirty] = useState(false);
   const [generation, setGeneration] = useState(0);
-  const [versions, setVersions] = useState<Version[]>();
-  const [version, setVersion] = useState<Version>();
-  const host = useRef<HTMLDivElement>(null);
+  const [editorState, setEditorState] = useState<"loading" | "ready" | "error">("loading");
+  const [historyId, setHistoryId] = useState<string>();
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [connectionsOpen, setConnectionsOpen] = useState(false);
+  const [wikiChoices, setWikiChoices] = useState<{
+    matches: WikiNoteTarget[];
+    source?: { ordinal: number; target: string };
+  }>();
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState(false);
+  const actionTrigger = useRef<HTMLButtonElement>(null);
   const editor = useRef<KakDelaEditor | undefined>(undefined);
+  const editorRuntime = useRef<MarkdownEditorRuntime | undefined>(undefined);
+  const cancelRenamePatch = useRef<(() => void) | undefined>(undefined);
   const transfers = useRef(new Set<MediaTransfer>());
   const recordings = useRef(new Set<symbol>());
-  const fileDialog = useRef(false);
+  const importingDrop = useRef(false);
+  const creatingWiki = useRef(false);
+  const wikiBindings = useRef<WikiBinding[]>(note.wikiBindings ?? []);
+  const savedContent = useRef({ title: note.title, markdown: note.markdown, wikiBindings: note.wikiBindings });
+  const restoringHistory = useRef<"preparing" | "applying" | undefined>(undefined);
   const savedId = useRef<string | undefined>(undefined);
   const [session] = useState(
     () =>
       new Autosave(
         note.id,
         note,
-        async (change) => {
+        async (change, previousTitle) => {
           savedId.current ??= (await latest.current.ensureNote?.()) ?? latest.current.note.id;
-          return local.mutate<number>(workspace, { ...change, id: savedId.current });
+          return local.saveNote(workspace, { ...change, id: savedId.current }, previousTitle);
         },
-        setStatus,
-        (draft, revision) =>
-          latest.current.onSaved({
-            ...latest.current.note,
-            ...draft,
-            id: savedId.current ?? latest.current.note.id,
-            revision,
-            updatedAt: new Date().toISOString(),
-          }),
+        setStorageStatus,
+        (draft, revision, rename, current) => {
+          savedContent.current = { title: draft.title, markdown: draft.markdown, wikiBindings: draft.wikiBindings };
+          if (rename && current && restoringHistory.current !== "applying") {
+            applyRenamedMarkdown(current.markdown, rename.wikiTarget);
+          }
+          latest.current.onSaved(
+            {
+              ...latest.current.note,
+              ...draft,
+              id: savedId.current ?? latest.current.note.id,
+              revision,
+              updatedAt: new Date().toISOString(),
+            },
+            rename?.sources,
+          );
+        },
       ),
   );
   const readonly = Boolean(note.deletedAt);
-  const changeMarkdown = (value: string) => {
-    setMarkdown(value);
-    session.change({ markdown: value });
-  };
   const initialMarkdown = useRef(markdown);
-  initialMarkdown.current = markdown;
+  const changeMarkdown = (value: string) => {
+    if (initialMarkdown.current === value) return;
+    const { notes, folders, note: currentNote } = latest.current;
+    const bindings =
+      currentNote.area === "templates"
+        ? wikiBindings.current
+        : resolveAuthoredWikiBindings(value, wikiBindings.current, { notes, folders });
+    const hydrate = bindings !== wikiBindings.current;
+    wikiBindings.current = bindings;
+    initialMarkdown.current = value;
+    setMarkdown(value);
+    session.change({ markdown: value, wikiBindings: bindings });
+    if (hydrate) {
+      const current = editor.current;
+      queueMicrotask(() => {
+        if (editor.current === current && initialMarkdown.current === value)
+          current?.connectionControl.refreshBindings();
+      });
+    }
+  };
+
+  function applyRenamedMarkdown(markdown: string, wikiTarget: string) {
+    cancelRenamePatch.current?.();
+    const runtime = editorRuntime.current;
+    if (!runtime) {
+      initialMarkdown.current = markdown;
+      setMarkdown(markdown);
+      return;
+    }
+    const { instance, persistence } = runtime;
+    if (markdown === initialMarkdown.current && !persistence.dirtySinceEmit) return;
+
+    const view = instance.editor.action((ctx) => ctx.get(editorViewCtx));
+    const localRevision = persistence.localRevision;
+    const apply = () => {
+      if (editorRuntime.current !== runtime) return;
+      // Rebase the original wiki-target rewrite on input that arrived after the save started.
+      const newerInput = persistence.dirtySinceEmit || localRevision !== persistence.localRevision;
+      if (newerInput) runtime.flush(true);
+      if (persistence.dirtySinceEmit) return;
+      const next = newerInput
+        ? rewriteWikiTitle(initialMarkdown.current, wikiBindings.current, savedId.current ?? note.id, wikiTarget)
+        : markdown;
+      applyExternalMarkdown(instance.editor, persistence, next);
+      instance.connectionControl.refreshBindings();
+      if (newerInput) changeMarkdown(next);
+      else {
+        initialMarkdown.current = next;
+        setMarkdown(next);
+      }
+    };
+    if (!view.composing) {
+      apply();
+      return;
+    }
+    // Let ProseMirror commit the IME turn before reading the draft again.
+    let active = true;
+    const complete = () =>
+      queueMicrotask(() => {
+        if (active) apply();
+      });
+    view.dom.addEventListener("compositionend", complete, { once: true });
+    cancelRenamePatch.current = () => {
+      active = false;
+      view.dom.removeEventListener("compositionend", complete);
+    };
+  }
+
+  function openWikiCandidate(id: string, source?: { ordinal: number; target: string }) {
+    const current = latest.current;
+    if (source && !readonly && !editor.current?.connectionControl.bindWikiTarget(source.ordinal, source.target, id)) {
+      current.onError("conflict");
+      return;
+    }
+    current.onOpen(id);
+  }
+
+  async function createWikiCandidate(
+    destination: { title: string; folderId: string | null },
+    source: { ordinal: number; target: string },
+  ) {
+    const currentEditor = editor.current;
+    if (!currentEditor || creatingWiki.current) return;
+    const currentDocument = currentEditor.editor.action((ctx) => ctx.get(editorViewCtx).state.doc);
+    creatingWiki.current = true;
+    try {
+      const id = await latest.current.onCreateWikiNote(destination.title, destination.folderId);
+      if (!id || editor.current !== currentEditor) return;
+      if (currentEditor.editor.action((ctx) => ctx.get(editorViewCtx).state.doc) !== currentDocument) {
+        latest.current.onError("conflict");
+        return;
+      }
+      openWikiCandidate(id, source);
+    } finally {
+      creatingWiki.current = false;
+    }
+  }
 
   async function flush() {
     if (
-      fileDialog.current ||
+      importingDrop.current ||
       recordings.current.size ||
       [...transfers.current].some((transfer) => transfer.state === "uploading" || transfer.state === "idle")
     ) {
       latest.current.onError("busy_media");
       return false;
     }
+    editorRuntime.current?.flush(true);
     return session.flush();
-  }
-
-  function appendAttachments(items: Attachment[]) {
-    if (!items.length || readonly) return;
-    const block = items.map(attachmentMarkdown).join("\n\n");
-    if (!source && editor.current) {
-      editor.current.editor.action((ctx) => {
-        const view = ctx.get(editorViewCtx);
-        const content = ctx.get(parserCtx)(block);
-        if (content) view.dispatch(view.state.tr.insert(view.state.doc.content.size, content.content));
-      });
-    } else {
-      changeMarkdown([initialMarkdown.current.trimEnd(), block].filter(Boolean).join("\n\n") + "\n");
-      setGeneration((value) => value + 1);
-    }
   }
 
   useEffect(() => {
     props.guard.current = flush;
-    props.addFiles.current = (load) => {
-      void attach(load);
+    props.dropFiles.current = (drop) => {
+      void attachDrop(drop);
     };
     return () => {
       props.guard.current = undefined;
-      props.addFiles.current = undefined;
+      props.dropFiles.current = undefined;
     };
   });
 
-  useEffect(() => {
-    const container = host.current;
-    if (!container || source) return;
-    const root = document.createElement("div");
-    root.className = "milkdown";
-    container.append(root);
+  function createEditor(
+    root: HTMLElement,
+    persistence: MarkdownPersistenceController,
+    experience: KakDelaEditorExperience,
+    { images, onImagePasteFallback }: { images: KakDelaEditorImageOptions; onImagePasteFallback(count: number): void },
+  ) {
+    setEditorState("loading");
     let active = true;
     const dispose = new Set<MediaTransfer>();
     const fileMetadata = new Map<string, NoteFileResponse>();
@@ -145,12 +284,53 @@ export function NoteView(props: Props) {
       );
       return fileMetadata;
     };
+    const noteLinks = createInternalNoteLinkSupport({
+      referenceDate: note.day ? parseDateKey(note.day) : undefined,
+      workspace,
+      autoDateLinks: {
+        get current() {
+          return readAutoDateLinksPreference();
+        },
+      },
+      navigate(href) {
+        const current = latest.current;
+        const link = resolveInternalNoteLink(href);
+        if (!link || (link.workspace && link.workspace !== current.workspace)) current.onError("broken_link");
+        else if (link.kind === "journal") current.onOpenDay(link.date);
+        else if (current.notes.some((candidate) => candidate.id === link.id && !candidate.deletedAt))
+          current.onOpen(link.id);
+        else current.onError("broken_link");
+      },
+      async resolveRegularNoteTitle(id) {
+        return (
+          latest.current.notes.find((candidate) => candidate.id === id && !candidate.deletedAt)?.title.trim() || null
+        );
+      },
+    });
+    let pastedImageFallbacks = 0;
     const instance = new KakDelaEditor({
       root,
       initialValue: prepareMarkdownForMilkdown(initialMarkdown.current),
-      placeholder: t(note.day ? "How are you today?" : "Start writing…"),
+      experience,
+      placeholder: t(note.day ? "How are you today?" : "Note text…"),
       viewOnly: readonly,
-      transformPastedHTML: normalizePastedHtml,
+      configure(ctx) {
+        configureReliableImageClipboardSchema(ctx);
+        configureReliableImageBlockSchema(ctx);
+      },
+      transformPastedHTML(html) {
+        pastedImageFallbacks = 0;
+        return normalizePastedHtml(html, (count) => {
+          pastedImageFallbacks = count;
+        });
+      },
+      handlePaste(view, event) {
+        if (pastedImageFallbacks && event.clipboardData?.getData("text/html")) {
+          onImagePasteFallback(pastedImageFallbacks);
+        }
+        pastedImageFallbacks = 0;
+        return noteLinks.handlePaste(view, event);
+      },
       mediaBackground: {
         track(transfer) {
           dispose.add(transfer);
@@ -165,14 +345,7 @@ export function NoteView(props: Props) {
         },
       },
       images: {
-        enabled: true,
-        async upload(file, signal) {
-          signal?.throwIfAborted();
-          const attachment = await local.putFile(file);
-          if (attachment.kind !== "image") throw new Error(t("Invalid value"));
-          signal?.throwIfAborted();
-          return attachmentHref(attachment);
-        },
+        ...images,
         proxyDomURL: (url) => attachmentUrl(url, "image").catch(() => ""),
       },
       audio: {
@@ -196,11 +369,32 @@ export function NoteView(props: Props) {
           return JSON.stringify(response);
         },
         canUpload: () => !readonly,
-        confirmSave: () => session.flush(),
+        confirmSave: () => {
+          editorRuntime.current?.flush(true);
+          return session.flush();
+        },
         cachedMetadata: async () => fileMetadata,
         metadata: fetchFileMetadata,
       },
       connections: {
+        getBindings: () => wikiBindings.current,
+        onBindingsChange(bindings) {
+          const runtime = editorRuntime.current;
+          if (runtime?.persistence.applyingExternal) return;
+          const next = bindings.flatMap(({ kind, ordinal, targetId }): WikiBinding[] =>
+            kind === "WIKI" ? [{ kind, ordinal, targetId }] : [],
+          );
+          if (wikiBindingsEqual(wikiBindings.current, next)) return;
+          wikiBindings.current = next;
+          if (readonly) return;
+          // Bindings are ordinal metadata. Flush the owning Markdown before the
+          // same local queue can commit an explicit binding-only change.
+          queueMicrotask(() => {
+            if (!runtime || runtime !== editorRuntime.current || wikiBindings.current !== next) return;
+            runtime.flush(true);
+            session.change({ wikiBindings: wikiBindings.current });
+          });
+        },
         async search(kind, query) {
           const key = normalizeWikiLinkTarget(query);
           if (kind === "tag")
@@ -209,310 +403,413 @@ export function NoteView(props: Props) {
               .slice(0, 12)
               .map((tag) => ({ value: tag, label: "#" + tag }));
           if (kind === "mention") return [];
-          return latest.current.notes
-            .filter(
-              (candidate) =>
-                !candidate.deletedAt && candidate.title && normalizeWikiLinkTarget(candidate.title).includes(key),
-            )
-            .slice(0, 12)
-            .map((candidate) => ({ value: candidate.title, label: candidate.title, id: candidate.id }));
+          return localWikiTargets(latest.current.notes, latest.current.folders).search(query);
         },
-        onActivate({ kind, target }) {
-          if (kind === "tag") latest.current.onTag(target);
+        onActivate({ kind, target, targetId, ordinal }) {
+          const current = latest.current;
+          if (kind === "tag") current.onTag(target);
           if (kind === "wiki") {
-            const key = normalizeWikiLinkTarget(target);
-            const candidate = latest.current.notes.find(
-              (candidate) =>
-                !candidate.deletedAt && (normalizeWikiLinkTarget(candidate.title) === key || candidate.day === key),
-            );
-            if (candidate) latest.current.onOpen(candidate.id);
-            else latest.current.onError("broken_link");
+            const date = dateKeySchema.safeParse(target);
+            if (date.success) {
+              current.onOpenDay(date.data);
+              return;
+            }
+            const wiki = localWikiTargets(current.notes, current.folders);
+            const matches = wiki.matches(target, targetId);
+            const source = { ordinal, target };
+            if (matches.length > 1) setWikiChoices({ matches, source });
+            else if (matches[0]) openWikiCandidate(matches[0].id, source);
+            else {
+              const destination = !targetId && !readonly ? wiki.destination(target, current.note.folderId) : undefined;
+              if (destination) void createWikiCandidate(destination, source);
+              else current.onError("broken_link");
+            }
           }
         },
       },
       extensions: [
-        observeMarkdown((next) => {
-          if (active) changeMarkdown(next);
-        }),
+        nativeDropTracking,
+        clearStoredMarksAtTextblockEnd,
+        noteLinks.extension,
+        ...(experience === "mobile" ? [createMobileFocusPlugin(), createCaretVisibilityPlugin()] : []),
+        createReliableMarkdownListener(persistence, () => ({
+          onChange(next) {
+            if (!active) return;
+            changeMarkdown(next);
+            if (!persistence.dirtySinceEmit) setEditorDirty(false);
+          },
+          onDirty() {
+            if (active) setEditorDirty(true);
+          },
+          onSettled() {
+            if (active) setEditorDirty(false);
+          },
+        })),
       ],
     });
-    const ready = instance
-      .create()
-      .then(() => {
-        if (!active) return;
-        instance.setReadonly(readonly);
-        instance.editor.action((ctx) => {
-          const dom = ctx.get(editorViewCtx).dom;
-          dom.setAttribute("role", "textbox");
-          dom.setAttribute("aria-label", t("Notes"));
-          dom.setAttribute("aria-multiline", "true");
+    return {
+      instance,
+      dispose() {
+        active = false;
+        dispose.forEach((item) => {
+          item.cancel();
+          transfers.current.delete(item);
         });
-        editor.current = instance;
-      })
-      .catch((error) => {
-        if (active) latest.current.onError(error);
-      });
-    return () => {
-      active = false;
-      editor.current = undefined;
-      root.remove();
-      dispose.forEach((item) => {
-        item.cancel();
-        transfers.current.delete(item);
-      });
-      void ready.then(() => instance.destroy());
+      },
     };
-  }, [source, generation, readonly]);
+  }
 
-  const backlinks = props.references
-    .filter(
-      (ref) =>
-        ref.kind === "wiki" &&
-        note.title &&
-        ref.value === normalizeWikiLinkTarget(note.title) &&
-        ref.noteId !== note.id,
-    )
-    .map((ref) => props.notes.find((candidate) => candidate.id === ref.noteId))
-    .filter((candidate): candidate is Note => Boolean(candidate));
-  const tags = props.references.filter((ref) => ref.kind === "tag" && ref.noteId === note.id);
-  async function attach(load: () => Promise<Attachment[]>) {
-    if (fileDialog.current) {
+  useEffect(() => {
+    const current = editor.current;
+    const ordinal = props.referenceToFocus?.ordinal;
+    if (!current || ordinal === undefined || editorState !== "ready") return;
+    queueMicrotask(() => {
+      if (editor.current === current) current.connectionControl.focusReference(ordinal);
+    });
+  }, [editorState, props.referenceToFocus]);
+
+  const wikiTargets = useMemo(() => localWikiTargets(props.notes, props.folders), [props.notes, props.folders]);
+  const backlinks = connectionsOpen
+    ? props.notes.flatMap((candidate) => {
+        if (candidate.deletedAt || candidate.id === note.id) return [];
+        const bound = new Map(candidate.wikiBindings?.map(({ ordinal, targetId }) => [ordinal, targetId]));
+        if (
+          ![...bound.values()].includes(note.id) &&
+          !props.references.some((ref) => ref.kind === "wiki" && ref.noteId === candidate.id)
+        )
+          return [];
+        const references = findWikiLinks(candidate.markdown).flatMap((link) => {
+          if (note.day) return link.date === note.day ? [connectionExcerpt(candidate.markdown, link)] : [];
+          const matches = wikiTargets.matches(link.target, bound.get(link.ordinal));
+          return matches.length === 1 && matches[0]?.id === note.id
+            ? [connectionExcerpt(candidate.markdown, link)]
+            : [];
+        });
+        return references.length
+          ? [{ id: candidate.id, title: candidate.title || candidate.day || t("Untitled"), references }]
+          : [];
+      })
+    : [];
+  async function attachDrop(drop: NativeFileDrop) {
+    const current = editor.current;
+    if (!current || readonly) return;
+    const view = current.editor.action((ctx) => ctx.get(editorViewCtx));
+    const targets = captureNativeDrop(view, drop, !recordings.current.size);
+    if (!targets) return;
+    if (importingDrop.current) {
       props.onError("busy_media");
       return;
     }
-    fileDialog.current = true;
+    importingDrop.current = true;
     try {
-      appendAttachments(await load());
+      trackNativeDrop(view, targets);
+      const attachments = await local.importDrop(drop.ticket, targets.audioOnly);
+      if (!attachments.length || editor.current !== current || view.isDestroyed || !view.editable) return;
+      current.editor.action((ctx) => finishNativeDrop(view, attachments, ctx.get(parserCtx), !recordings.current.size));
     } catch (error) {
       props.onError(error);
     } finally {
-      fileDialog.current = false;
+      if (!view.isDestroyed) trackNativeDrop(view, null);
+      importingDrop.current = false;
     }
   }
   async function showHistory() {
     if (!(await flush())) return;
     if (props.draft && !savedId.current) return;
+    setHistoryId(savedId.current ?? note.id);
+  }
+  async function restoreVersion(version: Version) {
+    if (readonly || restoringHistory.current) return false;
+    restoringHistory.current = "preparing";
     try {
-      setVersions(await local.history(workspace, savedId.current ?? note.id));
-    } catch (error) {
-      props.onError(error);
+      if (!(await flush())) return false;
+      const current = editorRuntime.current;
+      if (current?.instance.editor.action((ctx) => ctx.get(editorViewCtx).composing)) return false;
+
+      // Restoring a title can also produce a wiki rename receipt. Keep the
+      // previous editor intact until the archived Markdown and bindings commit together.
+      restoringHistory.current = "applying";
+      session.change({ title: version.title, markdown: version.markdown, wikiBindings: version.wikiBindings ?? [] });
+      if (!(await session.flush())) {
+        session.change({ title, markdown: initialMarkdown.current, wikiBindings: wikiBindings.current });
+        return false;
+      }
+
+      const saved = savedContent.current;
+      wikiBindings.current = saved.wikiBindings ?? [];
+      setTitle(saved.title);
+      initialMarkdown.current = saved.markdown;
+      setMarkdown(saved.markdown);
+      const runtime = editorRuntime.current;
+      if (
+        runtime &&
+        replaceMarkdownDiscardingLocalDraft(runtime.instance.editor, runtime.persistence, saved.markdown)
+      ) {
+        runtime.instance.connectionControl.refreshBindings();
+      } else {
+        setGeneration((value) => value + 1);
+      }
+      return true;
+    } finally {
+      restoringHistory.current = undefined;
     }
   }
-  async function restoreVersion() {
-    if (!version) return;
-    setTitle(version.title);
-    setMarkdown(version.markdown);
-    session.change({ title: version.title, markdown: version.markdown });
-    setGeneration((value) => value + 1);
-    setVersions(undefined);
-    setVersion(undefined);
-    await session.flush();
+  async function exportMarkdown() {
+    setExporting(true);
+    setExportError(false);
+    try {
+      if (!(await flush())) throw new Error();
+      const filename = await local.exportNoteMarkdown(workspace, savedId.current ?? note.id);
+      toast.success(t("Saved {filename} to Downloads").replace("{filename}", () => filename));
+    } catch {
+      setExportError(true);
+    } finally {
+      setExporting(false);
+    }
   }
 
   const location = props.folders.find((folder) => folder.id === note.folderId)?.name ?? t("Notes");
+  const outgoing = connectionsOpen
+    ? findWikiLinks(markdown).map(({ ordinal, alias, target, date }) => {
+        const label = alias ?? target;
+        if (date) return { ordinal, label, follow: () => props.onOpenDay(date) };
+        const binding = wikiBindings.current.find((entry) => entry.ordinal === ordinal);
+        const matches = wikiTargets.matches(target, binding?.targetId);
+        if (!matches.length) return { ordinal, label };
+        return {
+          ordinal,
+          label,
+          follow: () => {
+            if (matches.length > 1) setWikiChoices({ matches, source: { ordinal, target } });
+            else if (matches[0]) openWikiCandidate(matches[0].id, { ordinal, target });
+          },
+        };
+      })
+    : [];
+  const restoreActionFocus = () => actionTrigger.current?.focus({ preventScroll: true });
+  function changeTitle(value: string) {
+    setTitle(value);
+    session.change({ title: value });
+  }
+  const status = editorDirty ? "saving" : storageStatus;
   const saveLabel = t(status === "saving" ? "Saving…" : "Saved");
-  const titleField = (!note.day || note.title.length > 0) && (
-    <textarea
-      className="plumb-note-title"
-      aria-label={t("Title")}
-      placeholder={t("Untitled")}
-      value={title}
-      readOnly={readonly}
-      rows={1}
-      onKeyDown={(event) => {
-        if (event.key === "Enter" && !event.nativeEvent.isComposing) event.preventDefault();
-      }}
-      onChange={(event) => {
-        const field = event.currentTarget;
-        const value = field.value.replace(/[\r\n\u2028\u2029]/g, " ");
-        if (value !== field.value) {
-          const { selectionStart, selectionEnd } = field;
-          field.value = value;
-          field.setSelectionRange(selectionStart, selectionEnd);
-        }
-        setTitle(value);
-        session.change({ title: value });
-      }}
-    />
-  );
   const headerActions = (
-    <div className="plumb-note-actions">
-      {status === "error" ? (
-        <Control
-          tone="danger"
-          label={t("Retry save")}
-          title={t("Could not save your changes")}
-          onClick={() => void flush()}
-        />
-      ) : (
-        <span className="status plumb-note-save" role="status" title={saveLabel}>
-          <span className="sr-only">{saveLabel}</span>
-          {status === "saving" ? (
-            <LoaderCircle className="plumb-note-spinner" size={16} aria-hidden />
-          ) : (
-            !props.draft && <Check size={16} aria-hidden />
-          )}
-        </span>
-      )}
-      <details className="menu">
-        <summary className="control icon" title={t("Note actions")} aria-label={t("Note actions")}>
-          <MoreHorizontal size={17} />
-        </summary>
-        <div
-          className="menu-content"
-          onClick={(event) => event.currentTarget.closest("details")?.removeAttribute("open")}
-        >
-          {!readonly && (
-            <Control
-              icon={Paperclip}
-              label={t("Attach files")}
-              onClick={() => void attach(() => local.pickAttachments())}
-            />
-          )}
-          <Control
-            icon={Code}
-            label={t(source ? "Rich text" : "Markdown")}
-            onClick={() =>
-              void flush().then((ok) => {
-                if (ok) setSource((value) => !value);
-              })
-            }
-          />
-          {!props.draft && <Control icon={History} label={t("Version history")} onClick={() => void showHistory()} />}
-          {readonly ? (
-            <>
-              <Control label={t("Restore")} onClick={() => props.onAction("restore")} />
-              <Control label={t("Delete permanently")} tone="danger" onClick={() => props.onAction("delete")} />
-            </>
-          ) : (
-            !props.draft && (
-              <>
-                {!note.day && <Control label={t("Move note")} onClick={() => props.onAction("move")} />}
-                {note.area === "templates" && (
-                  <Control label={t("New note from template")} onClick={() => props.onAction("copy")} />
-                )}
-                <Control icon={Trash2} label={t("Move to trash")} onClick={() => props.onAction("trash")} />
-              </>
-            )
-          )}
-        </div>
-      </details>
+    <div className="content-header-actions">
+      <span className="storage-status-slot">
+        {readonly ? (
+          <span className="save-state" role="status" aria-label={t("Read only")} title={t("Read only")}>
+            <Lock size={16} aria-hidden />
+          </span>
+        ) : status === "error" ? (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="save-state save-error"
+            aria-label={t("Retry save")}
+            title={t("Could not save your changes")}
+            onClick={() => void flush()}
+          >
+            <CircleAlert aria-hidden />
+          </Button>
+        ) : (
+          <span
+            className={status === "saving" ? "status save-state save-saving" : "status save-state save-saved"}
+            role="status"
+            title={saveLabel}
+          >
+            <span className="sr-only">{saveLabel}</span>
+            {status === "saving" ? (
+              <LoaderCircle className="save-icon-spinning" size={16} aria-hidden />
+            ) : (
+              !props.draft && <Check size={16} aria-hidden />
+            )}
+          </span>
+        )}
+      </span>
+      <NoteActionsMenu
+        currentId={note.id}
+        notes={props.notes}
+        language={language}
+        readOnly={readonly}
+        draft={Boolean(props.draft)}
+        ready={editorState === "ready"}
+        exporting={exporting}
+        trigger={actionTrigger}
+        commands={() => editor.current?.markdownCommands}
+        applyMarkdown={(value, mode) =>
+          editor.current?.markdownCommands.applyMarkdown(prepareMarkdownForMilkdown(value), mode) ?? false
+        }
+        exportMarkdown={() => void exportMarkdown()}
+        openHistory={() => void showHistory()}
+        openConnections={() => setConnectionsOpen(true)}
+        openDelete={() => setConfirmDelete(true)}
+        restore={() => void props.onAction("restore").catch(props.onError)}
+        removePermanently={() => void props.onAction("delete").catch(props.onError)}
+        t={t}
+      />
     </div>
   );
 
   return (
     <>
-      <article className="document plumb-note-document">
+      <article className="document day-editor">
         {note.day ? (
-          <header className="plumb-note-header plumb-note-header-journal">
-            <div>
+          <NoteHeader kind="journal">
+            <div className="note-header-heading">
               <h1>{dateFormat(language, note.day, { day: "numeric", month: "long" })}</h1>
-              <p>{dateFormat(language, note.day, { weekday: "long" })}</p>
+              <p className="content-subtitle">{dateFormat(language, note.day, { weekday: "long" })}</p>
             </div>
             {headerActions}
-          </header>
+          </NoteHeader>
         ) : (
-          <header className="plumb-note-header plumb-note-header-regular">
-            {props.onBack ? (
-              <Control icon={ArrowLeft} label={location} onClick={props.onBack} className="plumb-note-back" />
-            ) : (
-              <span className="plumb-note-back">{location}</span>
-            )}
+          <RegularNoteHeader
+            id={note.id}
+            title={title}
+            readOnly={readonly}
+            backLabel={location}
+            onBack={props.onBack}
+            onChange={changeTitle}
+            t={t}
+          >
             {headerActions}
-            {titleField}
-          </header>
+          </RegularNoteHeader>
+        )}
+        {exportError && (
+          <p className="regular-note-save-error" role="alert">
+            {t("Could not export note")}
+          </p>
         )}
         {note.day && (
           <>
             {props.journalOverview}
-            {titleField}
+            {note.title.length > 0 && (
+              <textarea
+                className="regular-note-title-input"
+                aria-label={t("Title")}
+                rows={1}
+                value={title}
+                readOnly={readonly}
+                onChange={(event) => changeTitle(event.currentTarget.value.replace(/[\r\n\u2028\u2029]/g, " "))}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.nativeEvent.isComposing) event.preventDefault();
+                }}
+              />
+            )}
           </>
         )}
-        {source ? (
-          <textarea
-            className="field source"
-            aria-label={t("Markdown")}
-            value={markdown}
+        <div className="plumb-note-editor-host" data-editor-state={editorState}>
+          {editorState === "loading" && (
+            <div className="editor-loading" role="status" aria-label={t("Loading note…")}>
+              <Skeleton aria-hidden />
+              <Skeleton aria-hidden />
+              <Skeleton aria-hidden />
+            </div>
+          )}
+          {editorState === "error" && (
+            <div className="plumb-note-editor-error">
+              <p className="plumb-note-error" role="alert">
+                {t("Could not load note editor")}
+              </p>
+              <Control label={t("Retry")} onClick={() => setGeneration((value) => value + 1)} />
+            </div>
+          )}
+          <NoteContentEditor
+            key={generation + ":" + readonly}
+            initialValue={initialMarkdown.current}
             readOnly={readonly}
-            onChange={(event) => changeMarkdown(event.target.value)}
+            language={language}
+            label={t("Notes")}
+            create={createEditor}
+            uploadImage={async (file, signal) => {
+              const attachment = await local.putFile(file);
+              if (attachment.kind !== "image") throw new Error(t("Invalid value"));
+              signal?.throwIfAborted();
+              return attachmentHref(attachment);
+            }}
+            onChange={(value) => {
+              changeMarkdown(value);
+              if (!editorRuntime.current?.persistence.dirtySinceEmit) setEditorDirty(false);
+            }}
+            onSettled={() => setEditorDirty(false)}
+            onReady={(runtime) => {
+              editor.current = runtime.instance;
+              editorRuntime.current = runtime;
+              setEditorState("ready");
+            }}
+            onError={() => setEditorState("error")}
+            onDestroy={() => {
+              cancelRenamePatch.current?.();
+              editor.current = undefined;
+              editorRuntime.current = undefined;
+            }}
           />
-        ) : (
-          <div className="kakdela-editor" ref={host} />
-        )}
-        {(tags.length > 0 || backlinks.length > 0) && (
-          <div className="note-meta">
-            {tags.map((tag) => (
-              <Control key={tag.value} label={"#" + tag.value} onClick={() => props.onTag(tag.value)} />
-            ))}
-            {backlinks.length > 0 && <span className="muted">{t("Backlinks")}</span>}
-            {backlinks.map((item) => (
-              <Control
-                key={item.id}
-                label={item.title || item.day || t("Untitled")}
-                onClick={() => props.onOpen(item.id)}
-              />
+        </div>
+      </article>
+      {confirmDelete && !readonly && !props.draft && (
+        <NoteDeleteConfirmation
+          title={note.day ? dateFormat(language, note.day, { day: "numeric", month: "long" }) : title || t("Untitled")}
+          t={t}
+          confirm={() => props.onAction("trash")}
+          close={() => setConfirmDelete(false)}
+          restoreFocus={() => actionTrigger.current?.focus({ preventScroll: true })}
+        />
+      )}
+      {connectionsOpen && (
+        <NoteConnectionsDialog
+          backlinks={backlinks}
+          outgoing={outgoing}
+          onOpen={props.onOpen}
+          onClose={() => setConnectionsOpen(false)}
+          restoreFocus={restoreActionFocus}
+          t={t}
+        />
+      )}
+      {wikiChoices && (
+        <Modal
+          title={t("Choose linked note")}
+          t={t}
+          close={() => {
+            setWikiChoices(undefined);
+            requestAnimationFrame(() => editor.current?.markdownCommands.focus());
+          }}
+        >
+          <div className="plumb-note-connections">
+            {wikiChoices.matches.map(({ id, title, path }) => (
+              <Button
+                key={id}
+                variant="ghost"
+                className="h-auto w-full justify-start text-left"
+                onClick={() => {
+                  setWikiChoices(undefined);
+                  openWikiCandidate(id, wikiChoices.source);
+                }}
+              >
+                <span>
+                  <span className="block">{title}</span>
+                  <span className="muted block">{path.join(" / ") || t("Notes")}</span>
+                </span>
+              </Button>
             ))}
           </div>
-        )}
-      </article>
-      {versions && (
-        <HistoryDialog
+        </Modal>
+      )}
+      {historyId && (
+        <NoteHistoryDialog
+          key={historyId}
           t={t}
           language={language}
-          versions={versions}
-          version={version}
-          select={setVersion}
+          workspace={workspace}
+          noteId={historyId}
+          current={{ title: note.day ? null : title, markdown }}
+          journal={Boolean(note.day)}
           readonly={readonly}
           close={() => {
-            setVersions(undefined);
-            setVersion(undefined);
+            setHistoryId(undefined);
+            requestAnimationFrame(restoreActionFocus);
           }}
-          restore={() => void restoreVersion()}
+          restore={restoreVersion}
         />
       )}
     </>
-  );
-}
-
-function HistoryDialog({
-  t,
-  language,
-  versions,
-  version,
-  select,
-  readonly,
-  close,
-  restore,
-}: {
-  t: Translate;
-  language: Language;
-  versions: Version[];
-  version?: Version;
-  select(item: Version): void;
-  readonly: boolean;
-  close(): void;
-  restore(): void;
-}) {
-  const date = new Intl.DateTimeFormat(language, { dateStyle: "medium", timeStyle: "short" });
-  return (
-    <Modal title={t("Version history")} t={t} close={close}>
-      {versions.length === 0 && <p className="muted">{t("No earlier versions")}</p>}
-      <div className="history-list">
-        {versions.map((item) => (
-          <Control
-            key={item.revision}
-            aria-pressed={item === version}
-            label={date.format(new Date(item.updatedAt)) + " · " + (item.title || t("Untitled"))}
-            onClick={() => select(item)}
-          />
-        ))}
-      </div>
-      {version && (
-        <>
-          <pre className="version-preview">{version.markdown}</pre>
-          {!readonly && <Control tone="primary" label={t("Restore this version")} onClick={restore} />}
-        </>
-      )}
-    </Modal>
   );
 }

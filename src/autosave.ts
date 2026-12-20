@@ -1,10 +1,23 @@
 import { extractUniqueHashtags } from "./lib/hashtags";
+import { rewriteWikiTitle } from "./lib/connections-rename";
 import { findWikiLinks, normalizeWikiLinkTarget } from "./lib/wiki-links";
-import type { Mutation, Note } from "./model";
+import type { Mutation, Note, WikiBinding, WikiRenameSave } from "./model";
 
-type Draft = Pick<Note, "title" | "markdown">;
-type Save = (change: Extract<Mutation, { kind: "saveNote" }>) => Promise<number>;
+type Draft = Pick<Note, "title" | "markdown" | "wikiBindings">;
+type Save = (
+  change: Extract<Mutation, { kind: "saveNote" }>,
+  previousTitle: string,
+) => Promise<number | WikiRenameSave>;
 export type SaveStatus = "saved" | "saving" | "error";
+
+export function wikiBindingsEqual(left: readonly WikiBinding[] = [], right: readonly WikiBinding[] = []) {
+  return (
+    left.length === right.length &&
+    left.every(
+      (binding, index) => binding.ordinal === right[index]?.ordinal && binding.targetId === right[index]?.targetId,
+    )
+  );
+}
 
 export function noteProjections(markdown: string) {
   return {
@@ -28,17 +41,25 @@ export class Autosave {
 
   constructor(
     private readonly id: string,
-    note: Pick<Note, "title" | "markdown" | "revision">,
+    note: Pick<Note, "title" | "markdown" | "revision" | "wikiBindings">,
     private readonly save: Save,
     private readonly onStatus: (status: SaveStatus) => void,
-    private readonly onSaved: (draft: Draft, revision: number) => void,
+    private readonly onSaved: (draft: Draft, revision: number, rename?: WikiRenameSave, current?: Draft) => void,
   ) {
     this.revision = note.revision;
-    this.committed = this.draft = { title: note.title, markdown: note.markdown };
+    this.committed = this.draft = {
+      title: note.title,
+      markdown: note.markdown,
+      ...(note.wikiBindings ? { wikiBindings: note.wikiBindings } : {}),
+    };
   }
 
   private get dirty() {
-    return this.draft.title !== this.committed.title || this.draft.markdown !== this.committed.markdown;
+    return (
+      this.draft.title !== this.committed.title ||
+      this.draft.markdown !== this.committed.markdown ||
+      !wikiBindingsEqual(this.draft.wikiBindings, this.committed.wikiBindings)
+    );
   }
 
   change(patch: Partial<Draft>) {
@@ -71,15 +92,31 @@ export class Autosave {
     const draft = this.draft;
     this.onStatus("saving");
     try {
-      this.revision = await this.save({
-        kind: "saveNote",
-        id: this.id,
-        revision: this.revision,
-        ...draft,
-        ...noteProjections(draft.markdown),
-      });
-      this.committed = draft;
-      this.onSaved(draft, this.revision);
+      const result = await this.save(
+        {
+          kind: "saveNote",
+          id: this.id,
+          revision: this.revision,
+          ...draft,
+          ...noteProjections(draft.markdown),
+        },
+        this.committed.title,
+      );
+      const rename = typeof result === "number" ? undefined : result;
+      this.revision = typeof result === "number" ? result : result.revision;
+      this.committed = rename ? { ...draft, markdown: rename.markdown } : draft;
+      if (rename) {
+        this.draft =
+          this.draft === draft
+            ? this.committed
+            : {
+                ...this.draft,
+                markdown: rewriteWikiTitle(this.draft.markdown, this.draft.wikiBindings, this.id, rename.wikiTarget),
+              };
+        this.onSaved(this.committed, this.revision, rename, this.draft);
+      } else {
+        this.onSaved(this.committed, this.revision);
+      }
       this.onStatus(this.dirty ? "saving" : "saved");
       return true;
     } catch {

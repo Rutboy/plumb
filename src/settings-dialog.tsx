@@ -2,6 +2,7 @@ import { Monitor, Moon, Sun } from "lucide-react";
 import { useState } from "react";
 import { Control, Modal } from "./components";
 import type { Translate } from "./i18n";
+import { readAutoDateLinksPreference, writeAutoDateLinksPreference } from "./lib/editor/editor-preferences";
 import type { Settings } from "./model";
 
 const themes = [
@@ -26,6 +27,7 @@ export function SettingsDialog({
   onClose(): void;
 }) {
   const [section, setSection] = useState<"General" | "Storage">("General");
+  const [autoDateLinks, setAutoDateLinks] = useState(readAutoDateLinksPreference);
   return (
     <Modal title={t("Settings")} t={t} close={onClose} className="plumb-settings-dialog">
       <div className="plumb-settings-body">
@@ -63,6 +65,19 @@ export function SettingsDialog({
                   <option value="en">English</option>
                   <option value="ru">Русский</option>
                 </select>
+              </label>
+              <label className="plumb-settings-language">
+                {t("Automatically recognize dates")}
+                <input
+                  type="checkbox"
+                  role="switch"
+                  checked={autoDateLinks}
+                  onChange={(event) => {
+                    const enabled = event.target.checked;
+                    setAutoDateLinks(enabled);
+                    writeAutoDateLinksPreference(enabled);
+                  }}
+                />
               </label>
             </>
           ) : (

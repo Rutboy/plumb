@@ -55,7 +55,7 @@
   pointer-events: none;
 }
 .kakdela-editor .ProseMirror .kakdela-block-insertion-preview::before {
-  content: "Новый блок";
+  content: attr(data-insertion-placeholder);
   color: var(--text-tertiary);
   pointer-events: none;
 }

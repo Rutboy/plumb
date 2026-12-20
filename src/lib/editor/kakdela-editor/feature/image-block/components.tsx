@@ -15,6 +15,7 @@ import {
 import clsx from "clsx";
 import { toast } from "sonner";
 import { createTapTracker } from "@/lib/ui/pointer-tap";
+import { attachmentUrl } from "@/platform";
 import { ImageActions } from "./controls";
 import { PhotoEditor } from "./photo-editor";
 import { PhotoEditorError } from "./photo-source";
@@ -58,6 +59,7 @@ export function ImageInput({
 }: ImageInputProps) {
   const [focused, setFocused] = useState(false);
   const [currentLink, setCurrentLink] = useState(src ?? "");
+  const [preview, setPreview] = useState<{ link: string; url: string }>();
   const linkInput = useRef<HTMLInputElement>(null);
   const linkId = useId();
   const fileInputId = useId();
@@ -86,9 +88,35 @@ export function ImageInput({
     }
   }, [readonly]);
 
-  const confirm = () => setLink(linkInput.current?.value ?? "");
+  useEffect(() => {
+    let active = true;
+    const link = currentLink.trim();
+    if (link) {
+      void attachmentUrl(link, "image")
+        .then((url) => {
+          if (active && url) setPreview({ link, url });
+        })
+        .catch(() => undefined);
+    }
+    return () => {
+      active = false;
+    };
+  }, [currentLink]);
+
+  async function confirm() {
+    const link = linkInput.current?.value.trim();
+    if (!link || readonly) return;
+    const url = await attachmentUrl(link, "image").catch(() => "");
+    const input = linkInput.current;
+    if (!input || input.disabled || input.value.trim() !== link) return;
+    if (url) setLink(link);
+    else toast.error(editorText("Сначала добавьте изображение с устройства."));
+  }
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "Enter") confirm();
+    if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      void confirm();
+    }
   };
   const onUploadFile = (event: ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(event.currentTarget.files ?? []);
@@ -124,6 +152,7 @@ export function ImageInput({
             event.stopPropagation();
           }}
           disabled={readonly}
+          aria-label={editorText("Вставьте ссылку")}
           className="link-input-area"
           value={currentLink}
           onInput={(event: FormEvent<HTMLInputElement>) => {
@@ -155,16 +184,18 @@ export function ImageInput({
       </div>
       {currentLink && (
         <>
-          <div className="image-preview">
-            <img
-              src={currentLink}
-              alt=""
-              onError={(event: SyntheticEvent<HTMLImageElement>) => {
-                void Promise.resolve(onImageLoadError?.(event.nativeEvent)).catch(() => {});
-              }}
-            />
-          </div>
-          <div className="confirm" onClick={confirm}>
+          {preview?.link === currentLink.trim() && (
+            <div className="image-preview">
+              <img
+                src={preview.url}
+                alt=""
+                onError={(event: SyntheticEvent<HTMLImageElement>) => {
+                  void Promise.resolve(onImageLoadError?.(event.nativeEvent)).catch(() => {});
+                }}
+              />
+            </div>
+          )}
+          <div className="confirm" onClick={() => void confirm()}>
             <EditorIcon icon={confirmButton} />
           </div>
         </>

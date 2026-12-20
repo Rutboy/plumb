@@ -1,14 +1,16 @@
-use crate::model::{Error, EventInput, Mutation, Result};
+use crate::model::{Error, EventInput, Mutation, Result, WikiBinding, WikiRenameSource};
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde_json::{json, Value};
-use std::{fs, path::PathBuf, time::Duration};
+use std::{collections::HashSet, fs, path::PathBuf, time::Duration};
 use uuid::Uuid;
 
 pub const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/001_initial.sql"),
     include_str!("../migrations/002_event_time.sql"),
     include_str!("../migrations/003_task_recurrence.sql"),
+    include_str!("../migrations/004_wiki_bindings.sql"),
 ];
+const HISTORY_PAGE_SIZE: usize = 50;
 
 pub struct Store {
     pub(crate) root: PathBuf,
@@ -59,8 +61,8 @@ impl Store {
 
     pub fn snapshot(&self, workspace: &str) -> Result<Value> {
         let p = [workspace];
-        let folders = array(&self.db, "SELECT json_object('id',id,'name',name,'parentId',parent_id,'filter',filter) FROM folders WHERE workspace_id=?1 ORDER BY name", p)?;
-        let notes = array(&self.db, "SELECT json_object('id',id,'title',title,'markdown',markdown,'folderId',folder_id,'day',day,'revision',revision,'updatedAt',updated_at,'deletedAt',deleted_at,'area',area) FROM notes WHERE workspace_id=?1 ORDER BY updated_at DESC, rowid DESC", p)?;
+        let folders = self.folders(workspace)?;
+        let notes = self.notes(workspace)?;
         let refs = array(&self.db, "SELECT json_object('noteId',r.note_id,'kind',r.kind,'value',r.value) FROM references_index r JOIN notes n ON n.id=r.note_id WHERE n.workspace_id=?1 AND n.deleted_at IS NULL ORDER BY r.value", p)?;
         let boards = array(&self.db, "SELECT json_object('id',id,'name',name) FROM boards WHERE workspace_id=?1 ORDER BY rowid", p)?;
         let tasks = array(&self.db, "SELECT json_object('id',id,'boardId',board_id,'title',title,'status',status,'dueDay',due_day,'recurrence',recurrence,'repeatAnchor',repeat_anchor) FROM tasks WHERE workspace_id=?1 ORDER BY rowid", p)?;
@@ -69,6 +71,22 @@ impl Store {
         Ok(
             json!({ "folders": folders, "notes": notes, "references": refs, "boards": boards, "tasks": tasks, "calendars": calendars, "events": events }),
         )
+    }
+
+    pub fn wiki_rename_snapshot(&self, workspace: &str) -> Result<Value> {
+        valid_id(workspace)?;
+        let token = wiki_rename_token(&self.db)?;
+        let folders = self.folders(workspace)?;
+        let notes = self.notes(workspace)?;
+        Ok(json!({ "folders": folders, "notes": notes, "wikiRenameToken": token }))
+    }
+
+    fn folders(&self, workspace: &str) -> Result<Vec<Value>> {
+        array(&self.db, "SELECT json_object('id',id,'name',name,'parentId',parent_id,'filter',filter) FROM folders WHERE workspace_id=?1 ORDER BY name", [workspace])
+    }
+
+    fn notes(&self, workspace: &str) -> Result<Vec<Value>> {
+        array(&self.db, "SELECT json_object('id',id,'title',title,'markdown',markdown,'folderId',folder_id,'day',day,'revision',revision,'updatedAt',updated_at,'deletedAt',deleted_at,'area',area,'wikiBindings',json(wiki_bindings)) FROM notes WHERE workspace_id=?1 ORDER BY updated_at DESC, rowid DESC", [workspace])
     }
 
     pub fn search(&self, workspace: &str, query: &str) -> Result<Value> {
@@ -85,7 +103,47 @@ impl Store {
     }
 
     pub fn history(&self, workspace: &str, id: &str) -> Result<Value> {
-        Ok(json!(array(&self.db, "SELECT json_object('revision',v.revision,'title',v.title,'markdown',v.markdown,'updatedAt',v.updated_at) FROM note_versions v JOIN notes n ON n.id=v.note_id WHERE n.workspace_id=?1 AND n.id=?2 ORDER BY v.revision DESC", params![workspace,id])?))
+        Ok(json!(array(&self.db, "SELECT json_object('revision',v.revision,'title',v.title,'markdown',v.markdown,'updatedAt',v.updated_at,'wikiBindings',json(v.wiki_bindings)) FROM note_versions v JOIN notes n ON n.id=v.note_id WHERE n.workspace_id=?1 AND n.id=?2 ORDER BY v.revision DESC", params![workspace,id])?))
+    }
+
+    pub fn history_page(&self, workspace: &str, id: &str, before: Option<i64>) -> Result<Value> {
+        valid_id(workspace)?;
+        valid_id(id)?;
+        if before.is_some_and(|revision| revision < 0) {
+            return Err(Error::Invalid);
+        }
+        let mut revisions = array(&self.db, "SELECT json_object('revision',v.revision,'updatedAt',v.updated_at) FROM note_versions v JOIN notes n ON n.id=v.note_id WHERE n.workspace_id=?1 AND n.id=?2 AND v.revision <= coalesce(?3 - 1, 9223372036854775807) ORDER BY v.revision DESC LIMIT ?4", params![workspace, id, before, HISTORY_PAGE_SIZE as i64 + 1])?;
+        let next_cursor = if revisions.len() > HISTORY_PAGE_SIZE {
+            revisions.truncate(HISTORY_PAGE_SIZE);
+            revisions.last().and_then(|row| row["revision"].as_i64())
+        } else {
+            None
+        };
+        Ok(json!({ "revisions": revisions, "nextCursor": next_cursor }))
+    }
+
+    pub fn history_snapshot(&self, workspace: &str, id: &str, revision: i64) -> Result<Value> {
+        valid_id(workspace)?;
+        valid_id(id)?;
+        if revision < 0 {
+            return Err(Error::Invalid);
+        }
+        let snapshot: String = self.db.query_row(
+            "SELECT json_object('revision',v.revision,'title',v.title,'markdown',v.markdown,'updatedAt',v.updated_at,'wikiBindings',json(v.wiki_bindings)) FROM note_versions v JOIN notes n ON n.id=v.note_id WHERE n.workspace_id=?1 AND n.id=?2 AND v.revision=?3",
+            params![workspace, id, revision],
+            |row| row.get(0),
+        )?;
+        serde_json::from_str(&snapshot).map_err(|_| Error::Database)
+    }
+
+    pub fn note_export(&self, workspace: &str, id: &str) -> Result<(String, String, bool)> {
+        valid_id(workspace)?;
+        valid_id(id)?;
+        Ok(self.db.query_row(
+            "SELECT coalesce(day,title),markdown,coalesce(language='ru',0) FROM notes,settings WHERE notes.workspace_id=?1 AND notes.id=?2 AND settings.id=1",
+            params![workspace, id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )?)
     }
 
     pub fn mutate(&mut self, workspace: &str, mutation: Mutation) -> Result<Value> {
@@ -145,6 +203,36 @@ fn name(value: &str) -> Result<&str> {
     }
 }
 
+pub(crate) fn serialize_wiki_bindings(
+    tx: &Transaction<'_>,
+    workspace: &str,
+    markdown: &str,
+    mut bindings: Vec<WikiBinding>,
+) -> Result<String> {
+    let possible_occurrences = markdown.match_indices("[[").count();
+    bindings.sort_by_key(|binding| binding.ordinal);
+    let mut previous = None;
+    let mut target = tx.prepare_cached("SELECT workspace_id,day FROM notes WHERE id=?1")?;
+    for binding in &bindings {
+        if binding.ordinal >= possible_occurrences || previous == Some(binding.ordinal) {
+            return Err(Error::Invalid);
+        }
+        previous = Some(binding.ordinal);
+        valid_id(&binding.target_id)?;
+        let scope: Option<(String, Option<String>)> = target
+            .query_row([&binding.target_id], |row| Ok((row.get(0)?, row.get(1)?)))
+            .optional()?;
+        // A missing destination may be a deleted note. Keep the opaque binding
+        // so another note with its former title cannot take over the link.
+        if scope
+            .is_some_and(|(target_workspace, day)| target_workspace != workspace || day.is_some())
+        {
+            return Err(Error::Invalid);
+        }
+    }
+    serde_json::to_string(&bindings).map_err(|_| Error::Invalid)
+}
+
 fn valid_day(db: &Connection, day: &str) -> Result<()> {
     let normalized: Option<String> =
         db.query_row("SELECT date(?1, '+0 days')", [day], |row| row.get(0))?;
@@ -153,6 +241,87 @@ fn valid_day(db: &Connection, day: &str) -> Result<()> {
     } else {
         Err(Error::Invalid)
     }
+}
+
+fn wiki_rename_token(db: &Connection) -> Result<String> {
+    // total_changes detects writes by this Store. data_version detects writes by
+    // another connection before the immediate transaction acquires the database.
+    let version: i64 = db.pragma_query_value(None, "data_version", |row| row.get(0))?;
+    Ok(format!("{}:{version}", db.total_changes()))
+}
+
+fn is_wiki_link(raw: &str) -> bool {
+    raw.starts_with("[[") && raw.ends_with("]]") && !raw.contains(['\n', '\r', '\0'])
+}
+
+fn apply_wiki_rename(
+    tx: &Transaction<'_>,
+    workspace: &str,
+    target: &str,
+    sources: Vec<WikiRenameSource>,
+) -> Result<()> {
+    let mut ids = HashSet::new();
+    for source in sources {
+        valid_id(&source.id)?;
+        if source.id == target || source.edits.is_empty() || !ids.insert(source.id.clone()) {
+            return Err(Error::Invalid);
+        }
+        let (revision, current, bindings): (i64, String, String) = tx.query_row(
+            "SELECT revision,markdown,wiki_bindings FROM notes WHERE workspace_id=?1 AND id=?2 AND deleted_at IS NULL AND area!='templates'",
+            params![workspace, source.id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )?;
+        if revision != source.revision {
+            return Err(Error::Conflict);
+        }
+        let bindings: Vec<WikiBinding> =
+            serde_json::from_str(&bindings).map_err(|_| Error::Database)?;
+        let mut bound_ordinals: HashSet<usize> = bindings
+            .into_iter()
+            .filter(|binding| binding.target_id == target)
+            .map(|binding| binding.ordinal)
+            .collect();
+        let mut next = String::new();
+        let mut cursor = 0;
+        for edit in source.edits {
+            if edit.from < cursor
+                || edit.from >= edit.to
+                || current.get(edit.from..edit.to) != Some(edit.expected.as_str())
+                || !is_wiki_link(&edit.expected)
+                || !is_wiki_link(&edit.replacement)
+                || !bound_ordinals.remove(&edit.ordinal)
+            {
+                return Err(Error::Invalid);
+            }
+            next.push_str(&current[cursor..edit.from]);
+            next.push_str(&edit.replacement);
+            cursor = edit.to;
+        }
+        next.push_str(&current[cursor..]);
+        if next == current {
+            continue;
+        }
+        capture_note_revision(tx, &source.id)?;
+        tx.execute(
+            "UPDATE notes SET markdown=?2,revision=revision+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?1",
+            params![source.id, next],
+        )?;
+        tx.execute(
+            "DELETE FROM references_index WHERE note_id=?1 AND kind='wiki'",
+            [&source.id],
+        )?;
+        let mut insert =
+            tx.prepare_cached("INSERT OR IGNORE INTO references_index VALUES (?1,'wiki',?2)")?;
+        for value in source.links {
+            insert.execute(params![source.id, name(&value)?])?;
+        }
+    }
+    Ok(())
+}
+
+fn capture_note_revision(tx: &Transaction<'_>, id: &str) -> Result<()> {
+    tx.execute("INSERT INTO note_versions(note_id,revision,title,markdown,updated_at,wiki_bindings) SELECT id,revision,title,markdown,updated_at,wiki_bindings FROM notes WHERE id=?1", [id])?;
+    Ok(())
 }
 
 fn changed(count: usize) -> Result<()> {
@@ -259,9 +428,14 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
             folder_id,
             day,
             area,
+            title,
         } => {
             valid_id(&id)?;
             valid_folder(tx, workspace, folder_id.as_deref())?;
+            let title = title.as_deref().map(name).transpose()?.unwrap_or_default();
+            if title.encode_utf16().count() > 200 {
+                return Err(Error::Invalid);
+            }
             if let Some(day) = &day {
                 valid_day(tx, day)?;
                 let existing: Option<String> = tx.query_row("SELECT id FROM notes WHERE workspace_id=?1 AND day=?2 AND deleted_at IS NULL", params![workspace,day], |r| r.get(0)).optional()?;
@@ -274,8 +448,8 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
                 return Err(Error::Invalid);
             }
             tx.execute(
-                "INSERT INTO notes(id,workspace_id,folder_id,day,area) VALUES (?1,?2,?3,?4,?5)",
-                params![id, workspace, folder_id, day, area],
+                "INSERT INTO notes(id,workspace_id,folder_id,day,area,title) VALUES (?1,?2,?3,?4,?5,?6)",
+                params![id, workspace, folder_id, day, area, title],
             )?;
             return Ok(json!(id));
         }
@@ -286,16 +460,35 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
             markdown,
             tags,
             links,
+            wiki_bindings,
+            wiki_rename,
         } => {
-            let current: (i64, String, String) = tx.query_row("SELECT revision,title,markdown FROM notes WHERE workspace_id=?1 AND id=?2 AND deleted_at IS NULL", params![workspace,id], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?)))?;
-            if (current.1.as_str(), current.2.as_str()) == (title.as_str(), markdown.as_str()) {
+            let current: (i64, String, String, String, Option<String>, String) = tx.query_row("SELECT revision,title,markdown,wiki_bindings,day,area FROM notes WHERE workspace_id=?1 AND id=?2 AND deleted_at IS NULL", params![workspace,id], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?,row.get(5)?)))?;
+            let bindings = match wiki_bindings {
+                Some(bindings) => serialize_wiki_bindings(tx, workspace, &markdown, bindings)?,
+                None if current.2 == markdown => current.3.clone(),
+                // Legacy callers do not know which occurrences moved or disappeared.
+                None => "[]".to_owned(),
+            };
+            if (current.1.as_str(), current.2.as_str(), current.3.as_str())
+                == (title.as_str(), markdown.as_str(), bindings.as_str())
+            {
                 return Ok(json!(current.0));
             }
             if current.0 != revision {
                 return Err(Error::Conflict);
             }
-            tx.execute("INSERT INTO note_versions SELECT id,revision,title,markdown,updated_at FROM notes WHERE id=?1", [&id])?;
-            tx.execute("UPDATE notes SET title=?2,markdown=?3,revision=revision+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?1", params![id,title,markdown])?;
+            if let Some(plan) = wiki_rename {
+                if current.4.is_some() || current.5 == "templates" || current.1 == title {
+                    return Err(Error::Invalid);
+                }
+                if wiki_rename_token(tx)? != plan.token {
+                    return Err(Error::Conflict);
+                }
+                apply_wiki_rename(tx, workspace, &id, plan.sources)?;
+            }
+            capture_note_revision(tx, &id)?;
+            tx.execute("UPDATE notes SET title=?2,markdown=?3,revision=revision+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),wiki_bindings=?4 WHERE id=?1", params![id,title,markdown,bindings])?;
             tx.execute("DELETE FROM references_index WHERE note_id=?1", [&id])?;
             let mut insert =
                 tx.prepare_cached("INSERT OR IGNORE INTO references_index VALUES (?1,?2,?3)")?;

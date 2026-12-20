@@ -1,0 +1,96 @@
+import { fireEvent, screen, waitFor } from "@testing-library/dom";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, expect, it, vi } from "vitest";
+import { toast } from "sonner";
+import { ImageBlock, type ImageBlockProps } from "./components";
+import { downloadImage } from "./download";
+
+vi.mock("./download", () => ({ downloadImage: vi.fn() }));
+vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
+// Exercise the viewer lifecycle independently of popup positioning/gesture tests.
+vi.mock("./controls", () => ({
+  ImageActions: (props: { download(): void; downloading: boolean }) => (
+    <button onClick={props.download} aria-busy={props.downloading}>
+      Скачать
+    </button>
+  ),
+}));
+const cleanups: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0)) await cleanup();
+  vi.clearAllMocks();
+  vi.unstubAllGlobals();
+});
+
+async function setup() {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const props: ImageBlockProps = {
+    src: "/api/images/11111111-1111-4111-8111-111111111111",
+    readonly: false,
+    selected: true,
+    caption: "Подпись",
+    displayWidth: 120,
+    setAttr: vi.fn(),
+    select: vi.fn(),
+    columnWidth: () => 640,
+    beginOperation: vi.fn(),
+    config: { onUpload: vi.fn(), captionPlaceholderText: "Подпись", uploadPlaceholderText: "Загрузить" },
+  };
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  let mounted = true;
+  const unmount = async () => {
+    if (!mounted) return;
+    mounted = false;
+    await act(async () => root.unmount());
+    host.remove();
+  };
+  cleanups.push(unmount);
+  await act(async () => root.render(<ImageBlock {...props} />));
+  return { props, unmount };
+}
+
+it("allows only one in-flight download, reports failure, and permits retry without editor mutations", async () => {
+  let reject!: (error: Error) => void;
+  vi.mocked(downloadImage)
+    .mockImplementationOnce(
+      () =>
+        new Promise((_resolve, fail) => {
+          reject = fail;
+        }),
+    )
+    .mockResolvedValueOnce(undefined);
+  const { props } = await setup();
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Скачать" }));
+    fireEvent.click(screen.getByRole("button", { name: "Скачать" }));
+  });
+  expect(downloadImage).toHaveBeenCalledOnce();
+  expect(downloadImage).toHaveBeenCalledWith(props.src, expect.any(AbortSignal));
+  expect(screen.getByRole("button", { name: "Скачать" })).toHaveAttribute("aria-busy", "true");
+  await act(async () => reject(new Error("Ошибка чтения")));
+  expect(toast.error).toHaveBeenCalledWith("Ошибка чтения");
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Скачать" })));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Скачать" })).toHaveAttribute("aria-busy", "false"));
+  expect(downloadImage).toHaveBeenCalledTimes(2);
+  expect(props.setAttr).not.toHaveBeenCalled();
+  expect(props.beginOperation).not.toHaveBeenCalled();
+  expect(props.config.onUpload).not.toHaveBeenCalled();
+  expect(props.select).not.toHaveBeenCalled();
+});
+
+it("cancels the pending request on teardown without showing a stale error", async () => {
+  vi.mocked(downloadImage).mockImplementation(
+    (_src, signal) =>
+      new Promise((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      }),
+  );
+  const app = await setup();
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Скачать" })));
+  const signal = vi.mocked(downloadImage).mock.calls[0]![1];
+  await app.unmount();
+  expect(signal.aborted).toBe(true);
+  expect(toast.error).not.toHaveBeenCalled();
+});

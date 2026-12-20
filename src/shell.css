@@ -67,7 +67,6 @@
 .sidebar-section + .sidebar-section { margin-top: var(--space-5); }
 .sidebar-section-heading { display: flex; align-items: center; gap: var(--space-1); }
 .sidebar-section-heading h2 { min-width: 0; flex: 1; }
-.sidebar-section-heading .icon { color: var(--text-secondary); }
 .sidebar-section-toggle {
   display: flex;
   align-items: center;
@@ -96,6 +95,13 @@
 .sidebar-note-row .control[aria-current="true"],
 .sidebar-folder .control[aria-current="true"] { color: var(--brand); background: var(--brand-soft); }
 .sidebar-note-row { padding-inline-start: var(--space-6); }
+.sidebar-note-menu { color: var(--text-tertiary); opacity: .65; }
+@media (hover: hover) and (pointer: fine) {
+  .sidebar-note-menu { opacity: 0; }
+  .sidebar-note-row:hover .sidebar-note-menu,
+  .sidebar-note-row:focus-within .sidebar-note-menu,
+  .sidebar-note-menu[aria-expanded="true"] { opacity: 1; }
+}
 .sidebar-create-actions { display: flex; gap: var(--space-2); margin: var(--space-1) 0 var(--space-4); }
 .sidebar-create-actions .control { min-height: var(--control-height); font-size: 14px; }
 .sidebar-create-actions .primary { flex: 1; font-weight: 600; }
@@ -150,25 +156,6 @@
 .journal-calendar-day[aria-pressed="true"] .journal-calendar-progress circle + circle { stroke: var(--primary-foreground); }
 .journal-calendar-mark { position: absolute; bottom: 3px; width: 3px; height: 3px; border-radius: 50%; background: currentColor; }
 .journal-calendar-today { display: flex; justify-content: center; margin-top: var(--space-2); }
-.journal-meetings { margin-bottom: var(--space-6); padding-bottom: var(--space-3); border-bottom: 1px solid var(--border); font-size: 14px; }
-.journal-meetings summary {
-  min-height: 38px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding-inline: var(--space-3);
-  list-style: none;
-  background: var(--muted);
-  border-radius: var(--radius-lg);
-  font-weight: 550;
-}
-.journal-meetings summary::-webkit-details-marker { display: none; }
-.journal-meetings:not([open]) summary svg { transform: rotate(-90deg); }
-.journal-meetings p, .journal-meetings li { margin: 0; padding: var(--space-2) var(--space-3); }
-.journal-meetings p { color: var(--text-secondary); }
-.journal-meetings li { display: flex; align-items: baseline; gap: var(--space-4); }
-.journal-meetings-actions { display: flex; flex-wrap: wrap; margin-top: var(--space-1); }
-.journal-meetings-actions .control { font-size: 14px; }
 .notes-collection { width: min(720px, calc(100% - var(--space-12))); margin: var(--space-12) auto; }
 .notes-collection header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--space-3); margin-bottom: var(--space-6); }
 .notes-collection h1 { margin: 0; font-size: 26px; font-weight: 650; }
@@ -193,10 +180,6 @@
 .plumb-theme-options .control { min-width: 0; min-height: var(--control-height); flex: 1; color: var(--text-secondary); }
 .plumb-theme-options .control[aria-pressed="true"] { color: var(--text); background: var(--background); box-shadow: 0 1px 3px #0002; }
 .plumb-settings-language { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-top: var(--space-8); }
-@media (max-width: 900px) {
-  .shell { --notes-sidebar-width: 304px; }
-  .notes-context { padding-inline: var(--space-4); }
-}
 @media (max-width: 767px) {
   .shell { --notes-sidebar-width: 274px; }
   .notes-context { padding-inline: var(--space-3); }

@@ -11,6 +11,7 @@ Use the platform setup in [Build and test](docs/build.md). Keep pull requests fo
 3. Add both language variants when changing UI copy. Exercise keyboard navigation and a compact window when changing controls.
 4. Run `npm run lint`, `npm run format:check`, `npm run build` (includes TypeScript), `npm test`, `npm run rust:fmt -- --check`, `npm run rust:check`, and `npm run rust:test`. Run the installation checklist for platform or packaging changes.
 5. Follow the [dependency license update process](docs/dependency-licenses.md) whenever the lockfiles change. Commit source, tests, lockfiles and relevant documentation. Keep generated binaries, real libraries, credentials and test profiles outside commits.
+6. Follow the [application versioning policy](docs/versioning.md) and run `npm run version:check`. Run `npm run test:version` when changing the version tooling.
 
 ## Contribution terms
 

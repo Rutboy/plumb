@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import type { NameForm } from "./app";
 import { CalendarInput } from "./calendar-form";
-import { eventsOnDay, parseCalendar } from "./calendar-data";
+import { eventsOnDay, newAllDayEvent, parseCalendar } from "./calendar-data";
 import { Control, dateFormat } from "./components";
 import { tFor } from "./i18n";
 import {
@@ -19,7 +19,6 @@ import {
   addCalendarMonthsToDateKey,
   calendarWeekday,
   localDateToDateKey,
-  nextDateKey,
   parseDateKey,
   type DateKey,
 } from "./lib/date";
@@ -74,7 +73,6 @@ export function Calendar({
   openJournalDay,
   workspacePicker,
   initialDay,
-  startEvent,
 }: {
   data: Snapshot;
   language: Language;
@@ -88,7 +86,6 @@ export function Calendar({
   openJournalDay?: (day: string) => void;
   workspacePicker?: ReactNode;
   initialDay?: string;
-  startEvent?: boolean;
 }) {
   const t = tFor(language);
   const today = localDateToDateKey(new Date());
@@ -101,7 +98,6 @@ export function Calendar({
   const [draft, setDraft] = useState<EventRecord>();
   const [importing, setImporting] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
-  const openedInitialEvent = useRef(false);
   const visibleCalendars = data.calendars.filter((item) => !hiddenCalendars.includes(item.id));
   const calendar = visibleCalendars.length === 1 ? visibleCalendars[0] : undefined;
   const events = data.events.filter((item) => !hiddenCalendars.includes(item.calendarId));
@@ -163,28 +159,11 @@ export function Calendar({
   async function newEvent(day = selected) {
     try {
       const id = await getCalendar();
-      setDraft({
-        id: uuid(),
-        calendarId: id,
-        title: "",
-        start: day,
-        end: nextDateKey(day),
-        allDay: true,
-        location: "",
-        description: "",
-        noteId: null,
-        importKey: null,
-      });
+      setDraft(newAllDayEvent(uuid(), id, day));
     } catch (error) {
       report(error);
     }
   }
-  useEffect(() => {
-    if (startEvent && !openedInitialEvent.current) {
-      openedInitialEvent.current = true;
-      void newEvent();
-    }
-  }, [startEvent]);
   async function importEvents() {
     setImporting(true);
     try {

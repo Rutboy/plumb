@@ -4,7 +4,8 @@ import { spaceIdSchema } from "@/lib/space";
 import { notePathForId } from "@/lib/app-view";
 
 export type InternalNoteLink =
-  { kind: "journal"; date: DateKey; href: string; label: string } | { kind: "note"; id: RegularNoteId; href: string };
+  | { kind: "journal"; date: DateKey; href: string; label: string; workspace?: string }
+  | { kind: "note"; id: RegularNoteId; href: string; workspace?: string };
 
 const DAY_PATH_PATTERN = /^(?:\/spaces\/([0-9a-f-]{36}))?\/day\/(\d{4}-\d{2}-\d{2})\/?$/i;
 const NOTE_PATH_PATTERN = /^(?:\/spaces\/([^/]+))?\/notes\/([^/]+)\/?$/;
@@ -42,6 +43,7 @@ export function resolveInternalNoteLink(value: string, origin?: string): Interna
         date,
         href: dayMatch[1] ? `/spaces/${dayMatch[1]}/day/${date}` : `/day/${date}`,
         label: date,
+        workspace: dayMatch[1],
       };
     } catch {
       return null;
@@ -55,7 +57,9 @@ export function resolveInternalNoteLink(value: string, origin?: string): Interna
     if (spaceId && !spaceIdSchema.safeParse(spaceId).success) return null;
     const decodedId = decodeURIComponent(noteMatch[2]!);
     const parsed = regularNoteIdSchema.safeParse(decodedId);
-    return parsed.success ? { kind: "note", id: parsed.data, href: notePathForId(parsed.data, spaceId) } : null;
+    return parsed.success
+      ? { kind: "note", id: parsed.data, href: notePathForId(parsed.data, spaceId), workspace: spaceId }
+      : null;
   } catch {
     return null;
   }

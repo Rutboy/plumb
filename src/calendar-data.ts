@@ -4,6 +4,21 @@ import { calendarRecurrenceIterator } from "./lib/calendar/caldav/recurrence";
 import { dateKeyToLocalDate, nextDateKey, parseDateKey, type DateKey } from "./lib/date";
 import type { EventRecord } from "./model";
 
+export function newAllDayEvent(id: string, calendarId: string, day: DateKey): EventRecord {
+  return {
+    id,
+    calendarId,
+    title: "",
+    start: day,
+    end: nextDateKey(day),
+    allDay: true,
+    location: "",
+    description: "",
+    noteId: null,
+    importKey: null,
+  };
+}
+
 function recurrenceKey(time: ICAL.Time) {
   return time.isDate ? time.toString() : String(time.toUnixTime());
 }

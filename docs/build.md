@@ -9,6 +9,8 @@ npm run typecheck
 npm run lint
 npm run format:check
 npm test
+npm run version:check
+npm run test:version
 npm run licenses:check
 npm run rust:fmt -- --check
 npm run rust:check
@@ -17,6 +19,10 @@ npm run build
 ```
 
 `npm run build` generates frontend assets. Use `npm run format` to apply the frontend formatter.
+
+Use the [application versioning policy](versioning.md) when completing a task
+or changing the application version. The version tooling tests use temporary
+fixtures.
 
 ## Codex
 
@@ -86,3 +92,5 @@ npm run test:desktop
 Use an empty data directory for the first-run smoke test. The script writes fixtures and refuses a library it did not create. If a normal Plumb library already exists, build a separate release executable with Tauri's `app.appDirectoriesOverride` pointing to a dedicated test directory and pass that same directory as `PLUMB_TEST_LIBRARY`. The smoke test checks the executable's media directory against the requested test location before writing fixtures.
 
 The script uses a temporary WebView2 profile, a loopback proxy that rejects outbound traffic from the test process, and CDP request interception. `PLUMB_TEST_RECORD` enables a synthetic microphone in that test WebView to exercise the recording controls without accessing the physical microphone.
+
+Set `PLUMB_TEST_DOWNLOADS` to the Windows Downloads folder to exercise the Markdown menu action and verify the bytes and distinct filenames. The script uses a unique synthetic title and removes the two verified exports.

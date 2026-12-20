@@ -10,10 +10,19 @@
 }
 
 @custom-variant dark (&:where(.dark, .dark *));
+/* shadcn/tailwind.css orientation variants used by the source Radix slider. */
+@custom-variant data-horizontal {
+  &:where([data-orientation="horizontal"]) { @slot; }
+}
+@custom-variant data-vertical {
+  &:where([data-orientation="vertical"]) { @slot; }
+}
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover, var(--primary));
+  --color-primary-pressed: var(--primary-pressed, var(--primary));
   --color-primary-foreground: var(--primary-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
@@ -24,7 +33,9 @@
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-destructive: var(--destructive);
+  --color-destructive-action-foreground: var(--destructive-action-foreground, var(--destructive));
   --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
   --color-input: var(--input);
   --color-ring: var(--ring);
 }
@@ -63,13 +74,10 @@ button, select, summary { cursor: pointer; }
 .empty { min-height: min(480px, 70dvh); display: grid; align-content: center; justify-items: center; gap: 12px; color: var(--text-secondary); text-align: center; padding: 20px; }
 .empty svg { color: var(--primary); }
 .document { max-width: 810px; padding: 32px 48px 80px; margin: 0 auto; }
-.document .note-title { display: block; width: 100%; font-size: clamp(24px, 4vw, 36px); font-weight: 720; line-height: 1.25; letter-spacing: -.035em; padding: 6px 0; margin-bottom: 16px; }
 .note-title::placeholder { color: var(--text-secondary); opacity: .8; }
 .document .milkdown { background: transparent; }
 .document .kakdela-editor .milkdown .ProseMirror { padding: 6px 0 40px; min-height: 300px; }
-.document .source { width: 100%; min-height: 390px; padding: 12px; resize: vertical; font: 13px/1.65 ui-monospace, monospace; }
 .document audio { max-width: 100%; height: 36px; }
-.note-meta { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 20px; font-size: 12px; }
 .status { color: var(--text-secondary); font-size: 12px; min-width: max-content; }
 .history-list { display: grid; overflow: auto; max-height: 180px; }
 .version-preview { padding: 10px; border: 1px solid var(--border); max-height: 35vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -116,6 +124,5 @@ button, select, summary { cursor: pointer; }
 .event-row:hover { background: var(--sidebar-accent); }
 .event-row span:first-child { flex: 0 0 72px; }
 .event-agenda { margin-top: 15px; }
-.local-audio { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; padding: 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--sidebar); }
 @media (max-width: 900px) { .page { padding: 15px; } }
 @media (max-width: 720px) { .topbar { padding-inline: 8px; } .kanban-title { font-size: 12px; } }

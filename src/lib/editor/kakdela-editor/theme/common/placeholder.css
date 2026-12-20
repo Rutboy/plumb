@@ -1,5 +1,5 @@
 .kakdela-editor .milkdown {
-  .kakdela-editor-placeholder::before {
+  .kakdela-editor-placeholder:where(:not(.kakdela-block-insertion-preview))::before {
     position: absolute;
     color: color-mix(
       in srgb,

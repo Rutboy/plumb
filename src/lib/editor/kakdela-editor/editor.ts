@@ -55,7 +55,12 @@ import {
   tableCellSelectionPlugin,
   tableControlPointerCompatibilityPlugin,
 } from "./feature/table/interactions";
-import { createConnectionsPlugin, refreshConnectionBindings, focusEditorReference } from "./connections/plugin";
+import {
+  bindWikiTarget,
+  createConnectionsPlugin,
+  refreshConnectionBindings,
+  focusEditorReference,
+} from "./connections/plugin";
 import type { EditorConnectionsOptions } from "./connections/types";
 
 export type KakDelaEditorExperience = "desktop" | "mobile";
@@ -374,6 +379,7 @@ export class KakDelaEditor {
     focusMenuAfterMove: (id: string) => focusTaskMenuAfterMove(this.editor, id),
   };
   connectionControl = {
+    bindWikiTarget: (ordinal: number, target: string, id: string) => bindWikiTarget(this.editor, ordinal, target, id),
     refreshBindings: (authored = false) => refreshConnectionBindings(this.editor, this.#connections, authored),
     focusReference: (ordinal: number) => focusEditorReference(this.editor, ordinal),
   };

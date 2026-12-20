@@ -38,7 +38,7 @@
 /* Review 7: adjacent code blocks share one editor-owned spacing contract. */
 .kakdela-editor .milkdown .ProseMirror > :is(pre, .milkdown-code-block, [data-code-block]) + :is(pre, .milkdown-code-block, [data-code-block]) { margin-block-start: var(--space-4); }
 .kakdela-editor .milkdown .kakdela-slash-placeholder { position: relative; }
-.kakdela-editor .milkdown .kakdela-slash-placeholder::before { position: absolute; top: 0; left: 0; width: min(100%, 32rem); height: 0; color: var(--text-tertiary); overflow: hidden; pointer-events: none; text-overflow: ellipsis; white-space: nowrap; content: attr(data-placeholder); }
+.kakdela-editor .milkdown .kakdela-slash-placeholder:where(:not(.kakdela-block-insertion-preview))::before { position: absolute; top: 0; left: 0; width: min(100%, 32rem); height: 0; color: var(--text-tertiary); overflow: hidden; pointer-events: none; text-overflow: ellipsis; white-space: nowrap; content: attr(data-placeholder); }
 .kakdela-editor .milkdown .journal-hashtag { color: var(--brand); text-decoration: none; cursor: text; }
 .kakdela-editor .milkdown .image-upload-placeholder { display: inline-flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); color: var(--text-secondary); background: var(--surface); font-size: 13px; }
 .kakdela-editor .milkdown .ProseMirror p:not(:where(.kakdela-audio *)) { margin-top: .8em; margin-bottom: .8em; }

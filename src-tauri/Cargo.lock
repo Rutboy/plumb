@@ -2404,7 +2404,7 @@ dependencies = [
 
 [[package]]
 name = "plumb"
-version = "0.1.1"
+version = "0.1.3"
 dependencies = [
  "rusqlite",
  "serde",
@@ -2416,6 +2416,8 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tempfile",
  "uuid",
+ "webview2-com",
+ "windows-core",
 ]
 
 [[package]]

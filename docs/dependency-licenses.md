@@ -4,6 +4,10 @@ The [lockfile inventory](dependency-inventory.txt) covers npm and Cargo, includi
 
 ## Updating dependencies
 
+For version-only changes, use the [application versioning tool](versioning.md).
+It refreshes the lockfile checksums in the inventory. Verify the result with
+`npm run licenses:check`.
+
 1. Run `npm ci` with Node.js 24 and make stable Cargo available. Run `npm run licenses:generate` and review the resulting inventory and notice diffs. The same process applies to Dependabot changes.
 2. Verify a new or changed expression against the exact upstream package, including source headers, embedded or generated code, nested notices, and repository-level terms. Review which files and platforms are affected. The generator uses npm lockfile metadata for development and target-specific entries. It retrieves a missing optional runtime package from its locked tarball and checks its integrity.
 3. Use a reviewed permissive expression or add a version- and scope-specific decision to [the license policy](../scripts/license-policy.json) with its source and reasoning. Confirm every `AND` obligation and record the selected terms when an `OR` choice requires review. If terms remain ambiguous or incompatible, resolve them before accepting the change. Update the package's upstream attribution and source references when required.

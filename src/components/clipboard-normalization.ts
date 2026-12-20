@@ -1,4 +1,5 @@
 import { parseManagedImageHref } from "@/lib/images/markdown";
+import { getLanguage, tFor } from "../i18n";
 
 const INTERNAL_SLICE_ATTRIBUTE = "data-pm-slice";
 
@@ -120,6 +121,7 @@ export function normalizePastedHtml(html: string, onImageFallback?: (count: numb
   });
 
   let imageFallbacks = 0;
+  const t = tFor(getLanguage());
   template.content.querySelectorAll("img").forEach((image) => {
     const src = image.getAttribute("src") ?? "";
     // Reuse already canonical product media; the authenticated image route
@@ -128,7 +130,7 @@ export function normalizePastedHtml(html: string, onImageFallback?: (count: numb
     if (parseManagedImageHref(src)) return;
     imageFallbacks += 1;
     const alt = image.getAttribute("alt");
-    const meaning = alt?.trim() ? `[Изображение: ${alt}]` : "[Недоступное изображение]";
+    const meaning = alt?.trim() ? `[${t("Image description")}: ${alt}]` : `[${t("Unavailable image")}]`;
     image.replaceWith(template.ownerDocument.createTextNode(meaning));
   });
 

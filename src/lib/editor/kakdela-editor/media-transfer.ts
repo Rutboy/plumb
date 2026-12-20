@@ -1,8 +1,9 @@
+import { editorText } from "@/i18n";
 import { createSlice } from "@milkdown/kit/ctx";
 import { serializerCtx, remarkStringifyOptionsCtx } from "@milkdown/kit/core";
 import { $prose } from "@milkdown/kit/utils";
 import { Plugin, PluginKey } from "@milkdown/kit/prose/state";
-import { Fragment, Slice } from "@milkdown/kit/prose/model";
+import { Fragment, Slice, type Node } from "@milkdown/kit/prose/model";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { closeHistory, isHistoryTransaction } from "@milkdown/kit/prose/history";
 import { readonlyPresentationKey } from "./core/readonly";
@@ -64,6 +65,15 @@ export type MediaTransport = (
   signal: AbortSignal,
   onState?: (phase: MediaUploadState) => void,
 ) => Promise<string | null>;
+
+function ownsMediaAnchor(placement: MediaPlacement, node: Node | null): node is Node {
+  return (
+    node !== null &&
+    node.attrs.src === placement.src &&
+    (placement.kind !== "file" ||
+      (node.type.name === "note-file" && node.attrs.uploadAnchor === placement.occurrenceId))
+  );
+}
 
 /** Async transport owns this record, never the source view/React callbacks. */
 export class MediaTransfer {
@@ -134,8 +144,14 @@ export class MediaTransfer {
         this.bound.view &&
         !this.bound.view.isDestroyed &&
         this.state === "ready"
-      )
-        this.apply();
+      ) {
+        try {
+          this.apply();
+        } catch (error) {
+          this.failure = error;
+          this.state = "failed";
+        }
+      }
       this.localDone?.(this.results);
       this.localDone = undefined;
       this.publish();
@@ -188,7 +204,7 @@ export class MediaTransfer {
         tr = tr.replaceRange(p.from, p.to, new Slice(Fragment.fromArray(nodes), 0, 0));
       } else {
         const node = tr.doc.nodeAt(p.from);
-        if (!node || node.attrs.src !== p.src) {
+        if (!ownsMediaAnchor(p, node)) {
           this.cancel();
           return;
         }
@@ -201,13 +217,20 @@ export class MediaTransfer {
               };
         tr = tr.setNodeMarkup(p.from, undefined, { ...node.attrs, ...attrs });
       }
-      this.applied = true;
       view.dispatch(
         tr
           .setMeta(key, { remove: this.id })
           .setMeta("media-transfer-completed", { id: this.id, order: p.order, from: p.from }),
       );
     } else view.dispatch(view.state.tr.setMeta(key, { remove: this.id }).setMeta("addToHistory", false));
+    if (this.bound.transfers.has(this.id)) {
+      // Another active editor feature may reject the transaction. Preserve the
+      // original bytes and retry capability until the document accepts it.
+      this.failure = new Error(editorText("Не удалось загрузить файл"));
+      this.state = "failed";
+      return;
+    }
+    this.applied = this.results.length > 0;
     this.state = "done";
     this.publish();
     this.release();
@@ -308,11 +331,7 @@ export const mediaTransferPlugin = $prose(
               cancelAll ||
               whole ||
               !mapped ||
-              (p.kind !== "images" &&
-                (!node ||
-                  node.attrs.src !== p.src ||
-                  (p.kind === "file" &&
-                    (node.type.name !== "note-file" || node.attrs.uploadAnchor !== p.occurrenceId))))
+              (p.kind !== "images" && !ownsMediaAnchor(p, node))
             ) {
               if (transfer.state !== "cancelled") transfer.cancel();
               next.delete(id);

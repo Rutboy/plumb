@@ -1,6 +1,6 @@
 use crate::{
-    model::{Attachment, Error, Result},
-    store::{valid_id, Store, MIGRATIONS},
+    model::{Attachment, Error, Result, WikiBinding},
+    store::{serialize_wiki_bindings, valid_id, Store, MIGRATIONS},
 };
 use rusqlite::{params, Connection, OpenFlags, TransactionBehavior};
 use std::{
@@ -93,7 +93,7 @@ fn safe_name(value: &str) -> String {
     }
 }
 
-fn write_new(path: &Path, mut source: impl Read) -> Result<u64> {
+fn write_new(path: &Path, mut source: impl Read) -> io::Result<u64> {
     let mut file = OpenOptions::new().create_new(true).write(true).open(path)?;
     let result = io::copy(&mut source, &mut file).and_then(|size| {
         file.flush()?;
@@ -104,7 +104,7 @@ fn write_new(path: &Path, mut source: impl Read) -> Result<u64> {
         drop(file);
         let _ = fs::remove_file(path);
     }
-    Ok(result?)
+    result
 }
 
 fn same_contents(left: File, right: File) -> Result<bool> {
@@ -189,20 +189,29 @@ impl Store {
     }
 
     pub fn import_file(&self, path: &Path) -> Result<Attachment> {
+        self.import_path(path, false)
+    }
+
+    pub fn import_audio_file(&self, path: &Path) -> Result<Attachment> {
+        self.import_path(path, true)
+    }
+
+    fn import_path(&self, path: &Path, audio_only: bool) -> Result<Attachment> {
         self.import(
             path.file_name()
                 .unwrap_or_default()
                 .to_string_lossy()
                 .as_ref(),
             regular_file(path)?,
+            audio_only,
         )
     }
 
     pub fn import_bytes(&self, name: &str, bytes: &[u8]) -> Result<Attachment> {
-        self.import(name, bytes)
+        self.import(name, bytes, false)
     }
 
-    fn import(&self, name: &str, mut input: impl Read) -> Result<Attachment> {
+    fn import(&self, name: &str, mut input: impl Read, audio_only: bool) -> Result<Attachment> {
         let mut header = Vec::with_capacity(32);
         input.by_ref().take(32).read_to_end(&mut header)?;
         if header.is_empty() {
@@ -210,6 +219,9 @@ impl Store {
         }
         let name = safe_name(name);
         let (kind, ext) = classification(&name, &header);
+        if audio_only && kind != "audio" {
+            return Err(Error::Invalid);
+        }
         let id = Uuid::new_v4().to_string();
         let filename = format!("{id}.{ext}");
         let directory = self.root.join("media");
@@ -248,18 +260,52 @@ impl Store {
 
     pub fn export_file(&self, id: &str, target: &Path) -> Result<()> {
         let source = self.root.join("media").join(self.attachment(id)?.filename);
+        self.write_export(target, regular_file(&source)?)
+    }
+
+    pub fn write_export(&self, target: &Path, contents: impl Read) -> Result<()> {
         let parent = target.parent().ok_or(Error::Invalid)?.canonicalize()?;
         if parent.starts_with(self.root.canonicalize()?) {
             return Err(Error::Invalid);
         }
-        let file = regular_file(&source)?;
         let staged = parent.join(format!(".plumb-{}.partial", Uuid::new_v4()));
-        write_new(&staged, file)?;
+        write_new(&staged, contents)?;
         if let Err(error) = fs::rename(&staged, target) {
             let _ = fs::remove_file(&staged);
             return Err(error.into());
         }
         Ok(())
+    }
+
+    pub fn write_note_download(
+        &self,
+        folder: &Path,
+        filename: &str,
+        bytes: &[u8],
+    ) -> Result<PathBuf> {
+        let parent = folder.canonicalize()?;
+        if parent.starts_with(self.root.canonicalize()?)
+            || Path::new(filename)
+                .file_name()
+                .and_then(|name| name.to_str())
+                != Some(filename)
+        {
+            return Err(Error::Invalid);
+        }
+        let stem = filename.strip_suffix(".md").ok_or(Error::Invalid)?;
+        for sequence in 0..=u32::MAX {
+            let target = if sequence == 0 {
+                parent.join(filename)
+            } else {
+                parent.join(format!("{stem} ({sequence}).md"))
+            };
+            match write_new(&target, bytes) {
+                Ok(_) => return Ok(target),
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Err(Error::File)
     }
 
     pub fn backup(&self, parent: &Path) -> Result<PathBuf> {
@@ -342,6 +388,11 @@ impl Store {
                 tx.execute_batch(&format!(
                     "CREATE TEMP TABLE restore_{table} AS SELECT * FROM restored.{table};"
                 ))?;
+                if version < 4 && matches!(*table, "notes" | "note_versions") {
+                    tx.execute_batch(&format!(
+                        "ALTER TABLE temp.restore_{table} ADD COLUMN wiki_bindings TEXT NOT NULL DEFAULT '[]';"
+                    ))?;
+                }
             }
             tx.execute_batch("PRAGMA trusted_schema=ON;")?;
             for table in TABLES.iter().rev() {
@@ -360,6 +411,9 @@ impl Store {
                     tx.execute_batch(&format!("INSERT INTO main.{table} SELECT * FROM temp.restore_{table}; DROP TABLE temp.restore_{table};"))?;
                 }
             }
+            if version >= 4 {
+                validate_restored_wiki_bindings(&tx)?;
+            }
             tx.commit()?;
             Ok(())
         })();
@@ -367,6 +421,24 @@ impl Store {
             .execute_batch("PRAGMA trusted_schema=ON; DETACH DATABASE restored;")?;
         result
     }
+}
+
+fn validate_restored_wiki_bindings(tx: &rusqlite::Transaction<'_>) -> Result<()> {
+    let mut statement = tx.prepare(
+        "SELECT workspace_id, markdown, wiki_bindings FROM notes WHERE wiki_bindings <> '[]'
+         UNION ALL
+         SELECT n.workspace_id, v.markdown, v.wiki_bindings
+           FROM note_versions v JOIN notes n ON n.id=v.note_id WHERE v.wiki_bindings <> '[]'",
+    )?;
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        let workspace: String = row.get(0)?;
+        let markdown: String = row.get(1)?;
+        let value: String = row.get(2)?;
+        let bindings: Vec<WikiBinding> = serde_json::from_str(&value).map_err(|_| Error::Backup)?;
+        serialize_wiki_bindings(tx, &workspace, &markdown, bindings).map_err(|_| Error::Backup)?;
+    }
+    Ok(())
 }
 
 fn copy_media(db: &Connection, schema: &str, source: &Path, target: &Path) -> Result<()> {

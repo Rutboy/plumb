@@ -11,6 +11,7 @@ fn main() {
             "read_calendar",
             "paste_attachment",
             "save_attachment",
+            "save_note_markdown",
             "attachment_src",
             "media_root",
             "open_external",
