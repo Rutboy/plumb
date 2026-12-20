@@ -18,9 +18,28 @@ npm run build
 
 `npm run build` generates frontend assets. Use `npm run format` to apply the frontend formatter.
 
+## Codex
+
+Open the Plumb Git root as the project. Its [AGENTS.md](../AGENTS.md) links the
+project skills and the instructions for native changes. The skills live in the
+repository and use the same commands as other contributors.
+
+Run `npm run check:agents` after editing the agent instructions. In a fresh
+Codex CLI session from the Plumb root, inspect `codex debug prompt-input` for the
+root guidance and project skill names. Run it from `src-tauri` to check the native
+guidance in context. This diagnostic is available on CLI versions that expose
+`debug prompt-input`.
+
+For native development checks using synthetic data on a machine with a real
+Plumb library, use a separate OS account or pass a local JSON override file to
+`npm run dev -- --config <path-to-override.json>`. Set
+`app.appDirectoriesOverride` in that file to an absolute path for a disposable
+library outside the checkout so Vite does not watch its files. Keep the override
+file and test data outside source control.
+
 ## GitHub Actions
 
-CI runs the TypeScript, lint, formatting, test, and frontend build checks once on Linux. It reuses that frontend output for the Windows x64 and macOS Apple Silicon desktop builds. Both desktop jobs run Clippy and Rust tests. The Windows job also checks Rust formatting. Separate Linux jobs check [dependency licenses](dependency-licenses.md) and scan for secrets.
+CI checks agent instructions, TypeScript, lint, formatting, tests and the frontend build on Linux. It reuses that frontend output for the Windows x64 and macOS Apple Silicon desktop builds. Both desktop jobs run Clippy and Rust tests. The Windows job also checks Rust formatting. Separate Linux jobs check [dependency licenses](dependency-licenses.md) and scan for secrets.
 
 To create installers for a commit on `main`, open the [CI workflow](https://github.com/Rutboy/plumb/actions/workflows/ci.yml), select **Run workflow**, and enable **Build unsigned Windows and universal macOS installers**. CI verifies the license payload in the Windows EXE and the macOS APP and DMG. Download the EXE, universal DMG or zipped APP and the matching source archive from the run's artifacts. See [Release validation](release-validation.md) for verified statuses and the installed-product checks below for release acceptance.
 

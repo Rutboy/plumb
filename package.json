@@ -19,6 +19,7 @@
     "tauri": "tauri",
     "test": "vitest run --configLoader native",
     "test:desktop": "node scripts/smoke-desktop.mjs",
+    "check:agents": "node scripts/check-agents.mjs",
     "licenses:generate": "node scripts/licenses.mjs",
     "licenses:check": "node scripts/licenses.mjs --check",
     "rust:fmt": "cargo fmt --manifest-path src-tauri/Cargo.toml",
