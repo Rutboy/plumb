@@ -384,10 +384,10 @@ it("formats the captured text selection with inline code without inserting a blo
 });
 
 it("uses the same inline-code action from slash and keeps caret typing available", async () => {
-  const app = await create("");
-  // SlashProvider debounces the transaction before rendering a separate React root.
-  // Flush both stages before querying the menu, even on a busy test worker.
+  // MenuView schedules its first debounced update during construction. Keep it
+  // and the slash transaction on one clock, then flush the separate React root.
   vi.useFakeTimers();
+  const app = await create("");
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   try {
     await act(async () => {

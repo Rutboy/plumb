@@ -1,8 +1,6 @@
-# package-lock.json SHA-256 360e4c5ca360fe1ffc7f69c6f49e31e23e80120faa8f59976322929456b0b5be
+# package-lock.json SHA-256 01b26c9e3f910b992343c651be94d49404974a365bb7d4e88c8ce50264942b6c
 # Package | Declared license | Scope | Source | npm lockfile location
 @adobe/css-tools@4.5.0 | MIT | Development | https://registry.npmjs.org/@adobe/css-tools/-/css-tools-4.5.0.tgz | node_modules/@adobe/css-tools
-@asamuzakjp/css-color@7.2.0 | MIT | Development | https://registry.npmjs.org/@asamuzakjp/css-color/-/css-color-7.2.0.tgz | node_modules/@asamuzakjp/css-color
-@asamuzakjp/dom-selector@9.2.4 | MIT | Development | https://registry.npmjs.org/@asamuzakjp/dom-selector/-/dom-selector-9.2.4.tgz | node_modules/@asamuzakjp/dom-selector
 @babel/code-frame@7.29.20 | MIT | Development | https://registry.npmjs.org/@babel/code-frame/-/code-frame-7.29.20.tgz | node_modules/@babel/code-frame
 @babel/helper-string-parser@7.29.17 | MIT | Frontend runtime | https://registry.npmjs.org/@babel/helper-string-parser/-/helper-string-parser-7.29.17.tgz | node_modules/@babel/helper-string-parser
 @babel/helper-validator-identifier@7.29.20 | MIT | Frontend runtime | https://registry.npmjs.org/@babel/helper-validator-identifier/-/helper-validator-identifier-7.29.20.tgz | node_modules/@babel/helper-validator-identifier
@@ -22,7 +20,6 @@
 @biomejs/cli-linux-x64@2.6.11 | MIT OR Apache-2.0 | Development | https://registry.npmjs.org/@biomejs/cli-linux-x64/-/cli-linux-x64-2.6.11.tgz | node_modules/@biomejs/cli-linux-x64
 @biomejs/cli-win32-arm64@2.6.11 | MIT OR Apache-2.0 | Development | https://registry.npmjs.org/@biomejs/cli-win32-arm64/-/cli-win32-arm64-2.6.11.tgz | node_modules/@biomejs/cli-win32-arm64
 @biomejs/cli-win32-x64@2.6.11 | MIT OR Apache-2.0 | Development | https://registry.npmjs.org/@biomejs/cli-win32-x64/-/cli-win32-x64-2.6.11.tgz | node_modules/@biomejs/cli-win32-x64
-@bramus/specificity@2.4.6 | MIT | Development | https://registry.npmjs.org/@bramus/specificity/-/specificity-2.4.6.tgz | node_modules/@bramus/specificity
 @codemirror/language@6.13.1 | MIT | Frontend runtime | https://registry.npmjs.org/@codemirror/language/-/language-6.13.1.tgz | node_modules/@codemirror/language
 @codemirror/state@6.7.6 | MIT | Frontend runtime | https://registry.npmjs.org/@codemirror/state/-/state-6.7.6.tgz | node_modules/@codemirror/state
 @codemirror/streamparser@6.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/@codemirror/streamparser/-/streamparser-6.0.0.tgz | node_modules/@codemirror/streamparser
@@ -38,12 +35,6 @@
 @cropper/element@2.3.1 | MIT | Frontend runtime | https://registry.npmjs.org/@cropper/element/-/element-2.3.1.tgz | node_modules/@cropper/element
 @cropper/elements@2.3.1 | MIT | Frontend runtime | https://registry.npmjs.org/@cropper/elements/-/elements-2.3.1.tgz | node_modules/@cropper/elements
 @cropper/utils@2.3.1 | MIT | Frontend runtime | https://registry.npmjs.org/@cropper/utils/-/utils-2.3.1.tgz | node_modules/@cropper/utils
-@csstools/color-helpers@6.1.3 | MIT-0 | Development | https://registry.npmjs.org/@csstools/color-helpers/-/color-helpers-6.1.3.tgz | node_modules/@csstools/color-helpers
-@csstools/css-calc@3.4.4 | MIT | Development | https://registry.npmjs.org/@csstools/css-calc/-/css-calc-3.4.4.tgz | node_modules/@csstools/css-calc
-@csstools/css-color-parser@4.2.8 | MIT | Development | https://registry.npmjs.org/@csstools/css-color-parser/-/css-color-parser-4.2.8.tgz | node_modules/@csstools/css-color-parser
-@csstools/css-parser-algorithms@4.0.3 | MIT | Development | https://registry.npmjs.org/@csstools/css-parser-algorithms/-/css-parser-algorithms-4.0.3.tgz | node_modules/@csstools/css-parser-algorithms
-@csstools/css-syntax-patches-for-csstree@1.1.17 | MIT-0 | Development | https://registry.npmjs.org/@csstools/css-syntax-patches-for-csstree/-/css-syntax-patches-for-csstree-1.1.17.tgz | node_modules/@csstools/css-syntax-patches-for-csstree
-@csstools/css-tokenizer@4.0.3 | MIT | Development | https://registry.npmjs.org/@csstools/css-tokenizer/-/css-tokenizer-4.0.3.tgz | node_modules/@csstools/css-tokenizer
 @date-fns/tz@1.5.0 | MIT | Frontend runtime | https://registry.npmjs.org/@date-fns/tz/-/tz-1.5.0.tgz | node_modules/@date-fns/tz
 @dnd-kit/accessibility@3.1.1 | MIT | Frontend runtime | https://registry.npmjs.org/@dnd-kit/accessibility/-/accessibility-3.1.1.tgz | node_modules/@dnd-kit/accessibility
 @dnd-kit/core@6.3.1 | MIT | Frontend runtime | https://registry.npmjs.org/@dnd-kit/core/-/core-6.3.1.tgz | node_modules/@dnd-kit/core
@@ -240,7 +231,8 @@ ansi-styles@5.2.0 | MIT | Development | https://registry.npmjs.org/ansi-styles/-
 aria-query@5.3.0 | Apache-2.0 | Development | https://registry.npmjs.org/aria-query/-/aria-query-5.3.0.tgz | node_modules/aria-query
 assertion-error@2.0.1 | MIT | Development | https://registry.npmjs.org/assertion-error/-/assertion-error-2.0.1.tgz | node_modules/assertion-error
 bail@2.0.2 | MIT | Frontend runtime | https://registry.npmjs.org/bail/-/bail-2.0.2.tgz | node_modules/bail
-bidi-js@1.1.0 | MIT | Development | https://registry.npmjs.org/bidi-js/-/bidi-js-1.1.0.tgz | node_modules/bidi-js
+bcp-47-match@3.0.0 | MIT | Development | https://registry.npmjs.org/bcp-47-match/-/bcp-47-match-3.0.0.tgz | node_modules/bcp-47-match
+bcp-47@3.0.1 | MIT | Development | https://registry.npmjs.org/bcp-47/-/bcp-47-3.0.1.tgz | node_modules/bcp-47
 ccount@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/ccount/-/ccount-2.0.1.tgz | node_modules/ccount
 chai@6.3.0 | MIT | Development | https://registry.npmjs.org/chai/-/chai-6.3.0.tgz | node_modules/chai
 character-entities-html4@2.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/character-entities-html4/-/character-entities-html4-2.1.0.tgz | node_modules/character-entities-html4
@@ -254,10 +246,9 @@ cmdk@1.1.1 | MIT | Frontend runtime | https://registry.npmjs.org/cmdk/-/cmdk-1.1
 comma-separated-tokens@2.0.3 | MIT | Frontend runtime | https://registry.npmjs.org/comma-separated-tokens/-/comma-separated-tokens-2.0.3.tgz | node_modules/comma-separated-tokens
 crelt@1.0.7 | MIT | Frontend runtime | https://registry.npmjs.org/crelt/-/crelt-1.0.7.tgz | node_modules/crelt
 cropperjs@2.3.1 | MIT | Frontend runtime | https://registry.npmjs.org/cropperjs/-/cropperjs-2.3.1.tgz | node_modules/cropperjs
-css-tree@3.2.1 | MIT | Development | https://registry.npmjs.org/css-tree/-/css-tree-3.2.1.tgz | node_modules/css-tree
 css.escape@1.5.1 | MIT | Development | https://registry.npmjs.org/css.escape/-/css.escape-1.5.1.tgz | node_modules/css.escape
 csstype@3.2.4 | MIT | Frontend runtime | https://registry.npmjs.org/csstype/-/csstype-3.2.4.tgz | node_modules/csstype
-data-urls@7.0.0 | MIT | Development | https://registry.npmjs.org/data-urls/-/data-urls-7.0.0.tgz | node_modules/data-urls
+data-urls@8.0.0 | MIT | Development | https://registry.npmjs.org/data-urls/-/data-urls-8.0.0.tgz | node_modules/data-urls
 date-fns@4.4.0 | MIT | Frontend runtime | https://registry.npmjs.org/date-fns/-/date-fns-4.4.0.tgz | node_modules/date-fns
 debug@4.4.3 | MIT | Frontend runtime | https://registry.npmjs.org/debug/-/debug-4.4.3.tgz | node_modules/debug
 decimal.js@10.6.0 | MIT | Development | https://registry.npmjs.org/decimal.js/-/decimal.js-10.6.0.tgz | node_modules/decimal.js
@@ -301,7 +292,7 @@ is-plain-obj@4.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/is-plai
 is-potential-custom-element-name@1.0.1 | MIT | Development | https://registry.npmjs.org/is-potential-custom-element-name/-/is-potential-custom-element-name-1.0.1.tgz | node_modules/is-potential-custom-element-name
 jiti@2.7.0 | MIT | Development | https://registry.npmjs.org/jiti/-/jiti-2.7.0.tgz | node_modules/jiti
 js-tokens@4.0.0 | MIT | Development | https://registry.npmjs.org/js-tokens/-/js-tokens-4.0.0.tgz | node_modules/js-tokens
-jsdom@30.1.1 | MIT | Development | https://registry.npmjs.org/jsdom/-/jsdom-30.1.1.tgz | node_modules/jsdom
+jsdom@31.3.0 | MIT | Development | https://registry.npmjs.org/jsdom/-/jsdom-31.3.0.tgz | node_modules/jsdom
 lightningcss-android-arm64@1.33.0 | MPL-2.0 | Development | https://registry.npmjs.org/lightningcss-android-arm64/-/lightningcss-android-arm64-1.33.0.tgz | node_modules/lightningcss-android-arm64
 lightningcss-darwin-arm64@1.33.0 | MPL-2.0 | Development | https://registry.npmjs.org/lightningcss-darwin-arm64/-/lightningcss-darwin-arm64-1.33.0.tgz | node_modules/lightningcss-darwin-arm64
 lightningcss-darwin-x64@1.33.0 | MPL-2.0 | Development | https://registry.npmjs.org/lightningcss-darwin-x64/-/lightningcss-darwin-x64-1.33.0.tgz | node_modules/lightningcss-darwin-x64
@@ -342,7 +333,6 @@ mdast-util-to-hast@13.2.2 | MIT | Frontend runtime | https://registry.npmjs.org/
 mdast-util-to-markdown-cjk-friendly@1.0.3 | MIT | Frontend runtime | https://registry.npmjs.org/mdast-util-to-markdown-cjk-friendly/-/mdast-util-to-markdown-cjk-friendly-1.0.3.tgz | node_modules/mdast-util-to-markdown-cjk-friendly
 mdast-util-to-markdown@2.2.6 | MIT | Frontend runtime | https://registry.npmjs.org/mdast-util-to-markdown/-/mdast-util-to-markdown-2.2.6.tgz | node_modules/mdast-util-to-markdown
 mdast-util-to-string@4.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/mdast-util-to-string/-/mdast-util-to-string-4.0.0.tgz | node_modules/mdast-util-to-string
-mdn-data@2.27.1 | CC0-1.0 | Development | https://registry.npmjs.org/mdn-data/-/mdn-data-2.27.1.tgz | node_modules/mdn-data
 micromark-core-commonmark@2.0.4 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-core-commonmark/-/micromark-core-commonmark-2.0.4.tgz | node_modules/micromark-core-commonmark
 micromark-extension-cjk-friendly-util@3.0.2 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-extension-cjk-friendly-util/-/micromark-extension-cjk-friendly-util-3.0.2.tgz | node_modules/micromark-extension-cjk-friendly-util
 micromark-extension-cjk-friendly@2.0.3 | MIT | Frontend runtime | https://registry.npmjs.org/micromark-extension-cjk-friendly/-/micromark-extension-cjk-friendly-2.0.3.tgz | node_modules/micromark-extension-cjk-friendly
@@ -389,6 +379,7 @@ napi-windows-process-start-time@0.1.0 | MIT | Development | https://registry.npm
 obug@3.0.0 | MIT | Development | https://registry.npmjs.org/obug/-/obug-3.0.0.tgz | node_modules/obug
 orderedmap@2.1.1 | MIT | Frontend runtime | https://registry.npmjs.org/orderedmap/-/orderedmap-2.1.1.tgz | node_modules/orderedmap
 parse-entities@4.0.2 | MIT | Frontend runtime | https://registry.npmjs.org/parse-entities/-/parse-entities-4.0.2.tgz | node_modules/parse-entities
+parse5-parser-stream@8.1.1 | MIT | Development | https://registry.npmjs.org/parse5-parser-stream/-/parse5-parser-stream-8.1.1.tgz | node_modules/parse5-parser-stream
 parse5@8.1.1 | MIT | Development | https://registry.npmjs.org/parse5/-/parse5-8.1.1.tgz | node_modules/parse5
 picocolors@1.1.1 | ISC | Frontend runtime | https://registry.npmjs.org/picocolors/-/picocolors-1.1.1.tgz | node_modules/picocolors
 picomatch@4.0.7 | MIT | Development | https://registry.npmjs.org/picomatch/-/picomatch-4.0.7.tgz | node_modules/picomatch
@@ -431,7 +422,6 @@ remark-parse@11.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/remark
 remark-rehype@11.1.2 | MIT | Frontend runtime | https://registry.npmjs.org/remark-rehype/-/remark-rehype-11.1.2.tgz | node_modules/remark-rehype
 remark-stringify@11.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/remark-stringify/-/remark-stringify-11.0.0.tgz | node_modules/remark-stringify
 remark@15.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/remark/-/remark-15.0.1.tgz | node_modules/remark
-require-from-string@2.0.2 | MIT | Development | https://registry.npmjs.org/require-from-string/-/require-from-string-2.0.2.tgz | node_modules/require-from-string
 reselect@5.3.0 | MIT | Frontend runtime | https://registry.npmjs.org/reselect/-/reselect-5.3.0.tgz | node_modules/reselect
 rolldown@1.5.1 | MIT | Development | https://registry.npmjs.org/rolldown/-/rolldown-1.5.1.tgz | node_modules/rolldown
 rope-sequence@1.3.4 | MIT | Frontend runtime | https://registry.npmjs.org/rope-sequence/-/rope-sequence-1.3.4.tgz | node_modules/rope-sequence
@@ -457,7 +447,6 @@ tinyglobby@0.2.17 | MIT | Development | https://registry.npmjs.org/tinyglobby/-/
 tldts-core@7.6.9 | MIT | Development | https://registry.npmjs.org/tldts-core/-/tldts-core-7.6.9.tgz | node_modules/tldts-core
 tldts@7.6.9 | MIT | Development | https://registry.npmjs.org/tldts/-/tldts-7.6.9.tgz | node_modules/tldts
 tough-cookie@6.1.1 | BSD-3-Clause | Development | https://registry.npmjs.org/tough-cookie/-/tough-cookie-6.1.1.tgz | node_modules/tough-cookie
-tr46@6.0.0 | MIT | Development | https://registry.npmjs.org/tr46/-/tr46-6.0.0.tgz | node_modules/data-urls/node_modules/tr46
 tr46@7.0.0 | MIT | Development | https://registry.npmjs.org/tr46/-/tr46-7.0.0.tgz | node_modules/tr46
 trim-lines@3.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/trim-lines/-/trim-lines-3.0.1.tgz | node_modules/trim-lines
 trough@2.2.0 | MIT | Frontend runtime | https://registry.npmjs.org/trough/-/trough-2.2.0.tgz | node_modules/trough
@@ -485,7 +474,6 @@ w3c-keyname@2.2.8 | MIT | Frontend runtime | https://registry.npmjs.org/w3c-keyn
 w3c-xmlserializer@6.0.0 | MIT | Development | https://registry.npmjs.org/w3c-xmlserializer/-/w3c-xmlserializer-6.0.0.tgz | node_modules/w3c-xmlserializer
 webidl-conversions@8.0.1 | BSD-2-Clause | Development | https://registry.npmjs.org/webidl-conversions/-/webidl-conversions-8.0.1.tgz | node_modules/webidl-conversions
 whatwg-mimetype@5.0.0 | MIT | Development | https://registry.npmjs.org/whatwg-mimetype/-/whatwg-mimetype-5.0.0.tgz | node_modules/whatwg-mimetype
-whatwg-url@16.0.1 | MIT | Development | https://registry.npmjs.org/whatwg-url/-/whatwg-url-16.0.1.tgz | node_modules/data-urls/node_modules/whatwg-url
 whatwg-url@17.3.2 | MIT | Development | https://registry.npmjs.org/whatwg-url/-/whatwg-url-17.3.2.tgz | node_modules/whatwg-url
 why-is-node-running@3.2.1 | MIT | Development | https://registry.npmjs.org/why-is-node-running/-/why-is-node-running-3.2.1.tgz | node_modules/why-is-node-running
 xml-name-validator@5.0.0 | Apache-2.0 | Development | https://registry.npmjs.org/xml-name-validator/-/xml-name-validator-5.0.0.tgz | node_modules/xml-name-validator
