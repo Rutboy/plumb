@@ -89,12 +89,30 @@ test("bumps from a prerelease or a version with build metadata yield a stable ve
   }
 });
 
-test("the CLI checks without writing, rejects invalid arguments and applies a valid bump", (t) => {
-  const { root, original, snapshot } = fixture(t);
+function installCLI(root) {
   fs.mkdirSync(join(root, "scripts"));
   for (const name of ["version.mjs", "license-inventory.mjs"]) {
     fs.copyFileSync(new URL(name, import.meta.url), join(root, "scripts", name));
   }
+}
+
+test("the CLI runs through a linked temporary directory without writing on check", (t) => {
+  const { root, original, snapshot } = fixture(t);
+  installCLI(root);
+  const link = join(root, "linked-scripts");
+  fs.symlinkSync(join(root, "scripts"), link, process.platform === "win32" ? "junction" : "dir");
+  const script = join(link, "version.mjs");
+  assert.notEqual(fs.realpathSync(script), script);
+  const result = spawnSync(process.execPath, [script, "check"], { encoding: "utf8" });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim(), "Plumb version 1.2.3 is consistent.");
+  assert.deepEqual(snapshot(), original);
+});
+
+test("the CLI checks without writing, rejects invalid arguments and applies a valid bump", (t) => {
+  const { root, original, snapshot } = fixture(t);
+  installCLI(root);
   const command = (...args) =>
     spawnSync(process.execPath, [join(root, "scripts/version.mjs"), ...args], { encoding: "utf8" });
   const checked = command("check");

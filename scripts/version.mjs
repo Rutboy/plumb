@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { lockfileHeader } from "./license-inventory.mjs";
 
@@ -220,7 +220,9 @@ export function bumpVersion(root, level) {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// Early Node 24 releases lack import.meta.main. Compare canonical paths there
+// because temporary directories can be reached through symlinks on macOS.
+if (import.meta.main ?? (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))) {
   const root = fileURLToPath(new URL("../", import.meta.url));
   const [command, level, ...extra] = process.argv.slice(2);
   try {
