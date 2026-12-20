@@ -95,6 +95,18 @@ function typeEditorText(view: EditorView, text: string) {
 }
 
 describe("portable task Markdown", () => {
+  it("writes canonical bullets for nested tasks after editing and reopening", async () => {
+    const { editor, view } = await createEditor("+ [ ] Parent\n  - [x] Child");
+    view.dispatch(view.state.tr.insertText("!", TextSelection.atEnd(view.state.doc).from));
+    const saved = editor.getMarkdown();
+    expect(saved).toBe("* [ ] Parent\n  * [x] Child!\n");
+    const ids = editorTaskBindings(view.state.doc).map((binding) => binding.id);
+    expect(ids).toHaveLength(2);
+    const reopened = await createEditor(saved, ids);
+    expect(reopened.editor.getMarkdown()).toBe(saved);
+    expect(editorTaskBindings(reopened.view.state.doc).map((binding) => binding.id)).toEqual(ids);
+  });
+
   it.each([" ", "x", "-"])("round-trips [%s] without serializing identity", async (marker) => {
     const { editor, view } = await createEditor(`* [${marker}] Купить **кофе**\n  * дочерний пункт`);
     const bindings = editorTaskBindings(view.state.doc);

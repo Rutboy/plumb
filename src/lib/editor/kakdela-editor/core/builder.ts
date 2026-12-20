@@ -21,7 +21,7 @@ import { listener, listenerCtx, type ListenerManager } from "@milkdown/kit/plugi
 import { trailingConfig } from "@milkdown/kit/plugin/trailing";
 import { Plugin, PluginKey } from "@milkdown/kit/prose/state";
 import { upload, uploadConfig } from "@milkdown/kit/plugin/upload";
-import { commonmark, wrapInHeadingInputRule } from "@milkdown/kit/preset/commonmark";
+import { commonmark, remarkMarker, wrapInHeadingInputRule } from "@milkdown/kit/preset/commonmark";
 import { headingInputRule } from "../commands/headings";
 import { BlockDuplicateStep } from "../commands/block-duplicate-step";
 import { automaticTrailingLineMeta } from "@/lib/editor/transaction-meta";
@@ -106,6 +106,8 @@ export class KakDelaEditorBuilder {
         ctx.inject(kakDelaFeaturesCtx, []);
       })
       .config((ctx) => {
+        // Keep Plumb's canonical list output for both parsed and typed markers.
+        ctx.set(remarkMarker.options.key, { list: false });
         configureTableMarkdown(ctx);
         configureConnectionMarkdown(ctx);
         configureEmptyTaskMarkdown(ctx, tasks);
