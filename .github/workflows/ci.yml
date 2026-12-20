@@ -33,6 +33,7 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm run version:check
+      - run: npm run test:version
       - run: npm ci
       - run: npm run check:agents
       - run: npm run lint

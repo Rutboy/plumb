@@ -122,7 +122,7 @@ check still verifies the generated inventory and notices.
 
 The version check is read-only and runs in CI before desktop builds.
 `npm run test:version` exercises bumps and failure cases with temporary fixtures
-and runs in the Windows and macOS CI jobs. If an interruption or a failed
+and runs on Linux, Windows and macOS in CI. If an interruption or a failed
 rollback leaves `.plumb-version-bump/`, check for an active bump and review
 the originals under `before/` against the working files before removing the
 staging directory and running the checks again.
