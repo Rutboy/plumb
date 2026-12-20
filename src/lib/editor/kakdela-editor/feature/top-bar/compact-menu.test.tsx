@@ -383,6 +383,17 @@ it("formats the captured text selection with inline code without inserting a blo
   expect(app.view.state.doc.childCount).toBe(1);
 });
 
+it("keeps a link active at its end until the compact link toggle exits it", async () => {
+  const app = await create("[Link](https://example.com)");
+  app.view.dispatch(app.view.state.tr.setSelection(TextSelection.atEnd(app.view.state.doc)));
+  const link = app.button("Ссылка");
+  expect(link).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(link);
+  app.view.dispatch(app.view.state.tr.insertText(" outside"));
+  expect(app.editor.getMarkdown()).toBe("[Link](https://example.com) outside\n");
+  expect(link).toHaveAttribute("aria-pressed", "false");
+});
+
 it("uses the same inline-code action from slash and keeps caret typing available", async () => {
   // MenuView schedules its first debounced update during construction. Keep it
   // and the slash transaction on one clock, then flush the separate React root.
