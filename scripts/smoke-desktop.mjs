@@ -815,6 +815,12 @@ if (process.argv.includes("--storage-window")) {
     );
     await page.screenshot({ path: join(scratch, "board.png") });
     await nav.getByRole("button", { name: "Meetings" }).click();
+    // Today's next half-hour can be tomorrow, outside the visible day or week.
+    // A future date has a deterministic 09:00 default in the calendar zone.
+    const period = button("Choose date");
+    const currentPeriod = await period.innerText();
+    await button("Next period").click();
+    await expect(period).not.toHaveText(currentPeriod);
     await button("New meeting").click();
     await page.locator("#meeting-title").fill("Meeting " + fixture);
     await button("Create meeting").click();
