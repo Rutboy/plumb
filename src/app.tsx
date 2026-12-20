@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { JournalNavigationProvider } from "./components/navigation/journal-navigation-state";
 import { JournalControllerProvider, useLibraryController } from "./components/journal/shared/journal-controller";
@@ -180,7 +180,7 @@ export function App() {
     void initialize();
   }, []);
   useEffect(() => setJournalMeeting(undefined), [workspace, route, day]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const preference = bootstrap?.settings.theme ?? "system";
     const query = matchMedia("(prefers-color-scheme: dark)");
     function sync() {
@@ -599,7 +599,7 @@ export function App() {
   if (!bootstrap || !workspace || !activeSpace)
     return (
       <div className="empty">
-        <img alt="" className="brand-mark" src="/plumb.png" />
+        <span aria-hidden="true" className="brand-mark" />
         <h1>{failure ? t("Could not open Plumb") : t("Loading Plumb…")}</h1>
         {Boolean(failure) && (
           <>

@@ -80,9 +80,7 @@ export function MobileNavigation() {
       >
         <Menu className="size-5" aria-hidden="true" />
       </NavigationButton>
-      <span className="brand-lockup mobile-bar-brand">
-        <img width={17} height={17} src="/plumb.png" alt="Plumb" />
-      </span>
+      <span className="brand-mark mobile-bar-brand" role="img" aria-label="Plumb" />
       {controller.view.kind === "regular-notes" &&
         controller.view.noteId &&
         controller.activeSpace.role !== "VIEWER" && (

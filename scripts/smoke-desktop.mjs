@@ -480,7 +480,7 @@ if (process.argv.includes("--editor-audit")) {
     await expect(button("Note actions")).toBeFocused();
     await expect(title).toHaveValue(saved.title);
 
-    const attachment = await importFixture(page, "smoke.png", readFileSync("public/plumb.png"));
+    const attachment = await importFixture(page, "smoke.png", readFileSync("src-tauri/icons/icon.png"));
     const audioFile = await importFixture(page, "smoke.wav", silentWav());
     const document = await importFixture(page, "smoke.txt", Buffer.from("Local attachment"));
     assert.equal(attachment.kind, "image");

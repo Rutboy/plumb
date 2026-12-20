@@ -11,6 +11,7 @@ export async function workspaceSmoke(page, ipc, scratch) {
   const read = () => ipc(page, "snapshot", { workspace });
   const mutate = (mutation) => ipc(page, "mutate", { workspace, mutation });
   const nav = page.locator(".journal-navigation-desktop > nav");
+  const logo = page.getByRole("img", { name: "Plumb", exact: true });
   const sidebar = page.locator("aside.sidebar");
   const button = (name, root = page) => root.getByRole("button", { name, exact: true });
   const section = (name) => button(name, nav).click();
@@ -55,6 +56,14 @@ export async function workspaceSmoke(page, ipc, scratch) {
   const markdown =
     "## Планы на день\n\nСобрать мысли после встречи.\n\n- [ ] Подготовить материалы\n- [ ] Проверить план проекта\n";
   if (!initial.notes.length) {
+    // A fresh library follows system appearance without reloading the WebView.
+    await page.setViewportSize({ width: 660, height: 480 });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await expect(logo).toBeVisible();
+    await expect(logo).toHaveCSS("background-image", /plumb_logo_w\.svg/);
+    await page.emulateMedia({ colorScheme: "light" });
+    await expect(logo).toHaveCSS("background-image", /plumb_logo_b\.svg/);
+    await page.emulateMedia({ colorScheme: null });
     const id = randomUUID();
     await mutate({ kind: "settings", language: "ru", theme: "light" });
     await mutate({ kind: "createNote", id, day: date });
@@ -1026,6 +1035,7 @@ export async function workspaceSmoke(page, ipc, scratch) {
     await expect(page.locator("html")).toHaveClass(/dark/);
     await shot("dark");
     await page.setViewportSize({ width: 660, height: 480 });
+    await expect(logo).toHaveCSS("background-image", /plumb_logo_w\.svg/);
     await button("Открыть навигацию").click();
     const panel = page.getByRole("dialog", { name: "Навигация по Plumb" });
     await expect(panel).toBeVisible();

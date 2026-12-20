@@ -427,5 +427,5 @@ body:has(.kanban-card-overlay, .kanban-column-overlay), body:has(.kanban-card-ov
 .markdown-table-scroll :where(th, td):last-child { border-right: 0; }
 .empty-feed { margin: 0; padding: var(--space-8) 0; border-top: 1px solid var(--border); }
 
-.mobile-bar-brand { min-width: 0; }
+.mobile-bar-brand { width: 17px; height: 17px; flex: none; }
 .mobile-create-note-button { margin-left:auto; }

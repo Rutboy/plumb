@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Plumb",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "identifier": "app.plumb.desktop",
   "build": {
     "beforeDevCommand": "npm run dev:web",
@@ -41,7 +41,12 @@
     "shortDescription": "Local notes, journal, tasks and calendar",
     "windows": {
       "webviewInstallMode": { "type": "offlineInstaller" },
-      "nsis": { "installMode": "currentUser", "languages": ["English", "Russian"] }
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["English", "Russian"],
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico"
+      }
     },
     "macOS": {
       "minimumSystemVersion": "13.0",

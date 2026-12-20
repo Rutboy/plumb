@@ -1,4 +1,6 @@
 fn main() {
+    // Rebuild the embedded Windows resource even when only the artwork changes.
+    println!("cargo:rerun-if-changed=icons");
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[
             "bootstrap",
