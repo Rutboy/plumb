@@ -70,7 +70,7 @@ json-patch@5.0.0 | MIT/Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https:
 jsonptr@0.8.2 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/jsonptr/0.8.2/download | LICENSE-APACHE, LICENSE-MIT
 keyboard-types@0.8.3 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/keyboard-types/0.8.3/download | LICENSE-APACHE, LICENSE-MIT
 libc@0.2.191 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/libc/0.2.191/download | LICENSE-APACHE, LICENSE-MIT
-libsqlite3-sys@0.39.1 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/libsqlite3-sys/0.39.1/download | LICENSE
+libsqlite3-sys@0.41.0 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/libsqlite3-sys/0.41.0/download | LICENSE
 litemap@0.8.3 | Unicode-3.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/litemap/0.8.3/download | LICENSE
 lock_api@0.4.14 | MIT OR Apache-2.0 | Windows x64 | https://crates.io/api/v1/crates/lock_api/0.4.14/download | LICENSE-APACHE, LICENSE-MIT
 log@0.4.35 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/log/0.4.35/download | LICENSE-APACHE, LICENSE-MIT
@@ -117,7 +117,7 @@ regex-automata@0.4.19 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 
 regex-syntax@0.8.12 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/regex-syntax/0.8.12/download | LICENSE-APACHE, LICENSE-MIT, src/unicode_tables/LICENSE-UNICODE
 regex@1.13.2 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/regex/1.13.2/download | LICENSE-APACHE, LICENSE-MIT
 rfd@0.18.0 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/rfd/0.18.0/download | LICENSE, src/backend/xdg_desktop_portal/window_identifier/LICENSE
-rusqlite@0.41.1 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/rusqlite/0.41.1/download | LICENSE
+rusqlite@0.44.0 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/rusqlite/0.44.0/download | LICENSE
 same-file@1.0.6 | Unlicense/MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/same-file/1.0.6/download | COPYING, LICENSE-MIT, UNLICENSE
 scopeguard@1.2.0 | MIT OR Apache-2.0 | Windows x64 | https://crates.io/api/v1/crates/scopeguard/1.2.0/download | LICENSE-APACHE, LICENSE-MIT
 semver@1.0.28 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/semver/1.0.28/download | LICENSE-APACHE, LICENSE-MIT
@@ -5220,8 +5220,8 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-libsqlite3-sys@0.39.1 / LICENSE
-rusqlite@0.41.1 / LICENSE
+libsqlite3-sys@0.41.0 / LICENSE
+rusqlite@0.44.0 / LICENSE
 
 Copyright (c) 2014 The rusqlite developers
 

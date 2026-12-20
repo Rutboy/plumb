@@ -541,7 +541,7 @@ xmlchars@2.2.0 | MIT | Development | https://registry.npmjs.org/xmlchars/-/xmlch
 zod@4.6.7 | MIT | Frontend runtime | https://registry.npmjs.org/zod/-/zod-4.6.7.tgz | node_modules/zod
 zwitch@2.0.4 | MIT | Frontend runtime | https://registry.npmjs.org/zwitch/-/zwitch-2.0.4.tgz | node_modules/zwitch
 
-# src-tauri/Cargo.lock SHA-256 4571626d27e80e4ade37bc4d3d067e86e3af1e2ad710f36c73f1a74429414c31
+# src-tauri/Cargo.lock SHA-256 9415325ddd88d18ec2ee4b99cf232e4e41e4244a5b82cc73b47b72dc9c0f3fdb
 # Package | Declared license | Scope | Source | npm lockfile location
 adler2@2.0.1 | 0BSD OR MIT OR Apache-2.0 | macOS arm64, macOS x64 | https://crates.io/api/v1/crates/adler2/2.0.1/download
 aho-corasick@1.1.5 | Unlicense OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/aho-corasick/1.1.5/download
@@ -674,7 +674,6 @@ gtk-sys@0.19.0 | MIT | Build, test or other target | https://crates.io/api/v1/cr
 gtk3-macros@0.19.0 | MIT | Build, test or other target | https://crates.io/api/v1/crates/gtk3-macros/0.19.0/download
 gtk@0.19.0 | MIT | Build, test or other target | https://crates.io/api/v1/crates/gtk/0.19.0/download
 hashbrown@0.12.3 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/hashbrown/0.12.3/download
-hashbrown@0.16.1 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/hashbrown/0.16.1/download
 hashbrown@0.17.2 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/hashbrown/0.17.2/download
 hashlink@0.12.3 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/hashlink/0.12.3/download
 heck@0.5.0 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/heck/0.5.0/download
@@ -723,7 +722,7 @@ libc@0.2.191 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https:/
 libdbus-sys@0.2.7 | Apache-2.0/MIT | Build, test or other target | https://crates.io/api/v1/crates/libdbus-sys/0.2.7/download
 libloading@0.9.1 | ISC | Build, test or other target | https://crates.io/api/v1/crates/libloading/0.9.1/download
 libredox@0.1.25 | MIT | Build, test or other target | https://crates.io/api/v1/crates/libredox/0.1.25/download
-libsqlite3-sys@0.39.1 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/libsqlite3-sys/0.39.1/download
+libsqlite3-sys@0.41.0 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/libsqlite3-sys/0.41.0/download
 link-section@0.19.5 | Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/link-section/0.19.5/download
 linux-raw-sys@0.12.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/linux-raw-sys/0.12.1/download
 litemap@0.8.3 | Unicode-3.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/litemap/0.8.3/download
@@ -800,8 +799,8 @@ regex-syntax@0.8.12 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | 
 regex@1.13.2 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/regex/1.13.2/download
 reqwest@0.13.5 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/reqwest/0.13.5/download
 rfd@0.18.0 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/rfd/0.18.0/download
-rsqlite-vfs@0.1.1 | MIT | Build, test or other target | https://crates.io/api/v1/crates/rsqlite-vfs/0.1.1/download
-rusqlite@0.41.1 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/rusqlite/0.41.1/download
+rsqlite-vfs@0.2.0 | MIT | Build, test or other target | https://crates.io/api/v1/crates/rsqlite-vfs/0.2.0/download
+rusqlite@0.44.0 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/rusqlite/0.44.0/download
 rustc-hash@2.1.5 | Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/rustc-hash/2.1.5/download
 rustc_version@0.4.1 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/rustc_version/0.4.1/download
 rustix@1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/rustix/1.1.6/download
@@ -835,7 +834,7 @@ smallvec@1.16.7 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | http
 socket2@0.6.7 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/socket2/0.6.7/download
 soup3-sys@0.9.0 | MIT | Build, test or other target | https://crates.io/api/v1/crates/soup3-sys/0.9.0/download
 soup3@0.9.0 | MIT | Build, test or other target | https://crates.io/api/v1/crates/soup3/0.9.0/download
-sqlite-wasm-rs@0.5.5 | MIT | Build, test or other target | https://crates.io/api/v1/crates/sqlite-wasm-rs/0.5.5/download
+sqlite-wasm-rs@0.7.1 | MIT | Build, test or other target | https://crates.io/api/v1/crates/sqlite-wasm-rs/0.7.1/download
 stable_deref_trait@1.2.1 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/stable_deref_trait/1.2.1/download
 static_vcruntime@3.0.0 | MIT OR Apache-2.0 OR Zlib | Build, test or other target | https://crates.io/api/v1/crates/static_vcruntime/3.0.0/download
 string_cache@0.11.0 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/string_cache/0.11.0/download
