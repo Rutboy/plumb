@@ -6,5 +6,6 @@ export interface EditorConnectionsOptions {
   onActivate(value: { kind: EditorConnectionKind; target: string; ordinal: number; targetId?: string }): void;
   onSelect?(value: { kind: EditorConnectionKind; ordinal: number; id?: string; value: string }): void;
   getBindings?(): readonly EditorConnectionBinding[];
+  isWikiTargetAvailable?(targetId: string): boolean;
   onBindingsChange?(bindings: EditorConnectionBinding[]): void;
 }

@@ -126,7 +126,31 @@ export const local = {
     }
     return changed ? invoke<Snapshot>("snapshot", { workspace }) : state;
   },
-  mutate: <T = void>(workspace: string, mutation: Mutation) => invoke<T>("mutate", { workspace, mutation }),
+  async mutate<T = void>(workspace: string, mutation: Mutation) {
+    const result = await invoke<T>("mutate", { workspace, mutation });
+    // KakDela's search listens for confirmed content and location changes.
+    // In Plumb the SQLite commit replaces the replica/outbox notification.
+    switch (mutation.kind) {
+      case "saveNote":
+      case "checklistChange":
+      case "mergeJournal":
+        window.dispatchEvent(new Event("pending-notes-changed"));
+        break;
+      case "createNote":
+      case "trashNote":
+      case "restoreNote":
+      case "moveNote":
+      case "folder":
+      case "moveFolder":
+      case "deleteFolder":
+      case "linkMeetingNote":
+      case "kanban":
+        if (mutation.kind !== "kanban" || mutation.action.kind === "createCard")
+          window.dispatchEvent(new Event("pending-regular-notes-changed"));
+        break;
+    }
+    return result;
+  },
   saveNote,
   search: (workspace: string, query: string) => invoke<string[]>("search", { workspace, query }),
   historyPage: (workspace: string, id: string, before: number | null) =>

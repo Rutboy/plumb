@@ -84,7 +84,7 @@ async function expectOneCreationRow(row, size, gap, labelVisible = true) {
   return layout;
 }
 
-async function run(perform) {
+async function run(perform, profile) {
   const port = await getPort();
   const endpoint = `http://127.0.0.1:${port}`;
   // The test WebView has a loopback-only reject proxy even before CDP attaches.
@@ -95,7 +95,7 @@ async function run(perform) {
     stdio: "ignore",
     env: {
       ...process.env,
-      WEBVIEW2_USER_DATA_FOLDER: join(scratch, `webview-${port}`),
+      WEBVIEW2_USER_DATA_FOLDER: profile ?? join(scratch, `webview-${port}`),
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: [
         `--remote-debugging-port=${port}`,
         "--remote-debugging-address=127.0.0.1",
@@ -246,10 +246,13 @@ if (process.argv.includes("--editor-audit")) {
   assert.deepEqual(failures, []);
   assert.deepEqual(network, []);
 } else if (process.argv.includes("--workspace")) {
-  const { workspaceSmoke } = await import("./workspace-smoke.mjs");
+  const { workspaceSmoke, reopenWorkspace } = await import("./workspace-smoke.mjs");
+  const profile = join(scratch, "workspace-" + randomUUID());
+  let saved;
   await run(async (page) => {
-    await workspaceSmoke(page, ipc, scratch);
-  });
+    saved = await workspaceSmoke(page, ipc, scratch);
+  }, profile);
+  await run((page) => reopenWorkspace(page, saved, scratch), profile);
   assert.deepEqual(failures, []);
   assert.deepEqual(network, []);
   console.log("Workspace WebView2 checks passed.");

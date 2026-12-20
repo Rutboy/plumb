@@ -41,7 +41,7 @@ import {
 import { createInternalNoteLinkSupport } from "./lib/editor/date-link-plugin";
 import { createCaretVisibilityPlugin, createMobileFocusPlugin } from "./lib/editor/product-plugins";
 import { resolveInternalNoteLink } from "./lib/internal-note-links";
-import { localWikiTargets, type WikiNoteTarget } from "./lib/editor/wiki-note-targets";
+import { availableWikiTarget, localWikiTargets, type WikiNoteTarget } from "./lib/editor/wiki-note-targets";
 import type { NoteFileResponse } from "./lib/note-files/contract";
 import { findWikiLinks, normalizeWikiLinkTarget } from "./lib/wiki-links";
 import type { MediaTransfer } from "./lib/editor/kakdela-editor/media-transfer";
@@ -124,6 +124,18 @@ export function NoteView(props: Props) {
   const importingDrop = useRef(false);
   const creatingWiki = useRef(false);
   const wikiBindings = useRef<WikiBinding[]>(note.wikiBindings ?? []);
+  const availableTargets = useMemo(
+    () => new Set(props.notes.filter(availableWikiTarget).map((n) => n.id)),
+    [props.notes],
+  );
+  const availableTargetsRef = useRef(availableTargets);
+  useEffect(() => {
+    const previous = availableTargetsRef.current;
+    availableTargetsRef.current = availableTargets;
+    if (wikiBindings.current.some(({ targetId }) => previous.has(targetId) !== availableTargets.has(targetId))) {
+      editor.current?.connectionControl.refreshBindings();
+    }
+  }, [availableTargets]);
   const savedContent = useRef({ title: note.title, markdown: note.markdown, wikiBindings: note.wikiBindings });
   const restoringHistory = useRef<"preparing" | "applying" | undefined>(undefined);
   const savedId = useRef<string | undefined>(undefined);
@@ -393,11 +405,7 @@ export function NoteView(props: Props) {
         },
         focusTaskId: props.focusTask,
         onBeforeComplete: (target) => {
-          if (
-            latest.current.note.area !== "notes" ||
-            !taskSource.current.checklist?.find((t) => t.id === target.id)?.recurrence
-          )
-            return false;
+          if (!taskSource.current.checklist?.find((t) => t.id === target.id)?.recurrence) return false;
           void onTaskAction("complete", target);
           return true;
         },
@@ -474,7 +482,10 @@ export function NoteView(props: Props) {
         metadata: fetchFileMetadata,
       },
       connections: {
+        // Keep private bindings through edits and block moves without presenting
+        // opaque aliases or trashed targets as working links.
         getBindings: () => wikiBindings.current,
+        isWikiTargetAvailable: (id) => availableTargetsRef.current.has(id),
         onBindingsChange(bindings) {
           const runtime = editorRuntime.current;
           if (runtime?.persistence.applyingExternal) return;
@@ -581,7 +592,7 @@ export function NoteView(props: Props) {
   const wikiTargets = useMemo(() => localWikiTargets(props.notes, props.folders), [props.notes, props.folders]);
   const backlinks = connectionsOpen
     ? props.notes.flatMap((candidate) => {
-        if (candidate.deletedAt || candidate.id === note.id) return [];
+        if (candidate.deletedAt || candidate.area === "templates" || candidate.id === note.id) return [];
         const bound = new Map(candidate.wikiBindings?.map(({ ordinal, targetId }) => [ordinal, targetId]));
         if (
           ![...bound.values()].includes(note.id) &&

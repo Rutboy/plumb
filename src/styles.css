@@ -10,7 +10,54 @@
 }
 
 @custom-variant dark (&:where(.dark, .dark *));
-/* shadcn/tailwind.css orientation variants used by the source Radix slider. */
+/* Radix state variants from shadcn/tailwind.css (MIT, public/licenses/LICENSE.shadcn). */
+@custom-variant data-open {
+  &:where([data-state="open"]),
+  &:where([data-open]:not([data-open="false"])) {
+    @slot;
+  }
+}
+
+@custom-variant data-closed {
+  &:where([data-state="closed"]),
+  &:where([data-closed]:not([data-closed="false"])) {
+    @slot;
+  }
+}
+
+@custom-variant data-checked {
+  &:where([data-state="checked"]),
+  &:where([data-checked]:not([data-checked="false"])) {
+    @slot;
+  }
+}
+
+@custom-variant data-unchecked {
+  &:where([data-state="unchecked"]),
+  &:where([data-unchecked]:not([data-unchecked="false"])) {
+    @slot;
+  }
+}
+
+@custom-variant data-selected {
+  &:where([data-selected="true"]) {
+    @slot;
+  }
+}
+
+@custom-variant data-disabled {
+  &:where([data-disabled="true"]),
+  &:where([data-disabled]:not([data-disabled="false"])) {
+    @slot;
+  }
+}
+
+@custom-variant data-active {
+  &:where([data-state="active"]),
+  &:where([data-active]:not([data-active="false"])) {
+    @slot;
+  }
+}
 @custom-variant data-horizontal {
   &:where([data-orientation="horizontal"]) { @slot; }
 }
@@ -20,6 +67,8 @@
 @theme inline {
   --spacing-control:var(--control-height);
   --spacing-control-compact:var(--control-compact-height);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-primary: var(--primary);
@@ -44,9 +93,51 @@
 
 :root { color-scheme: light; }
 :root.dark { color-scheme: dark; }
+:lang(en).journal-meeting-time { text-wrap: balance; }
 body { margin: 0; font: 14px/1.5 Inter, system-ui, sans-serif; color: var(--foreground); background: var(--background); }
 button, select, summary { cursor: pointer; }
-:is(button, input, select, textarea, summary):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+@layer base {
+  * { @apply border-border; }
+}
+/* A fallback for native/custom controls; primitives provide their own states. */
+@layer base {
+  :where(button, a, input, textarea, select, summary, [tabindex], [contenteditable="true"]) {
+    -webkit-tap-highlight-color: transparent;
+  }
+  :where(button, a, input, textarea, select, summary, [tabindex], [contenteditable="true"]):focus-visible {
+    outline: 1px solid var(--focus-outline, var(--text-tertiary));
+    outline-offset: 2px;
+  }
+  :where(button, a, input, textarea, select, summary, [tabindex]):focus:not(:focus-visible) {
+    outline: none;
+  }
+}
+
+/* Shared keyboard states: neutral surfaces, fields without a glow, and a
+   small indicator for controls whose selected surface must stay intact. */
+@utility focus-surface {
+  background-color: var(--surface-active);
+  outline: 1px solid var(--focus-border, var(--border-strong));
+  outline-offset: -1px;
+}
+@utility focus-field {
+  border-color: var(--focus-border, var(--border-strong));
+  outline: none;
+}
+@utility focus-indicator {
+  outline: 1px solid var(--focus-outline, var(--text-tertiary));
+  outline-offset: 2px;
+}
+/* DayPicker forwards its transparent select's focus to the visible caption. */
+.rdp-dropdown:focus-visible ~ .rdp-caption_label {
+  outline: 1px solid var(--focus-outline, var(--text-tertiary));
+  outline-offset: 2px;
+}
+@media (forced-colors: active) {
+  :is(button, a, input, textarea, select, summary, [tabindex], [contenteditable="true"]):focus-visible {
+    outline: 2px solid Highlight;
+  }
+}
 :is(input, select, textarea) { min-width: 0; }
 .brand-mark { width: 34px; height: 34px; border-radius: 9px; margin: 1px 0 15px; }
 .truncate { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

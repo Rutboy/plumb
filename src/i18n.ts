@@ -46,6 +46,7 @@ const ru = {
   "Expand meetings": "Развернуть встречи",
   "Next at {time}": "следующая в {time}",
   "Has a note": "Есть заметка",
+  Repeats: "Повторяется",
   "Open calendar": "Открыть календарь",
   "Create meeting": "Создать встречу",
   "Actions for meeting “{title}”": "Действия встречи «{title}»",

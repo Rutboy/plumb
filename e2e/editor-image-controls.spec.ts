@@ -164,7 +164,8 @@ test("Image controls: responsive presets, replacement, reload and undo keep bloc
   await expect(image).toHaveAttribute("src", src);
   await page.keyboard.press("ControlOrMeta+Shift+z");
   await expect(image).toHaveAttribute("src", replacedSource!);
-  const newId = replacedSource!.match(/[a-f0-9-]{36}/)?.[0];
+  // The disposable library's directory name can itself contain a UUID.
+  const newId = decodeURIComponent(replacedSource!).match(/\/([a-f0-9-]{36})\.\w+$/)?.[1];
   expect(newId).toBeTruthy();
   await expectSavedMarkdown(page, date, new RegExp("/api/images/" + newId));
   await expectSavedMarkdown(page, date, /Описание\|\d+.*Подпись/);

@@ -66,12 +66,14 @@ export function NoteSearch({
   const trimmed = query.trim();
   const accountId = account?.accountId;
   const CloseSearchButton = context ? NavigationTooltipButton : Button;
+  // An autosave can replace the sidebar callbacks while the editor owns focus.
+  const focusOnMount = Boolean(onClose);
   const focusInput = useCallback(
     (input: HTMLInputElement | null) => {
       inputRef.current = input;
-      if (onClose) input?.focus();
+      if (focusOnMount) input?.focus();
     },
-    [onClose],
+    [focusOnMount],
   );
 
   const clearSearch = useCallback(() => {

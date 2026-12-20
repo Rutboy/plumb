@@ -11,7 +11,7 @@ export const remarkSymbolsPlugin = $remark<"remarkSymbols", undefined>("remarkSy
 
 export const wikiLinkSchema = $markSchema("wiki_link", () => ({
   inclusive: false,
-  attrs: { target: { default: "" }, targetId: { default: null } },
+  attrs: { target: { default: "" }, targetId: { default: null }, unavailable: { default: false } },
   parseDOM: [
     {
       tag: "span[data-kakdela-wiki]",
@@ -23,13 +23,16 @@ export const wikiLinkSchema = $markSchema("wiki_link", () => ({
     {
       "data-kakdela-wiki": mark.attrs.target,
       "data-kakdela-resolved": String(
-        Boolean(mark.attrs.targetId) || dateKeySchema.safeParse(mark.attrs.target).success,
+        !mark.attrs.unavailable && (Boolean(mark.attrs.targetId) || dateKeySchema.safeParse(mark.attrs.target).success),
       ),
       role: "link",
       tabindex: "0",
       "aria-label": `${editorText("Открыть")} ${mark.attrs.target}`,
       class: "kakdela-wiki-link",
-      title: mark.attrs.targetId ? editorText("Открыть связанную заметку") : editorText("Открыть или связать заметку"),
+      title:
+        mark.attrs.targetId && !mark.attrs.unavailable
+          ? editorText("Открыть связанную заметку")
+          : editorText("Открыть или связать заметку"),
     },
     0,
   ],

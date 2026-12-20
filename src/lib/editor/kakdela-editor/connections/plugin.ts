@@ -88,7 +88,7 @@ export function bindWikiTarget(editor: Editor, ordinal: number, target: string, 
       view.dispatch(
         view.state.tr
           .removeMark(occurrence.from, occurrence.to, occurrence.mark)
-          .addMark(occurrence.from, occurrence.to, occurrence.mark.type.create({ ...occurrence.mark.attrs, targetId }))
+          .addMark(occurrence.from, occurrence.to, occurrence.mark.type.create({ target, targetId }))
           .setMeta(connectionIdentityKey, "bind"),
       );
     }
@@ -96,13 +96,22 @@ export function bindWikiTarget(editor: Editor, ordinal: number, target: string, 
   });
 }
 
-function hydrate(transaction: Transaction, bindings: readonly EditorConnectionBinding[]) {
-  const map = new Map(bindings.map((binding) => [`${binding.kind}:${binding.ordinal}`, binding.targetId]));
+function unavailable(options: EditorConnectionsOptions, targetId: string | null) {
+  return !!targetId && options.isWikiTargetAvailable?.(targetId) === false;
+}
+
+function hydrate(transaction: Transaction, options: EditorConnectionsOptions) {
+  const map = new Map(
+    options.getBindings!().map((binding) => [`${binding.kind}:${binding.ordinal}`, binding.targetId]),
+  );
   for (const item of occurrences(transaction.doc)) {
     const type = transaction.doc.type.schema.marks[item.kind === "WIKI" ? "wiki_link" : "member_mention"]!;
     const targetId = map.get(`${item.kind}:${item.ordinal}`) ?? null;
     if (item.kind === "MEMBER" && !targetId && !item.mark) continue;
-    const attrs = item.kind === "WIKI" ? { target: item.value, targetId } : { value: item.value, targetId };
+    const attrs =
+      item.kind === "WIKI"
+        ? { target: item.value, targetId, unavailable: unavailable(options, targetId) }
+        : { value: item.value, targetId };
     transaction.addMark(item.from, item.to, type.create(attrs));
   }
   return transaction;
@@ -113,7 +122,7 @@ export function refreshConnectionBindings(editor: Editor, options?: EditorConnec
   editor.action((ctx) => {
     const view = ctx.get(editorViewCtx);
     view.dispatch(
-      hydrate(view.state.tr, options.getBindings!())
+      hydrate(view.state.tr, options)
         .setMeta(connectionIdentityKey, authored ? "bind" : "hydrate")
         .setMeta("addToHistory", false),
     );
@@ -147,7 +156,11 @@ export function focusEditorReference(editor: Editor, ordinal: number) {
   });
 }
 
-function reconcileWikiMarks(transaction: Transaction, changedRanges: Array<{ from: number; to: number }>) {
+function reconcileWikiMarks(
+  transaction: Transaction,
+  changedRanges: Array<{ from: number; to: number }>,
+  options: EditorConnectionsOptions,
+) {
   const type = transaction.doc.type.schema.marks.wiki_link!;
   for (const span of markSpans(transaction.doc, "wiki_link")) {
     const links = findWikiLinks(transaction.doc.textBetween(span.from, span.to));
@@ -155,7 +168,9 @@ function reconcileWikiMarks(transaction: Transaction, changedRanges: Array<{ fro
       links.length === 1 &&
       links[0]!.from === 0 &&
       links[0]!.to === span.to - span.from &&
-      links[0]!.target === span.mark.attrs.target
+      links[0]!.target === span.mark.attrs.target &&
+      // Undo can restore a mark after the destination has moved or been trashed.
+      span.mark.attrs.unavailable === unavailable(options, span.mark.attrs.targetId)
     )
       continue;
     transaction.removeMark(span.from, span.to, type);
@@ -166,6 +181,7 @@ function reconcileWikiMarks(transaction: Transaction, changedRanges: Array<{ fro
         type.create({
           target: link.target,
           targetId: link.target === span.mark.attrs.target ? span.mark.attrs.targetId : null,
+          unavailable: link.target === span.mark.attrs.target && unavailable(options, span.mark.attrs.targetId),
         }),
       );
   }
@@ -544,8 +560,8 @@ export function createConnectionsPlugin(options: EditorConnectionsOptions) {
             }),
           );
           const external = transactions.some((transaction) => transaction.getMeta(externalMarkdownPatchMeta));
-          const transaction = reconcileWikiMarks(state.tr, external ? [] : ranges);
-          if (external && options.getBindings) hydrate(transaction, options.getBindings());
+          const transaction = reconcileWikiMarks(state.tr, external ? [] : ranges, options);
+          if (external && options.getBindings) hydrate(transaction, options);
           return transaction.docChanged
             ? transaction.setMeta(connectionIdentityKey, "reconcile").setMeta("addToHistory", false)
             : null;
@@ -641,7 +657,7 @@ export function createConnectionsPlugin(options: EditorConnectionsOptions) {
             queueMicrotask(() => {
               if (liveView !== view) return;
               view.dispatch(
-                hydrate(view.state.tr, options.getBindings!())
+                hydrate(view.state.tr, options)
                   .setMeta(connectionIdentityKey, "hydrate")
                   .setMeta("addToHistory", false),
               );

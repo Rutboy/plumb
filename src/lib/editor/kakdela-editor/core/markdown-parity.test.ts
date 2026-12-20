@@ -52,6 +52,30 @@ it("round-trips the canceled status of nested tasks", async () => {
   expect(reopened?.toJSON()).toEqual(view.state.doc.toJSON());
 });
 
+it("keeps an unavailable binding private and restores its presentation without changing Markdown", async () => {
+  const markdown = "[[Idea]] and [[2026-10-19]]";
+  let unavailable = true;
+  const changed = vi.fn();
+  const { editor, view } = await createEditor(markdown, {
+    connections: {
+      search: async () => [],
+      onActivate: vi.fn(),
+      getBindings: () => [{ kind: "WIKI", ordinal: 0, targetId: "private-locator" }],
+      isWikiTargetAvailable: () => !unavailable,
+    },
+    extensions: [observeMarkdown(changed)],
+  });
+  const resolved = () =>
+    [...view.dom.querySelectorAll("[data-kakdela-wiki]")].map((link) => link.getAttribute("data-kakdela-resolved"));
+  await expect.poll(resolved).toEqual(["false", "true"]);
+  expect(view.dom.innerHTML).not.toContain("private-locator");
+  unavailable = false;
+  editor.connectionControl.refreshBindings();
+  expect(resolved()).toEqual(["true", "true"]);
+  expect(editor.getMarkdown().trimEnd()).toBe(markdown);
+  expect(changed).not.toHaveBeenCalled();
+});
+
 it("keeps occurrence bindings out of Markdown while hydrating and editing the correct link", async () => {
   const authored = "[[Idea]] and [[Idea]]";
   const bindingsChanged = vi.fn();

@@ -5,6 +5,12 @@ import { normalizeWikiLinkTarget } from "@/lib/wiki-links";
 const normalizedPath = (path: readonly string[]) => path.map(normalizeWikiLinkTarget).join("/");
 const MAX_WIKI_TITLE_LENGTH = 200;
 
+// KakDela getConnectionBindings excludes templates and unavailable targets.
+// The local snapshot already scopes notes to the current workspace.
+export function availableWikiTarget(note: Note) {
+  return !note.deletedAt && !note.day && note.area !== "templates";
+}
+
 export type WikiNoteTarget = { id: string; title: string; path: string[] };
 
 function parseTarget(target: string) {
@@ -80,7 +86,7 @@ export function localWikiTargets(notes: readonly Note[], folders: readonly Folde
     },
     matches(target: string, targetId?: string): WikiNoteTarget[] {
       if (targetId) {
-        const note = notes.find(({ id, deletedAt, day }) => id === targetId && !deletedAt && !day);
+        const note = notes.find((item) => item.id === targetId && availableWikiTarget(item));
         return note ? [{ id: note.id, title: note.title, path: folderPath(note.folderId) }] : [];
       }
       const route = parseTarget(target);

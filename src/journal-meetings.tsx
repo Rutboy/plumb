@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, FileText, Plus } from "lucide-react";
+import { ChevronDown, ChevronRight, FileText, Plus, Repeat2 } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible";
 import { tFor } from "./i18n";
@@ -10,7 +10,17 @@ import type { MeetingDialogMode } from "./components/meeting-dialog";
 const calendarEventRowClass =
   "journal-meeting-row grid min-h-control grid-cols-[minmax(5.5rem,7.75rem)_minmax(0,1fr)] items-start gap-x-3 px-3 py-2 text-sm sm:gap-x-5";
 
-function CalendarEventSummary({ event, date, language }: { event: EventRecord; date: DateKey; language: Language }) {
+function CalendarEventSummary({
+  event,
+  date,
+  language,
+  recurring,
+}: {
+  event: EventRecord;
+  date: DateKey;
+  language: Language;
+  recurring: boolean;
+}) {
   return (
     <>
       <span className="journal-meeting-time text-sm text-muted-foreground tabular-nums group-hover/meeting:text-foreground group-focus-visible/meeting:text-foreground">
@@ -19,6 +29,9 @@ function CalendarEventSummary({ event, date, language }: { event: EventRecord; d
       <span className="journal-meeting-title min-w-0 break-words">
         <span className={event.noteId ? "text-primary" : undefined}>{event.title}</span>
         {event.noteId && <FileText aria-label={tFor(language)("Has a note")} className="ml-2 inline size-4" />}
+        {recurring && (
+          <Repeat2 aria-label={tFor(language)("Repeats")} className="ml-2 inline size-4 text-muted-foreground" />
+        )}
       </span>
     </>
   );
@@ -28,6 +41,7 @@ function CalendarEventSummary({ event, date, language }: { event: EventRecord; d
 export function JournalMeetings({
   date,
   events,
+  recurringIds,
   language,
   open,
   onOpenChange,
@@ -39,6 +53,7 @@ export function JournalMeetings({
 }: {
   date: DateKey;
   events: EventRecord[];
+  recurringIds: ReadonlySet<string>;
   language: Language;
   open: boolean;
   onOpenChange(open: boolean): void;
@@ -92,7 +107,14 @@ export function JournalMeetings({
           {events.length ? (
             <ul className="journal-meeting-list grid gap-1 pb-1">
               {events.map((event) => {
-                const content = <CalendarEventSummary event={event} date={date} language={language} />;
+                const content = (
+                  <CalendarEventSummary
+                    event={event}
+                    date={date}
+                    language={language}
+                    recurring={recurringIds.has(event.id)}
+                  />
+                );
                 const openNote = event.noteId ? () => onOpenNote(event.noteId!) : undefined;
                 return (
                   <li key={event.id} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start">

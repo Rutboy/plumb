@@ -97,7 +97,7 @@ Set `PLUMB_TEST_DOWNLOADS` to the Windows Downloads folder to exercise the Markd
 
 ## Workspace regression
 
-Run `npm run test:desktop -- --workspace` with the same executable and library safeguards above and a separate empty test library for each run. It uses synthetic dates and test documents, checks the WebView's IPC media root before writing and stores local screenshots under `.tooling/desktop-smoke`. The regular smoke and workspace smoke each require their own starting state. On Windows the harness controls WebView2 through a local debugging port and rejects outbound traffic. An injected ICS file tests the drop surface. Verify the operating system file chooser separately.
+Run `npm run test:desktop -- --workspace` with the same executable and library safeguards above and a separate empty test library for each run. The comparison fixture uses 19 October 2026 in Europe/Moscow. The harness checks the WebView's IPC media root before writing and stores local screenshots under `.tooling/desktop-smoke`. The regular smoke and workspace smoke each require their own starting state. On Windows the harness controls WebView2 through a local debugging port and rejects outbound traffic. CDP supplies disk-backed ICS files to the native drop handler. Verify the operating system file chooser separately. The workspace run closes the process and reopens it with the same disposable WebView profile and library to check preferences, board placement and saved content.
 
 ## Editor regression
 
@@ -115,4 +115,4 @@ $env:EDITOR_AUDIT_BENCHMARK = 'true'
 npm test -- tests/editor-audit --maxWorkers=1 --testTimeout=180000
 ```
 
-The audit runs serially in the actual WebView. Each scenario creates a workspace. It uses the clipboard and changes settings inside the test profile. Set `PLUMB_TEST_DOWNLOADS` to the actual Downloads directory for byte comparisons. The memory test collects heap snapshots. Keep those, the screenshots and all profiles in the ignored `.tooling` directory. See the [editor audit](editor-audit.md) for the coverage and limitations.
+The audit runs serially in the actual WebView. Each scenario creates a workspace. It uses the system clipboard and changes settings inside the test profile. Run only one clipboard or system input suite at a time on the same desktop, including across isolated WebView profiles. Set `PLUMB_TEST_DOWNLOADS` to the actual Downloads directory for byte comparisons. The memory test collects heap snapshots. Keep those, the screenshots and all profiles in the ignored `.tooling` directory. See the [editor audit](editor-audit.md) for the coverage and limitations.

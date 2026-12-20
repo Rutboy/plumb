@@ -23,6 +23,8 @@ The desktop and compact navigation components share the Journal controller. A wo
 
 SQLite owns library data through `src/platform.ts`. The WebView profile holds device preferences including pinning, section disclosure, last workspace, board filters and width, calendar visibility, time zone and view. Folder disclosure, board mode and the meeting note destination are part of library backups. The first personal workspace supplies a stable key for library-specific UI preferences.
 
+The journal meeting panel shares one disclosure preference across days and spaces in the same library. The native adapter notifies open searches after committed note, folder and task changes. Search updates preserve the editor's focus during autosave.
+
 FullCalendar renders locally packaged views. The build applies the reviewed sizing and snap patches to the locked 7.1.5 package on installation. The local calendar adapter computes civil intervals and candidate slots before a revision-checked Store transaction. The note editor and task list share the same Markdown task parser and scheduling actions.
 
 ## Offline and IPC

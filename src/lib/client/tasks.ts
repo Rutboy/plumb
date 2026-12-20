@@ -38,7 +38,12 @@ export function reconcileChecklist(note: Note, markdown: string, bindings?: Task
   );
 }
 export function taskItems(note: Note, spaceId: string): TaskItem[] {
-  if (note.deletedAt || note.area !== "notes" || !note.checklist?.length) return [];
+  return note.area === "notes" ? sourceTasks(note, spaceId) : [];
+}
+// The editor can still change Markdown statuses in Archive and Templates.
+// Only the active task lists and linked journal block filter by area.
+function sourceTasks(note: Note, spaceId: string): TaskItem[] {
+  if (note.deletedAt || !note.checklist?.length) return [];
   const metadata = checklist(note);
   return parseMarkdownTasks(note.markdown)
     .slice(0, metadata.length)
@@ -51,7 +56,13 @@ export function taskItems(note: Note, spaceId: string): TaskItem[] {
         spaceId,
         text: t.text,
         status: t.status === "OPEN" && effectiveDate ? "SCHEDULED" : t.status,
-        source: { kind: date ? "JOURNAL" : "REGULAR", noteId: date ? null : note.id, date, title: note.title },
+        source: {
+          kind: date ? "JOURNAL" : "REGULAR",
+          noteId: date ? null : note.id,
+          date,
+          title: note.title,
+          area: note.area === "templates" ? "TEMPLATES" : note.area === "archive" ? "ARCHIVE" : "NOTES",
+        },
         effectiveDate,
         plannedDate: meta.plannedDate,
         recurrence: meta.recurrence,
@@ -101,13 +112,12 @@ export async function loadTasks({
   };
 }
 export async function loadTask(id: string, signal?: AbortSignal, source?: { spaceId: string; noteId: string }) {
-  for (const space of (await local.bootstrap()).workspaces) {
-    if (source && space.id !== source.spaceId) continue;
+  for (const space of source ? [{ id: source.spaceId }] : (await local.bootstrap()).workspaces) {
     signal?.throwIfAborted();
     const data = await local.snapshot(space.id);
     const task = data.notes
       .filter((n) => !source || n.id === source.noteId)
-      .flatMap((n) => taskItems(n, space.id))
+      .flatMap((n) => (source ? sourceTasks(n, space.id) : taskItems(n, space.id)))
       .find((t) => t.id === id);
     if (task) return { task, canEdit: true };
   }
@@ -152,11 +162,12 @@ export function planTaskChange(notes: Note[], task: TaskItem, action: TaskAction
     (n) => !n.deletedAt && (task.source.kind === "JOURNAL" ? n.day === task.source.date : n.id === task.source.noteId),
   );
   if (!source) throw Error("missing");
-  const current = taskItems(source, task.spaceId)[task.ordinal];
+  if (source.area !== "notes" && action.action !== "status") throw Error("TASK_SOURCE_INACTIVE");
+  const current = sourceTasks(source, task.spaceId)[task.ordinal];
   if (current?.id !== task.id || current.version !== task.version) throw Error("conflict");
   let markdown = source.markdown;
   let bindings = source.wikiBindings ?? [];
-  let entries = checklist(source);
+  let entries = [...checklist(source)];
   const meta = { ...entries[task.ordinal] };
   entries[task.ordinal] = meta;
   const changes: ChecklistChange[] = [];
@@ -240,7 +251,30 @@ export async function mutateTask(
 ): Promise<TaskItem | null> {
   const { notes } = await local.snapshot(task.spaceId);
   const changes = planTaskChange(notes, task, action);
-  await local.mutate(task.spaceId, { kind: "checklistChange", changes });
+  const source = notes.find((n) => n.id === changes[0].id)!;
+  if (source.area === "notes") {
+    await local.mutate(task.spaceId, { kind: "checklistChange", changes });
+  } else {
+    // Same revision-checked edit as a direct checkbox toggle. The native
+    // planning transaction intentionally accepts only active sources.
+    const { id, revision, epoch, markdown, tags, links, wikiBindings, checklist } = changes[0];
+    await local.saveNote(
+      task.spaceId,
+      {
+        kind: "saveNote",
+        id,
+        revision,
+        taskEpoch: epoch,
+        checklist,
+        title: source.title,
+        markdown,
+        tags,
+        links,
+        wikiBindings,
+      },
+      source.title,
+    );
+  }
   window.dispatchEvent(
     new CustomEvent(TASKS_CHANGED, { detail: { spaceId: task.spaceId, ids: changes.map((c) => c.id) } }),
   );
@@ -248,7 +282,7 @@ export async function mutateTask(
   return (
     updated.notes
       .filter((n) => changes.some((c) => c.id === n.id))
-      .flatMap((n) => taskItems(n, task.spaceId))
+      .flatMap((n) => sourceTasks(n, task.spaceId))
       .find((t) => t.id === task.id) ?? null
   );
 }

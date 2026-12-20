@@ -36,6 +36,7 @@ import { TASKS_CHANGED } from "./lib/client/tasks";
 import type { Bootstrap, EventRecord, Mutation, Note, Settings, Snapshot } from "./model";
 
 const empty: Snapshot = { notes: [], folders: [], references: [], calendars: [], events: [] };
+const journalMeetingPreference = (library: string) => `kakdela:meetings:${library}:collapsed`;
 const NoteView = lazy(() => import("./note-view").then((module) => ({ default: module.NoteView })));
 export function App() {
   const [bootstrap, setBootstrap] = useState<Bootstrap>();
@@ -66,6 +67,10 @@ export function App() {
     event?: EventRecord;
   }>();
   const [journalMeetingsOpen, setJournalMeetingsOpen] = useState(true);
+  const recurringIds = useMemo(() => {
+    const repeating = new Set(data.series?.filter((s) => !s.untilDate).map((s) => s.id));
+    return new Set(data.slots?.flatMap((slot) => (slot.eventId && repeating.has(slot.seriesId) ? [slot.eventId] : [])));
+  }, [data.series, data.slots]);
   const [notice, setNotice] = useState("");
 
   const guard = useRef<(() => Promise<boolean>) | undefined>(undefined);
@@ -154,6 +159,11 @@ export function App() {
       dataEpoch.current++;
       if (scope.current.generation !== generation) return false;
       scope.current = { id, generation };
+      let collapsed = false;
+      try {
+        collapsed = localStorage.getItem(journalMeetingPreference(state.workspaces[0].id)) === "true";
+      } catch {}
+      setJournalMeetingsOpen(!collapsed);
       setPath(dayPath({ id }, localDateToDateKey(new Date())));
       setLanguage(state.settings.language);
       setBootstrap(state);
@@ -213,6 +223,7 @@ export function App() {
       .catch(() => undefined);
     function keyboard(event: KeyboardEvent) {
       if (
+        !scope.current.id ||
         event.defaultPrevented ||
         !(event.ctrlKey || event.metaKey) ||
         event.altKey ||
@@ -357,7 +368,6 @@ export function App() {
   function onSaved(note: Note, sources: Note[] = []) {
     if (!ownsWorkspace()) return;
     window.dispatchEvent(new CustomEvent("regular-note-outbox-state", { detail: { id: note.id, status: "saved" } }));
-    window.dispatchEvent(new Event("pending-notes-changed"));
     setData((previous) => {
       const currentRevisions = new Map(previous.notes.map(({ id, revision }) => [id, revision]));
       const notes = [note, ...sources.filter(({ id, revision }) => (currentRevisions.get(id) ?? -1) < revision)];
@@ -484,9 +494,17 @@ export function App() {
                 <JournalMeetings
                   date={day}
                   events={meetings}
+                  recurringIds={recurringIds}
                   language={language}
                   open={journalMeetingsOpen}
-                  onOpenChange={setJournalMeetingsOpen}
+                  onOpenChange={(open) => {
+                    try {
+                      localStorage.setItem(journalMeetingPreference(spaces[0].id), String(!open));
+                      setJournalMeetingsOpen(open);
+                    } catch (error) {
+                      report(error);
+                    }
+                  }}
                   onOpenCalendar={() => openCalendar(day)}
                   onCreate={() => void createJournalMeeting()}
                   onOpenNote={openNote}
