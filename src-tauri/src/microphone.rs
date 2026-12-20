@@ -1,5 +1,6 @@
+use crate::is_local_origin;
 use std::cell::RefCell;
-use tauri::{Manager, Url, WebviewWindow};
+use tauri::{Manager, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 use webview2_com::{
     take_pwstr, Microsoft::Web::WebView2::Win32::*, PermissionRequestedEventHandler,
@@ -18,19 +19,6 @@ struct MicrophonePermission {
 thread_local! {
     // Permission callbacks and their COM deferrals belong to the WebView's UI thread.
     static MICROPHONE: RefCell<MicrophonePermission> = RefCell::default();
-}
-
-fn is_local_origin(uri: &str, development: bool) -> bool {
-    let Ok(url) = Url::parse(uri) else {
-        return false;
-    };
-    if url.scheme() != "http" || !url.username().is_empty() || url.password().is_some() {
-        return false;
-    }
-    matches!(
-        (url.host_str(), url.port()),
-        (Some("tauri.localhost"), None)
-    ) || (development && url.host_str() == Some("127.0.0.1") && url.port() == Some(1420))
 }
 
 fn complete_request(approved: bool) {

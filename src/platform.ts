@@ -19,6 +19,48 @@ export const systemLanguage = (): Language => (navigator.language.toLowerCase().
 export const uuid = () => crypto.randomUUID();
 
 export type NativeFileDrop = { ticket: string; x: number; y: number };
+
+// WebView2 keeps its HTML5 drop target. Forward only OS file objects to
+// Rust, before editor plugins can also consume them as clipboard uploads.
+export function installExplorerDrop(onError: () => void) {
+  const { chrome } = window as Window & {
+    chrome?: {
+      webview?: { postMessageWithAdditionalObjects?: (point: string, files: FileList) => void };
+    };
+  };
+  const webview = chrome?.webview;
+  const listeners = new AbortController();
+  if (webview?.postMessageWithAdditionalObjects) {
+    const forward = (event: DragEvent) => {
+      const transfer = event.dataTransfer;
+      if (!event.isTrusted || !transfer?.types.includes("Files")) return;
+      // The native ticket owns the complete file gesture. Letting controls
+      // see only dragenter/dragover leaves stale hover states after a drop.
+      event.preventDefault();
+      event.stopPropagation();
+      if (
+        event.type !== "drop" ||
+        !(event.target instanceof Element) ||
+        !event.target.closest(".ProseMirror, [data-calendar-import]")
+      )
+        return;
+      if (!transfer.files.length) return onError();
+      try {
+        webview.postMessageWithAdditionalObjects?.(
+          JSON.stringify({ x: event.clientX * window.devicePixelRatio, y: event.clientY * window.devicePixelRatio }),
+          transfer.files,
+        );
+      } catch {
+        onError();
+      }
+    };
+    for (const type of ["dragenter", "dragover", "drop"] as const) {
+      document.addEventListener(type, forward, { capture: true, signal: listeners.signal });
+    }
+  }
+  return () => listeners.abort();
+}
+
 type SaveNote = Extract<Mutation, { kind: "saveNote" }>;
 
 /** Rebuild the ordinal patch after a concurrent source write, while retaining the caller's target revision. */

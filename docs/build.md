@@ -98,3 +98,21 @@ Set `PLUMB_TEST_DOWNLOADS` to the Windows Downloads folder to exercise the Markd
 ## Workspace regression
 
 Run `npm run test:desktop -- --workspace` with the same executable and library safeguards above and a separate empty test library for each run. It uses synthetic dates and test documents, checks the WebView's IPC media root before writing and stores local screenshots under `.tooling/desktop-smoke`. The regular smoke and workspace smoke each require their own starting state. On Windows the harness controls WebView2 through a local debugging port and rejects outbound traffic. An injected ICS file tests the drop surface. Verify the operating system file chooser separately.
+
+## Editor regression
+
+The main Windows smoke now drives the system mouse and keyboard. Run it on an unlocked interactive desktop with the Plumb window fully visible. Keep other applications out of the way and leave the pointer idle. PowerShell and Win32 input must be available. The driver stops if focus changes. The test verifies cancellation, committed moves, saved revisions, undo/redo, native selection and Ctrl+K, file transfer, close and restart. A separate CDP drop supplies a real disk-backed test file. Repeat the Explorer gesture separately for OS acceptance.
+
+Use the same disposable library safeguards as above. Keep a copy of the test executable outside the Cargo target directory if another build will run. Each build can replace that directory's executable and change its library.
+
+```powershell
+npm run test:desktop -- --grip
+npm run test:desktop -- --editor-audit
+npm run test:desktop -- --editor-audit editor-block-move.spec.ts
+$env:EDITOR_PERFORMANCE_STAGE4 = 'true'
+npm run test:desktop -- --editor-audit editor-memory.spec.ts
+$env:EDITOR_AUDIT_BENCHMARK = 'true'
+npm test -- tests/editor-audit --maxWorkers=1 --testTimeout=180000
+```
+
+The audit runs serially in the actual WebView. Each scenario creates a workspace. It uses the clipboard and changes settings inside the test profile. Set `PLUMB_TEST_DOWNLOADS` to the actual Downloads directory for byte comparisons. The memory test collects heap snapshots. Keep those, the screenshots and all profiles in the ignored `.tooling` directory. See the [editor audit](editor-audit.md) for the coverage and limitations.

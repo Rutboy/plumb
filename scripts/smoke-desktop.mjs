@@ -9,6 +9,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { chromium, expect } from "@playwright/test";
 
+import { checkFileDrop, editorSmoke, reopenMoved } from "./editor-smoke.mjs";
+
 const exe = process.env.PLUMB_TEST_INSTALL;
 assert(
   process.platform === "win32" && exe && existsSync(exe),
@@ -130,9 +132,15 @@ async function run(perform) {
       },
     );
     await expect(page.locator(".journal-navigation-desktop > nav")).toBeVisible({ timeout: 20000 });
+    // Guard every launch, including restarts, before fixtures or failure screenshots.
+    assert.equal(
+      normalize(await ipc(page, "media_root", {})).toLowerCase(),
+      join(library, "media").toLowerCase(),
+      "Executable uses the wrong test library",
+    );
     page.setDefaultTimeout(7500);
     try {
-      await perform(page);
+      await perform(page, processHandle.pid, endpoint);
     } catch (error) {
       await page.screenshot({ path: join(scratch, "smoke-error.png") }).catch(() => undefined);
       console.error(failures);
@@ -206,33 +214,53 @@ async function playAudio(audio) {
   await expect.poll(() => audio.evaluate((node) => node.currentTime)).toBeGreaterThan(0);
 }
 
-if (process.argv.includes("--workspace")) {
+const moveTitle = "Grip " + fixture;
+async function checkGrip(page, pid) {
+  const { workspaces } = await ipc(page, "bootstrap", { language: "en" });
+  const workspace = workspaces[0].id;
+  const read = async () => (await ipc(page, "snapshot", { workspace })).notes.find((n) => n.title === moveTitle);
+  await editorSmoke(page, pid, moveTitle, read, scratch);
+  await checkFileDrop(page, ipc, scratch, workspace, fixture);
+}
+
+if (process.argv.includes("--editor-audit")) {
+  await run(async (page, _pid, endpoint) => {
+    const audit = spawn(
+      process.execPath,
+      [
+        resolve("node_modules/@playwright/test/cli.js"),
+        "test",
+        "--config=playwright.editor-audit.config.ts",
+        ...process.argv.slice(process.argv.indexOf("--editor-audit") + 1),
+      ],
+      { stdio: "inherit", env: { ...process.env, PLUMB_AUDIT_ENDPOINT: endpoint, PLUMB_TEST_LIBRARY: library } },
+    );
+    const [code] = await once(audit, "exit");
+    assert.equal(code, 0, "Editor audit failed");
+  });
+  assert.deepEqual(failures, []);
+  assert.deepEqual(network, []);
+} else if (process.argv.includes("--grip")) {
+  await run(checkGrip);
+  await run((page) => reopenMoved(page, moveTitle, fixture));
+  assert.deepEqual(failures, []);
+  assert.deepEqual(network, []);
+} else if (process.argv.includes("--workspace")) {
   const { workspaceSmoke } = await import("./workspace-smoke.mjs");
   await run(async (page) => {
-    assert.equal(
-      normalize(await ipc(page, "media_root", {})).toLowerCase(),
-      join(library, "media").toLowerCase(),
-      "Executable uses the wrong test library",
-    );
     await workspaceSmoke(page, ipc, scratch);
   });
   assert.deepEqual(failures, []);
   assert.deepEqual(network, []);
   console.log("Workspace WebView2 checks passed.");
 } else {
-  await run(async (page) => {
+  await run(async (page, pid) => {
     const button = (name) => page.getByRole("button", { name, exact: true });
     const nav = page.locator(".journal-navigation-desktop > nav");
     const noteAction = async (name) => {
       await button("Note actions").click();
       await page.getByRole("menuitem", { name, exact: true }).click();
     };
-    const media = await ipc(page, "media_root", {});
-    assert.equal(
-      normalize(media).toLowerCase(),
-      join(library, "media").toLowerCase(),
-      "Executable uses the wrong test library",
-    );
     const boot = await ipc(page, "bootstrap", { language: "en" });
     assert(boot.workspaces.length >= 1);
     const workspace = boot.workspaces[0].id;
@@ -700,6 +728,8 @@ if (process.argv.includes("--workspace")) {
     await page.getByLabel("Язык", { exact: true }).selectOption("en");
     await page.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: "Close", exact: true }).click();
     assert((await ipc(page, "search", { workspace, query: "Local smoke" })).length > 0);
+    await nav.getByRole("button", { name: "Notes" }).click();
+    await checkGrip(page, pid);
   });
 
   await run(async (page) => {
@@ -710,6 +740,7 @@ if (process.argv.includes("--workspace")) {
       snapshot.notes.some((note) => note.day && note.markdown.includes("Offline journal " + fixture)),
       "Journal text did not survive a restart",
     );
+    await reopenMoved(page, moveTitle, fixture);
     const linked = snapshot.notes.find((note) => note.title === `Smoke ${fixture}`);
     const restored = snapshot.notes.find((note) => note.title === `Previous link title ${fixture}`);
     assert(linked);

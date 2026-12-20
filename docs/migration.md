@@ -38,6 +38,8 @@ lockfiles and notices.
 
 ## Desktop workspace port
 
+The [editor regression audit](editor-audit.md) maps the additional KakDela test sources to the Windows desktop harness and records the local integration fixes in 0.2.1.
+
 The reference was the clean KakDela 3.1.1 checkout at `3352679a0c42151764ebebb6d788dff994d4bc78`. Plumb started at `8e3a89afa81fe18dfb950bcd41396b53900f7aa1` (0.1.3), also clean.
 
 ### Source map

@@ -90,6 +90,7 @@ class ImageBlockNodeView {
       this.#root.render(
         <ImageBlock
           src={this.#displaySource}
+          documentSrc={this.#node.attrs.src}
           caption={this.#node.attrs.caption}
           alt={this.#node.attrs.alt ?? ""}
           displayWidth={this.#node.attrs.displayWidth}

@@ -7,6 +7,8 @@
       "tests/**/*.ts",
       "tests/**/*.tsx",
       "scripts/*.mjs",
+      "e2e/**/*.ts",
+      "playwright.editor-audit.config.ts",
       "vite.config.ts",
       "tsconfig.json",
       "biome.json",

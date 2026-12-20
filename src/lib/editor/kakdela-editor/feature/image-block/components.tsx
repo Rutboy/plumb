@@ -206,6 +206,8 @@ export function ImageInput({
 
 export type ImageBlockProps = {
   src?: string;
+  /** Managed Markdown reference. Only the img element uses the resolved asset URL. */
+  documentSrc?: string;
   caption?: string;
   alt?: string;
   displayWidth?: number | null;
@@ -242,6 +244,7 @@ export function ImageBlock(props: ImageBlockProps) {
 
 function ImageViewer({
   src,
+  documentSrc = src,
   caption = "",
   alt = "",
   displayWidth = null,
@@ -362,7 +365,7 @@ function ImageViewer({
     setDownloading(true);
     const timeout = setTimeout(() => controller.abort(), 60_000);
     try {
-      await downloadImage(src, controller.signal);
+      await downloadImage(documentSrc, controller.signal);
     } catch (cause) {
       if (mounted.current)
         toast.error(
@@ -429,7 +432,7 @@ function ImageViewer({
           columnWidth={columnWidth}
           resize={(width) => setAttr("displayWidth", width)}
           edit={() => {
-            if (startOperation()) setEditing(src);
+            if (startOperation()) setEditing(documentSrc);
           }}
           replace={() => {
             if (startOperation()) fileInput.current?.click();

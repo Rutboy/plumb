@@ -28,7 +28,7 @@ import { JournalMeetings } from "./journal-meetings";
 import { localDateToDateKey } from "./lib/date";
 import { resolveInternalNoteLink } from "./lib/internal-note-links";
 
-import { attachmentId, local, systemLanguage, uuid, type NativeFileDrop } from "./platform";
+import { attachmentId, installExplorerDrop, local, systemLanguage, uuid, type NativeFileDrop } from "./platform";
 import { SettingsDialog } from "./settings-dialog";
 import { TasksPage } from "./components/tasks-page";
 import { JournalLinkedTasks } from "./components/journal-linked-tasks";
@@ -206,12 +206,14 @@ export function App() {
         if (!disposed) return local.close(true);
       })
       .catch(() => undefined);
+    keep(installExplorerDrop(() => actions.current?.error("file")));
     void local
       .onDrop((drop) => dropFiles.current?.(drop))
       .then(keep)
       .catch(() => undefined);
     function keyboard(event: KeyboardEvent) {
       if (
+        event.defaultPrevented ||
         !(event.ctrlKey || event.metaKey) ||
         event.altKey ||
         document.querySelector('dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"]')
@@ -221,6 +223,12 @@ export function App() {
         event.preventDefault();
         actions.current?.create();
       } else if (["f", "k"].includes(event.key.toLowerCase())) {
+        if (
+          event.key.toLowerCase() === "k" &&
+          event.target instanceof Element &&
+          event.target.closest("input, textarea, [contenteditable=true]")
+        )
+          return;
         event.preventDefault();
         actions.current?.search();
       }

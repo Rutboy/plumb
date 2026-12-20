@@ -8,7 +8,7 @@ import { Check, CircleAlert, LoaderCircle, Lock } from "lucide-react";
 import { toast } from "sonner";
 import { Autosave, wikiBindingsEqual, type SaveStatus } from "./autosave";
 import { Control, dateFormat, Modal } from "./components";
-import { tFor } from "./i18n";
+import { localizedError, tFor } from "./i18n";
 import { normalizePastedHtml } from "./components/clipboard-normalization";
 import type { MarkdownEditorRuntime } from "./components/markdown-editor";
 import { NoteContentEditor } from "./components/note-content-editor";
@@ -454,7 +454,12 @@ export function NoteView(props: Props) {
       noteFiles: {
         captureUpload: () => async (file, signal) => {
           signal.throwIfAborted();
-          const item = await local.putFile(file);
+          const item = await local.putFile(file).catch((error: unknown) => {
+            signal.throwIfAborted();
+            // Tauri rejects with a serialized error code. FileCard uses
+            // Error instances to expose the failure and its retry action.
+            throw new Error(localizedError(error, t), { cause: error });
+          });
           const response = { assetId: item.id, name: item.name, byteSize: item.size };
           fileMetadata.set(item.id, response);
           signal.throwIfAborted();

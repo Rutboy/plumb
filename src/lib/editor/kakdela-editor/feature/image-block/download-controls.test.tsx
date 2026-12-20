@@ -23,7 +23,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function setup() {
+async function setup(overrides: Partial<ImageBlockProps> = {}) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const props: ImageBlockProps = {
     src: "/api/images/11111111-1111-4111-8111-111111111111",
@@ -36,6 +36,7 @@ async function setup() {
     columnWidth: () => 640,
     beginOperation: vi.fn(),
     config: { onUpload: vi.fn(), captionPlaceholderText: "Подпись", uploadPlaceholderText: "Загрузить" },
+    ...overrides,
   };
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
@@ -50,6 +51,15 @@ async function setup() {
   await act(async () => root.render(<ImageBlock {...props} />));
   return { props, unmount };
 }
+
+it("downloads the managed reference when WebView2 displays an asset URL", async () => {
+  const documentSrc = "/api/images/11111111-1111-4111-8111-111111111111";
+  const src = "http://asset.localhost/test.png";
+  await setup({ src, documentSrc });
+  expect(document.querySelector("img")).toHaveAttribute("src", src);
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Скачать" })));
+  expect(downloadImage).toHaveBeenCalledWith(documentSrc, expect.any(AbortSignal));
+});
 
 it("allows only one in-flight download, reports failure, and permits retry without editor mutations", async () => {
   let reject!: (error: Error) => void;

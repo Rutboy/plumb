@@ -1,3 +1,5 @@
+#[cfg(windows)]
+mod file_drop;
 mod media;
 #[cfg(windows)]
 mod microphone;
@@ -17,6 +19,20 @@ use store::Store;
 use tauri::{Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
+
+#[cfg(windows)]
+fn is_local_origin(uri: &str, development: bool) -> bool {
+    let Ok(url) = tauri::Url::parse(uri) else {
+        return false;
+    };
+    if url.scheme() != "http" || !url.username().is_empty() || url.password().is_some() {
+        return false;
+    }
+    matches!(
+        (url.host_str(), url.port()),
+        (Some("tauri.localhost"), None)
+    ) || (development && url.host_str() == Some("127.0.0.1") && url.port() == Some(1420))
+}
 
 struct AppState {
     store: Mutex<Store>,
@@ -48,6 +64,10 @@ impl AppState {
         else {
             return None;
         };
+        self.issue_drop(label, paths.clone(), position.x * scale, position.y * scale)
+    }
+
+    fn issue_drop(&self, label: &str, paths: Vec<PathBuf>, x: f64, y: f64) -> Option<FileDrop> {
         if label != "main" || paths.is_empty() {
             return None;
         }
@@ -56,12 +76,8 @@ impl AppState {
         if pending.len() >= 32 {
             pending.clear();
         }
-        pending.insert(ticket.clone(), paths.clone());
-        Some(FileDrop {
-            ticket,
-            x: position.x * scale,
-            y: position.y * scale,
-        })
+        pending.insert(ticket.clone(), paths);
+        Some(FileDrop { ticket, x, y })
     }
 
     fn calendar_drop(&self, ticket: &str) -> Result<String> {
@@ -361,6 +377,19 @@ fn arm_close(app: tauri::AppHandle, state: State<AppState>, armed: bool) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let context = tauri::generate_context!();
+    // On Windows Tauri replaces WebView2's OLE target, swallowing HTML5
+    // drags. Leave WKWebView and its native Finder drops unchanged.
+    #[cfg(windows)]
+    let context = {
+        let mut context = context;
+        for window in &mut context.config_mut().app.windows {
+            if window.label == "main" {
+                window.drag_drop_enabled = false;
+            }
+        }
+        context
+    };
     let builder = tauri::Builder::default();
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
@@ -402,6 +431,7 @@ pub fn run() {
             });
             #[cfg(windows)]
             if let Some(window) = app.get_webview_window("main") {
+                file_drop::install(window.clone())?;
                 microphone::install(window)?;
             }
             Ok(())
@@ -419,7 +449,7 @@ pub fn run() {
             }
             tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { .. }) => {
                 let state = window.state::<AppState>();
-                // WKWebView supplies AppKit points. WebView2 supplies physical pixels.
+                // WKWebView supplies AppKit points.
                 let scale = if cfg!(target_os = "macos") {
                     window.scale_factor().unwrap_or(1.0)
                 } else {
@@ -450,7 +480,7 @@ pub fn run() {
             restore_backup,
             arm_close
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("Plumb could not start")
         .run(|app, event| {
             if let tauri::RunEvent::ExitRequested { api, .. } = event {
