@@ -17,6 +17,14 @@ The React shell owns workspace and document navigation, the translation catalogs
 
 `src/platform.ts` defines frontend IPC calls and local media URL resolution. Rust command handlers own Tauri state and native file dialogs. Their storage operations enter `Store`, which is independent of Tauri. A future Android or iOS build can supply its own file picker and media adapters while keeping the SQLite schema, store and most frontend logic. Desktop has a single application instance and a close handshake that waits for pending note saves.
 
+## Workspace navigation
+
+The desktop and compact navigation components share the Journal controller. A workspace-scoped view path is parsed with `lib/app-view.ts`. Internal links call the local router. Pending navigation waits for the editor guard. Request generations prevent delayed workspace reads from replacing another workspace's snapshot. A day without a note is an in-memory draft until the first edit. A successful native restore retires the old editor and invalidates outstanding reads before loading the replacement snapshot. If that read fails, Retry opens the replacement library without repeating the restore.
+
+SQLite owns library data through `src/platform.ts`. The WebView profile holds device preferences including pinning, section disclosure, last workspace, board filters and width, calendar visibility, time zone and view. Folder disclosure, board mode and the meeting note destination are part of library backups. The first personal workspace supplies a stable key for library-specific UI preferences.
+
+FullCalendar renders locally packaged views. The build applies the reviewed sizing and snap patches to the locked 7.1.5 package on installation. The local calendar adapter computes civil intervals and candidate slots before a revision-checked Store transaction. The note editor and task list share the same Markdown task parser and scheduling actions.
+
 ## Offline and IPC
 
 - The main window receives named application commands and event listener permissions. It has no frontend filesystem, shell, HTTP, updater or dialog plugin permissions. Native dialogs and URL opening are called by Rust.

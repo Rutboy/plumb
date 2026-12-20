@@ -6,8 +6,9 @@ Plumb is a free, open-source desktop workspace for notes, tasks, meetings, and p
 
 - Write Markdown notes or keep a daily journal with a rich editor, wiki links, tags, and attachments.
 - Organize your library with workspaces, folders, templates, search, and smart filters. Recover earlier versions of notes or restore items from the trash.
-- Track tasks on boards or in note checklists. Set due dates and repeat schedules for board tasks.
-- View meetings by day, week, or month, import ICS calendars, and link notes to events.
+- Switch a folder between list and Kanban views. Each card opens its original note.
+- Schedule and repeat Markdown checklist items. Move journal tasks between days with their nested content.
+- View meetings by day, week, month or agenda. Import ICS files and link notes to events.
 - Keep your notes and settings in a local SQLite database. Attachments stay on your device, and you can back up and restore your library from Settings.
 
 ![Plumb showing a new daily journal and the monthly calendar](docs/screenshots/journal.png)

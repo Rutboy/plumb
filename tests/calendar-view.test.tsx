@@ -1,97 +1,58 @@
-import { act } from "react";
-import { createRoot } from "react-dom/client";
+import { act, renderHook, cleanup } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
-import { Calendar } from "../src/calendar";
-import type { EventRecord } from "../src/model";
-
-it("keeps navigation and the agenda in the selected calendar period", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.useFakeTimers({ toFake: ["Date"] });
-  vi.setSystemTime(new Date(2026, 11, 1, 12));
-  const container = document.body.appendChild(document.createElement("div"));
-  const root = createRoot(container);
-  const calendar = { id: "cal", name: "Local" };
+import { MeetingsSessionProvider, useMeetingsSession } from "@/components/meetings/meetings-session";
+import { eventsOnDay } from "@/calendar-data";
+import { parseDateKey } from "@/lib/date";
+import type { EventRecord } from "@/model";
+const fixture = vi.hoisted(() => ({ replace: vi.fn(), events: [] as EventRecord[] }));
+vi.mock("@/components/journal/shared/journal-controller", () => ({
+  useJournalController: () => ({
+    account: { accountId: "test" },
+    activeSpace: { id: "local" },
+    view: { kind: "meetings", date: "2026-12-01" },
+    data: { calendars: [{ id: "cal", name: "Local" }], events: fixture.events },
+  }),
+}));
+vi.mock("@/components/navigation/journal-navigation-state", () => ({ useJournalNavigation: () => ({}) }));
+vi.mock("@/navigation", () => ({ useRouter: () => ({ replace: fixture.replace }) }));
+it("keeps navigation and the agenda in the selected calendar period", () => {
   const event = (id: string, title: string, start: string, end: string): EventRecord => ({
     id,
     title,
     start,
     end,
-    calendarId: calendar.id,
+    calendarId: "cal",
     allDay: true,
     description: "",
     location: "",
     noteId: null,
     importKey: null,
   });
+
+  fixture.events = [
+    event("a", "Tuesday meeting", "2026-12-01", "2026-12-02"),
+    event("b", "Next week", "2026-12-08", "2026-12-09"),
+    {
+      ...event("c", "Timed meeting", new Date(2026, 11, 1, 9).toISOString(), new Date(2026, 11, 1, 10).toISOString()),
+      allDay: false,
+    },
+  ];
+  const { result } = renderHook(useMeetingsSession, { wrapper: MeetingsSessionProvider });
   try {
-    await act(() =>
-      root.render(
-        <Calendar
-          language="en"
-          data={{
-            calendars: [calendar],
-            events: [
-              event("a", "Tuesday meeting", "2026-12-01", "2026-12-02"),
-              event("b", "Next week", "2026-12-08", "2026-12-09"),
-              {
-                ...event(
-                  "c",
-                  "Timed meeting",
-                  new Date(2026, 11, 1, 9).toISOString(),
-                  new Date(2026, 11, 1, 10).toISOString(),
-                ),
-                allDay: false,
-              },
-            ],
-            notes: [],
-            folders: [],
-            references: [],
-            boards: [],
-            tasks: [],
-          }}
-          mutate={vi.fn()}
-          nameForm={vi.fn()}
-          openNote={vi.fn()}
-          notify={vi.fn()}
-          report={vi.fn()}
-        />,
-      ),
-    );
-    const view = container.querySelector<HTMLSelectElement>('[aria-label="Calendar view"]')!;
-    const next = container.querySelector<HTMLButtonElement>('[aria-label="Next period"]')!;
-    const agenda = container.querySelector(".event-agenda")!;
-    await act(() => {
-      view.value = "Month";
-      view.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-    expect(container.querySelectorAll(".calendar-cell")).toHaveLength(42);
-    expect(agenda).toHaveTextContent("Tuesday meeting");
-
-    await act(() => {
-      view.value = "Week";
-      view.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-    expect(container.querySelectorAll(".calendar-cell")).toHaveLength(7);
-    expect(container.querySelector(".meeting-all-day-cell .event-chip")).toHaveTextContent("Tuesday meeting");
-    const timed = container.querySelector(".meeting-timed-event");
-    expect(timed).toHaveTextContent("Timed meeting");
-    expect(timed).toHaveStyle({ top: "576px", height: "64px" });
-    await act(() => next.click());
-    expect(agenda).toHaveTextContent("Next week");
-    expect(agenda).not.toHaveTextContent("Tuesday meeting");
-
-    await act(() => {
-      view.value = "Day";
-      view.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-    expect(container.querySelector(".calendar")).toBeNull();
-    expect(agenda).toHaveTextContent("Next week");
-    await act(() => next.click());
-    expect(agenda).toHaveTextContent("No events scheduled");
+    for (const mode of ["dayGridMonth", "timeGridWeek", "timeGridDay", "listWeek"] as const) {
+      act(() => result.current.setView(mode));
+      expect(result.current.view).toBe(mode);
+    }
+    const titles = (day: string) => eventsOnDay(result.current.events, parseDateKey(day)).map((e) => e.title);
+    expect(titles("2026-12-01")).toEqual(["Tuesday meeting", "Timed meeting"]);
+    act(() => result.current.setDate(parseDateKey("2026-12-08")));
+    expect(fixture.replace).toHaveBeenCalledWith("/spaces/local/meetings/2026-12-08");
+    expect(titles("2026-12-08")).toEqual(["Next week"]);
+    expect(titles("2026-12-09")).toEqual([]);
+    act(() => result.current.toggle("cal", false));
+    expect(result.current.hidden).toEqual(["cal"]);
   } finally {
-    await act(() => root.unmount());
-    container.remove();
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
+    cleanup();
+    localStorage.clear();
   }
 });

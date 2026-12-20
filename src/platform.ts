@@ -1,3 +1,4 @@
+import { parseMarkdownTasks } from "./lib/tasks/markdown";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { noteProjections } from "./autosave";
@@ -71,7 +72,18 @@ async function saveNote(workspace: string, change: SaveNote, previousTitle: stri
 
 export const local = {
   bootstrap: () => invoke<Bootstrap>("bootstrap", { language: systemLanguage() }),
-  snapshot: (workspace: string) => invoke<Snapshot>("snapshot", { workspace }),
+  async snapshot(workspace: string): Promise<Snapshot> {
+    const state = await invoke<Snapshot>("snapshot", { workspace });
+    let changed = false;
+    for (const note of state.notes) {
+      if (note.checklist?.length || !/\[[ xX-]\]/u.test(note.markdown)) continue;
+      const count = parseMarkdownTasks(note.markdown).length;
+      if (!count) continue;
+      await local.mutate(workspace, { kind: "indexChecklist", id: note.id, revision: note.revision, count });
+      changed = true;
+    }
+    return changed ? invoke<Snapshot>("snapshot", { workspace }) : state;
+  },
   mutate: <T = void>(workspace: string, mutation: Mutation) => invoke<T>("mutate", { workspace, mutation }),
   saveNote,
   search: (workspace: string, query: string) => invoke<string[]>("search", { workspace, query }),
@@ -81,7 +93,7 @@ export const local = {
     invoke<Version>("history", { workspace, id, request: { kind: "snapshot", revision } }),
   pickAttachments: (kind?: Attachment["kind"]) => invoke<Attachment[]>("pick_attachments", { kind }),
   importDrop: (ticket: string, audioOnly: boolean) => invoke<Attachment[]>("import_drop", { ticket, audioOnly }),
-  readCalendar: () => invoke<string | null>("read_calendar"),
+  readCalendar: (ticket?: string) => invoke<string | null>("read_calendar", { ticket }),
   attachment: (id: string) => invoke<Attachment>("attachment_src", { id }),
   exportAttachment: (id: string) => invoke<boolean>("save_attachment", { id }),
   exportNoteMarkdown: (workspace: string, id: string) => invoke<string>("save_note_markdown", { workspace, id }),

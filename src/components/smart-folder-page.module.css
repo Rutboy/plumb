@@ -1,0 +1,14 @@
+/* Keep the action's surface distinct from the surrounding row's hover. */
+.action {
+  cursor: pointer;
+}
+
+.action:hover,
+.action:focus-visible {
+  color: var(--text);
+  background: var(--surface-active);
+}
+
+.action:active {
+  background: var(--border-strong);
+}

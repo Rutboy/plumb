@@ -9,6 +9,8 @@ Plumb includes editor, UI, styling, date, Markdown, task and calendar code and t
 - Inter font, [SIL Open Font License 1.1](public/fonts/OFL.inter.txt).
 - shadcn-derived primitives, copyright (c) 2023 shadcn, [MIT notice](public/licenses/LICENSE.shadcn).
 
+FullCalendar React 7.1.5 is distributed with two local patches for resize scheduling and timed drag hit rectangles. Its [MIT notice](scripts/LICENSE.fullcalendar) and published package notices are retained. The [patch](scripts/patch-fullcalendar.mjs) verifies upstream source hashes before changing either chunk.
+
 ## Dependency review
 
 - The [npm notices](public/licenses/npm.txt) cover the runtime dependency tree and license-bearing frontend build output. The locked `@codemirror/*` and `@lezer/*` packages use MIT. Plumb uses DOMPurify under its Apache-2.0 option. Unmodified `ical.js` 2.2.1 files are available under MPL-2.0 in the [exact npm source package](https://registry.npmjs.org/ical.js/-/ical.js-2.2.1.tgz).

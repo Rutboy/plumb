@@ -41,7 +41,7 @@ Plumb library, use a separate OS account or pass a local JSON override file to
 `npm run dev -- --config <path-to-override.json>`. Set
 `app.appDirectoriesOverride` in that file to an absolute path for a disposable
 library outside the checkout so Vite does not watch its files. Keep the override
-file and test data outside source control.
+file and test data outside source control. When a regular Plumb instance is open, also give the disposable build a distinct Tauri `identifier` such as `app.plumb.workspacecheck` to isolate single-instance activation. Build the ordinary application without either override.
 
 ## GitHub Actions
 
@@ -77,7 +77,7 @@ An `.app` and `.dmg` are written under `src-tauri/target/universal-apple-darwin/
 1. Use a disposable OS account or empty library. Install the release package and launch it with networking disabled. Verify that first launch opens a personal workspace.
 2. Create and reopen a note and a dated journal entry. Check Markdown and rich editing, history, trash, search, tags, folder navigation and workspace isolation.
 3. Try a native file selection, file drag and drop, clipboard image, image download, audio upload, playback and microphone recording. Check native dialogs and the OS microphone prompt on each target.
-4. Create a board and local tasks, toggle a Markdown checklist, create an event and import an ICS with time zones, recurrence and exceptions.
+4. Create a board from a folder, edit and drag cards, schedule and toggle a Markdown checklist, create an event and import an ICS with time zones, recurrence and exceptions.
 5. Switch English/Russian, verify menus and keyboard shortcuts, test light/dark themes, and close/reopen the app with an unsaved edit.
 6. Create a backup, restore it into the test library, and verify that the contents, media and history match the snapshot. Open an HTTP(S) link explicitly and verify that the system browser receives it.
 
@@ -94,3 +94,7 @@ Use an empty data directory for the first-run smoke test. The script writes fixt
 The script uses a temporary WebView2 profile, a loopback proxy that rejects outbound traffic from the test process, and CDP request interception. `PLUMB_TEST_RECORD` enables a synthetic microphone in that test WebView to exercise the recording controls without accessing the physical microphone.
 
 Set `PLUMB_TEST_DOWNLOADS` to the Windows Downloads folder to exercise the Markdown menu action and verify the bytes and distinct filenames. The script uses a unique synthetic title and removes the two verified exports.
+
+## Workspace regression
+
+Run `npm run test:desktop -- --workspace` with the same executable and library safeguards above and a separate empty test library for each run. It uses synthetic dates and test documents, checks the WebView's IPC media root before writing and stores local screenshots under `.tooling/desktop-smoke`. The regular smoke and workspace smoke each require their own starting state. On Windows the harness controls WebView2 through a local debugging port and rejects outbound traffic. An injected ICS file tests the drop surface. Verify the operating system file chooser separately.

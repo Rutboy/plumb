@@ -4,11 +4,19 @@ use serde_json::{json, Value};
 use std::{collections::HashSet, fs, path::PathBuf, time::Duration};
 use uuid::Uuid;
 
+pub(crate) mod meetings;
+pub(crate) mod tree;
 pub const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/001_initial.sql"),
     include_str!("../migrations/002_event_time.sql"),
     include_str!("../migrations/003_task_recurrence.sql"),
     include_str!("../migrations/004_wiki_bindings.sql"),
+    include_str!("../migrations/005_folder_boards.sql"),
+    include_str!("../migrations/006_meetings.sql"),
+    include_str!("../migrations/007_checklist.sql"),
+    include_str!("../migrations/008_meeting_series.sql"),
+    include_str!("../migrations/009_meeting_folder.sql"),
+    include_str!("../migrations/010_workspace_links.sql"),
 ];
 const HISTORY_PAGE_SIZE: usize = 50;
 
@@ -46,6 +54,17 @@ impl Store {
                 "Personal"
             };
             tx.execute("INSERT INTO workspaces VALUES (?1, ?2)", params![id, name])?;
+            save_named(
+                &tx,
+                "calendars",
+                &id,
+                &Uuid::new_v4().to_string(),
+                if language == "ru" {
+                    "Встречи"
+                } else {
+                    "Meetings"
+                },
+            )?;
         }
         tx.commit()?;
         let workspaces = array(
@@ -62,14 +81,35 @@ impl Store {
     pub fn snapshot(&self, workspace: &str) -> Result<Value> {
         let p = [workspace];
         let folders = self.folders(workspace)?;
+        let meeting_folder = meeting_destination(&self.db, workspace)?;
         let notes = self.notes(workspace)?;
         let refs = array(&self.db, "SELECT json_object('noteId',r.note_id,'kind',r.kind,'value',r.value) FROM references_index r JOIN notes n ON n.id=r.note_id WHERE n.workspace_id=?1 AND n.deleted_at IS NULL ORDER BY r.value", p)?;
-        let boards = array(&self.db, "SELECT json_object('id',id,'name',name) FROM boards WHERE workspace_id=?1 ORDER BY rowid", p)?;
-        let tasks = array(&self.db, "SELECT json_object('id',id,'boardId',board_id,'title',title,'status',status,'dueDay',due_day,'recurrence',recurrence,'repeatAnchor',repeat_anchor) FROM tasks WHERE workspace_id=?1 ORDER BY rowid", p)?;
-        let calendars = array(&self.db, "SELECT json_object('id',id,'name',name) FROM calendars WHERE workspace_id=?1 ORDER BY rowid", p)?;
-        let events = array(&self.db, "SELECT json_object('id',id,'calendarId',calendar_id,'title',title,'start',start,'end',end,'allDay',json(iif(all_day,'true','false')),'location',location,'description',description,'noteId',note_id,'importKey',import_key) FROM events WHERE workspace_id=?1 ORDER BY start", p)?;
+        let columns = array(&self.db,"SELECT json_object('id',c.id,'folderId',c.folder_id,'position',c.position,'name',c.name) FROM kanban_columns c JOIN folders f ON f.id=c.folder_id WHERE f.workspace_id=?1 ORDER BY c.position,c.id",p)?;
+        let positions = array(&self.db,"SELECT json_object('id',p.note_id,'kanbanColumnId',p.column_id,'kanbanPosition',p.position) FROM card_positions p JOIN notes n ON n.id=p.note_id WHERE n.workspace_id=?1 ORDER BY p.position,p.note_id",p)?;
+        let calendars=array(&self.db,"SELECT json_object('id',id,'name',name,'color',color,'description',description,
+          'spaceIds',json((SELECT json_group_array(s.workspace_id ORDER BY w.rowid) FROM calendar_spaces s JOIN workspaces w ON w.id=s.workspace_id WHERE s.calendar_id=c.id)))
+          FROM calendars c WHERE id IN (SELECT calendar_id FROM calendar_spaces WHERE workspace_id=?1) ORDER BY rowid",p)?;
+        let series=array(&self.db,"SELECT json_object('id',id,'calendarId',calendar_id,'revision',revision,'untilDate',until_date,'definition',json(definition))
+          FROM meeting_series WHERE calendar_id IN (SELECT calendar_id FROM calendar_spaces WHERE workspace_id=?1)",p)?;
+        let slots=array(&self.db,"SELECT json_object('seriesId',s.series_id,'slot',s.slot,'eventId',s.event_id)
+          FROM meeting_slots s JOIN meeting_series r ON r.id=s.series_id JOIN calendar_spaces c ON c.calendar_id=r.calendar_id WHERE c.workspace_id=?1",p)?;
+        let meeting_notes = array(
+            &self.db,
+            "SELECT json_object('eventId',m.event_id,'noteId',m.note_id)
+          FROM meeting_notes m JOIN events e ON e.id=m.event_id JOIN notes n ON n.id=m.note_id
+          JOIN calendar_spaces c ON c.calendar_id=e.calendar_id AND c.workspace_id=n.workspace_id
+          WHERE n.workspace_id=?1 AND n.deleted_at IS NULL ORDER BY m.rowid",
+            p,
+        )?;
+        let events=array(&self.db,"SELECT json_object('id',id,'calendarId',calendar_id,'title',title,'start',start,'end',end,
+          'allDay',json(iif(all_day,'true','false')),'location',location,'description',description,
+          'noteId',(SELECT m.note_id FROM meeting_notes m JOIN notes n ON n.id=m.note_id
+            WHERE m.event_id=events.id AND n.workspace_id=?1 AND n.deleted_at IS NULL ORDER BY m.rowid LIMIT 1),
+          'importKey',import_key,'details',json(details),'timeZone',time_zone)
+          FROM events WHERE calendar_id IN (SELECT calendar_id FROM calendar_spaces WHERE workspace_id=?1)
+          ORDER BY start,id",p)?;
         Ok(
-            json!({ "folders": folders, "notes": notes, "references": refs, "boards": boards, "tasks": tasks, "calendars": calendars, "events": events }),
+            json!({ "columns":columns,"positions":positions,"folders": folders, "notes": notes, "references": refs, "calendars": calendars, "events": events,"series":series,"slots":slots,"meetingNotes":meeting_notes,"meetingFolder":meeting_folder }),
         )
     }
 
@@ -82,11 +122,11 @@ impl Store {
     }
 
     fn folders(&self, workspace: &str) -> Result<Vec<Value>> {
-        array(&self.db, "SELECT json_object('id',id,'name',name,'parentId',parent_id,'filter',filter) FROM folders WHERE workspace_id=?1 ORDER BY name", [workspace])
+        array(&self.db, "SELECT json_object('id',id,'name',name,'parentId',parent_id,'filter',filter,'area',area,'expanded',json(iif(coalesce(expanded,1),'true','false')),'viewMode',coalesce(view_mode,'LIST')) FROM folders LEFT JOIN folder_preferences ON folder_id=id WHERE workspace_id=?1 ORDER BY name", [workspace])
     }
 
     fn notes(&self, workspace: &str) -> Result<Vec<Value>> {
-        array(&self.db, "SELECT json_object('id',id,'title',title,'markdown',markdown,'folderId',folder_id,'day',day,'revision',revision,'updatedAt',updated_at,'deletedAt',deleted_at,'area',area,'wikiBindings',json(wiki_bindings)) FROM notes WHERE workspace_id=?1 ORDER BY updated_at DESC, rowid DESC", [workspace])
+        array(&self.db, "SELECT json_object('id',id,'title',title,'markdown',markdown,'folderId',folder_id,'day',day,'revision',revision,'updatedAt',updated_at,'deletedAt',deleted_at,'area',area,'checklist',json(checklist),'taskEpoch',task_epoch,'wikiBindings',json(wiki_bindings)) FROM notes WHERE workspace_id=?1 ORDER BY updated_at DESC, rowid DESC", [workspace])
     }
 
     pub fn search(&self, workspace: &str, query: &str) -> Result<Value> {
@@ -206,6 +246,7 @@ fn name(value: &str) -> Result<&str> {
 pub(crate) fn serialize_wiki_bindings(
     tx: &Transaction<'_>,
     workspace: &str,
+    source: &str,
     markdown: &str,
     mut bindings: Vec<WikiBinding>,
 ) -> Result<String> {
@@ -213,7 +254,7 @@ pub(crate) fn serialize_wiki_bindings(
     bindings.sort_by_key(|binding| binding.ordinal);
     let mut previous = None;
     let mut target = tx.prepare_cached("SELECT workspace_id,day FROM notes WHERE id=?1")?;
-    for binding in &bindings {
+    for binding in &mut bindings {
         if binding.ordinal >= possible_occurrences || previous == Some(binding.ordinal) {
             return Err(Error::Invalid);
         }
@@ -224,10 +265,34 @@ pub(crate) fn serialize_wiki_bindings(
             .optional()?;
         // A missing destination may be a deleted note. Keep the opaque binding
         // so another note with its former title cannot take over the link.
-        if scope
-            .is_some_and(|(target_workspace, day)| target_workspace != workspace || day.is_some())
+        if let Some((target_workspace, day)) = scope {
+            if day.is_some() {
+                return Err(Error::Invalid);
+            }
+            if target_workspace != workspace {
+                // A still-mounted editor can report the old ID after its target
+                // moved. Only the exact previously bound source can retain it.
+                binding.target_id = tx
+                    .query_row(
+                        "SELECT l.alias_id FROM moved_wiki_links l
+                  JOIN notes n ON n.id=?1 JOIN json_each(n.wiki_bindings) b
+                  WHERE l.target_id=?2 AND b.value->>'targetId'=l.alias_id",
+                        params![source, binding.target_id],
+                        |row| row.get(0),
+                    )
+                    .optional()?
+                    .ok_or(Error::Invalid)?;
+            }
+        } else if let Some(local) = tx
+            .query_row(
+                "SELECT n.id FROM moved_wiki_links l JOIN notes n ON n.id=l.target_id
+          WHERE l.alias_id=?1 AND n.workspace_id=?2",
+                params![binding.target_id, workspace],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()?
         {
-            return Err(Error::Invalid);
+            binding.target_id = local;
         }
     }
     serde_json::to_string(&bindings).map_err(|_| Error::Invalid)
@@ -341,8 +406,13 @@ fn valid_folder(tx: &Transaction, workspace: &str, folder: Option<&str>) -> Resu
     Ok(())
 }
 
+fn meeting_destination(db: &Connection, ws: &str) -> Result<Option<String>> {
+    Ok(db.query_row("SELECT f.id FROM folders f JOIN folder_preferences p ON f.id=p.folder_id WHERE f.workspace_id=?1 AND f.area='notes' AND f.filter IS NULL AND p.meeting_notes=1",[ws],|r|r.get(0)).optional()?)
+}
+
 fn save_event(tx: &Transaction, workspace: &str, event: EventInput, importing: bool) -> Result<()> {
     valid_id(&event.id)?;
+    let owner = meetings::calendar_anchor(tx, workspace, &event.calendar_id)?;
     if event.all_day {
         valid_day(tx, &event.start)?;
         valid_day(tx, &event.end)?;
@@ -359,9 +429,13 @@ fn save_event(tx: &Transaction, workspace: &str, event: EventInput, importing: b
             return Err(Error::Invalid);
         }
     }
+    let details = event.details.unwrap_or_else(|| json!({}));
+    if !details.is_object() || details.to_string().len() > 131072 {
+        return Err(Error::Invalid);
+    }
     let bindings = params![
         event.id,
-        workspace,
+        owner,
         event.calendar_id,
         name(&event.title)?,
         event.start,
@@ -369,18 +443,87 @@ fn save_event(tx: &Transaction, workspace: &str, event: EventInput, importing: b
         event.all_day,
         event.location,
         event.description,
-        event.note_id,
-        event.import_key
+        Option::<String>::None,
+        event.import_key,
+        details.to_string(),
+        event.time_zone
     ];
-    let insert = "INSERT INTO events VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,strftime('%Y-%m-%dT%H:%M:%fZ','now'))";
+    let insert = "INSERT INTO events VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,strftime('%Y-%m-%dT%H:%M:%fZ','now'),?12,?13)";
     if importing {
-        tx.execute(&format!("{insert} ON CONFLICT DO NOTHING"), bindings)?;
+        if tx.execute(&format!("{insert} ON CONFLICT DO NOTHING"), bindings)? == 0 {
+            return Ok(());
+        }
     } else {
         changed(tx.execute(
-            &format!("{insert} ON CONFLICT(id) DO UPDATE SET calendar_id=excluded.calendar_id,title=excluded.title,start=excluded.start,end=excluded.end,all_day=excluded.all_day,location=excluded.location,description=excluded.description,note_id=excluded.note_id,updated_at=excluded.updated_at WHERE events.workspace_id=excluded.workspace_id"),
+            &format!("{insert} ON CONFLICT(id) DO UPDATE SET calendar_id=excluded.calendar_id,title=excluded.title,start=excluded.start,end=excluded.end,all_day=excluded.all_day,location=excluded.location,description=excluded.description,note_id=excluded.note_id,updated_at=excluded.updated_at,details=excluded.details,time_zone=coalesce(excluded.time_zone,events.time_zone) WHERE events.workspace_id=excluded.workspace_id AND events.calendar_id=excluded.calendar_id"),
             bindings,
         )?)?;
     }
+    if let Some(note) = event.note_id {
+        if !exists(
+            tx,
+            "SELECT EXISTS(SELECT 1 FROM meeting_notes WHERE event_id=?1 AND note_id=?2)",
+            params![event.id, note],
+        )? {
+            meetings::link(tx, workspace, &event.id, &note)?;
+        }
+    }
+    Ok(())
+}
+
+fn validate_checklist(tx: &Transaction, entries: &[crate::model::ChecklistEntry]) -> Result<()> {
+    let mut identities = HashSet::new();
+    for entry in entries {
+        valid_id(&entry.id)?;
+        if !identities.insert(&entry.id) {
+            return Err(Error::Invalid);
+        }
+        for key in [&entry.series_id, &entry.next_id].into_iter().flatten() {
+            valid_id(key)?
+        }
+        for date in [&entry.planned_date, &entry.occurrence_date]
+            .into_iter()
+            .flatten()
+        {
+            valid_day(tx, date)?
+        }
+        if let Some(rule) = &entry.recurrence {
+            if rule["version"] != 1
+                || !matches!(
+                    rule["unit"].as_str(),
+                    Some("DAY" | "WEEKDAY" | "WEEK" | "MONTH" | "YEAR")
+                )
+                || !matches!(rule["interval"].as_i64(), Some(1..=365))
+            {
+                return Err(Error::Invalid);
+            }
+            valid_day(tx, rule["startDate"].as_str().ok_or(Error::Invalid)?)?;
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_task_metadata(tx: &Transaction) -> Result<()> {
+    let mut statement = tx.prepare("SELECT checklist FROM notes WHERE checklist<>'[]'")?;
+    for row in statement.query_map([], |r| r.get::<_, String>(0))? {
+        let entries: Vec<crate::model::ChecklistEntry> =
+            serde_json::from_str(&row?).map_err(|_| Error::Backup)?;
+        validate_checklist(tx, &entries).map_err(|_| Error::Backup)?;
+    }
+    Ok(())
+}
+
+fn write_checklist(
+    tx: &Transaction,
+    id: &str,
+    entries: &[crate::model::ChecklistEntry],
+) -> Result<()> {
+    validate_checklist(tx, entries)?;
+    let payload = serde_json::to_string(entries).map_err(|_| Error::Invalid)?;
+    tx.execute(
+        "UPDATE notes SET checklist=?2,task_epoch=task_epoch+1 WHERE id=?1 AND checklist<>?2",
+        params![id, payload],
+    )?;
     Ok(())
 }
 
@@ -396,33 +539,41 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
                 params![language, theme],
             )?;
         }
+        Mutation::DeleteWorkspace { id } => tree::delete_workspace(tx, &id)?,
         Mutation::Folder {
             id,
             parent_id,
-            name: label,
+            name,
             filter,
-        } => {
-            valid_id(&id)?;
-            valid_folder(tx, workspace, parent_id.as_deref())?;
-            if let Some(parent) = &parent_id {
-                if exists(tx, "WITH RECURSIVE tree(id) AS (SELECT ?1 UNION SELECT f.id FROM folders f JOIN tree t ON t.id=f.parent_id WHERE f.workspace_id=?2) SELECT EXISTS(SELECT 1 FROM tree WHERE id=?3)", params![id,workspace,parent])? {
-                    return Err(Error::Invalid);
-                }
-            }
-            if filter.is_some() && exists(tx, "SELECT EXISTS(SELECT 1 FROM folders WHERE parent_id=?2 AND workspace_id=?1 UNION SELECT 1 FROM notes WHERE folder_id=?2 AND workspace_id=?1)", params![workspace,id])? {
-                return Err(Error::NotEmpty);
-            }
-            changed(tx.execute("INSERT INTO folders VALUES (?1,?2,?3,?4,?5) ON CONFLICT(id) DO UPDATE SET parent_id=excluded.parent_id,name=excluded.name,filter=excluded.filter WHERE folders.workspace_id=excluded.workspace_id", params![id,workspace,parent_id,name(&label)?,filter])?)?;
+            board,
+        } => tree::folder(
+            tx,
+            workspace,
+            &id,
+            parent_id.as_deref(),
+            &name,
+            filter.as_deref(),
+            board,
+        )?,
+        Mutation::MoveFolder {
+            id,
+            parent_id,
+            area,
+            destination,
+        } => tree::move_folder(
+            tx,
+            workspace,
+            &id,
+            parent_id.as_deref(),
+            area.as_deref(),
+            destination.as_deref().unwrap_or(workspace),
+        )?,
+        Mutation::DeleteFolder { id, recursive } => {
+            tree::delete_folder(tx, workspace, &id, recursive)?
         }
-        Mutation::DeleteFolder { id } => {
-            if exists(tx, "SELECT EXISTS(SELECT 1 FROM folders WHERE parent_id=?2 AND workspace_id=?1 UNION SELECT 1 FROM notes WHERE folder_id=?2 AND workspace_id=?1)", params![workspace,id])? {
-                return Err(Error::NotEmpty);
-            }
-            changed(tx.execute(
-                "DELETE FROM folders WHERE workspace_id=?1 AND id=?2",
-                params![workspace, id],
-            )?)?;
-        }
+        Mutation::FolderExpanded { id, expanded } => tree::expand(tx, workspace, &id, expanded)?,
+        Mutation::FolderView { id, view_mode } => tree::view(tx, workspace, &id, &view_mode)?,
+        Mutation::Kanban { folder_id, action } => tree::board(tx, workspace, &folder_id, action)?,
         Mutation::CreateNote {
             id,
             folder_id,
@@ -431,7 +582,9 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
             title,
         } => {
             valid_id(&id)?;
-            valid_folder(tx, workspace, folder_id.as_deref())?;
+            if tree::area(tx, workspace, folder_id.as_deref(), area.as_deref())? == "archive" {
+                return Err(Error::Invalid);
+            }
             let title = title.as_deref().map(name).transpose()?.unwrap_or_default();
             if title.encode_utf16().count() > 200 {
                 return Err(Error::Invalid);
@@ -453,7 +606,67 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
             )?;
             return Ok(json!(id));
         }
+        Mutation::IndexChecklist {
+            id,
+            revision,
+            count,
+        } => {
+            // Backfill only missing bindings. Never create or rewrite a document on read.
+            let (markers,encoded):(usize,String)=tx.query_row("SELECT length(markdown)-length(replace(markdown,'[','')),checklist FROM notes WHERE workspace_id=?1 AND id=?2 AND revision=?3",
+ params![workspace,id,revision],|r|Ok((r.get::<_,i64>(0)? as usize,r.get(1)?)))?;
+            if count > markers || count > 100_000 {
+                return Err(Error::Invalid);
+            }
+            let mut entries: Vec<crate::model::ChecklistEntry> =
+                serde_json::from_str(&encoded).map_err(|_| Error::Invalid)?;
+            if entries.len() < count {
+                entries.resize_with(count, || crate::model::ChecklistEntry {
+                    id: Uuid::new_v4().to_string(),
+                    planned_date: None,
+                    recurrence: None,
+                    occurrence_date: None,
+                    series_id: None,
+                    next_id: None,
+                });
+                write_checklist(tx, &id, &entries)?;
+            }
+        }
+        Mutation::ChecklistChange { changes } => {
+            if changes.is_empty() || changes.len() > 2 {
+                return Err(Error::Invalid);
+            }
+            for change in changes {
+                if change.create {
+                    let day = change.day.as_deref().ok_or(Error::Invalid)?;
+                    valid_day(tx, day)?;
+                    valid_id(&change.id)?;
+                    tx.execute(
+                        "INSERT INTO notes(id,workspace_id,day) VALUES(?1,?2,?3)",
+                        params![change.id, workspace, day],
+                    )?;
+                }
+                let title:String=tx.query_row("SELECT title FROM notes WHERE workspace_id=?1 AND id=?2 AND revision=?3 AND task_epoch=?4 AND day IS ?5 AND area='notes' AND deleted_at IS NULL",params![workspace,change.id,change.revision,change.epoch,change.day],|row|row.get(0)).optional()?.ok_or(Error::Conflict)?;
+                apply(
+                    tx,
+                    workspace,
+                    Mutation::SaveNote {
+                        task_epoch: None,
+                        id: change.id,
+                        revision: change.revision,
+                        title,
+                        markdown: change.markdown,
+                        tags: change.tags,
+                        links: change.links,
+                        wiki_bindings: Some(change.wiki_bindings),
+                        wiki_rename: None,
+                        checklist: Some(change.checklist),
+                    },
+                )?;
+            }
+        }
         Mutation::SaveNote {
+            task_epoch,
+            checklist,
             id,
             revision,
             title,
@@ -464,8 +677,28 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
             wiki_rename,
         } => {
             let current: (i64, String, String, String, Option<String>, String) = tx.query_row("SELECT revision,title,markdown,wiki_bindings,day,area FROM notes WHERE workspace_id=?1 AND id=?2 AND deleted_at IS NULL", params![workspace,id], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?,row.get(5)?)))?;
+            if let Some(plan) = &wiki_rename {
+                if wiki_rename_token(tx)? != plan.token {
+                    return Err(Error::Conflict);
+                }
+            }
+            if let Some(epoch) = task_epoch {
+                if !exists(
+                    tx,
+                    "SELECT EXISTS(SELECT 1 FROM notes WHERE id=?1 AND task_epoch=?2)",
+                    params![id, epoch],
+                )? {
+                    return Err(Error::Conflict);
+                }
+            }
+            if let Some(entries) = checklist {
+                if current.0 != revision {
+                    return Err(Error::Conflict);
+                }
+                write_checklist(tx, &id, &entries)?;
+            }
             let bindings = match wiki_bindings {
-                Some(bindings) => serialize_wiki_bindings(tx, workspace, &markdown, bindings)?,
+                Some(bindings) => serialize_wiki_bindings(tx, workspace,&id, &markdown, bindings)?,
                 None if current.2 == markdown => current.3.clone(),
                 // Legacy callers do not know which occurrences moved or disappeared.
                 None => "[]".to_owned(),
@@ -481,9 +714,6 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
             if let Some(plan) = wiki_rename {
                 if current.4.is_some() || current.5 == "templates" || current.1 == title {
                     return Err(Error::Invalid);
-                }
-                if wiki_rename_token(tx)? != plan.token {
-                    return Err(Error::Conflict);
                 }
                 apply_wiki_rename(tx, workspace, &id, plan.sources)?;
             }
@@ -503,112 +733,208 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
             id,
             folder_id,
             area,
-        } => {
-            valid_folder(tx, workspace, folder_id.as_deref())?;
-            let area = area.as_deref().unwrap_or("notes");
-            if area != "notes" && folder_id.is_some() {
-                return Err(Error::Invalid);
-            }
-            changed(tx.execute("UPDATE notes SET folder_id=?3,area=?4 WHERE workspace_id=?1 AND id=?2 AND day IS NULL AND deleted_at IS NULL", params![workspace,id,folder_id,area])?)?;
-        }
+            destination,
+        } => tree::move_note(
+            tx,
+            workspace,
+            &id,
+            folder_id.as_deref(),
+            area.as_deref(),
+            destination.as_deref().unwrap_or(workspace),
+        )?,
         Mutation::TrashNote { id } => {
             changed(tx.execute("UPDATE notes SET deleted_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE workspace_id=?1 AND id=?2 AND deleted_at IS NULL", params![workspace,id])?)?;
+        }
+        Mutation::MoveEvent {
+            id,
+            previous_start,
+            previous_end,
+            start,
+            end,
+            all_day,
+        } => {
+            if all_day {
+                valid_day(tx, &start)?;
+                valid_day(tx, &end)?;
+                if end <= start {
+                    return Err(Error::Invalid);
+                }
+            } else if !exists(
+                tx,
+                "SELECT coalesce(julianday(?2)>julianday(?1),0)",
+                params![start, end],
+            )? {
+                return Err(Error::Invalid);
+            }
+            if tx.execute("UPDATE events SET start=?5,end=?6,all_day=?7,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE calendar_id IN (SELECT calendar_id FROM calendar_spaces WHERE workspace_id=?1) AND id=?2 AND start=?3 AND end=?4",params![workspace,id,previous_start,previous_end,start,end,all_day])?!=1{return Err(Error::Conflict)}
+        }
+        Mutation::MergeJournal {
+            epoch,
+            source_epoch,
+            checklist,
+            id,
+            target,
+            revision,
+            mode,
+            tags,
+            links,
+            wiki_bindings,
+        } => {
+            let (current,trash,title,rev):(String,String,String,i64)=tx.query_row(
+                "SELECT n.markdown,t.markdown,n.title,n.revision FROM notes n JOIN notes t ON n.workspace_id=t.workspace_id AND t.day=n.day
+                WHERE n.workspace_id=?1 AND n.id=?2 AND t.id=?3 AND t.deleted_at IS NOT NULL AND n.deleted_at IS NULL AND n.task_epoch=?4 AND t.task_epoch=?5",params![workspace,target,id,epoch,source_epoch],
+                |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)))?;
+            if rev != revision {
+                return Err(Error::Conflict);
+            }
+            let markdown = match mode.as_str() {
+                "replace" => trash,
+                "append" => format!("{current}\n\n{trash}"),
+                _ => return Err(Error::Invalid),
+            };
+            apply(
+                tx,
+                workspace,
+                Mutation::SaveNote {
+                    task_epoch: None,
+                    checklist: Some(checklist),
+                    id: target.clone(),
+                    revision,
+                    title,
+                    markdown,
+                    tags,
+                    links,
+                    wiki_bindings: Some(wiki_bindings),
+                    wiki_rename: None,
+                },
+            )?;
+            tx.execute(
+                "INSERT OR IGNORE INTO meeting_notes SELECT event_id,?2 FROM meeting_notes m JOIN notes n ON n.id=m.note_id WHERE n.workspace_id=?1 AND m.note_id=?3",
+                params![workspace, target, id],
+            )?;
+            apply(tx, workspace, Mutation::DeleteNote { id })?;
         }
         Mutation::RestoreNote { id } => {
             changed(tx.execute("UPDATE notes SET deleted_at=NULL WHERE workspace_id=?1 AND id=?2 AND deleted_at IS NOT NULL", params![workspace,id])?)?;
         }
         Mutation::DeleteNote { id } => {
-            tx.execute("UPDATE events SET note_id=NULL WHERE workspace_id=?1 AND note_id=?2 AND EXISTS(SELECT 1 FROM notes WHERE id=?2 AND deleted_at IS NOT NULL)", params![workspace,id])?;
             changed(tx.execute(
                 "DELETE FROM notes WHERE workspace_id=?1 AND id=?2 AND deleted_at IS NOT NULL",
                 params![workspace, id],
             )?)?;
         }
-        Mutation::Board { id, name: label } => save_named(tx, "boards", workspace, &id, &label)?,
-        Mutation::DeleteBoard { id } => delete_named(tx, "boards", workspace, &id)?,
-        Mutation::Task {
+        Mutation::Calendar {
+            space_ids,
             id,
-            board_id,
-            title,
-            status,
-            due_day,
-            recurrence,
-            next,
+            name: label,
+            color,
+            description,
         } => {
-            valid_id(&id)?;
-            if let Some(day) = &due_day {
-                valid_day(tx, day)?;
-            }
-            if recurrence.is_some() && due_day.is_none() {
+            let owner=if exists(tx,"SELECT EXISTS(SELECT 1 FROM calendars WHERE id=?1)",[&id])?{
+              meetings::calendar_anchor(tx,workspace,&id)?
+            } else {workspace.to_owned()};
+            save_named(tx, "calendars", &owner, &id, &label)?;
+            if let Some(ids)=space_ids {meetings::set_spaces(tx,&id,&owner,ids)?;}
+            if color
+                .as_ref()
+                .is_some_and(|c| c.len() > 24 || !c.chars().all(|v| v.is_ascii_lowercase()))
+                || description
+                    .as_ref()
+                    .is_some_and(|s| s.encode_utf16().count() > 4000)
+            {
                 return Err(Error::Invalid);
             }
-            let previous = tx
-                .query_row(
-                    "SELECT status,due_day,recurrence,repeat_anchor,next_generated FROM tasks WHERE workspace_id=?1 AND id=?2",
-                    params![workspace, id],
-                    |row| {
-                        Ok((
-                            row.get::<_, String>(0)?,
-                            row.get::<_, Option<String>>(1)?,
-                            row.get::<_, Option<String>>(2)?,
-                            row.get::<_, Option<String>>(3)?,
-                            row.get::<_, bool>(4)?,
-                        ))
-                    },
-                )
-                .optional()?;
-            let same_rule = previous
-                .as_ref()
-                .filter(|(_, due, rule, _, _)| *due == due_day && *rule == recurrence);
-            let anchor = recurrence.as_ref().and_then(|_| {
-                same_rule
-                    .and_then(|(_, _, _, date, _)| date.as_deref())
-                    .or(due_day.as_deref())
-            });
-            let mut generated = same_rule.is_some_and(|(_, _, _, _, value)| *value);
-            if let Some(next) = &next {
-                valid_id(&next.id)?;
-                valid_day(tx, &next.day)?;
-                if next.id == id
-                    || status != "done"
-                    || recurrence.is_none()
-                    || due_day.as_ref().is_none_or(|day| next.day <= *day)
-                {
+            tx.execute("UPDATE calendars SET color=coalesce(?2,color),description=coalesce(?3,description) WHERE id=?1",params![id,color,description])?;
+        }
+        Mutation::ImportCalendar {
+            space_ids,
+            color,
+            id,
+            name: label,
+            events,
+        } => {
+            valid_id(&id)?;
+            if color.len() > 24 || !color.chars().all(|v| v.is_ascii_lowercase()) {
+                return Err(Error::Invalid);
+            }
+            tx.execute(
+                "INSERT INTO calendars(id,workspace_id,name,color) VALUES(?1,?2,?3,?4)",
+                params![id, workspace, name(&label)?, color],
+            )?;
+            for event in events {
+                if event.calendar_id != id {
                     return Err(Error::Invalid);
                 }
+                save_event(tx, workspace, event, true)?;
             }
-            let successor = next.filter(|_| {
-                !generated
-                    && previous
-                        .as_ref()
-                        .is_none_or(|(status, ..)| status != "done")
-            });
-            generated |= successor.is_some();
-            let title = name(&title)?;
-            changed(tx.execute("INSERT INTO tasks(id,workspace_id,board_id,title,status,due_day,recurrence,repeat_anchor,next_generated) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9) ON CONFLICT(id) DO UPDATE SET board_id=excluded.board_id,title=excluded.title,status=excluded.status,due_day=excluded.due_day,recurrence=excluded.recurrence,repeat_anchor=excluded.repeat_anchor,next_generated=excluded.next_generated WHERE tasks.workspace_id=excluded.workspace_id", params![id,workspace,board_id,title,status,due_day,recurrence,anchor,generated])?)?;
-            if let Some(successor) = successor {
-                tx.execute("INSERT INTO tasks(id,workspace_id,board_id,title,status,due_day,recurrence,repeat_anchor) VALUES (?1,?2,?3,?4,'todo',?5,?6,?7)", params![successor.id,workspace,board_id,title,successor.day,recurrence,anchor])?;
+            if let Some(ids)=space_ids {meetings::set_spaces(tx,&id,workspace,ids)?;}
+        }
+        Mutation::CreateSeries {
+            event,
+            series_id,
+            definition,
+        } => {
+            valid_id(&series_id)?;
+            let id = event.id.clone();
+            if exists(tx, "SELECT EXISTS(SELECT 1 FROM events WHERE id=?1)", [&id])? {
+                return Err(Error::Conflict);
+            }
+            save_event(tx, workspace, event, false)?;
+            meetings::create(tx, workspace, &id, &series_id, &definition)?;
+        }
+        Mutation::SetRecurrence { id, definition } => {
+            meetings::set_rule(tx, workspace, &id, definition.as_ref())?
+        }
+        Mutation::DeleteSeries { id } => meetings::delete_series(tx, workspace, &id)?,
+        Mutation::MaterializeMeetings { occurrences } => {
+            meetings::materialize(tx, workspace, occurrences)?
+        }
+        Mutation::UnlinkMeetingNote { id, note_id } => {
+            changed(tx.execute("DELETE FROM meeting_notes WHERE event_id=?1 AND note_id=?2 AND EXISTS(SELECT 1 FROM events e JOIN calendar_spaces c ON c.calendar_id=e.calendar_id JOIN notes n ON n.workspace_id=c.workspace_id WHERE e.id=?1 AND n.id=?2 AND c.workspace_id=?3)",params![id,note_id,workspace])?)?;
+        }
+        Mutation::MeetingFolder { id } => {
+            tx.execute("UPDATE folder_preferences SET meeting_notes=0 WHERE folder_id IN(SELECT id FROM folders WHERE workspace_id=?1)",[workspace])?;
+            if let Some(id) = id {
+                if tree::area(tx, workspace, Some(&id), None)? != "notes" {
+                    return Err(Error::Invalid);
+                }
+                tx.execute("INSERT INTO folder_preferences(folder_id,meeting_notes) VALUES(?1,1) ON CONFLICT(folder_id) DO UPDATE SET meeting_notes=1",[id])?;
             }
         }
-        Mutation::DeleteTask { id } => delete_named(tx, "tasks", workspace, &id)?,
-        Mutation::Calendar { id, name: label } => {
-            save_named(tx, "calendars", workspace, &id, &label)?
+        Mutation::LinkMeetingNote { id, note_id, title } => {
+            if title.is_some() {
+                apply(
+                    tx,
+                    workspace,
+                    Mutation::CreateNote {
+                        id: note_id.clone(),
+                        folder_id: meeting_destination(tx, workspace)?,
+                        day: None,
+                        area: None,
+                        title,
+                    },
+                )?;
+            }
+            meetings::link(tx, workspace, &id, &note_id)?;
         }
-        Mutation::DeleteCalendar { id } => delete_named(tx, "calendars", workspace, &id)?,
+        Mutation::DeleteCalendar { id } => {
+          let owner=meetings::calendar_anchor(tx,workspace,&id)?;
+          delete_named(tx,"calendars",&owner,&id)?;
+        }
         Mutation::Event { event } => save_event(tx, workspace, event, false)?,
         Mutation::ImportEvents { events } => {
             for event in events {
                 save_event(tx, workspace, event, true)?;
             }
         }
-        Mutation::DeleteEvent { id } => delete_named(tx, "events", workspace, &id)?,
+        Mutation::DeleteEvent {id}=>changed(tx.execute("DELETE FROM events WHERE id=?1 AND calendar_id IN (SELECT calendar_id FROM calendar_spaces WHERE workspace_id=?2)",params![id,workspace])?)?,
     }
     Ok(Value::Null)
 }
 
 fn save_named(tx: &Transaction, table: &str, workspace: &str, id: &str, label: &str) -> Result<()> {
     valid_id(id)?;
-    changed(tx.execute(&format!("INSERT INTO {table} VALUES (?1,?2,?3) ON CONFLICT(id) DO UPDATE SET name=excluded.name WHERE {table}.workspace_id=excluded.workspace_id"), params![id,workspace,name(label)?])?)
+    changed(tx.execute(&format!("INSERT INTO {table}(id,workspace_id,name) VALUES (?1,?2,?3) ON CONFLICT(id) DO UPDATE SET name=excluded.name WHERE {table}.workspace_id=excluded.workspace_id"), params![id,workspace,name(label)?])?)
 }
 
 fn delete_named(tx: &Transaction, table: &str, workspace: &str, id: &str) -> Result<()> {

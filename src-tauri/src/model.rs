@@ -95,6 +95,8 @@ pub struct EventInput {
     pub description: String,
     pub note_id: Option<String>,
     pub import_key: Option<String>,
+    pub time_zone: Option<String>,
+    pub details: Option<serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -118,8 +120,33 @@ pub enum Mutation {
         parent_id: Option<String>,
         name: String,
         filter: Option<String>,
+        #[serde(default)]
+        board: bool,
+    },
+    DeleteWorkspace {
+        id: String,
+    },
+    MoveFolder {
+        id: String,
+        parent_id: Option<String>,
+        area: Option<String>,
+        destination: Option<String>,
+    },
+    FolderExpanded {
+        id: String,
+        expanded: bool,
+    },
+    FolderView {
+        id: String,
+        view_mode: String,
+    },
+    Kanban {
+        folder_id: String,
+        action: BoardAction,
     },
     DeleteFolder {
+        #[serde(default)]
+        recursive: bool,
         id: String,
     },
     CreateNote {
@@ -129,7 +156,17 @@ pub enum Mutation {
         area: Option<String>,
         title: Option<String>,
     },
+    IndexChecklist {
+        id: String,
+        revision: i64,
+        count: usize,
+    },
+    ChecklistChange {
+        changes: Vec<ChecklistChange>,
+    },
     SaveNote {
+        task_epoch: Option<i64>,
+        checklist: Option<Vec<ChecklistEntry>>,
         id: String,
         revision: i64,
         title: String,
@@ -140,6 +177,7 @@ pub enum Mutation {
         wiki_rename: Option<WikiRenamePlan>,
     },
     MoveNote {
+        destination: Option<String>,
         id: String,
         folder_id: Option<String>,
         area: Option<String>,
@@ -147,32 +185,70 @@ pub enum Mutation {
     TrashNote {
         id: String,
     },
+    MoveEvent {
+        id: String,
+        previous_start: String,
+        previous_end: String,
+        start: String,
+        end: String,
+        all_day: bool,
+    },
+    MergeJournal {
+        epoch: i64,
+        source_epoch: i64,
+        checklist: Vec<ChecklistEntry>,
+        id: String,
+        target: String,
+        revision: i64,
+        mode: String,
+        tags: Vec<String>,
+        links: Vec<String>,
+        wiki_bindings: Vec<WikiBinding>,
+    },
     RestoreNote {
         id: String,
     },
     DeleteNote {
         id: String,
     },
-    Board {
+    ImportCalendar {
+        space_ids: Option<Vec<String>>,
+        color: String,
         id: String,
         name: String,
+        events: Vec<EventInput>,
     },
-    DeleteBoard {
+    UnlinkMeetingNote {
+        id: String,
+        note_id: String,
+    },
+    CreateSeries {
+        event: EventInput,
+        series_id: String,
+        definition: serde_json::Value,
+    },
+    SetRecurrence {
+        id: String,
+        definition: Option<serde_json::Value>,
+    },
+    DeleteSeries {
         id: String,
     },
-    Task {
-        id: String,
-        board_id: String,
-        title: String,
-        status: String,
-        due_day: Option<String>,
-        recurrence: Option<String>,
-        next: Option<NextTask>,
+    MaterializeMeetings {
+        occurrences: Vec<Occurrence>,
     },
-    DeleteTask {
+    MeetingFolder {
+        id: Option<String>,
+    },
+    LinkMeetingNote {
         id: String,
+        note_id: String,
+        title: Option<String>,
     },
     Calendar {
+        space_ids: Option<Vec<String>>,
+        color: Option<String>,
+        description: Option<String>,
         id: String,
         name: String,
     },
@@ -190,13 +266,6 @@ pub enum Mutation {
     },
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct NextTask {
-    pub id: String,
-    pub day: String,
-}
-
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Attachment {
@@ -205,4 +274,74 @@ pub struct Attachment {
     pub filename: String,
     pub kind: String,
     pub size: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum BoardAction {
+    AddColumn {
+        id: String,
+        name: String,
+    },
+    RenameColumn {
+        id: String,
+        name: String,
+    },
+    OrderColumn {
+        id: String,
+        before_id: Option<String>,
+    },
+    DeleteColumn {
+        id: String,
+    },
+    CreateCard {
+        id: String,
+        column_id: String,
+        title: String,
+    },
+    MoveCard {
+        id: String,
+        column_id: Option<String>,
+        before_id: Option<String>,
+    },
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ChecklistEntry {
+    pub id: String,
+    pub planned_date: Option<String>,
+    pub recurrence: Option<serde_json::Value>,
+    pub occurrence_date: Option<String>,
+    pub series_id: Option<String>,
+    pub next_id: Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ChecklistChange {
+    pub id: String,
+    pub day: Option<String>,
+    pub revision: i64,
+    pub epoch: i64,
+    pub create: bool,
+    pub markdown: String,
+    pub tags: Vec<String>,
+    pub links: Vec<String>,
+    pub wiki_bindings: Vec<WikiBinding>,
+    pub checklist: Vec<ChecklistEntry>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Occurrence {
+    pub series_id: String,
+    pub revision: i64,
+    pub slot: String,
+    pub start: String,
+    pub end: String,
 }

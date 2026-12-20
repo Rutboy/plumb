@@ -3,7 +3,13 @@ export type Theme = "system" | "light" | "dark";
 export type Settings = { language: Language; theme: Theme };
 export type Named = { id: string; name: string };
 export type Bootstrap = { workspaces: Named[]; settings: Settings };
-export type Folder = Named & { parentId: string | null; filter: string | null };
+export type Folder = Named & {
+  parentId: string | null;
+  filter: string | null;
+  area?: "notes" | "archive";
+  expanded?: boolean;
+  viewMode?: "LIST" | "BOARD";
+};
 export type Area = "notes" | "archive" | "templates";
 export type WikiBinding = { kind: "WIKI"; ordinal: number; targetId: string };
 export type Version = {
@@ -14,7 +20,29 @@ export type Version = {
   wikiBindings?: WikiBinding[];
 };
 export type HistoryPage = { revisions: Pick<Version, "revision" | "updatedAt">[]; nextCursor: number | null };
+export type ChecklistEntry = {
+  id: string;
+  plannedDate: import("./lib/date").DateKey | null;
+  recurrence: import("./lib/task-contract").TaskRecurrence | null;
+  occurrenceDate: import("./lib/date").DateKey | null;
+  seriesId: string | null;
+  nextId: string | null;
+};
+export type ChecklistChange = {
+  id: string;
+  day: string | null;
+  revision: number;
+  epoch: number;
+  create: boolean;
+  markdown: string;
+  tags: string[];
+  links: string[];
+  wikiBindings: WikiBinding[];
+  checklist: ChecklistEntry[];
+};
 export type Note = Version & {
+  checklist?: ChecklistEntry[];
+  taskEpoch?: number;
   id: string;
   folderId: string | null;
   day: string | null;
@@ -28,18 +56,21 @@ export type WikiRenamePlan = {
   sources: { id: string; revision: number; edits: WikiRenameEdit[]; links: string[] }[];
 };
 export type WikiRenameSave = { revision: number; markdown: string; wikiTarget: string; sources: Note[] };
-export type TaskStatus = "todo" | "doing" | "done" | "canceled";
-export type Recurrence = "daily" | "weekly" | "monthly";
-export type Task = {
-  id: string;
-  boardId: string;
+export type LocalCalendar = Named & { spaceIds?: string[]; color?: string; description?: string };
+export type MeetingSeries = {
+  rule: import("./lib/task-contract").TaskRecurrence;
   title: string;
-  status: TaskStatus;
-  dueDay: string | null;
-  recurrence: Recurrence | null;
-  repeatAnchor: string | null;
+  startTime: string;
+  endTime: string;
+  timeZone: string;
+  allDay: boolean;
+  endDayOffset: number;
+  details?: import("./lib/calendar/event-details").EventDetails;
 };
+export type Occurrence = { seriesId: string; slot: string; revision: number; start: string; end: string };
 export type EventRecord = {
+  timeZone?: string | null;
+  details?: import("./lib/calendar/event-details").EventDetails;
   id: string;
   calendarId: string;
   title: string;
@@ -52,22 +83,74 @@ export type EventRecord = {
   importKey: string | null;
 };
 export type Snapshot = {
+  meetingFolder?: string | null;
   notes: Note[];
   folders: Folder[];
   references: Reference[];
-  boards: Named[];
-  tasks: Task[];
-  calendars: Named[];
+  columns?: (Named & { folderId: string; position: number })[];
+  positions?: { id: string; kanbanColumnId: string; kanbanPosition: number }[];
+  calendars: LocalCalendar[];
   events: EventRecord[];
+  series?: { id: string; calendarId: string; revision: number; untilDate: string | null; definition: MeetingSeries }[];
+  slots?: { seriesId: string; slot: string; eventId: string | null }[];
+  meetingNotes?: { eventId: string; noteId: string }[];
 };
 export type Attachment = { id: string; name: string; size: number; filename: string; kind: "image" | "audio" | "file" };
+export type BoardAction =
+  | { kind: "addColumn" | "renameColumn"; id: string; name: string }
+  | { kind: "orderColumn"; id: string; beforeId: string | null }
+  | { kind: "deleteColumn"; id: string }
+  | { kind: "createCard"; id: string; columnId: string; title: string }
+  | { kind: "moveCard"; id: string; columnId: string | null; beforeId: string | null };
+export type EventMove = {
+  kind: "moveEvent";
+  id: string;
+  previousStart: string;
+  previousEnd: string;
+  start: string;
+  end: string;
+  allDay: boolean;
+};
 export type Mutation =
-  | ({ kind: "workspace" | "board" | "calendar" } & Named)
+  | { kind: "indexChecklist"; id: string; revision: number; count: number }
+  | { kind: "meetingFolder"; id: string | null }
+  | EventMove
+  | { kind: "createSeries"; event: EventRecord; seriesId: string; definition: MeetingSeries }
+  | { kind: "materializeMeetings"; occurrences: Occurrence[] }
+  | { kind: "setRecurrence"; id: string; definition: MeetingSeries | null }
+  | { kind: "deleteSeries"; id: string }
+  | { kind: "unlinkMeetingNote"; id: string; noteId: string }
+  | { kind: "checklistChange"; changes: ChecklistChange[] }
+  | { kind: "kanban"; folderId: string; action: BoardAction }
+  | { kind: "folderExpanded"; id: string; expanded: boolean }
+  | { kind: "folderView"; id: string; viewMode: "LIST" | "BOARD" }
+  | { kind: "moveFolder"; id: string; parentId: string | null; area?: Area; destination?: string }
+  | { kind: "deleteFolder"; id: string; recursive?: boolean }
+  | { kind: "deleteWorkspace"; id: string }
+  | {
+      kind: "mergeJournal";
+      epoch: number;
+      sourceEpoch: number;
+      checklist: ChecklistEntry[];
+      id: string;
+      target: string;
+      revision: number;
+      mode: "replace" | "append";
+      tags: string[];
+      links: string[];
+      wikiBindings: WikiBinding[];
+    }
+  | ({ kind: "workspace" } & Named)
+  | ({ kind: "calendar" } & LocalCalendar)
+  | ({ kind: "importCalendar"; spaceIds?: string[]; color: string; events: EventRecord[] } & Named)
+  | { kind: "linkMeetingNote"; id: string; noteId: string; title?: string }
   | ({ kind: "settings" } & Settings)
-  | ({ kind: "folder" } & Folder)
+  | ({ kind: "folder"; board?: boolean } & Pick<Folder, "id" | "parentId" | "name" | "filter">)
   | { kind: "createNote"; id: string; folderId: string | null; day: string | null; area?: Area; title?: string }
   | {
       kind: "saveNote";
+      taskEpoch?: number;
+      checklist?: ChecklistEntry[];
       id: string;
       revision: number;
       title: string;
@@ -77,19 +160,10 @@ export type Mutation =
       wikiBindings?: WikiBinding[];
       wikiRename?: WikiRenamePlan;
     }
-  | { kind: "moveNote"; id: string; folderId: string | null; area?: Area }
-  | ({ kind: "task"; next?: { id: string; day: string } } & Omit<Task, "repeatAnchor">)
+  | { kind: "moveNote"; destination?: string; id: string; folderId: string | null; area?: Area }
   | { kind: "event"; event: EventRecord }
   | { kind: "importEvents"; events: EventRecord[] }
   | {
-      kind:
-        | "deleteFolder"
-        | "trashNote"
-        | "restoreNote"
-        | "deleteNote"
-        | "deleteBoard"
-        | "deleteTask"
-        | "deleteCalendar"
-        | "deleteEvent";
+      kind: "trashNote" | "restoreNote" | "deleteNote" | "deleteCalendar" | "deleteEvent";
       id: string;
     };

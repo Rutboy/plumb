@@ -1,3 +1,4 @@
+import { editorText } from "@/i18n";
 import { z } from "zod";
 import { noteFolderIdSchema } from "@/lib/note-folder";
 
@@ -5,10 +6,42 @@ export const smartFolderSchema = z.enum(["recent", "archive", "templates", "tras
 export type SmartFolder = z.infer<typeof smartFolderSchema>;
 export type NoteArea = "NOTES" | "ARCHIVE" | "TEMPLATES";
 export const SMART_FOLDERS = [
-  { id: "recent", title: "Недавнее", empty: "Недавних заметок пока нет." },
-  { id: "archive", title: "Архив", empty: "Архив пуст." },
-  { id: "templates", title: "Шаблоны", empty: "Шаблонов пока нет." },
-  { id: "trash", title: "Корзина", empty: "Корзина пуста." },
+  {
+    id: "recent",
+    get title() {
+      return editorText("Недавнее");
+    },
+    get empty() {
+      return editorText("Недавних заметок пока нет.");
+    },
+  },
+  {
+    id: "archive",
+    get title() {
+      return editorText("Архив");
+    },
+    get empty() {
+      return editorText("Архив пуст.");
+    },
+  },
+  {
+    id: "templates",
+    get title() {
+      return editorText("Шаблоны");
+    },
+    get empty() {
+      return editorText("Шаблонов пока нет.");
+    },
+  },
+  {
+    id: "trash",
+    get title() {
+      return editorText("Корзина");
+    },
+    get empty() {
+      return editorText("Корзина пуста.");
+    },
+  },
 ] as const;
 export const noteDestinationSchema = z.union([noteFolderIdSchema, z.enum(["archive", "templates"])]).nullable();
 export type NoteDestination = z.infer<typeof noteDestinationSchema>;

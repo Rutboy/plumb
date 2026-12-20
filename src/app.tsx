@@ -1,88 +1,73 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { X } from "lucide-react";
+import { JournalNavigationProvider } from "./components/navigation/journal-navigation-state";
+import { JournalControllerProvider, useLibraryController } from "./components/journal/shared/journal-controller";
+import { DesktopJournal } from "./components/journal/desktop/desktop-journal-shell";
 import {
-  Archive,
-  BookOpen,
-  CalendarDays,
-  ChevronDown,
-  ChevronRight,
-  Clock,
-  Columns3,
-  Copy,
-  FileText,
-  Folder as FolderIcon,
-  FolderPlus,
-  Hash,
-  Layers2,
-  ListFilter,
-  ListTodo,
-  MoreHorizontal,
-  PanelLeft,
-  Plus,
-  Search,
-  Settings as SettingsIcon,
-  Trash2,
-  X,
-} from "lucide-react";
+  appViewFromPathname,
+  dayPath,
+  meetingsPath,
+  notePathForId,
+  notesRootPath,
+  noteListReturnTarget,
+  type AppView,
+} from "./lib/app-view";
+import { parseSpaceId, type SpaceSummary } from "./lib/space";
 import { Toaster } from "sonner";
 import { noteProjections } from "./autosave";
-import { Calendar } from "./calendar";
-import { eventsOnDay, newAllDayEvent } from "./calendar-data";
-import { CalendarInput } from "./calendar-form";
-import { Control, dateFormat, Modal } from "./components";
-import { localizedError, setLanguage, tFor, type Message } from "./i18n";
+import { MeetingsSessionProvider } from "./components/meetings/meetings-session";
+import { MeetingsPage } from "./components/meetings/meetings-page";
+import { MeetingDialog, type MeetingDialogMode } from "./components/meeting-dialog";
+import { meetingNoteTitle } from "./lib/meetings/time";
+import { eventsOnDay } from "./calendar-data";
+
+import { Control } from "./components";
+import { localizedError, setLanguage, tFor } from "./i18n";
 import { JournalMeetings } from "./journal-meetings";
-import { JournalCalendar, SidebarSection } from "./journal-navigation";
-import { localDateToDateKey, parseDateKey } from "./lib/date";
-import { hashtagMatchesQuery } from "./lib/hashtags";
+
+import { localDateToDateKey } from "./lib/date";
 import { resolveInternalNoteLink } from "./lib/internal-note-links";
-import { NoteListActions } from "./note-list-actions";
+
 import { attachmentId, local, systemLanguage, uuid, type NativeFileDrop } from "./platform";
 import { SettingsDialog } from "./settings-dialog";
-import { JournalTasks, TaskBoard } from "./task-board";
-import type { Area, Bootstrap, EventRecord, Folder, Mutation, Named, Note, Settings, Snapshot } from "./model";
+import { TasksPage } from "./components/tasks-page";
+import { JournalLinkedTasks } from "./components/journal-linked-tasks";
+import { TASKS_CHANGED } from "./lib/client/tasks";
+import type { Bootstrap, EventRecord, Mutation, Note, Settings, Snapshot } from "./model";
 
-type Route = "journal" | "notes" | "tasks" | "calendar";
-type Selection = string;
-export type NameForm = { title: Message; initial?: string; submit(name: string): Promise<void> };
-const empty: Snapshot = { notes: [], folders: [], references: [], boards: [], tasks: [], calendars: [], events: [] };
+const empty: Snapshot = { notes: [], folders: [], references: [], calendars: [], events: [] };
 const NoteView = lazy(() => import("./note-view").then((module) => ({ default: module.NoteView })));
-const quickFolders = [
-  ["recent", "Recent", Clock],
-  ["archive", "Archive", Archive],
-  ["templates", "Templates", Copy],
-  ["trash", "Trash", Trash2],
-] as const;
-
 export function App() {
   const [bootstrap, setBootstrap] = useState<Bootstrap>();
   const [failure, setFailure] = useState<unknown>();
   const [data, setData] = useState(empty);
   const [workspace, setWorkspace] = useState("");
-  const [route, setRoute] = useState<Route>("journal");
-  const [selection, setSelection] = useState<Selection>("notes");
-  const [activeId, setActiveId] = useState("");
+
+  const [path, setPath] = useState("");
+  const scope = useRef({ id: "", generation: 0 });
+  const generation = scope.current.generation;
+  const ownsWorkspace = () => scope.current.id === workspace && scope.current.generation === generation;
+  const navigationEpoch = useRef(0);
+  const [focusTitle, focusAfterCreate] = useState("");
   const [referenceToFocus, setReferenceToFocus] = useState<{ id: string; ordinal: number }>();
   const [editorGeneration, setEditorGeneration] = useState(0);
   const today = localDateToDateKey(new Date());
-  const [day, setDay] = useState(today);
-  const [month, setMonth] = useState(parseDateKey(today.slice(0, 7) + "-01"));
+
+  const view: AppView = appViewFromPathname(path.split("?")[0]) ?? { kind: "day", date: today };
+  const day = view.kind === "day" ? view.date : today;
+  const activeId = view.kind === "regular-notes" ? view.noteId : undefined;
+  const route = view.kind === "day" ? "journal" : view.kind === "regular-notes" ? "notes" : view.kind;
   const [dayDraftVersion, setDayDraftVersion] = useState(0);
-  const [sidebar, setSidebar] = useState(true);
+
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [initialBoardId, setInitialBoardId] = useState<string>();
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const [matches, setMatches] = useState<string[] | null>(null);
-  const [expandedFolders, setExpandedFolders] = useState<Set<string>>(() => new Set());
-  const [calendarJump, setCalendarJump] = useState<string>();
-  const [journalMeeting, setJournalMeeting] = useState<EventRecord>();
+  const [journalMeeting, setJournalMeeting] = useState<{
+    calendarId: string;
+    mode: MeetingDialogMode;
+    event?: EventRecord;
+  }>();
   const [journalMeetingsOpen, setJournalMeetingsOpen] = useState(true);
   const [notice, setNotice] = useState("");
-  const [nameForm, setNameForm] = useState<NameForm>();
-  const [folderForm, setFolderForm] = useState<Folder>();
-  const searchInput = useRef<HTMLInputElement>(null);
-  const searchTrigger = useRef<HTMLButtonElement>(null);
-  const lastNotesRoute = useRef<"journal" | "notes">("journal");
+
   const guard = useRef<(() => Promise<boolean>) | undefined>(undefined);
   const dropFiles = useRef<((drop: NativeFileDrop) => void) | undefined>(undefined);
   const dataEpoch = useRef(0);
@@ -97,12 +82,10 @@ export function App() {
   >(undefined);
   const language = bootstrap?.settings.language ?? systemLanguage();
   const t = tFor(language);
-  const notesRoute = route === "journal" || route === "notes";
   const active =
     route === "journal"
       ? data.notes.find((note) => note.day === day && !note.deletedAt)
       : data.notes.find((note) => note.id === activeId);
-  const selectedFolder = data.folders.find((folder) => folder.id === selection);
   const dayDraft = useMemo<Note>(
     () => ({
       id: uuid(),
@@ -134,40 +117,65 @@ export function App() {
   }, [workspace, dayDraft]);
   const activeNote = route === "journal" ? (active ?? dayDraft) : route === "notes" ? active : undefined;
 
-  function report(error: unknown) {
-    setNotice(localizedError(error, t));
-  }
-
+  const report = useCallback((error: unknown) => setNotice(localizedError(error, tFor(language))), [language]);
+  const spaces = useMemo<SpaceSummary[]>(
+    () =>
+      bootstrap?.workspaces.map((s, i) => ({
+        ...s,
+        id: parseSpaceId(s.id),
+        role: "OWNER",
+        isDefault: i === 0,
+        isSystem: i === 0,
+      })) ?? [],
+    [bootstrap?.workspaces],
+  );
+  const activeSpace = spaces.find((s) => s.id === workspace);
   async function initialize() {
+    // When the underlying library is replaced, the previous editor must never
+    // be revived, even if the new snapshot cannot be read.
+    const generation = scope.current.generation + 1;
+    scope.current = { id: "", generation };
+    navigationEpoch.current++;
+    dataEpoch.current++;
+    setBootstrap(undefined);
+    setData(empty);
+    setWorkspace("");
+    setSettingsOpen(false);
     setFailure(undefined);
     try {
       const state = await local.bootstrap();
-      const id = state.workspaces[0].id;
+      let id = state.workspaces[0].id;
+      try {
+        const last = localStorage.getItem("plumb:space");
+        id = state.workspaces.find((s) => s.id === last)?.id ?? id;
+      } catch {}
       const snapshot = await local.snapshot(id);
+      navigationEpoch.current++;
+      dataEpoch.current++;
+      if (scope.current.generation !== generation) return false;
+      scope.current = { id, generation };
+      setPath(dayPath({ id }, localDateToDateKey(new Date())));
       setLanguage(state.settings.language);
       setBootstrap(state);
       setWorkspace(id);
       setData(snapshot);
+      return true;
     } catch (error) {
-      setFailure(error);
+      if (scope.current.generation === generation) setFailure(error);
+      return false;
     }
   }
 
   useEffect(() => {
     void initialize();
   }, []);
-  useEffect(() => {
-    if (route === "journal" || route === "notes") lastNotesRoute.current = route;
-  }, [route]);
-
   useEffect(() => setJournalMeeting(undefined), [workspace, route, day]);
-  useEffect(() => {
-    if (searchOpen && notesRoute && sidebar) searchInput.current?.focus();
-  }, [searchOpen, notesRoute, sidebar]);
   useEffect(() => {
     const preference = bootstrap?.settings.theme ?? "system";
     const query = matchMedia("(prefers-color-scheme: dark)");
     function sync() {
+      document.documentElement.dataset.journalTheme =
+        preference === "dark" || (preference === "system" && query.matches) ? "dark" : "light";
       document.documentElement.classList.toggle(
         "dark",
         preference === "dark" || (preference === "system" && query.matches),
@@ -177,22 +185,6 @@ export function App() {
     query.addEventListener("change", sync);
     return () => query.removeEventListener("change", sync);
   }, [bootstrap?.settings.theme]);
-
-  const filter = searchOpen ? query : (selectedFolder?.filter ?? "");
-  useEffect(() => {
-    let active = true;
-    setMatches(null);
-    if (!filter.trim() || filter.trim().startsWith("#") || !workspace) return;
-    const timeout = setTimeout(() => {
-      void local.search(workspace, filter.trim()).then((ids) => {
-        if (active) setMatches(ids);
-      }, report);
-    }, 140);
-    return () => {
-      active = false;
-      clearTimeout(timeout);
-    };
-  }, [workspace, filter, active?.revision]);
 
   useEffect(() => {
     let disposed = false;
@@ -219,7 +211,12 @@ export function App() {
       .then(keep)
       .catch(() => undefined);
     function keyboard(event: KeyboardEvent) {
-      if (!(event.ctrlKey || event.metaKey) || event.altKey || document.querySelector("dialog[open]")) return;
+      if (
+        !(event.ctrlKey || event.metaKey) ||
+        event.altKey ||
+        document.querySelector('dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"]')
+      )
+        return;
       if (event.key.toLowerCase() === "n") {
         event.preventDefault();
         actions.current?.create();
@@ -229,6 +226,7 @@ export function App() {
       }
     }
     function link(event: MouseEvent) {
+      if (event.defaultPrevented) return;
       const href = event.target instanceof Element ? event.target.closest("a[href]")?.getAttribute("href") : undefined;
       if (!href) return;
       event.preventDefault();
@@ -250,109 +248,304 @@ export function App() {
     return guard.current?.() ?? true;
   }
 
-  async function changeView(next: Route, callback?: () => void) {
-    if (!(await canLeave())) return;
-    setRoute(next);
-    callback?.();
-  }
-
-  async function reload(target = workspace) {
+  const reload = useCallback(async () => {
+    if (!ownsWorkspace()) return;
     const epoch = ++dataEpoch.current;
-    const next = await local.snapshot(target);
-    if (epoch === dataEpoch.current) setData(next);
-  }
-
+    const next = await local.snapshot(workspace);
+    if (ownsWorkspace() && epoch === dataEpoch.current) setData(next);
+  }, [workspace, generation]);
   async function mutate(change: Mutation) {
+    if (!ownsWorkspace()) throw Error("conflict");
     await local.mutate(workspace, change);
     await reload();
   }
-
-  async function changeWorkspace(id: string) {
-    if (!(await canLeave())) return;
-    setActiveId("");
-    setSelection("notes");
-    setQuery("");
-    setExpandedFolders(new Set());
-    if (notesRoute) setRoute("journal");
-    setWorkspace(id);
-    await reload(id);
-  }
-
-  function selectBucket(bucket: Selection) {
-    void changeView("notes", () => {
-      setSelection(bucket);
-      setActiveId("");
-      setSearchOpen(false);
-      setQuery("");
-    });
-  }
-
-  function openNote(id: string, ordinal?: number) {
-    const note = data.notes.find((item) => item.id === id);
-    if (note?.day && !note.deletedAt) {
-      void visitDay(note.day, ordinal);
-      return;
+  async function navigate(href: string, ordinal?: number) {
+    const epoch = ++navigationEpoch.current;
+    const next = appViewFromPathname(href.split("?")[0]);
+    if (!next || next.kind === "chat") return report("broken_link");
+    const id = next.spaceId ?? workspace;
+    if (!(await canLeave()) || epoch !== navigationEpoch.current) return;
+    let current = data;
+    if (id !== workspace) {
+      current = await local.snapshot(id);
+      if (epoch !== navigationEpoch.current) return;
+      dataEpoch.current++;
+      if (!(await canLeave()) || epoch !== navigationEpoch.current) return;
+      scope.current = { id, generation: generation + 1 };
+      setData(current);
+      setWorkspace(id);
+      try {
+        localStorage.setItem("plumb:space", id);
+      } catch {}
     }
-    void changeView("notes", () => {
-      setActiveId(id);
-      setReferenceToFocus(ordinal === undefined ? undefined : { id, ordinal });
-      if (searchOpen) {
-        setSearchOpen(false);
-        setQuery("");
-      }
+    setReferenceToFocus(
+      ordinal === undefined
+        ? undefined
+        : {
+            id:
+              next.kind === "regular-notes"
+                ? (next.noteId ?? "")
+                : (current.notes.find((n) => n.day === (next.kind === "day" ? next.date : null) && !n.deletedAt)?.id ??
+                  ""),
+            ordinal,
+          },
+    );
+    setPath(href);
+  }
+  const routeAction = useRef(navigate);
+  routeAction.current = navigate;
+  const router = useMemo(() => {
+    const push = (href: string) => {
+      void routeAction.current(href).catch(report);
+    };
+    return { push, replace: push };
+  }, [report]);
+  function openNote(id: string, ordinal?: number) {
+    const n = data.notes.find((n) => n.id === id && !n.deletedAt);
+    if (!n) return report("broken_link");
+    void navigate(n.day ? dayPath({ id: workspace }, n.day) : notePathForId(id, workspace, path), ordinal).catch(
+      report,
+    );
+  }
+  function visitDay(date: string) {
+    router.push(dayPath({ id: workspace }, date));
+  }
+  async function createWiki(title: string, folderId: string | null) {
+    if (!(await canLeave())) return;
+    const id = await local.mutate<string>(workspace, { kind: "createNote", id: uuid(), folderId, day: null, title });
+    await reload();
+    return id;
+  }
+  async function trash(note: Note) {
+    if (!(await canLeave())) return false;
+    await mutate({ kind: "trashNote", id: note.id });
+    if (note.id === activeId) router.replace(notesRootPath({ id: workspace }));
+    if (note.day === day) setDayDraftVersion((v) => v + 1);
+    window.dispatchEvent(new CustomEvent("regular-note-folder-changed", { detail: { id: note.id } }));
+    return true;
+  }
+  async function updateSpace(space: SpaceSummary) {
+    try {
+      await local.mutate(workspace, { kind: "workspace", id: space.id, name: space.name });
+    } catch (e) {
+      if (e === "conflict") throw Object.assign(new Error(), { code: "SPACE_NAME_CONFLICT" });
+      throw e;
+    }
+    setBootstrap(await local.bootstrap());
+  }
+  async function deleteSpace(id: string) {
+    if (!(await canLeave())) throw Error();
+    await local.mutate(workspace, { kind: "deleteWorkspace", id });
+    if (id === workspace) await initialize();
+    else setBootstrap(await local.bootstrap());
+  }
+  function tagSearch(tag?: string) {
+    window.dispatchEvent(
+      new CustomEvent("open-note-search", {
+        detail: tag ? { query: "#" + tag.replace(/^#/, ""), spaceId: workspace } : undefined,
+      }),
+    );
+  }
+  function onSaved(note: Note, sources: Note[] = []) {
+    if (!ownsWorkspace()) return;
+    window.dispatchEvent(new CustomEvent("regular-note-outbox-state", { detail: { id: note.id, status: "saved" } }));
+    window.dispatchEvent(new Event("pending-notes-changed"));
+    setData((previous) => {
+      const currentRevisions = new Map(previous.notes.map(({ id, revision }) => [id, revision]));
+      const notes = [note, ...sources.filter(({ id, revision }) => (currentRevisions.get(id) ?? -1) < revision)];
+      const changed = new Set(notes.map(({ id }) => id));
+      return {
+        ...previous,
+        notes: [...notes, ...previous.notes.filter((item) => !changed.has(item.id))],
+        references: [
+          ...previous.references.filter((item) => !changed.has(item.noteId)),
+          ...notes.flatMap(({ id, markdown }) => {
+            const projections = noteProjections(markdown);
+            return [
+              ...projections.tags.map((value) => ({ noteId: id, kind: "tag" as const, value })),
+              ...projections.links.map((value) => ({ noteId: id, kind: "wiki" as const, value })),
+            ];
+          }),
+        ],
+      };
     });
   }
 
-  async function createNote(options: { journal?: string; wiki?: { title: string; folderId: string | null } } = {}) {
-    if (!workspace || !(await canLeave())) return;
-    const useSelection = route === "notes" && !options.journal && !options.wiki;
-    const area: Area =
-      useSelection && selection === "archive"
-        ? "archive"
-        : useSelection && selection === "templates"
-          ? "templates"
-          : "notes";
-    const folderId = options.wiki
-      ? options.wiki.folderId
-      : useSelection && area === "notes" && selectedFolder?.filter === null
-        ? selectedFolder.id
-        : null;
+  async function applySettings(patch: Partial<Settings>) {
+    if (!bootstrap || !(await (guard.current?.() ?? true))) return;
+    const settings = { ...bootstrap.settings, ...patch };
     try {
-      const id = await local.mutate<string>(workspace, {
-        kind: "createNote",
-        id: uuid(),
-        folderId,
-        day: options.journal ?? null,
-        area,
-        ...(options.wiki ? { title: options.wiki.title } : {}),
-      });
-      await reload();
-      if (options.wiki) {
-        setSelection(folderId ?? "notes");
-        return id;
-      }
-      setRoute(options.journal ? "journal" : "notes");
-      if (options.journal) setDay(parseDateKey(options.journal));
-      setActiveId(id);
+      await local.mutate(workspace, { kind: "settings", ...settings });
+      setLanguage(settings.language);
+      setBootstrap({ ...bootstrap, settings });
     } catch (error) {
       report(error);
     }
   }
 
+  function openCalendar(date = day) {
+    router.push(meetingsPath({ id: workspace }, date));
+  }
+  async function createJournalMeeting() {
+    try {
+      const current = data.calendars[0];
+      const calendarId = current?.id ?? uuid();
+      if (!current) await mutate({ kind: "calendar", id: calendarId, name: t("Calendar") });
+      setJournalMeeting({ calendarId, mode: "create" });
+    } catch (error) {
+      report(error);
+    }
+  }
+
+  async function restore() {
+    if (!window.confirm(t("Select the Plumb backup folder. Restoring will replace the current library."))) return;
+    if (!(await (guard.current?.() ?? true))) return;
+    try {
+      if (await local.restore()) {
+        if (await initialize()) setNotice(t("Backup restored"));
+      }
+    } catch (error) {
+      report(error);
+    }
+  }
+
+  function renderNote(id: string, onDeleted?: () => void, focus = false, consumed?: () => void) {
+    const current = data.notes.find((n) => n.id === id && !n.deletedAt) ?? (route === "journal" ? dayDraft : undefined);
+    if (!current) return null;
+    const back = noteListReturnTarget(new URLSearchParams(path.split("?")[1]).get("returnTo"), workspace);
+    const meetings = eventsOnDay(data.events, day);
+    return (
+      <Suspense
+        fallback={
+          <div className="empty" role="status">
+            {t("Loading Plumb…")}
+          </div>
+        }
+      >
+        <NoteView
+          key={
+            (route === "journal" ? workspace + ":" + dayDraft.id : current.id) + ":" + editorGeneration + ":" + language
+          }
+          note={current}
+          draft={!active && route === "journal"}
+          ensureNote={!active && route === "journal" ? ensureDayNote : undefined}
+          language={language}
+          workspace={workspace}
+          notes={data.notes}
+          folders={data.folders}
+          references={data.references}
+          referenceToFocus={referenceToFocus?.id === current.id ? referenceToFocus : undefined}
+          guard={guard}
+          dropFiles={dropFiles}
+          onOpen={openNote}
+          onOpenDay={(date) => void visitDay(date)}
+          onCreateWikiNote={createWiki}
+          audioEntry={path.endsWith("?audio=1")}
+          focusTask={new URLSearchParams(path.split("?")[1]).get("task")}
+          onTaskChanged={async () => {
+            const epoch = navigationEpoch.current;
+            const next = await local.snapshot(workspace);
+            if (
+              !ownsWorkspace() ||
+              epoch !== navigationEpoch.current ||
+              !(await canLeave()) ||
+              epoch !== navigationEpoch.current
+            )
+              return;
+            dataEpoch.current++;
+            setData(next);
+            setEditorGeneration((v) => v + 1);
+          }}
+          focusTitle={focus}
+          onTitleFocusConsumed={consumed}
+          onTag={tagSearch}
+          onAction={async (kind) => {
+            if (kind !== "trash") return false;
+            const ok = await trash(current);
+            if (ok) onDeleted?.();
+            return ok;
+          }}
+          onBack={
+            route === "notes" && !onDeleted && back
+              ? () => router.push(back?.href ?? notesRootPath({ id: workspace }))
+              : undefined
+          }
+          journalOverview={
+            route === "journal" && (
+              <>
+                <JournalMeetings
+                  date={day}
+                  events={meetings}
+                  language={language}
+                  open={journalMeetingsOpen}
+                  onOpenChange={setJournalMeetingsOpen}
+                  onOpenCalendar={() => openCalendar(day)}
+                  onCreate={() => void createJournalMeeting()}
+                  onOpenNote={openNote}
+                  onEdit={(event, mode) => setJournalMeeting({ calendarId: event.calendarId, event, mode })}
+                  onAddNote={async (event, audio) => {
+                    if (!(await canLeave())) return;
+                    const noteId = uuid();
+                    try {
+                      await mutate({
+                        kind: "linkMeetingNote",
+                        id: event.id,
+                        noteId,
+                        title: meetingNoteTitle(
+                          event.title,
+                          new Date(event.start),
+                          event.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+                          event.allDay ? event.start : null,
+                        ),
+                      });
+                      router.push(notePathForId(noteId, workspace) + (audio ? "?audio=1" : ""));
+                    } catch (error) {
+                      report(error);
+                    }
+                  }}
+                />
+                {activeSpace && <JournalLinkedTasks date={day} space={activeSpace} />}
+              </>
+            )
+          }
+          onError={report}
+          onSaved={onSaved}
+        />
+      </Suspense>
+    );
+  }
+  useEffect(() => {
+    const changed = (event: Event) => {
+      const { spaceId } = (event as CustomEvent<{ spaceId: string; ids: string[] }>).detail;
+      if (spaceId !== workspace) return;
+      void reload().catch(report);
+    };
+    window.addEventListener(TASKS_CHANGED, changed);
+    return () => window.removeEventListener(TASKS_CHANGED, changed);
+  }, [workspace, reload, report]);
+  const controller = useLibraryController({
+    view,
+    viewPath: path,
+    spaces,
+    activeSpace: activeSpace ?? { id: workspace as SpaceSummary["id"], role: "OWNER", isDefault: true, name: "" },
+    data,
+    language,
+    router,
+    canLeave,
+    updateSpace,
+    deleteSpace,
+    trash,
+    focusAfterCreate,
+    renderNote,
+    mutate,
+    report,
+    reload,
+    openSettings: () => setSettingsOpen(true),
+  });
   actions.current = {
     error: report,
-    create: () => void createNote(),
-    search() {
-      if (notesRoute) {
-        setSidebar(true);
-        setSearchOpen(true);
-        searchInput.current?.focus();
-      } else
-        void changeView(lastNotesRoute.current, () => {
-          setSidebar(true);
-          setSearchOpen(true);
-        });
-    },
+    create: () => void controller.createRegularNote(),
+    search: () => tagSearch(),
     follow(href) {
       const attachment = attachmentId(href);
       if (attachment) {
@@ -377,260 +570,7 @@ export function App() {
     },
   };
 
-  function onSaved(note: Note, sources: Note[] = []) {
-    setData((previous) => {
-      const currentRevisions = new Map(previous.notes.map(({ id, revision }) => [id, revision]));
-      const notes = [note, ...sources.filter(({ id, revision }) => (currentRevisions.get(id) ?? -1) < revision)];
-      const changed = new Set(notes.map(({ id }) => id));
-      return {
-        ...previous,
-        notes: [...notes, ...previous.notes.filter((item) => !changed.has(item.id))],
-        references: [
-          ...previous.references.filter((item) => !changed.has(item.noteId)),
-          ...notes.flatMap(({ id, markdown }) => {
-            const projections = noteProjections(markdown);
-            return [
-              ...projections.tags.map((value) => ({ noteId: id, kind: "tag" as const, value })),
-              ...projections.links.map((value) => ({ noteId: id, kind: "wiki" as const, value })),
-            ];
-          }),
-        ],
-      };
-    });
-  }
-
-  async function visitDay(value: string, ordinal?: number) {
-    if (!(await canLeave())) return;
-    const next = parseDateKey(value);
-    setDay(next);
-    setMonth(parseDateKey(next.slice(0, 7) + "-01"));
-    setSearchOpen(false);
-    setQuery("");
-    setRoute("journal");
-    const existing = data.notes.find((note) => note.day === next && !note.deletedAt);
-    setActiveId(existing?.id ?? "");
-    setReferenceToFocus(existing && ordinal !== undefined ? { id: existing.id, ordinal } : undefined);
-  }
-
-  async function applySettings(patch: Partial<Settings>) {
-    if (!bootstrap || !(await (guard.current?.() ?? true))) return;
-    const settings = { ...bootstrap.settings, ...patch };
-    try {
-      await local.mutate(workspace, { kind: "settings", ...settings });
-      setLanguage(settings.language);
-      setBootstrap({ ...bootstrap, settings });
-    } catch (error) {
-      report(error);
-    }
-  }
-
-  function showWorkspaceForm(existing?: Named) {
-    setNameForm({
-      title: existing ? "Rename workspace" : "New workspace",
-      initial: existing?.name,
-      async submit(name) {
-        if (!(await (guard.current?.() ?? true))) return;
-        const id = existing?.id ?? uuid();
-        await local.mutate(workspace, { kind: "workspace", id, name });
-        setBootstrap(await local.bootstrap());
-        if (!existing) await changeWorkspace(id);
-      },
-    });
-  }
-
-  async function moveNote(note: Note, destination: string) {
-    if (note.id === activeNote?.id && !(await canLeave())) return false;
-    const area = destination === "archive" || destination === "templates" ? destination : "notes";
-    const folderId = destination === area ? null : destination;
-    await mutate({ kind: "moveNote", id: note.id, folderId, area });
-    if (folderId) setExpandedFolders((previous) => new Set(previous).add(folderId));
-    return true;
-  }
-
-  async function applyNoteAction(kind: "trash" | "restore" | "delete", note: Note) {
-    const isActive = note.id === activeNote?.id;
-    if (isActive && !(await canLeave())) return false;
-    if (kind === "delete" && !window.confirm(t("Delete this note and its versions?"))) return false;
-    const mutations = { trash: "trashNote", restore: "restoreNote", delete: "deleteNote" } as const;
-    await mutate({ kind: mutations[kind], id: note.id });
-    if (isActive) {
-      setActiveId("");
-      if (note.day) setDayDraftVersion((version) => version + 1);
-    }
-    return true;
-  }
-
-  function tagSearch(tag: string) {
-    const value = "#" + tag.replace(/^#/, "");
-    setQuery(value);
-    setSearchOpen(true);
-    setSidebar(true);
-  }
-
-  function closeSearch() {
-    setSearchOpen(false);
-    setQuery("");
-    requestAnimationFrame(() => searchTrigger.current?.focus());
-  }
-
-  function openCalendar(value?: string) {
-    void changeView("calendar", () => setCalendarJump(value));
-  }
-
-  async function createJournalMeeting() {
-    try {
-      const current = data.calendars[0];
-      const calendarId = current?.id ?? uuid();
-      if (!current) await mutate({ kind: "calendar", id: calendarId, name: t("Calendar") });
-      setJournalMeeting(newAllDayEvent(uuid(), calendarId, day));
-    } catch (error) {
-      report(error);
-    }
-  }
-
-  function createBoard() {
-    setNameForm({
-      title: "New board",
-      async submit(name) {
-        if (!(await canLeave())) return;
-        const id = uuid();
-        await mutate({ kind: "board", id, name });
-        setInitialBoardId(id);
-        setRoute("tasks");
-      },
-    });
-  }
-
-  async function restore() {
-    if (!window.confirm(t("Select the Plumb backup folder. Restoring will replace the current library."))) return;
-    if (!(await (guard.current?.() ?? true))) return;
-    try {
-      if (await local.restore()) {
-        setActiveId("");
-        setEditorGeneration((version) => version + 1);
-        await initialize();
-        setNotice(t("Backup restored"));
-      }
-    } catch (error) {
-      report(error);
-    }
-  }
-
-  const tags = [...new Set(data.references.filter((ref) => ref.kind === "tag").map((ref) => ref.value))].sort((a, b) =>
-    a.localeCompare(b, language),
-  );
-  const alive = data.notes.filter((note) => !note.deletedAt);
-  const visible =
-    selection === "trash" && !searchOpen
-      ? data.notes.filter((note) => note.deletedAt)
-      : filter
-        ? filter.trim().startsWith("#")
-          ? alive.filter((note) =>
-              data.references.some(
-                (ref) =>
-                  ref.noteId === note.id &&
-                  ref.kind === "tag" &&
-                  hashtagMatchesQuery(ref.value, filter.trim().slice(1)),
-              ),
-            )
-          : (matches ?? [])
-              .map((id) => alive.find((note) => note.id === id))
-              .filter((note): note is Note => Boolean(note))
-        : selection === "recent"
-          ? alive.filter((note) => note.area === "notes")
-          : selectedFolder
-            ? alive.filter((note) => note.folderId === selectedFolder.id)
-            : alive.filter((note) => note.area === selection && !note.day && !note.folderId);
-  const noteLabel = (note: Note) =>
-    note.title.trim() || (note.day ? dateFormat(language, note.day, { dateStyle: "medium" }) : t("Untitled"));
-  const workspaceName = bootstrap?.workspaces.find((item) => item.id === workspace)?.name;
-  const showNotesSidebar = notesRoute && sidebar;
-  const meetings = route === "journal" ? eventsOnDay(data.events, day) : [];
-
-  function renderNote(note: Note) {
-    const title = noteLabel(note);
-    return (
-      <div className="nav-row sidebar-note-row" key={note.id}>
-        <Control
-          icon={note.day ? BookOpen : FileText}
-          aria-current={note.id === activeNote?.id}
-          onClick={() => openNote(note.id)}
-        >
-          <span className="truncate">{title}</span>
-        </Control>
-        {!note.day && !note.deletedAt && (
-          <NoteListActions
-            note={note}
-            title={title}
-            folders={data.folders}
-            t={t}
-            onMove={(destination) => moveNote(note, destination)}
-            onDelete={() => applyNoteAction("trash", note)}
-          />
-        )}
-      </div>
-    );
-  }
-
-  function renderFolders(parent: string | null, level = 0) {
-    return data.folders
-      .filter((folder) => folder.parentId === parent)
-      .map((folder) => {
-        const expandable = folder.filter === null;
-        const expanded = expandable && expandedFolders.has(folder.id);
-        function toggle() {
-          setExpandedFolders((previous) => {
-            const next = new Set(previous);
-            if (next.has(folder.id)) next.delete(folder.id);
-            else next.add(folder.id);
-            return next;
-          });
-        }
-        return (
-          <div className="sidebar-folder" key={folder.id}>
-            <div className="nav-row" style={{ paddingInlineStart: Math.min(48, level * 12) }}>
-              {expandable && (
-                <Control
-                  className="folder-toggle"
-                  icon={expanded ? ChevronDown : ChevronRight}
-                  compact
-                  label={folder.name}
-                  aria-expanded={expanded}
-                  onClick={toggle}
-                />
-              )}
-              <Control
-                icon={expandable ? FolderIcon : ListFilter}
-                aria-current={route === "notes" && selection === folder.id}
-                onClick={() => {
-                  if (expandable && !expanded) toggle();
-                  selectBucket(folder.id);
-                }}
-              >
-                <span className="truncate">{folder.name}</span>
-              </Control>
-              <Control
-                className="tree-actions"
-                compact
-                icon={MoreHorizontal}
-                label={t("Edit folder")}
-                onClick={() => setFolderForm(folder)}
-              />
-            </div>
-            {expanded && (
-              <>
-                {renderFolders(folder.id, level + 1)}
-                <div style={{ paddingInlineStart: Math.min(48, (level + 1) * 12) }}>
-                  {alive.filter((note) => note.folderId === folder.id && note.area === "notes").map(renderNote)}
-                </div>
-              </>
-            )}
-          </div>
-        );
-      });
-  }
-
-  if (!bootstrap || !workspace)
+  if (!bootstrap || !workspace || !activeSpace)
     return (
       <div className="empty">
         <img alt="" className="brand-mark" src="/plumb.png" />
@@ -644,444 +584,58 @@ export function App() {
       </div>
     );
 
-  const workspacePicker = (
-    <details className="menu workspace-picker">
-      <summary className="control icon" aria-label={t("Workspace") + " · " + workspaceName} title={t("Workspaces")}>
-        <Layers2 size={16} aria-hidden />
-      </summary>
-      <div
-        className="menu-content"
-        onClick={(event) => event.currentTarget.closest("details")?.removeAttribute("open")}
-      >
-        {bootstrap.workspaces.map((item) => (
-          <Control
-            key={item.id}
-            label={item.name}
-            aria-current={item.id === workspace}
-            onClick={() => {
-              if (item.id !== workspace) void changeWorkspace(item.id).catch(report);
-            }}
-          />
-        ))}
-        <div className="workspace-menu-line" />
-        <Control icon={Plus} label={t("New workspace")} onClick={() => showWorkspaceForm()} />
-        <Control
-          label={t("Rename workspace")}
-          onClick={() => showWorkspaceForm(bootstrap.workspaces.find((item) => item.id === workspace))}
-        />
-      </div>
-    </details>
-  );
-
   return (
-    <div className={"shell" + (showNotesSidebar ? "" : " no-sidebar")}>
-      <nav className="rail" aria-label={t("Main navigation")}>
-        <div className="rail-group">
-          <Control
-            icon={FileText}
-            compact
-            label={t("Notes")}
-            aria-current={notesRoute}
-            onClick={() => {
-              if (notesRoute) setSidebar((value) => !value);
-              else void changeView(lastNotesRoute.current, () => setSidebar(true));
-            }}
-          />
-          <Control
-            icon={CalendarDays}
-            compact
-            label={t("Meetings")}
-            aria-current={route === "calendar"}
-            onClick={() => {
-              if (route === "calendar") setSidebar((value) => !value);
-              else openCalendar();
-            }}
-          />
-          <Control
-            icon={ListTodo}
-            compact
-            label={t("Tasks")}
-            aria-current={route === "tasks"}
-            onClick={() => void changeView("tasks", () => setInitialBoardId(undefined))}
-          />
-        </div>
-        <Control
-          icon={SettingsIcon}
-          compact
-          label={t("Settings")}
-          aria-haspopup="dialog"
-          aria-expanded={settingsOpen}
-          onClick={() => setSettingsOpen(true)}
-        />
-      </nav>
-      {showNotesSidebar && (
-        <aside className="sidebar notes-context" aria-label={t("Notes")}>
-          <header className="sidebar-head">
-            {searchOpen ? (
-              <div className="sidebar-search">
-                <input
-                  ref={searchInput}
-                  type="search"
-                  className="field"
-                  placeholder={t("Search notes")}
-                  aria-label={t("Search notes")}
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Escape") {
-                      event.preventDefault();
-                      closeSearch();
-                    }
-                  }}
-                />
-                <Control icon={X} compact label={t("Close search")} onClick={closeSearch} />
-              </div>
-            ) : (
-              <>
-                <h2>{t("Notes")}</h2>
-                <div className="sidebar-head-actions">
-                  {workspacePicker}
-                  <button
-                    type="button"
-                    className="control icon"
-                    ref={searchTrigger}
-                    aria-label={t("Open search")}
-                    title={t("Open search")}
-                    onClick={() => setSearchOpen(true)}
-                  >
-                    <Search size={16} aria-hidden />
-                  </button>
-                  <Control icon={PanelLeft} compact label={t("Toggle sidebar")} onClick={() => setSidebar(false)} />
-                </div>
-              </>
-            )}
-          </header>
-          <div className="sidebar-scroll">
-            {searchOpen && query.trim() ? (
-              <div className="sidebar-search-results">
-                {visible.map(renderNote)}
-                {!visible.length && <p className="aside-empty muted">{t("No matches")}</p>}
-              </div>
-            ) : (
-              <>
-                <SidebarSection title={t("Journal")}>
-                  <JournalCalendar
-                    month={month}
-                    selected={route === "journal" ? day : undefined}
-                    today={today}
-                    notes={data.notes}
-                    language={language}
-                    onMonthChange={setMonth}
-                    onDay={(value) => void visitDay(value)}
-                    onToday={() => void visitDay(today)}
-                  />
-                  {route === "journal" && (
-                    <JournalTasks day={day} tasks={data.tasks} language={language} mutate={mutate} report={report} />
-                  )}
-                </SidebarSection>
-                <SidebarSection title={t("Smart folders")}>
-                  {quickFolders.map(([id, label, icon]) => (
-                    <div className="nav-row sidebar-smart-row" key={id}>
-                      <Control
-                        icon={icon}
-                        label={t(label)}
-                        aria-current={route === "notes" && selection === id}
-                        onClick={() => selectBucket(id)}
-                      />
-                    </div>
-                  ))}
-                </SidebarSection>
-                <SidebarSection title={t("Notes")}>
-                  <div className="sidebar-create-actions">
-                    <Control icon={Plus} tone="primary" label={t("New note")} onClick={() => void createNote()} />
-                    <Control
-                      icon={FolderPlus}
-                      compact
-                      label={t("New folder")}
-                      onClick={() =>
-                        setFolderForm({
-                          id: uuid(),
-                          name: "",
-                          filter: null,
-                          parentId: selectedFolder?.filter === null ? selectedFolder.id : null,
-                        })
-                      }
-                    />
-                    <Control icon={Columns3} compact label={t("New board")} onClick={createBoard} />
-                  </div>
-                  {renderFolders(null)}
-                  {alive.filter((note) => !note.day && !note.folderId && note.area === "notes").map(renderNote)}
-                </SidebarSection>
-                {tags.length > 0 && (
-                  <SidebarSection title={t("Tags")}>
-                    {tags.map((tag) => (
-                      <div className="nav-row" key={tag}>
-                        <Control icon={Hash} onClick={() => tagSearch(tag)}>
-                          <span className="truncate">{tag}</span>
-                        </Control>
-                      </div>
-                    ))}
-                  </SidebarSection>
-                )}
-              </>
-            )}
-          </div>
-        </aside>
-      )}
-      <main className="main" data-editor-scroll-container>
-        {activeNote && (
-          <Suspense
-            fallback={
-              <div className="empty" role="status">
-                {t("Loading Plumb…")}
-              </div>
-            }
-          >
-            <NoteView
-              key={
-                (route === "journal" ? workspace + ":" + dayDraft.id : activeNote.id) +
-                ":" +
-                editorGeneration +
-                ":" +
-                language
+    <JournalControllerProvider value={controller}>
+      <JournalNavigationProvider>
+        <MeetingsSessionProvider>
+          <DesktopJournal>
+            {activeNote &&
+              !activeNote.deletedAt &&
+              renderNote(activeNote.id, undefined, activeNote.id === focusTitle, () => focusAfterCreate(""))}
+            {view.kind === "tasks" && <TasksPage key={workspace + ":" + view.filter} filter={view.filter} />}
+            {view.kind === "meetings" && <MeetingsPage />}
+          </DesktopJournal>
+          {settingsOpen && (
+            <SettingsDialog
+              settings={bootstrap.settings}
+              t={t}
+              onChange={(patch) => void applySettings(patch)}
+              onClose={() => setSettingsOpen(false)}
+              onRestore={() => void restore()}
+              onBackup={() =>
+                void local
+                  .backup()
+                  .then((path) => {
+                    if (path) setNotice(t("Backup created") + " · " + path);
+                  })
+                  .catch(report)
               }
-              note={activeNote}
-              draft={!active && route === "journal"}
-              ensureNote={!active && route === "journal" ? ensureDayNote : undefined}
-              language={language}
-              workspace={workspace}
-              notes={data.notes}
-              folders={data.folders}
-              references={data.references}
-              referenceToFocus={referenceToFocus?.id === activeNote.id ? referenceToFocus : undefined}
-              guard={guard}
-              dropFiles={dropFiles}
-              onOpen={openNote}
-              onOpenDay={(date) => void visitDay(date)}
-              onCreateWikiNote={(title, folderId) => createNote({ wiki: { title, folderId } })}
-              onTag={tagSearch}
-              onAction={(kind) => (active ? applyNoteAction(kind, active) : Promise.resolve(false))}
-              onBack={
-                route === "notes"
-                  ? () => selectBucket(activeNote.folderId ?? (activeNote.deletedAt ? "trash" : activeNote.area))
-                  : undefined
-              }
-              journalOverview={
-                route === "journal" && (
-                  <JournalMeetings
-                    date={day}
-                    events={meetings}
-                    language={language}
-                    open={journalMeetingsOpen}
-                    onOpenChange={setJournalMeetingsOpen}
-                    onOpenCalendar={() => openCalendar(day)}
-                    onCreate={() => void createJournalMeeting()}
-                    onOpenNote={openNote}
-                    onEdit={setJournalMeeting}
-                  />
-                )
-              }
-              onError={report}
-              onSaved={onSaved}
             />
-          </Suspense>
-        )}
-        {!activeNote && route === "notes" && (
-          <section className="notes-collection">
-            <header>
-              <h1>{selectedFolder?.name ?? t(quickFolders.find(([id]) => id === selection)?.[1] ?? "Notes")}</h1>
-              {selection !== "trash" && (
-                <Control icon={Plus} tone="primary" label={t("New note")} onClick={() => void createNote()} />
-              )}
-            </header>
-            {visible.length ? (
-              visible.map(renderNote)
-            ) : (
-              <p className="muted">{t(filter ? "No matches" : "No notes here")}</p>
-            )}
-          </section>
-        )}
-        {route === "tasks" && (
-          <TaskBoard
-            key={workspace + ":" + (initialBoardId ?? "")}
-            data={data}
-            spaceName={workspaceName}
-            initialBoardId={initialBoardId}
-            language={language}
-            mutate={mutate}
-            nameForm={setNameForm}
-            report={report}
-            openNote={openNote}
-            updateChecklist={(note, markdown) =>
-              mutate({
-                kind: "saveNote",
-                id: note.id,
-                title: note.title,
-                revision: note.revision,
-                markdown,
-                wikiBindings: note.wikiBindings,
-                ...noteProjections(markdown),
-              })
-            }
+          )}
+          {route === "journal" && journalMeeting && (
+            <MeetingDialog
+              key={journalMeeting.event?.id ?? "create"}
+              calendarId={journalMeeting.calendarId}
+              date={day}
+              mode={journalMeeting.mode}
+              meeting={journalMeeting.event}
+              onClose={() => setJournalMeeting(undefined)}
+            />
+          )}
+          {notice && (
+            <div className="notice" role="status">
+              {notice}
+              <Control compact icon={X} label={t("Close")} onClick={() => setNotice("")} />
+            </div>
+          )}
+          <Toaster
+            theme={bootstrap.settings.theme}
+            position="bottom-right"
+            containerAriaLabel={t("Notifications")}
+            toastOptions={{ closeButtonAriaLabel: t("Close") }}
           />
-        )}
-        {route === "calendar" && (
-          <Calendar
-            key={workspace + ":" + (calendarJump ?? "")}
-            data={data}
-            language={language}
-            mutate={mutate}
-            nameForm={setNameForm}
-            report={report}
-            notify={setNotice}
-            openNote={openNote}
-            sidebar={sidebar}
-            toggleSidebar={() => setSidebar((value) => !value)}
-            openJournalDay={(value) => void visitDay(value)}
-            workspacePicker={workspacePicker}
-            initialDay={calendarJump}
-          />
-        )}
-      </main>
-      {settingsOpen && (
-        <SettingsDialog
-          settings={bootstrap.settings}
-          t={t}
-          onChange={(patch) => void applySettings(patch)}
-          onClose={() => setSettingsOpen(false)}
-          onRestore={() => void restore()}
-          onBackup={() =>
-            void local
-              .backup()
-              .then((path) => {
-                if (path) setNotice(t("Backup created") + " · " + path);
-              })
-              .catch(report)
-          }
-        />
-      )}
-      {nameForm && (
-        <Modal title={t(nameForm.title)} t={t} close={() => setNameForm(undefined)}>
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              const value = String(new FormData(event.currentTarget).get("name")).trim();
-              if (value)
-                void nameForm
-                  .submit(value)
-                  .then(() => setNameForm(undefined))
-                  .catch(report);
-            }}
-          >
-            <label>
-              {t("Name")}
-              <input autoFocus required className="field" name="name" defaultValue={nameForm.initial} />
-            </label>
-            <footer>
-              <Control label={t("Cancel")} onClick={() => setNameForm(undefined)} />
-              <Control tone="primary" type="submit" label={t("Save")} />
-            </footer>
-          </form>
-        </Modal>
-      )}
-      {folderForm && (
-        <Modal title={t(folderForm.name ? "Edit folder" : "New folder")} t={t} close={() => setFolderForm(undefined)}>
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (!folderForm.name.trim() || (folderForm.filter !== null && !folderForm.filter.trim())) return;
-              void mutate({ kind: "folder", ...folderForm })
-                .then(() => setFolderForm(undefined))
-                .catch(report);
-            }}
-          >
-            <label>
-              {t("Name")}
-              <input
-                autoFocus
-                required
-                className="field"
-                value={folderForm.name}
-                onChange={(event) => setFolderForm({ ...folderForm, name: event.target.value })}
-              />
-            </label>
-            {folderForm.filter !== null && (
-              <label>
-                {t("Search filter")}
-                <input
-                  className="field"
-                  required
-                  placeholder={t("Filter by text or #tag")}
-                  value={folderForm.filter}
-                  onChange={(event) => setFolderForm({ ...folderForm, filter: event.target.value })}
-                />
-              </label>
-            )}
-            <label>
-              {t("Parent folder")}
-              <select
-                className="field"
-                value={folderForm.parentId ?? ""}
-                onChange={(event) => setFolderForm({ ...folderForm, parentId: event.target.value || null })}
-              >
-                <option value="">{t("Root folder")}</option>
-                {data.folders
-                  .filter((folder) => folder.id !== folderForm.id && folder.filter === null)
-                  .map((folder) => (
-                    <option key={folder.id} value={folder.id}>
-                      {folder.name}
-                    </option>
-                  ))}
-              </select>
-            </label>
-            <footer>
-              {data.folders.some((folder) => folder.id === folderForm.id) && (
-                <Control
-                  tone="danger"
-                  label={t("Delete folder")}
-                  onClick={() =>
-                    void mutate({ kind: "deleteFolder", id: folderForm.id })
-                      .then(() => {
-                        setFolderForm(undefined);
-                        if (selection === folderForm.id) setSelection("notes");
-                      })
-                      .catch(report)
-                  }
-                />
-              )}
-              <Control tone="primary" type="submit" label={t("Save")} />
-            </footer>
-          </form>
-        </Modal>
-      )}
-      {route === "journal" && journalMeeting && (
-        <CalendarInput
-          key={journalMeeting.id}
-          event={journalMeeting}
-          existing={data.events.some((event) => event.id === journalMeeting.id)}
-          language={language}
-          data={data}
-          close={() => setJournalMeeting(undefined)}
-          mutate={mutate}
-          report={report}
-          openNote={(id) => {
-            setJournalMeeting(undefined);
-            openNote(id);
-          }}
-        />
-      )}
-      {notice && (
-        <div className="notice" role="status">
-          {notice}
-          <Control compact icon={X} label={t("Close")} onClick={() => setNotice("")} />
-        </div>
-      )}
-      <Toaster
-        theme={bootstrap.settings.theme}
-        position="bottom-right"
-        containerAriaLabel={t("Notifications")}
-        toastOptions={{ closeButtonAriaLabel: t("Close") }}
-      />
-    </div>
+        </MeetingsSessionProvider>
+      </JournalNavigationProvider>
+    </JournalControllerProvider>
   );
 }

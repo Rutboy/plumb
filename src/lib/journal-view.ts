@@ -1,3 +1,4 @@
+import { getLanguage } from "@/i18n";
 import { format } from "date-fns";
 import { ru } from "date-fns/locale";
 import { dateKeySchema, dateKeyToLocalDate, isoWeekRange, monthRange, type DateKey } from "@/lib/date";
@@ -20,7 +21,7 @@ export function monthJournalView(value: string): JournalView | null {
   return {
     kind: "month",
     ...monthRange(date),
-    title: format(date, "LLLL yyyy", { locale: ru }),
+    title: format(date, "LLLL yyyy", { locale: getLanguage() === "ru" ? ru : undefined }),
   };
 }
 
@@ -35,7 +36,7 @@ export function weekJournalView(isoYearValue: string, weekValue: string): Journa
   return {
     kind: "week",
     ...range,
-    title: `${format(dateKeyToLocalDate(range.from), "d MMMM", { locale: ru })} — ${format(dateKeyToLocalDate(range.to), "d MMMM yyyy", { locale: ru })}`,
+    title: `${format(dateKeyToLocalDate(range.from), "d MMMM", { locale: getLanguage() === "ru" ? ru : undefined })} — ${format(dateKeyToLocalDate(range.to), "d MMMM yyyy", { locale: getLanguage() === "ru" ? ru : undefined })}`,
   };
 }
 

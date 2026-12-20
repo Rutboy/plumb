@@ -22,6 +22,14 @@ export const toggleCurrentTaskCommand = $command("ToggleCurrentTask", (ctx) => (
     const position = $head.before(depth);
     const checked = node.attrs.canceled ? false : !node.attrs.checked;
     const task = editorTaskTarget(state, position);
+    if (
+      dispatch &&
+      checked &&
+      task &&
+      ctx.isInjected(listItemBlockConfig.key) &&
+      ctx.get(listItemBlockConfig.key).tasks?.onBeforeComplete?.(task)
+    )
+      return true;
     dispatch?.(
       closeHistory(
         state.tr.setNodeAttribute(position, "checked", checked).setNodeAttribute(position, "canceled", false),

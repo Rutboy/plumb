@@ -1,3 +1,4 @@
+import { workspaceTranslations } from "./workspace-translations";
 import type { Language } from "./model";
 import { editorTranslations } from "./editor-translations";
 
@@ -257,7 +258,7 @@ export function setLanguage(language: Language) {
 export const getLanguage = () => current;
 
 export function editorText(key: string) {
-  return current === "ru" ? key : (editorTranslations[key] ?? key);
+  return current === "ru" ? key : (workspaceTranslations[key] ?? editorTranslations[key] ?? key);
 }
 
 const errors: Record<string, Message> = {

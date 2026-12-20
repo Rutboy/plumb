@@ -4,21 +4,6 @@ import { calendarRecurrenceIterator } from "./lib/calendar/caldav/recurrence";
 import { dateKeyToLocalDate, nextDateKey, parseDateKey, type DateKey } from "./lib/date";
 import type { EventRecord } from "./model";
 
-export function newAllDayEvent(id: string, calendarId: string, day: DateKey): EventRecord {
-  return {
-    id,
-    calendarId,
-    title: "",
-    start: day,
-    end: nextDateKey(day),
-    allDay: true,
-    location: "",
-    description: "",
-    noteId: null,
-    importKey: null,
-  };
-}
-
 function recurrenceKey(time: ICAL.Time) {
   return time.isDate ? time.toString() : String(time.toUnixTime());
 }
@@ -104,10 +89,17 @@ export function eventsOnDay(events: EventRecord[], day: DateKey): EventRecord[] 
   const next = nextDateKey(day);
   const start = dateKeyToLocalDate(day).getTime();
   const end = dateKeyToLocalDate(next).getTime();
-  return events.filter((event) => {
-    if (event.allDay) return event.start < next && event.end > day;
-    const from = Date.parse(event.start);
-    const to = Date.parse(event.end);
-    return from < end && (to > start || (to === from && from >= start));
-  });
+  return events
+    .filter((event) => {
+      if (event.allDay) return event.start < next && event.end > day;
+      const from = Date.parse(event.start);
+      const to = Date.parse(event.end);
+      return from < end && (to > start || (to === from && from >= start));
+    })
+    .sort(
+      (a, b) =>
+        Number(b.allDay) - Number(a.allDay) ||
+        (a.allDay ? a.start.localeCompare(b.start) : Date.parse(a.start) - Date.parse(b.start)) ||
+        a.id.localeCompare(b.id),
+    );
 }

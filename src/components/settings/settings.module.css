@@ -1,0 +1,26 @@
+/* Selected navigation state is independent of the shared Button weight. */
+.currentSection {
+  font-weight: 600;
+}
+
+/* The larger hit target must not paint over the neighbouring heading. */
+.helpButton { background: transparent; }
+.helpButton:focus-visible { outline-offset: calc((var(--space-6) - var(--control-height)) / 2); }
+
+/* Radix owns aria-hidden and the focus trap. Opacity keeps Safari's return-focus
+ * target eligible while its upper modal finishes unmounting. */
+:global(body):has(:global([data-slot="alert-dialog-content"][data-state="open"])) .dialog,
+:global(body):has(:global([data-slot="alert-dialog-content"][data-state="open"])) .overlay,
+:global(body):has(:global([data-slot="dialog-content"][data-state="open"]:not([data-settings-shell]))) .dialog,
+:global(body):has(:global([data-slot="dialog-content"][data-state="open"]:not([data-settings-shell]))) .overlay {
+  opacity: 0;
+  animation: none;
+}
+
+@media (any-pointer: coarse) {
+  .apiKey {
+    font-size: 16px;
+  }
+}
+.webSearchToggle { display: grid; grid-template-columns: minmax(0, 1fr) var(--control-height); align-items: start; gap: var(--space-4); }
+.webSearchSwitchTarget { display: flex; align-items: center; justify-content: center; min-width: var(--control-height); min-height: var(--control-height); margin-top: calc((var(--ui-body-size) * 1.5 - var(--control-height)) / 2); }

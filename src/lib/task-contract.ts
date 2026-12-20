@@ -1,3 +1,4 @@
+import { editorText } from "@/i18n";
 import { z } from "zod";
 import { dateKeySchema, type DateKey } from "@/lib/date";
 import { spaceIdSchema } from "@/lib/space";
@@ -81,8 +82,40 @@ export const taskVersionTransitionSchema = z.object({
 export type TaskVersionTransition = z.infer<typeof taskVersionTransitionSchema>;
 
 export const TASK_VIEWS: { id: TaskView; title: string; empty: string }[] = [
-  { id: "all", title: "Все", empty: "Открытых задач пока нет. Добавьте чекбокс в журнал или заметку." },
-  { id: "overdue", title: "Просроченные", empty: "Просроченных задач нет." },
-  { id: "upcoming", title: "Предстоящие", empty: "На сегодня и следующие дни задач пока нет." },
-  { id: "notes", title: "Из заметок", empty: "В обычных заметках пока нет открытых задач." },
+  {
+    id: "all",
+    get title() {
+      return editorText("Все");
+    },
+    get empty() {
+      return editorText("Открытых задач пока нет. Добавьте чекбокс в журнал или заметку.");
+    },
+  },
+  {
+    id: "overdue",
+    get title() {
+      return editorText("Просроченные");
+    },
+    get empty() {
+      return editorText("Просроченных задач нет.");
+    },
+  },
+  {
+    id: "upcoming",
+    get title() {
+      return editorText("Предстоящие");
+    },
+    get empty() {
+      return editorText("На сегодня и следующие дни задач пока нет.");
+    },
+  },
+  {
+    id: "notes",
+    get title() {
+      return editorText("Из заметок");
+    },
+    get empty() {
+      return editorText("В обычных заметках пока нет открытых задач.");
+    },
+  },
 ];

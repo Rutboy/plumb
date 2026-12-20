@@ -64,6 +64,25 @@ impl AppState {
         })
     }
 
+    fn calendar_drop(&self, ticket: &str) -> Result<String> {
+        let paths = self
+            .dropped_files
+            .lock()
+            .map_err(|_| Error::Database)?
+            .remove(ticket)
+            .ok_or(Error::Missing)?;
+        let [path] = paths.as_slice() else {
+            return Err(Error::Invalid);
+        };
+        if !path
+            .extension()
+            .is_some_and(|s| s.eq_ignore_ascii_case("ics"))
+        {
+            return Err(Error::Invalid);
+        }
+        media::read_ics(path)
+    }
+
     fn import_file_drop(&self, ticket: &str, audio_only: bool) -> Result<Vec<Attachment>> {
         let paths = self
             .dropped_files
@@ -167,7 +186,14 @@ async fn import_drop(
 }
 
 #[tauri::command]
-async fn read_calendar(app: tauri::AppHandle) -> Result<Option<String>> {
+async fn read_calendar(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    ticket: Option<String>,
+) -> Result<Option<String>> {
+    if let Some(ticket) = ticket {
+        return state.calendar_drop(&ticket).map(Some);
+    }
     let Some(path) = app
         .dialog()
         .file()

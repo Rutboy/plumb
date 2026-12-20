@@ -1,0 +1,730 @@
+"use client";
+import { editorText } from "@/i18n";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { ChevronUp, Trash2 } from "lucide-react";
+import { NavigationTooltip } from "@/components/navigation/tooltip-button";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { TimePicker } from "@/components/ui/time-picker";
+import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogCancel,
+} from "@/components/ui/alert-dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { JournalDatePicker } from "@/components/journal-date-picker";
+import { addCalendarDaysToDateKey, dateKeyToLocalDate, localDateToDateKey, type DateKey } from "@/lib/date";
+import { meetingInterval } from "@/lib/meetings/time";
+import { calendarDayDifference } from "@/lib/date";
+import type { TaskRecurrence } from "@/lib/task-contract";
+import { wallTimeSchema } from "@/lib/meetings/contract";
+import { useJournalController } from "@/components/journal/shared/journal-controller";
+import { uuid } from "@/platform";
+import type { EventRecord } from "@/model";
+import { eventDetailsSchema, participantsFromText, participantsText } from "@/lib/calendar/event-details";
+import { Textarea } from "@/components/ui/textarea";
+import { defaultMeetingEnd, defaultMeetingStart, meetingWallFields } from "@/lib/meetings/ui-time";
+import { MeetingOverlay, type MeetingPresentation } from "@/components/meetings/meeting-overlay";
+import styles from "@/components/meetings/meetings.module.css";
+
+export type MeetingDialogMode = "create" | "move" | "recurrence" | "delete";
+export type MeetingDraftRange = { start: string; end: string; allDay: boolean };
+
+function DescriptionField({
+  value,
+  disabled,
+  onChange,
+}: {
+  value: string;
+  disabled: boolean;
+  onChange(value: string): void;
+}) {
+  const [expanded, setExpanded] = useState(Boolean(value.trim()));
+  const field = useRef<HTMLTextAreaElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (!restoreFocus.current) return;
+    if (expanded) field.current?.focus();
+    else trigger.current?.focus({ preventScroll: true });
+    restoreFocus.current = false;
+  }, [expanded]);
+  function toggle(open: boolean) {
+    restoreFocus.current = true;
+    setExpanded(open);
+  }
+  if (!expanded)
+    return (
+      <Button
+        ref={trigger}
+        type="button"
+        variant="ghost"
+        className="justify-start font-normal text-muted-foreground"
+        disabled={disabled}
+        onClick={() => toggle(true)}
+      >
+        {value.trim() ? editorText("Показать описание") : editorText("Добавить описание")}
+      </Button>
+    );
+  return (
+    <div className="grid gap-2">
+      <div className="flex items-center gap-1">
+        <Label htmlFor="meeting-description" className="flex-1">
+          {editorText("Описание встречи")}
+        </Label>
+        {value.trim() && (
+          <NavigationTooltip label={editorText("Удалить описание")} side="bottom">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={editorText("Удалить описание")}
+              disabled={disabled}
+              onClick={() => {
+                onChange("");
+                toggle(false);
+              }}
+            >
+              <Trash2 aria-hidden="true" />
+            </Button>
+          </NavigationTooltip>
+        )}
+        <NavigationTooltip label={editorText("Свернуть описание")} side="bottom">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={editorText("Свернуть описание")}
+            disabled={disabled}
+            onClick={() => toggle(false)}
+          >
+            <ChevronUp aria-hidden="true" />
+          </Button>
+        </NavigationTooltip>
+      </div>
+      <Textarea
+        ref={field}
+        id="meeting-description"
+        className={styles.descriptionInput}
+        rows={3}
+        maxLength={16000}
+        value={value}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </div>
+  );
+}
+
+function DetailField({
+  filled,
+  disabled,
+  action,
+  children,
+}: {
+  filled: boolean;
+  disabled: boolean;
+  action: string;
+  children: ReactNode;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const field = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (expanded) field.current?.querySelector<HTMLElement>("input, textarea")?.focus();
+  }, [expanded]);
+  if (!expanded && !filled)
+    return (
+      <Button
+        type="button"
+        variant="ghost"
+        className="justify-start font-normal text-muted-foreground"
+        disabled={disabled}
+        onClick={() => setExpanded(true)}
+      >
+        {action}
+      </Button>
+    );
+  return (
+    <div ref={field} className="grid gap-2">
+      {children}
+    </div>
+  );
+}
+function DateControl({
+  id,
+  label,
+  value,
+  disabled,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  value: DateKey;
+  disabled: boolean;
+  onChange(value: DateKey): void;
+}) {
+  const [month, setMonth] = useState(() => dateKeyToLocalDate(value));
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="grid min-w-0 gap-2">
+      <Label htmlFor={id}>{label}</Label>
+      <Popover
+        modal
+        open={open}
+        onOpenChange={(next) => {
+          if (next) setMonth(dateKeyToLocalDate(value));
+          setOpen(next);
+        }}
+      >
+        <PopoverTrigger asChild>
+          <Button type="button" id={id} variant="outline" disabled={disabled} className="w-full justify-start">
+            {value.split("-").reverse().join(".")}
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent className="w-80" align="start" collisionPadding={8}>
+          <JournalDatePicker
+            mode="single"
+            required
+            month={month}
+            onMonthChange={setMonth}
+            selected={dateKeyToLocalDate(value)}
+            onSelect={(day) => {
+              if (day) {
+                onChange(localDateToDateKey(day));
+                setOpen(false);
+              }
+            }}
+          />
+        </PopoverContent>
+      </Popover>
+    </div>
+  );
+}
+
+export function MeetingDialog({
+  date,
+  meeting,
+  mode,
+  onClose,
+  fields,
+  initialStart,
+  initialEnd,
+  initialAllDay = false,
+  timeZone,
+  canSubmit = true,
+  presentation,
+  onDraftRange,
+  calendarId,
+}: {
+  date: DateKey;
+  spaceId?: string;
+  meeting?: EventRecord;
+  mode: MeetingDialogMode;
+  onClose(): void;
+  fields?: (pending: boolean) => ReactNode;
+  initialStart?: { date: DateKey; time: string };
+  initialEnd?: { date: DateKey; time: string };
+  initialAllDay?: boolean;
+  timeZone?: string;
+  canSubmit?: boolean;
+  presentation?: MeetingPresentation;
+  onDraftRange?(range: MeetingDraftRange | null): void;
+  calendarId: string;
+  allDayEnabled?: boolean;
+  detailsEnabled?: boolean;
+}) {
+  const journal = useJournalController();
+  const slot = journal.data.slots?.find((s) => s.eventId === meeting?.id);
+  const series = journal.data.series?.find((s) => s.id === slot?.seriesId);
+  const recurrenceRule = series?.untilDate ? null : series?.definition.rule;
+  const [zone] = useState(() => meeting?.timeZone ?? timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const allDayEnabled = true,
+    detailsEnabled = true;
+  const [allDay, setAllDay] = useState(meeting?.allDay ?? initialAllDay);
+  const [initial] = useState(() =>
+    meeting
+      ? meeting.allDay
+        ? { date: meeting.start as DateKey, time: "09:00" }
+        : meetingWallFields(new Date(meeting.start), zone)
+      : (initialStart ?? (initialAllDay ? { date, time: "09:00" } : defaultMeetingStart(date, zone))),
+  );
+  const [end] = useState(() =>
+    meeting?.allDay
+      ? { date: addCalendarDaysToDateKey(meeting.end as DateKey, -1), time: "10:30" }
+      : meeting
+        ? meetingWallFields(new Date(meeting.end), zone)
+        : initialEnd
+          ? { ...initialEnd, ...(initialAllDay ? { date: addCalendarDaysToDateKey(initialEnd.date, -1) } : {}) }
+          : initialAllDay
+            ? { date: initial.date, time: "09:30" }
+            : defaultMeetingEnd(initial.date, initial.time, zone),
+  );
+  const [title, setTitle] = useState(meeting?.title ?? "");
+  const [description, setDescription] = useState(meeting?.details?.description ?? meeting?.description ?? "");
+  const [location, setLocation] = useState(meeting?.details?.location ?? meeting?.location ?? ""),
+    [callUrl, setCallUrl] = useState(meeting?.details?.callUrl ?? "");
+  const [participants, setParticipants] = useState(() => participantsText(meeting?.details?.participants));
+  const [startDate, setStartDate] = useState(initial.date),
+    [startTime, setStartTime] = useState(initial.time);
+  const [endDate, setEndDate] = useState(end.date),
+    [endTime, setEndTime] = useState(end.time);
+  const [repeat, setRepeat] = useState(
+    recurrenceRule ? (recurrenceRule.interval === 1 ? recurrenceRule.unit : "CUSTOM") : "NONE",
+  );
+  const [unit, setUnit] = useState<"DAY" | "WEEK" | "MONTH" | "YEAR">(
+    recurrenceRule?.unit === "WEEK" || recurrenceRule?.unit === "MONTH" || recurrenceRule?.unit === "YEAR"
+      ? recurrenceRule.unit
+      : "DAY",
+  );
+  const [interval, setInterval] = useState(String(recurrenceRule?.interval ?? 1));
+  const [scope, setScope] = useState<"instance" | "series">("instance");
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState<string | null>(null);
+  const locked = busy;
+  const quickCreate = mode === "create" && Boolean(presentation);
+  const pending = useRef(false);
+  const validInterval = /^\d+$/.test(interval) && Number(interval) >= 1 && Number(interval) <= 365;
+  const validStart = wallTimeSchema.safeParse(startTime).success,
+    validEnd = wallTimeSchema.safeParse(endTime).success;
+  const validTime = allDay
+    ? endDate >= startDate
+    : validStart && validEnd && `${endDate}T${endTime}` > `${startDate}T${startTime}`;
+  const rangeStart = allDay ? startDate : `${startDate}T${startTime}`;
+  const rangeEnd = allDay ? addCalendarDaysToDateKey(endDate, 1) : `${endDate}T${endTime}`;
+  useLayoutEffect(() => {
+    onDraftRange?.(validTime ? { start: rangeStart, end: rangeEnd, allDay } : null);
+  }, [allDay, onDraftRange, rangeStart, rangeEnd, validTime]);
+  const invalidEnd = !validEnd || (validStart && !validTime);
+  const details = eventDetailsSchema.safeParse({
+    ...(description.trim() ? { description } : {}),
+    ...(meeting?.details?.transparency ? { transparency: meeting.details.transparency } : {}),
+    ...(location.trim() ? { location: location.trim() } : {}),
+    ...(callUrl.trim() ? { callUrl: callUrl.trim() } : {}),
+    ...(participants.trim() ? { participants: participantsFromText(participants) } : {}),
+  });
+  const showRepeat = mode === "recurrence" || (mode === "create" && Boolean(presentation));
+  const saveDisabled =
+    (showRepeat && repeat === "CUSTOM" && !validInterval) ||
+    busy ||
+    !canSubmit ||
+    (mode !== "delete" && (!title.trim() || !validTime || !details.success));
+  const heading = {
+    create: editorText("Новая встреча"),
+    move: editorText("Редактировать встречу"),
+    recurrence: editorText("Повторять встречу"),
+    delete: editorText("Удалить встречу?"),
+  }[mode];
+  function startChanged(day: DateKey, time: string) {
+    setStartDate(day);
+    setStartTime(time);
+    if ((day !== startDate || time !== startTime) && wallTimeSchema.safeParse(time).success) {
+      const value = allDay ? { date: day, time: "09:30" } : defaultMeetingEnd(day, time, zone);
+      setEndDate(value.date);
+      setEndTime(value.time);
+    }
+  }
+  async function save() {
+    if (pending.current || saveDisabled) return;
+    pending.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      if (mode === "delete" && meeting)
+        await journal.mutate({ kind: scope === "series" ? "deleteSeries" : "deleteEvent", id: meeting.id });
+      else {
+        const time = {
+          date: startDate,
+          startTime,
+          endDate: allDay ? addCalendarDaysToDateKey(endDate, 1) : endDate,
+          endTime,
+          timeZone: zone,
+          allDay,
+        };
+        const intervalData = meetingInterval(time);
+        const start = intervalData.allDayStart ?? intervalData.startAt.toISOString(),
+          end = intervalData.allDayEnd ?? intervalData.endAt.toISOString();
+        const event = {
+          id: meeting?.id ?? uuid(),
+          calendarId,
+          title: title.trim(),
+          start,
+          end,
+          allDay,
+          timeZone: zone,
+          location,
+          description,
+          details: details.data,
+          noteId: meeting?.noteId ?? null,
+          importKey: meeting?.importKey ?? null,
+        };
+        const recurrence: TaskRecurrence | null =
+          repeat === "NONE"
+            ? null
+            : {
+                version: 1,
+                unit: repeat === "CUSTOM" ? unit : (repeat as TaskRecurrence["unit"]),
+                interval: repeat === "CUSTOM" ? Number(interval) : 1,
+                startDate: series?.definition.rule.startDate ?? startDate,
+              };
+
+        const definition = recurrence
+          ? {
+              ...(series?.definition ?? {
+                title: event.title,
+                startTime: allDay ? "00:00" : startTime,
+                endTime: allDay ? "00:00" : endTime,
+                allDay,
+                endDayOffset: calendarDayDifference(startDate, time.endDate),
+                timeZone: zone,
+                details: event.details,
+              }),
+              rule: recurrence,
+            }
+          : null;
+        if (mode === "recurrence") await journal.mutate({ kind: "setRecurrence", id: event.id, definition });
+        else if (mode === "create" && definition)
+          await journal.mutate({ kind: "createSeries", event, seriesId: uuid(), definition });
+        else await journal.mutate({ kind: "event", event });
+      }
+      onClose();
+    } catch {
+      setError(editorText("Не удалось сохранить встречу. Проверьте дату и время и попробуйте ещё раз."));
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  }
+  const footer = (
+    <>
+      {mode === "delete" ? (
+        <AlertDialogCancel disabled={busy}>{editorText("Отмена")}</AlertDialogCancel>
+      ) : (
+        !quickCreate && (
+          <Button type="button" variant="ghost" disabled={presentation ? locked : busy} onClick={onClose}>
+            {editorText("Отмена")}
+          </Button>
+        )
+      )}
+      <Button
+        type={mode === "delete" ? "button" : "submit"}
+        variant={mode === "delete" ? "destructive" : "default"}
+        disabled={saveDisabled}
+        onClick={mode === "delete" ? () => void save() : undefined}
+      >
+        {busy
+          ? editorText("Сохранение…")
+          : mode === "delete"
+            ? editorText("Удалить")
+            : mode === "create"
+              ? editorText("Создать встречу")
+              : editorText("Сохранить")}
+      </Button>
+    </>
+  );
+  if (mode === "delete")
+    return (
+      <AlertDialog
+        open
+        onOpenChange={(open) => {
+          if (!open && !busy) onClose();
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{heading}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {meeting?.title && <>«{meeting.title}». </>}
+              {editorText("Связанные заметки останутся в своих пространствах.")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {series && (
+            <div className="grid gap-2">
+              <Label htmlFor="meeting-delete-scope">{editorText("Что удалить")}</Label>
+              <Select value={scope} disabled={locked} onValueChange={(value) => setScope(value as typeof scope)}>
+                <SelectTrigger id="meeting-delete-scope" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="instance">{editorText("Удалить только эту встречу")}</SelectItem>
+                  <SelectItem value="series">{editorText("Удалить всю серию")}</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+          {error && (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
+          <AlertDialogFooter>{footer}</AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    );
+  const calendarFields = typeof fields === "function" ? fields(locked) : fields;
+  const form = (
+    <form
+      aria-label={heading}
+      className={presentation ? styles.quickForm : "grid min-w-0 gap-4"}
+      onSubmit={(event) => {
+        event.preventDefault();
+        void save();
+      }}
+    >
+      {!presentation && (
+        <DialogHeader>
+          <DialogTitle>{heading}</DialogTitle>
+          {mode !== "create" && (
+            <DialogDescription>
+              {mode === "move"
+                ? editorText("Изменится только эта встреча. Связанная заметка сохранится.")
+                : editorText("Встречи повторяются по местному времени выбранного часового пояса.")}
+            </DialogDescription>
+          )}
+        </DialogHeader>
+      )}
+      {(mode === "create" || mode === "move") && (
+        <div className="grid gap-2">
+          <Label htmlFor="meeting-title" className={presentation ? "sr-only" : undefined}>
+            {editorText("Название")}
+          </Label>
+          <Input
+            id="meeting-title"
+            autoFocus
+            required
+            maxLength={200}
+            placeholder={presentation ? editorText("Название встречи") : undefined}
+            className={presentation ? "font-medium" : undefined}
+            value={title}
+            disabled={locked}
+            onChange={(event) => setTitle(event.target.value)}
+          />
+        </div>
+      )}
+      {(mode === "create" || mode === "move") && (
+        <>
+          {(allDayEnabled || meeting?.allDay) && (
+            <Label className="flex min-h-control items-center gap-3">
+              <Checkbox checked={allDay} disabled={locked} onCheckedChange={(value) => setAllDay(value === true)} />
+              {editorText("Весь день")}
+            </Label>
+          )}
+          <div className={presentation ? styles.quickDates : "grid gap-4"}>
+            <div className={presentation ? styles.quickDateRow : "grid grid-cols-2 items-end gap-4"}>
+              <DateControl
+                id="meeting-date"
+                label={editorText("Дата")}
+                value={startDate}
+                disabled={locked}
+                onChange={(day) => startChanged(day, startTime)}
+              />
+              {!allDay && (
+                <div className="grid min-w-0 gap-2">
+                  <Label htmlFor="meeting-start">{editorText("Начало")}</Label>
+                  <TimePicker
+                    id="meeting-start"
+                    label={editorText("Начало")}
+                    value={startTime}
+                    disabled={locked}
+                    aria-invalid={!validStart}
+                    aria-describedby={!validStart ? "meeting-time-error" : undefined}
+                    onChange={(time) => startChanged(startDate, time)}
+                  />
+                </div>
+              )}
+            </div>
+            <div className={presentation ? styles.quickDateRow : "grid grid-cols-2 items-end gap-4"}>
+              <DateControl
+                id="meeting-end-date"
+                label={allDay ? editorText("Последний день") : editorText("Дата завершения")}
+                value={endDate}
+                disabled={locked}
+                onChange={setEndDate}
+              />
+              {!allDay && (
+                <div className="grid min-w-0 gap-2">
+                  <Label htmlFor="meeting-end">{editorText("Завершение")}</Label>
+                  <TimePicker
+                    id="meeting-end"
+                    label={editorText("Завершение")}
+                    value={endTime}
+                    disabled={locked}
+                    aria-invalid={invalidEnd}
+                    aria-describedby={invalidEnd ? "meeting-time-error" : undefined}
+                    onChange={setEndTime}
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+          {!validTime && (
+            <p id="meeting-time-error" role="alert" className="text-sm text-destructive">
+              {!validStart || !validEnd
+                ? editorText("Укажите время в формате ЧЧ:ММ.")
+                : editorText("Завершение должно быть позже начала.")}
+            </p>
+          )}
+        </>
+      )}
+      {presentation && calendarFields && <div className={styles.quickCalendar}>{calendarFields}</div>}
+      {showRepeat && (
+        <>
+          <div className={presentation ? "grid min-w-0 gap-2 " + styles.quickRepeat : "grid gap-2"}>
+            <Label htmlFor="meeting-repeat">{editorText("Повторение")}</Label>
+            <Select value={repeat} disabled={locked} onValueChange={setRepeat}>
+              <SelectTrigger id="meeting-repeat" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="NONE">{editorText("Не повторять")}</SelectItem>
+                <SelectItem value="DAY">{editorText("Каждый день")}</SelectItem>
+                <SelectItem value="WEEKDAY">{editorText("По будням")}</SelectItem>
+                <SelectItem value="WEEK">{editorText("Каждую неделю")}</SelectItem>
+                <SelectItem value="MONTH">{editorText("Каждый месяц")}</SelectItem>
+                <SelectItem value="YEAR">{editorText("Каждый год")}</SelectItem>
+                <SelectItem value="CUSTOM">{editorText("Свой интервал")}</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          {repeat === "CUSTOM" && (
+            <>
+              <div className="flex items-end gap-2">
+                <div className="grid w-24 gap-2">
+                  <Label htmlFor="meeting-interval">{editorText("Каждые")}</Label>
+                  <Input
+                    id="meeting-interval"
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={365}
+                    value={interval}
+                    disabled={locked}
+                    aria-invalid={!validInterval}
+                    aria-describedby={!validInterval ? "meeting-interval-error" : undefined}
+                    onChange={(event) => setInterval(event.target.value)}
+                  />
+                </div>
+                <Select value={unit} disabled={locked} onValueChange={(value) => setUnit(value as typeof unit)}>
+                  <SelectTrigger aria-label={editorText("Единица повторения")}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="DAY">{editorText("дней")}</SelectItem>
+                    <SelectItem value="WEEK">{editorText("недель")}</SelectItem>
+                    <SelectItem value="MONTH">{editorText("месяцев")}</SelectItem>
+                    <SelectItem value="YEAR">{editorText("лет")}</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              {!validInterval && (
+                <p id="meeting-interval-error" role="alert" className="text-sm text-destructive">
+                  {editorText("Укажите целое число от 1 до 365.")}
+                </p>
+              )}
+            </>
+          )}
+          {mode === "recurrence" && (
+            <p className="text-sm text-muted-foreground">
+              {editorText("Правило применяется к серии. Переносы и удаления отдельных встреч сохраняются.")}
+            </p>
+          )}
+        </>
+      )}
+      {detailsEnabled && (mode === "create" || mode === "move") && (
+        <div className={styles.quickDetails}>
+          <DescriptionField value={description} disabled={locked} onChange={setDescription} />
+          {!quickCreate && (
+            <DetailField filled={Boolean(location)} disabled={locked} action={editorText("Добавить место")}>
+              <Label htmlFor="meeting-location">{editorText("Место")}</Label>
+              <Input
+                id="meeting-location"
+                maxLength={1000}
+                value={location}
+                disabled={locked}
+                onChange={(event) => setLocation(event.target.value)}
+              />
+            </DetailField>
+          )}
+          {!quickCreate && (
+            <DetailField filled={Boolean(callUrl)} disabled={locked} action={editorText("Добавить ссылку на звонок")}>
+              <Label htmlFor="meeting-call-url">{editorText("Ссылка на звонок")}</Label>
+              <Input
+                id="meeting-call-url"
+                type="url"
+                maxLength={2000}
+                value={callUrl}
+                disabled={locked}
+                onChange={(event) => setCallUrl(event.target.value)}
+                aria-describedby={!details.success ? "meeting-details-error" : undefined}
+              />
+            </DetailField>
+          )}
+          {!quickCreate && (
+            <DetailField filled={Boolean(participants)} disabled={locked} action={editorText("Добавить участников")}>
+              <Label htmlFor="meeting-participants">{editorText("Участники")}</Label>
+              <Textarea
+                id="meeting-participants"
+                maxLength={20000}
+                value={participants}
+                disabled={locked}
+                onChange={(event) => setParticipants(event.target.value)}
+              />
+              <p className="ui-meta text-muted-foreground">
+                {editorText("По одному имени или адресу в строке. Приглашения не отправляются.")}
+              </p>
+            </DetailField>
+          )}
+          {!details.success && (
+            <p id="meeting-details-error" role="alert" className="text-sm text-destructive">
+              {editorText(
+                "Проверьте HTTPS-ссылку и участников: до 100 строк, имя до 200 символов, корректные адреса почты.",
+              )}
+            </p>
+          )}
+        </div>
+      )}
+      {!presentation && calendarFields}
+      {!presentation && (
+        <p className="text-xs text-muted-foreground">
+          {editorText("Часовой пояс:")} {zone}
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+      <DialogFooter className={presentation ? styles.quickFooter : undefined}>{footer}</DialogFooter>
+    </form>
+  );
+  const openChanged = (open: boolean) => {
+    if (!open && !busy) onClose();
+  };
+  if (presentation)
+    return (
+      <MeetingOverlay presentation={presentation} title={heading} locked={locked} onClose={onClose}>
+        {form}
+      </MeetingOverlay>
+    );
+  return (
+    <Dialog open onOpenChange={openChanged}>
+      <DialogContent closeDisabled={busy} {...(mode === "create" ? { "aria-describedby": undefined } : {})}>
+        {form}
+      </DialogContent>
+    </Dialog>
+  );
+}

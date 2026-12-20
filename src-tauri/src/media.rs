@@ -22,7 +22,24 @@ const TABLES: &[&str] = &[
     "calendars",
     "events",
     "attachments",
+    "folder_preferences",
+    "kanban_columns",
+    "card_positions",
+    "meeting_series",
+    "meeting_slots",
+    "meeting_notes",
+    "calendar_links",
+    "moved_wiki_links",
 ];
+
+fn backup_has_table(version: i64, table: &str) -> bool {
+    match table {
+        "calendar_links" | "moved_wiki_links" => version >= 10,
+        "folder_preferences" | "kanban_columns" | "card_positions" => version >= 5,
+        "meeting_series" | "meeting_slots" | "meeting_notes" => version >= 8,
+        _ => true,
+    }
+}
 
 fn regular_file(path: &Path) -> Result<File> {
     if !path.symlink_metadata()?.file_type().is_file() {
@@ -360,6 +377,9 @@ impl Store {
             return Err(Error::Backup);
         }
         for table in TABLES {
+            if !backup_has_table(version, table) {
+                continue;
+            }
             let found: bool = backup.query_row(
                 "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name=?1 AND type='table')",
                 [table],
@@ -385,13 +405,34 @@ impl Store {
             // The local FTS triggers need SQLite's standard virtual-table access.
             // Stage only plain tables from the source with trusted_schema disabled.
             for table in TABLES {
+                if !backup_has_table(version, table) {
+                    continue;
+                }
                 tx.execute_batch(&format!(
                     "CREATE TEMP TABLE restore_{table} AS SELECT * FROM restored.{table};"
                 ))?;
+                if version < 9 && *table == "folder_preferences" {
+                    tx.execute_batch("ALTER TABLE temp.restore_folder_preferences ADD COLUMN meeting_notes INTEGER NOT NULL DEFAULT 0;")?;
+                }
+                if version < 6 && *table == "calendars" {
+                    tx.execute_batch("ALTER TABLE temp.restore_calendars ADD COLUMN color TEXT NOT NULL DEFAULT 'blue';ALTER TABLE temp.restore_calendars ADD COLUMN description TEXT NOT NULL DEFAULT '';")?;
+                }
+                if version < 6 && *table == "events" {
+                    tx.execute_batch("ALTER TABLE temp.restore_events ADD COLUMN details TEXT NOT NULL DEFAULT '{}';")?;
+                }
+                if version < 8 && *table == "events" {
+                    tx.execute_batch("ALTER TABLE temp.restore_events ADD COLUMN time_zone TEXT;")?;
+                }
+                if version < 5 && *table == "folders" {
+                    tx.execute_batch("ALTER TABLE temp.restore_folders ADD COLUMN area TEXT NOT NULL DEFAULT 'notes';")?;
+                }
                 if version < 4 && matches!(*table, "notes" | "note_versions") {
                     tx.execute_batch(&format!(
                         "ALTER TABLE temp.restore_{table} ADD COLUMN wiki_bindings TEXT NOT NULL DEFAULT '[]';"
                     ))?;
+                }
+                if version < 7 && *table == "notes" {
+                    tx.execute_batch("ALTER TABLE temp.restore_notes ADD COLUMN checklist TEXT NOT NULL DEFAULT '[]';ALTER TABLE temp.restore_notes ADD COLUMN task_epoch INTEGER NOT NULL DEFAULT 0;")?;
                 }
             }
             tx.execute_batch("PRAGMA trusted_schema=ON;")?;
@@ -399,6 +440,9 @@ impl Store {
                 tx.execute_batch(&format!("DELETE FROM main.{table};"))?;
             }
             for table in TABLES {
+                if !backup_has_table(version, table) {
+                    continue;
+                }
                 if version == 2 && *table == "tasks" {
                     tx.execute_batch(
                         "INSERT INTO main.tasks(id,workspace_id,board_id,title,status,due_day,recurrence,repeat_anchor,next_generated)
@@ -411,6 +455,13 @@ impl Store {
                     tx.execute_batch(&format!("INSERT INTO main.{table} SELECT * FROM temp.restore_{table}; DROP TABLE temp.restore_{table};"))?;
                 }
             }
+            if version < 8 {
+                tx.execute_batch("INSERT INTO meeting_notes SELECT id,note_id FROM events WHERE note_id IS NOT NULL;UPDATE events SET note_id=NULL;")?;
+            }
+            crate::store::validate_task_metadata(&tx)?;
+            crate::store::meetings::validate_links(&tx)?;
+            crate::store::tree::validate_restored_tree(&tx)?;
+            crate::store::tree::validate_aliases(&tx)?;
             if version >= 4 {
                 validate_restored_wiki_bindings(&tx)?;
             }
@@ -423,11 +474,11 @@ impl Store {
     }
 }
 
-fn validate_restored_wiki_bindings(tx: &rusqlite::Transaction<'_>) -> Result<()> {
+pub(crate) fn validate_restored_wiki_bindings(tx: &rusqlite::Transaction<'_>) -> Result<()> {
     let mut statement = tx.prepare(
-        "SELECT workspace_id, markdown, wiki_bindings FROM notes WHERE wiki_bindings <> '[]'
+        "SELECT workspace_id, markdown, wiki_bindings,id FROM notes WHERE wiki_bindings <> '[]'
          UNION ALL
-         SELECT n.workspace_id, v.markdown, v.wiki_bindings
+         SELECT n.workspace_id, v.markdown, v.wiki_bindings,n.id
            FROM note_versions v JOIN notes n ON n.id=v.note_id WHERE v.wiki_bindings <> '[]'",
     )?;
     let mut rows = statement.query([])?;
@@ -436,7 +487,21 @@ fn validate_restored_wiki_bindings(tx: &rusqlite::Transaction<'_>) -> Result<()>
         let markdown: String = row.get(1)?;
         let value: String = row.get(2)?;
         let bindings: Vec<WikiBinding> = serde_json::from_str(&value).map_err(|_| Error::Backup)?;
-        serialize_wiki_bindings(tx, &workspace, &markdown, bindings).map_err(|_| Error::Backup)?;
+        let encoded = serialize_wiki_bindings(
+            tx,
+            &workspace,
+            &row.get::<_, String>(3)?,
+            &markdown,
+            bindings,
+        )
+        .map_err(|_| Error::Backup)?;
+        // Restore must not silently accept the stale-editor conversion. The
+        // archived JSON itself has to contain canonical, scoped bindings.
+        let parse =
+            |text: &str| serde_json::from_str::<serde_json::Value>(text).map_err(|_| Error::Backup);
+        if parse(&encoded)? != parse(&value)? {
+            return Err(Error::Backup);
+        }
     }
     Ok(())
 }

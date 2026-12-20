@@ -1,0 +1,18 @@
+.viewport {
+  position: relative;
+  /* Five standard rows, their four gaps, and clearance for keyboard focus. */
+  height: calc(5 * var(--control-height) + 6 * var(--space-1));
+  max-height: calc(var(--radix-popover-content-available-height, 320px) - 56px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y pinch-zoom;
+  padding: var(--space-1);
+  scroll-padding-block: var(--space-1);
+  scrollbar-width: none;
+  /* Black supplies opacity to an alpha mask; it is not a surface color. */
+  mask-image: linear-gradient(to bottom, transparent, black var(--space-2), black calc(100% - var(--space-2)), transparent);
+}
+
+.viewport::-webkit-scrollbar {
+  display: none;
+}

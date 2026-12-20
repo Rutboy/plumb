@@ -1,3 +1,7 @@
+import { TaskActionDialog, type TaskDialogAction } from "./components/task-action-dialog";
+import { checklist, reconcileChecklist, loadTask, mutateTask } from "./lib/client/tasks";
+import type { EditorTaskBinding, EditorTaskTarget, EditorTaskAction } from "./lib/editor/kakdela-editor";
+import type { TaskItem } from "./lib/task-contract";
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { editorViewCtx, parserCtx } from "@milkdown/kit/core";
 import { Check, CircleAlert, LoaderCircle, Lock } from "lucide-react";
@@ -59,6 +63,11 @@ type Props = {
   references: Reference[];
   folders: Folder[];
   draft?: boolean;
+  audioEntry?: boolean;
+  focusTask?: string | null;
+  onTaskChanged?(): Promise<void>;
+  focusTitle?: boolean;
+  onTitleFocusConsumed?(): void;
   ensureNote?: () => Promise<string>;
   journalOverview?: ReactNode;
   onBack?: () => void;
@@ -75,6 +84,18 @@ type Props = {
 };
 
 export function NoteView(props: Props) {
+  useEffect(() => {
+    if (!props.focusTitle) return;
+    const frame = requestAnimationFrame(() => {
+      const field = document.getElementById("regular-note-title-" + props.note.id);
+      if (field) {
+        field.focus({ preventScroll: true });
+        props.onTitleFocusConsumed?.();
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [props.focusTitle, props.note.id, props.onTitleFocusConsumed]);
+
   const { note, language, workspace } = props;
   const t = tFor(language);
   const latest = useRef(props);
@@ -106,6 +127,39 @@ export function NoteView(props: Props) {
   const savedContent = useRef({ title: note.title, markdown: note.markdown, wikiBindings: note.wikiBindings });
   const restoringHistory = useRef<"preparing" | "applying" | undefined>(undefined);
   const savedId = useRef<string | undefined>(undefined);
+  const taskSource = useRef(note);
+  const taskBindings = useRef<EditorTaskBinding[]>(checklist(note).map((m, ordinal) => ({ id: m.id, ordinal })));
+  const taskPending = useRef(false);
+  const [taskBusy, setTaskBusy] = useState(false);
+  const performAction: typeof mutateTask = async (task, action, requestId) => {
+    if (taskPending.current) throw Error("conflict");
+    taskPending.current = true;
+    setTaskBusy(true);
+    try {
+      if (!(await flush())) throw Error("conflict");
+      const result = await mutateTask(task, action, requestId);
+      if (editor.current) await latest.current.onTaskChanged?.();
+      return result;
+    } finally {
+      taskPending.current = false;
+      setTaskBusy(false);
+    }
+  };
+  const [taskDialog, setTaskDialog] = useState<{ task: TaskItem; action: TaskDialogAction }>();
+  async function onTaskAction(action: EditorTaskAction, target: EditorTaskTarget) {
+    if ((action === "reopen" && target.status === "OPEN") || (action === "complete" && target.status !== "OPEN"))
+      return;
+    if (taskPending.current) return;
+    try {
+      if (!(await flush())) return;
+      const { task } = await loadTask(target.id, undefined, { spaceId: workspace, noteId: savedId.current ?? note.id });
+      if (action === "complete") {
+        await performAction(task, { action: "status", status: "DONE" });
+      } else setTaskDialog({ task, action });
+    } catch (e) {
+      latest.current.onError(e);
+    }
+  }
   const [session] = useState(
     () =>
       new Autosave(
@@ -113,7 +167,25 @@ export function NoteView(props: Props) {
         note,
         async (change, previousTitle) => {
           savedId.current ??= (await latest.current.ensureNote?.()) ?? latest.current.note.id;
-          return local.saveNote(workspace, { ...change, id: savedId.current }, previousTitle);
+          const metadata = reconcileChecklist(
+            taskSource.current,
+            change.markdown,
+            restoringHistory.current === "applying" ? undefined : taskBindings.current,
+          );
+          const taskEpoch = taskSource.current.taskEpoch ?? 0;
+          const result = await local.saveNote(
+            workspace,
+            { ...change, id: savedId.current, checklist: metadata, taskEpoch },
+            previousTitle,
+          );
+          const changed = JSON.stringify(metadata) !== JSON.stringify(taskSource.current.checklist ?? []);
+          taskSource.current = {
+            ...taskSource.current,
+            markdown: typeof result === "number" ? change.markdown : result.markdown,
+            checklist: metadata,
+            taskEpoch: taskEpoch + Number(changed),
+          };
+          return result;
         },
         setStorageStatus,
         (draft, revision, rename, current) => {
@@ -125,6 +197,8 @@ export function NoteView(props: Props) {
             {
               ...latest.current.note,
               ...draft,
+              checklist: taskSource.current.checklist,
+              taskEpoch: taskSource.current.taskEpoch,
               id: savedId.current ?? latest.current.note.id,
               revision,
               updatedAt: new Date().toISOString(),
@@ -311,6 +385,24 @@ export function NoteView(props: Props) {
     const instance = new KakDelaEditor({
       root,
       initialValue: prepareMarkdownForMilkdown(initialMarkdown.current),
+      tasks: {
+        sourceKind: note.day ? "JOURNAL" : "REGULAR",
+        getBindings: () => taskBindings.current,
+        onBindingsChange: (bindings) => {
+          taskBindings.current = bindings;
+        },
+        focusTaskId: props.focusTask,
+        onBeforeComplete: (target) => {
+          if (
+            latest.current.note.area !== "notes" ||
+            !taskSource.current.checklist?.find((t) => t.id === target.id)?.recurrence
+          )
+            return false;
+          void onTaskAction("complete", target);
+          return true;
+        },
+        onAction: (action, target) => void onTaskAction(action, target),
+      },
       experience,
       placeholder: t(note.day ? "How are you today?" : "Note text…"),
       viewOnly: readonly,
@@ -461,12 +553,25 @@ export function NoteView(props: Props) {
 
   useEffect(() => {
     const current = editor.current;
+    if (current && editorState === "ready" && props.audioEntry) {
+      queueMicrotask(() => {
+        if (editor.current === current) current.markdownCommands.ensureAudioEntry?.();
+      });
+      return;
+    }
+    if (current && editorState === "ready" && props.focusTask) {
+      const id = props.focusTask;
+      queueMicrotask(() => {
+        if (editor.current === current) current.taskControl.focusTask(id);
+      });
+      return;
+    }
     const ordinal = props.referenceToFocus?.ordinal;
     if (!current || ordinal === undefined || editorState !== "ready") return;
     queueMicrotask(() => {
       if (editor.current === current) current.connectionControl.focusReference(ordinal);
     });
-  }, [editorState, props.referenceToFocus]);
+  }, [editorState, props.referenceToFocus, props.focusTask, props.audioEntry]);
 
   const wikiTargets = useMemo(() => localWikiTargets(props.notes, props.folders), [props.notes, props.folders]);
   const backlinks = connectionsOpen
@@ -536,6 +641,7 @@ export function NoteView(props: Props) {
       }
 
       const saved = savedContent.current;
+      taskBindings.current = checklist(taskSource.current).map(({ id }, ordinal) => ({ id, ordinal }));
       wikiBindings.current = saved.wikiBindings ?? [];
       setTitle(saved.title);
       initialMarkdown.current = saved.markdown;
@@ -546,6 +652,7 @@ export function NoteView(props: Props) {
         replaceMarkdownDiscardingLocalDraft(runtime.instance.editor, runtime.persistence, saved.markdown)
       ) {
         runtime.instance.connectionControl.refreshBindings();
+        runtime.instance.taskControl.refreshBindings({ getBindings: () => taskBindings.current });
       } else {
         setGeneration((value) => value + 1);
       }
@@ -652,7 +759,7 @@ export function NoteView(props: Props) {
 
   return (
     <>
-      <article className="document day-editor">
+      <article className="document day-editor" inert={taskBusy}>
         {note.day ? (
           <NoteHeader kind="journal">
             <div className="note-header-heading">
@@ -808,6 +915,18 @@ export function NoteView(props: Props) {
             requestAnimationFrame(restoreActionFocus);
           }}
           restore={restoreVersion}
+        />
+      )}
+      {taskDialog && (
+        <TaskActionDialog
+          open
+          task={taskDialog.task}
+          initialAction={taskDialog.action}
+          onOpenChange={(open) => {
+            if (!open) setTaskDialog(undefined);
+          }}
+          restoreEditorFocus={(id) => editor.current?.taskControl.focusTask(id)}
+          onApply={performAction}
         />
       )}
     </>

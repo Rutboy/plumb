@@ -1,34 +1,12 @@
-import { ChevronDown, ChevronRight, FileText, MoreHorizontal, Pencil, Plus } from "lucide-react";
-import { useRef, useState } from "react";
+import { ChevronDown, ChevronRight, FileText, Plus } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "./components/ui/dropdown-menu";
 import { tFor } from "./i18n";
 import { localDateToDateKey, type DateKey } from "./lib/date";
 import type { EventRecord, Language } from "./model";
 
-function meetingEventTime(event: EventRecord, date: DateKey, language: Language): string {
-  if (event.allDay) return tFor(language)("All day");
-  const time = new Intl.DateTimeFormat(language, { hour: "2-digit", minute: "2-digit" });
-  const dateTime = new Intl.DateTimeFormat(language, {
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-  const label = (value: string) => {
-    const instant = new Date(value);
-    return localDateToDateKey(instant) === date ? time.format(instant) : dateTime.format(instant);
-  };
-  return `${label(event.start)}–${label(event.end)}`;
-}
-
+import { MeetingActionsMenu, meetingEventTime } from "./components/meeting-event-presentation";
+import type { MeetingDialogMode } from "./components/meeting-dialog";
 const calendarEventRowClass =
   "journal-meeting-row grid min-h-control grid-cols-[minmax(5.5rem,7.75rem)_minmax(0,1fr)] items-start gap-x-3 px-3 py-2 text-sm sm:gap-x-5";
 
@@ -36,74 +14,13 @@ function CalendarEventSummary({ event, date, language }: { event: EventRecord; d
   return (
     <>
       <span className="journal-meeting-time text-sm text-muted-foreground tabular-nums group-hover/meeting:text-foreground group-focus-visible/meeting:text-foreground">
-        {meetingEventTime(event, date, language)}
+        {meetingEventTime(event, date)}
       </span>
       <span className="journal-meeting-title min-w-0 break-words">
         <span className={event.noteId ? "text-primary" : undefined}>{event.title}</span>
         {event.noteId && <FileText aria-label={tFor(language)("Has a note")} className="ml-2 inline size-4" />}
       </span>
     </>
-  );
-}
-
-function MeetingActionsMenu({
-  event,
-  language,
-  onEdit,
-  onOpenNote,
-}: {
-  event: EventRecord;
-  language: Language;
-  onEdit(): void;
-  onOpenNote?: () => void;
-}) {
-  const t = tFor(language);
-  const [open, setOpen] = useState(false);
-  const mouseMenuState = useRef<boolean | null>(null);
-  return (
-    <DropdownMenu open={open} onOpenChange={setOpen}>
-      <DropdownMenuTrigger
-        asChild
-        onPointerDown={(event) => {
-          const defer = event.pointerType === "mouse" && event.button === 0 && !event.ctrlKey;
-          mouseMenuState.current = defer ? !open : null;
-          // Keep the release from activating a displaced menu item in a constrained viewport.
-          if (defer) event.preventDefault();
-        }}
-        onClick={(event) => {
-          const next = mouseMenuState.current;
-          mouseMenuState.current = null;
-          if (next !== null && event.detail > 0) setOpen(next);
-        }}
-      >
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label={t("Actions for meeting “{title}”").replace("{title}", () => event.title)}
-        >
-          <MoreHorizontal aria-hidden />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="end"
-        collisionPadding={12}
-        className="w-60 max-w-[calc(100vw-24px)] [&_[role=menuitem]]:whitespace-nowrap"
-      >
-        {onOpenNote && (
-          <>
-            <DropdownMenuItem onSelect={onOpenNote}>
-              <FileText aria-hidden />
-              {t("Open note")}
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-          </>
-        )}
-        <DropdownMenuItem aria-haspopup="dialog" onSelect={onEdit}>
-          <Pencil aria-hidden />
-          {t("Edit meeting")}
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
   );
 }
 
@@ -118,6 +35,7 @@ export function JournalMeetings({
   onCreate,
   onOpenNote,
   onEdit,
+  onAddNote,
 }: {
   date: DateKey;
   events: EventRecord[];
@@ -127,7 +45,8 @@ export function JournalMeetings({
   onOpenCalendar(): void;
   onCreate(): void;
   onOpenNote(id: string): void;
-  onEdit(event: EventRecord): void;
+  onEdit(event: EventRecord, mode: MeetingDialogMode): void;
+  onAddNote(event: EventRecord, audio: boolean): void;
 }) {
   const t = tFor(language);
   const now = new Date();
@@ -190,9 +109,10 @@ export function JournalMeetings({
                     )}
                     <MeetingActionsMenu
                       event={event}
-                      language={language}
+                      editable
                       onOpenNote={openNote}
-                      onEdit={() => onEdit(event)}
+                      onAddNote={(audio) => onAddNote(event, audio)}
+                      onMode={(mode) => onEdit(event, mode)}
                     />
                   </li>
                 );

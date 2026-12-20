@@ -1,15 +1,15 @@
-import { Monitor, Moon, Sun } from "lucide-react";
-import { useState } from "react";
-import { Control, Modal } from "./components";
+import { useMemo, useState } from "react";
+import { Button } from "./components/ui/button";
+import { Dialog } from "./components/ui/dialog";
+import { SettingsShell } from "./components/settings/settings-shell";
+import { GeneralSectionView } from "./components/settings/general-section";
+import { MeetingFolderSettings } from "./components/meeting-folder-settings";
+import { useJournalController } from "./components/journal/shared/journal-controller";
+import { folderSummary } from "./lib/client/note-folders";
+import { local } from "./platform";
 import type { Translate } from "./i18n";
 import { readAutoDateLinksPreference, writeAutoDateLinksPreference } from "./lib/editor/editor-preferences";
 import type { Settings } from "./model";
-
-const themes = [
-  ["system", "System", Monitor],
-  ["light", "Light", Sun],
-  ["dark", "Dark", Moon],
-] as const;
 
 export function SettingsDialog({
   settings,
@@ -26,71 +26,76 @@ export function SettingsDialog({
   onRestore(): void;
   onClose(): void;
 }) {
-  const [section, setSection] = useState<"General" | "Storage">("General");
+  const journal = useJournalController();
+  const ws = journal.activeSpace.id;
+  const services = useMemo(
+    () => ({
+      async load() {
+        const state = await local.snapshot(ws);
+        return {
+          folders: state.folders.filter((f) => f.area !== "archive" && !f.filter).map((f) => folderSummary(f, ws)),
+          folderId: state.meetingFolder ?? null,
+          canEdit: true,
+        };
+      },
+      select: (_id: string | undefined, id: string | null) => local.mutate(ws, { kind: "meetingFolder", id }),
+      create: journal.createNoteFolder,
+    }),
+    [ws, journal.createNoteFolder],
+  );
   const [autoDateLinks, setAutoDateLinks] = useState(readAutoDateLinksPreference);
   return (
-    <Modal title={t("Settings")} t={t} close={onClose} className="plumb-settings-dialog">
-      <div className="plumb-settings-body">
-        <nav aria-label={t("Settings")} className="plumb-settings-nav">
-          {(["General", "Storage"] as const).map((item) => (
-            <Control key={item} label={t(item)} aria-current={section === item} onClick={() => setSection(item)} />
-          ))}
-        </nav>
-        <section className="plumb-settings-content">
-          <h3>{t(section)}</h3>
-          {section === "General" ? (
-            <>
-              <div className="plumb-settings-setting">
-                <p>{t("Theme")}</p>
-                <div className="plumb-theme-options" role="group" aria-label={t("Theme")}>
-                  {themes.map(([value, label, icon]) => (
-                    <Control
-                      key={value}
-                      icon={icon}
-                      label={t(label)}
-                      aria-pressed={settings.theme === value}
-                      onClick={() => onChange({ theme: value })}
-                    />
-                  ))}
-                </div>
-              </div>
-              <label className="plumb-settings-language">
-                {t("Language")}
-                <select
-                  className="field"
-                  aria-label={t("Language")}
-                  value={settings.language}
-                  onChange={(event) => onChange({ language: event.target.value as Settings["language"] })}
-                >
-                  <option value="en">English</option>
-                  <option value="ru">Русский</option>
-                </select>
-              </label>
-              <label className="plumb-settings-language">
-                {t("Automatically recognize dates")}
-                <input
-                  type="checkbox"
-                  role="switch"
-                  checked={autoDateLinks}
-                  onChange={(event) => {
-                    const enabled = event.target.checked;
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <SettingsShell closingDisabled={false}>
+        {(section) => (
+          <>
+            {section === "general" && (
+              <>
+                <GeneralSectionView
+                  themePreference={settings.theme}
+                  setThemePreference={(theme) => onChange({ theme })}
+                  autoDateLinks={autoDateLinks}
+                  setAutoDateLinks={(enabled) => {
                     setAutoDateLinks(enabled);
                     writeAutoDateLinksPreference(enabled);
                   }}
                 />
-              </label>
-            </>
-          ) : (
-            <div className="plumb-settings-setting">
-              <p>{t("Backups")}</p>
-              <div className="toolbar">
-                <Control tone="outline" label={t("Create backup")} onClick={onBackup} />
-                <Control tone="outline" label={t("Restore backup")} onClick={onRestore} />
+                <label className="flex items-center justify-between gap-3 text-sm">
+                  {t("Language")}
+                  <select
+                    className="field"
+                    aria-label={t("Language")}
+                    value={settings.language}
+                    onChange={(event) => onChange({ language: event.target.value as Settings["language"] })}
+                  >
+                    <option value="en">English</option>
+                    <option value="ru">Русский</option>
+                  </select>
+                </label>
+              </>
+            )}
+            <MeetingFolderSettings spaceId={ws} visible={section === "calendar"} services={services} />
+            {section === "storage" && (
+              <div className="grid gap-3">
+                <h3>{t("Backups")}</h3>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="outline" onClick={onBackup}>
+                    {t("Create backup")}
+                  </Button>
+                  <Button variant="outline" onClick={onRestore}>
+                    {t("Restore backup")}
+                  </Button>
+                </div>
               </div>
-            </div>
-          )}
-        </section>
-      </div>
-    </Modal>
+            )}
+          </>
+        )}
+      </SettingsShell>
+    </Dialog>
   );
 }

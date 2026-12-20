@@ -21,6 +21,8 @@ export type EditorTaskOptions = {
   getPendingMoveIds?(): ReadonlySet<string>;
   subscribePendingMoves?(listener: () => void): () => void;
   onBindingsChange?(bindings: EditorTaskBinding[]): void;
+  /** A host may commit recurring completion and its successor in one transaction. */
+  onBeforeComplete?(task: EditorTaskTarget): boolean;
   onAction?(action: EditorTaskAction, task: EditorTaskTarget): void;
 };
 

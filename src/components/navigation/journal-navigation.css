@@ -1,0 +1,39 @@
+/* The navigation breakpoint is independent of the session-fixed editor experience. */
+.journal-layout.journal-navigation-layout {
+  --navigation-rail-width: calc(var(--control-height) + var(--space-1) * 2 + 1px);
+  --sidebar-width: 336px;
+  display: flex;
+  position: relative;
+  isolation: isolate;
+  min-height: 0;
+}
+.journal-navigation-layout > .journal-content { flex: 1; min-width: 0; isolation: isolate; }
+.journal-navigation-desktop { position: relative; display: flex; flex: 0 0 auto; }
+.journal-navigation-desktop .sidebar .rdp-month_grid { width: 100%; table-layout: fixed; }
+.journal-navigation-desktop .sidebar :is(.rdp-day, .rdp-week_number, .rdp-week_number_header) { width: 12.5%; padding-inline: 0; }
+.journal-navigation-desktop .sidebar :is(.rdp-day_button, .week-link) { max-width: 100%; margin-inline: auto; }
+.journal-navigation-desktop .sidebar .rdp-day_button::before,
+.journal-navigation-desktop .sidebar .checklist-progress-ring { width: min(40px, calc(100% - 2px)); height: auto; aspect-ratio: 1; }
+.journal-navigation-layout .navigation-search-field { display: flex; width: 100%; min-width: 0; align-items: center; gap: var(--space-1); }
+.journal-navigation-layout .navigation-search-field input, .journal-navigation-sheet .navigation-search-field input { flex: 1; min-width: 0; }
+.navigation-search-field { display: flex; width: 100%; min-width: 0; align-items: center; gap: var(--space-1); }
+.navigation-search-field .note-search-clear { position: static; flex-shrink: 0; color: var(--text-secondary); }
+.journal-navigation-sheet .sidebar-footer { padding-top: 0; }
+.journal-navigation-sheet .sidebar-header { margin-bottom: var(--space-3); padding-right: 0; }
+.sheet-content.journal-navigation-sheet .sidebar { padding: calc(var(--space-4) + env(safe-area-inset-top, 0px)) clamp(12px, calc((100vw - 336px) / 2), 20px) 0; }
+@media (min-width: 768px) {
+  .journal-layout-mobile.journal-navigation-layout { position: fixed; --mobile-app-bar-offset: 0px; }
+  .journal-layout-mobile.journal-navigation-layout[data-mobile-bar-hidden="true"] { --mobile-app-bar-offset: 0px; }
+}
+@media (max-width: 767px) {
+  .journal-layout-desktop.journal-navigation-layout { --mobile-app-bar-offset: calc(56px + env(safe-area-inset-top, 0px)); }
+  .journal-navigation-layout .mobile-bar { position: sticky; display: flex; flex-shrink: 0; z-index: 30; top: 0; width: 100%; height: calc(56px + env(safe-area-inset-top)); align-items: center; gap: var(--space-2); padding: env(safe-area-inset-top) var(--space-3) 0; border-bottom: 1px solid var(--border); background: var(--background); }
+  .journal-layout-mobile.journal-navigation-layout { position: fixed; }
+  .journal-navigation-sheet .sidebar .calendar-navigation { width: 100%; min-width: 0; }
+  .journal-navigation-sheet .rdp-month_grid { table-layout: fixed; width: 100%; }
+  .journal-navigation-sheet .sidebar :is(.rdp-day, .rdp-week_number, .rdp-week_number_header) { width: 12.5%; padding-inline: 0; }
+  .journal-navigation-sheet .sidebar :is(.rdp-day_button, .week-link) { max-width: 100%; margin-inline: auto; }
+}
+@media (max-width: 319px) {
+  .sheet-content.journal-navigation-sheet .sidebar { padding-inline: var(--space-1); }
+}

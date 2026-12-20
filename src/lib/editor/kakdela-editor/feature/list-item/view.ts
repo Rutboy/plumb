@@ -214,6 +214,8 @@ export const listItemBlockView = $view(
         const position = getPos();
         if (position == null) return;
         if (!view.hasFocus()) view.focus();
+        const task = editorTaskTarget(view.state, position);
+        if (task?.status === "OPEN" && config.tasks?.onBeforeComplete?.(task)) return;
         view.dispatch(
           view.state.tr
             .setNodeAttribute(position, "checked", node.attrs.canceled ? false : !checked)
