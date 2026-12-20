@@ -105,7 +105,14 @@ export async function editorSmoke(page, pid, title, read, scratch) {
     expect((await block(destination).boundingBox()).y).toBeCloseTo(t.y, 1);
   };
   const finish = async (cancel = false) => {
-    await mouse.send(cancel ? "cancel" : "up");
+    try {
+      if (cancel) {
+        await mouse.send("cancel");
+        await expect.poll(() => page.evaluate(() => window.dragTrace.at(-1))).toBe("dragend");
+      }
+    } finally {
+      await mouse.send("up");
+    }
     await expect(line).toHaveCount(0);
     await expect(preview).toHaveCount(0);
     await expect(fallback).toBeHidden();

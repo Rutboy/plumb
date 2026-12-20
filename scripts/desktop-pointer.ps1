@@ -39,6 +39,7 @@ for ($attempt=0; $attempt -lt 4 -and [Pointer]::GetForegroundWindow() -ne $windo
     [void][Pointer]::SetWindowPos($window, [IntPtr](-2),0,0,0,0,3)
 }
 $down = $false
+$escapeDown = $false
 try {
     while ($null -ne ($line = [Console]::ReadLine())) {
         $command = $line | ConvertFrom-Json
@@ -66,16 +67,21 @@ try {
             [Pointer]::keybd_event(17, 0, 2, [UIntPtr]::Zero)
         }
         if ($command.action -eq 'cancel') {
+            # Keep Escape pressed until WebView2 acknowledges the cancelled drag.
             [Pointer]::keybd_event(27, 0, 0, [UIntPtr]::Zero)
-            [Pointer]::keybd_event(27, 0, 2, [UIntPtr]::Zero)
-            Start-Sleep -Milliseconds 80
+            $escapeDown = $true
         }
-        if ($command.action -in 'cancel','up') {
+        if ($command.action -eq 'up') {
             [Pointer]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
             $down = $false
+            if ($escapeDown) {
+                [Pointer]::keybd_event(27, 0, 2, [UIntPtr]::Zero)
+                $escapeDown = $false
+            }
         }
         [Console]::WriteLine('ok')
     }
 } finally {
     if ($down) { [Pointer]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero) }
+    if ($escapeDown) { [Pointer]::keybd_event(27, 0, 2, [UIntPtr]::Zero) }
 }
