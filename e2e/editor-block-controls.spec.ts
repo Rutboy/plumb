@@ -874,7 +874,9 @@ test.describe("desktop BlockEdit regression", () => {
     const callout = editor.locator(".kakdela-callout");
     await openDesktopBlockMenu(page, callout, "Преобразовать блок");
     await expect(callout).toHaveClass(/kakdela-block-transform-preview/);
+    await expectSavedMarkdown(page, date, /^> \[!note\]\n> ## Первый абзац/);
     await page.reload();
+    await expect(callout).toContainText("Первый абзац");
     await expect(editor.locator(".kakdela-block-transform-preview")).toHaveCount(0);
   });
 });

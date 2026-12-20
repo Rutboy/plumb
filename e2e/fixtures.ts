@@ -84,6 +84,14 @@ export const test = base.extend({
     await openDay(page, today);
     try {
       await use(page);
+      // Fixtures share a WebView. Reloading it with a pending edit triggers
+      // recovery in the next workspace, so verify this test settled first.
+      if (info.status === info.expectedStatus) {
+        await expect(page.locator(".save-saving, .save-error")).toHaveCount(0);
+        await expect
+          .poll(() => page.evaluate((id) => localStorage.getItem("plumb:pending:" + id), workspace))
+          .toBeNull();
+      }
     } finally {
       if (info.status !== info.expectedStatus)
         await page.screenshot({ path: info.outputPath("failure.png") }).catch(() => {});

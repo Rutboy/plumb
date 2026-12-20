@@ -37,6 +37,7 @@ export class Autosave {
   private draft: Draft;
   private revision: number;
   private timer?: ReturnType<typeof setTimeout>;
+  private deadline?: ReturnType<typeof setTimeout>;
   private writing?: Promise<boolean>;
 
   constructor(
@@ -45,6 +46,7 @@ export class Autosave {
     private readonly save: Save,
     private readonly onStatus: (status: SaveStatus) => void,
     private readonly onSaved: (draft: Draft, revision: number, rename?: WikiRenameSave, current?: Draft) => void,
+    private readonly pending?: (draft?: Draft) => void,
   ) {
     this.revision = note.revision;
     this.committed = this.draft = {
@@ -65,18 +67,28 @@ export class Autosave {
   change(patch: Partial<Draft>) {
     this.draft = { ...this.draft, ...patch };
     if (!this.dirty && !this.writing) {
+      this.cancelTimers();
+      this.pending?.();
       this.onStatus("saved");
       return;
     }
+    this.pending?.(this.draft);
     this.onStatus("saving");
+    this.deadline ??= setTimeout(() => void this.flush(), 500);
     clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       void this.flush();
     }, 180);
   }
 
-  async flush(): Promise<boolean> {
+  private cancelTimers() {
     clearTimeout(this.timer);
+    clearTimeout(this.deadline);
+    this.deadline = undefined;
+  }
+
+  async flush(): Promise<boolean> {
+    this.cancelTimers();
     if (this.writing) {
       if (!(await this.writing)) return false;
       return this.dirty ? this.flush() : true;
@@ -117,6 +129,7 @@ export class Autosave {
       } else {
         this.onSaved(this.committed, this.revision);
       }
+      this.pending?.(this.dirty ? this.draft : undefined);
       this.onStatus(this.dirty ? "saving" : "saved");
       return true;
     } catch {

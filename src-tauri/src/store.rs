@@ -17,6 +17,7 @@ pub const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/008_meeting_series.sql"),
     include_str!("../migrations/009_meeting_folder.sql"),
     include_str!("../migrations/010_workspace_links.sql"),
+    include_str!("../migrations/011_attachment_integrity.sql"),
 ];
 const HISTORY_PAGE_SIZE: usize = 50;
 
@@ -27,13 +28,71 @@ pub struct Store {
 
 impl Store {
     pub fn open(root: PathBuf) -> Result<Self> {
-        fs::create_dir_all(root.join("media"))?;
-        let mut db = Connection::open(root.join("plumb.sqlite3"))?;
+        fs::create_dir_all(&root)?;
+        crate::media::directory(&root)?;
+        let media = root.join("media");
+        let path = root.join("plumb.sqlite3");
+        let existing = path.symlink_metadata().is_ok() || path.try_exists()?;
+        if existing {
+            if crate::media::regular_file(&path)?.metadata()?.len() == 0 {
+                return Err(Error::Database);
+            }
+        } else if media.try_exists()? || root.join("plumb.sqlite3-wal").try_exists()? {
+            // A missing database beside managed files is not a first launch.
+            return Err(Error::Database);
+        }
+        for name in [
+            "plumb.sqlite3-wal",
+            "plumb.sqlite3-shm",
+            "plumb.sqlite3-journal",
+        ] {
+            let sidecar = root.join(name);
+            if sidecar.symlink_metadata().is_ok() {
+                crate::media::regular_file(&sidecar)?;
+            }
+        }
+        if media.try_exists()? {
+            crate::media::directory(&media)?;
+        }
+        if !existing {
+            // Publish only after all migrations. A kill in migration 1 must
+            // not make an empty file indistinguishable from a truncated DB.
+            let stage = root.join(format!(".init-{}.partial", Uuid::new_v4()));
+            let created = (|| -> Result<()> {
+                let mut db = Connection::open(&stage)?;
+                db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL;")?;
+                migrate(&mut db)?;
+                drop(db);
+                fs::rename(&stage, &path)?;
+                Ok(())
+            })();
+            if created.is_err() {
+                let _ = fs::remove_file(stage);
+            }
+            created?;
+        }
+        let mut db =
+            Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?;
         db.busy_timeout(Duration::from_secs(5))?;
+        let version: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        if !(1..=MIGRATIONS.len() as i64).contains(&version) {
+            return Err(Error::Database);
+        }
         db.execute_batch(
             "PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;",
         )?;
+        if existing {
+            check_database(&db, false)?;
+            crate::media::validate_layout(&db, version as usize).map_err(|_| Error::Database)?;
+            validate_workspaces(&db).map_err(|_| Error::Database)?;
+        }
         migrate(&mut db)?;
+        if !exists(&db, "SELECT EXISTS(SELECT 1 FROM settings WHERE id=1)", [])? {
+            return Err(Error::Database);
+        }
+        repair_search(&mut db)?;
+        fs::create_dir_all(&media)?;
+        crate::media::directory(&media)?;
         Ok(Self { root, db })
     }
 
@@ -191,9 +250,40 @@ impl Store {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let result = apply(&tx, workspace, mutation)?;
+        #[cfg(test)]
+        crate::tests::checkpoint("save-before");
         tx.commit()?;
+        #[cfg(test)]
+        crate::tests::checkpoint("save-after");
         Ok(result)
     }
+}
+
+pub(crate) fn check_database(db: &Connection, full: bool) -> Result<()> {
+    let check = if full {
+        "integrity_check"
+    } else {
+        "quick_check"
+    };
+    let result: String = db.pragma_query_value(None, check, |r| r.get(0))?;
+    if result != "ok" || db.prepare("PRAGMA foreign_key_check")?.exists([])? {
+        return Err(Error::Database);
+    }
+    Ok(())
+}
+
+fn repair_search(db: &mut Connection) -> Result<()> {
+    let divergent = "SELECT (SELECT count(*) FROM note_search)<>(SELECT count(*) FROM notes WHERE deleted_at IS NULL)
+        OR EXISTS(SELECT id,title,markdown FROM notes WHERE deleted_at IS NULL EXCEPT SELECT id,title,markdown FROM note_search)";
+    if exists(db, divergent, [])? {
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute_batch(
+            "DELETE FROM note_search;
+            INSERT INTO note_search SELECT id,title,markdown FROM notes WHERE deleted_at IS NULL;",
+        )?;
+        tx.commit()?;
+    }
+    Ok(())
 }
 
 pub(crate) fn migrate(db: &mut Connection) -> Result<()> {
@@ -206,6 +296,8 @@ pub(crate) fn migrate(db: &mut Connection) -> Result<()> {
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute_batch(sql)?;
         tx.pragma_update(None, "user_version", (index + 1) as i64)?;
+        #[cfg(test)]
+        crate::tests::checkpoint("migration");
         tx.commit()?;
     }
     Ok(())
@@ -232,6 +324,31 @@ pub(crate) fn valid_id(id: &str) -> Result<()> {
     } else {
         Err(Error::Invalid)
     }
+}
+
+// Keep the workspace boundary aligned with spaceIdSchema in src/lib/space.ts.
+// UUID parsing alone also accepts non-RFC variants rejected by the router.
+fn valid_workspace_id(id: &str) -> Result<()> {
+    valid_id(id)?;
+    if matches!(
+        id,
+        "00000000-0000-0000-0000-000000000000" | "ffffffff-ffff-ffff-ffff-ffffffffffff"
+    ) || matches!(id.as_bytes()[14], b'1'..=b'8')
+        && matches!(id.as_bytes()[19], b'8' | b'9' | b'a' | b'b')
+    {
+        return Ok(());
+    }
+    Err(Error::Invalid)
+}
+
+pub(crate) fn validate_workspaces(db: &Connection) -> Result<()> {
+    let mut statement = db.prepare("SELECT id,name FROM workspaces")?;
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        valid_workspace_id(&row.get::<_, String>(0)?)?;
+        name(&row.get::<_, String>(1)?)?;
+    }
+    Ok(())
 }
 
 fn name(value: &str) -> Result<&str> {
@@ -298,7 +415,7 @@ pub(crate) fn serialize_wiki_bindings(
     serde_json::to_string(&bindings).map_err(|_| Error::Invalid)
 }
 
-fn valid_day(db: &Connection, day: &str) -> Result<()> {
+pub(crate) fn valid_day(db: &Connection, day: &str) -> Result<()> {
     let normalized: Option<String> =
         db.query_row("SELECT date(?1, '+0 days')", [day], |row| row.get(0))?;
     if day.len() == 10 && normalized.as_deref() == Some(day) {
@@ -410,25 +527,27 @@ fn meeting_destination(db: &Connection, ws: &str) -> Result<Option<String>> {
     Ok(db.query_row("SELECT f.id FROM folders f JOIN folder_preferences p ON f.id=p.folder_id WHERE f.workspace_id=?1 AND f.area='notes' AND f.filter IS NULL AND p.meeting_notes=1",[ws],|r|r.get(0)).optional()?)
 }
 
+pub(crate) fn valid_interval(db: &Connection, start: &str, end: &str, all_day: bool) -> Result<()> {
+    if all_day {
+        valid_day(db, start)?;
+        valid_day(db, end)?;
+        if end <= start {
+            return Err(Error::Invalid);
+        }
+    } else if !exists(
+        db,
+        "SELECT coalesce(julianday(?2) >= julianday(?1),0)",
+        [start, end],
+    )? {
+        return Err(Error::Invalid);
+    }
+    Ok(())
+}
+
 fn save_event(tx: &Transaction, workspace: &str, event: EventInput, importing: bool) -> Result<()> {
     valid_id(&event.id)?;
     let owner = meetings::calendar_anchor(tx, workspace, &event.calendar_id)?;
-    if event.all_day {
-        valid_day(tx, &event.start)?;
-        valid_day(tx, &event.end)?;
-        if event.end <= event.start {
-            return Err(Error::Invalid);
-        }
-    } else {
-        let valid = exists(
-            tx,
-            "SELECT coalesce(julianday(?2) >= julianday(?1),0)",
-            params![event.start, event.end],
-        )?;
-        if !valid {
-            return Err(Error::Invalid);
-        }
-    }
+    valid_interval(tx, &event.start, &event.end, event.all_day)?;
     let details = event.details.unwrap_or_else(|| json!({}));
     if !details.is_object() || details.to_string().len() > 131072 {
         return Err(Error::Invalid);
@@ -527,10 +646,27 @@ fn write_checklist(
     Ok(())
 }
 
+fn write_references(
+    tx: &Transaction,
+    id: &str,
+    tags: Vec<String>,
+    links: Vec<String>,
+) -> Result<()> {
+    tx.execute("DELETE FROM references_index WHERE note_id=?1", [&id])?;
+    let mut insert =
+        tx.prepare_cached("INSERT OR IGNORE INTO references_index VALUES (?1,?2,?3)")?;
+    for (kind, values) in [("tag", tags), ("wiki", links)] {
+        for value in values {
+            insert.execute(params![id, kind, name(&value)?])?;
+        }
+    }
+    Ok(())
+}
+
 fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value> {
     match mutation {
         Mutation::Workspace { id, name: label } => {
-            valid_id(&id)?;
+            valid_workspace_id(&id)?;
             tx.execute("INSERT INTO workspaces VALUES (?1,?2) ON CONFLICT(id) DO UPDATE SET name=excluded.name", params![id,name(&label)?])?;
         }
         Mutation::Settings { language, theme } => {
@@ -606,6 +742,33 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
             )?;
             return Ok(json!(id));
         }
+        Mutation::RecoverDraft { id, title, markdown, tags, links } => {
+            // A recovery copy has a stable new ID. Never edit an existing note.
+            valid_id(&id)?;
+            if exists(
+                tx,
+                "SELECT EXISTS(SELECT 1 FROM notes WHERE workspace_id=?1 AND id=?2 AND title=?3 AND markdown=?4 AND deleted_at IS NULL)",
+                params![workspace, id, title, markdown],
+            )? {
+                return Ok(json!(id));
+            }
+            tx.execute(
+                "INSERT INTO notes(id,workspace_id,title,markdown) VALUES(?1,?2,?3,?4)",
+                params![id, workspace, title, markdown],
+            )?;
+            write_references(tx, &id, tags, links)?;
+            return Ok(json!(id));
+        }
+        Mutation::RepairReferences { id, revision, tags, links } => {
+            if !exists(
+                tx,
+                "SELECT EXISTS(SELECT 1 FROM notes WHERE workspace_id=?1 AND id=?2 AND revision=?3)",
+                params![workspace, id, revision],
+            )? {
+                return Err(Error::Conflict);
+            }
+            write_references(tx, &id, tags, links)?;
+        }
         Mutation::IndexChecklist {
             id,
             revision,
@@ -677,6 +840,29 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
             wiki_rename,
         } => {
             let current: (i64, String, String, String, Option<String>, String) = tx.query_row("SELECT revision,title,markdown,wiki_bindings,day,area FROM notes WHERE workspace_id=?1 AND id=?2 AND deleted_at IS NULL", params![workspace,id], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?,row.get(5)?)))?;
+            let bindings = match wiki_bindings {
+                Some(bindings) => serialize_wiki_bindings(tx, workspace,&id, &markdown, bindings)?,
+                None if current.2 == markdown => current.3.clone(),
+                // Legacy callers do not know which occurrences moved or disappeared.
+                None => "[]".to_owned(),
+            };
+            let identical = (current.1.as_str(), current.2.as_str(), current.3.as_str())
+                == (title.as_str(), markdown.as_str(), bindings.as_str());
+            // A lost IPC receipt may replay the last committed save. Never apply
+            // stale task metadata or a second rename while acknowledging it.
+            if identical && revision.checked_add(1) == Some(current.0) {
+                let payload = checklist.as_ref().map(serde_json::to_string)
+                    .transpose().map_err(|_| Error::Invalid)?;
+                if exists(
+                    tx,
+                    "SELECT EXISTS(SELECT 1 FROM notes WHERE id=?1
+                    AND (?2 IS NULL OR checklist=?2)
+                    AND (?3 IS NULL OR task_epoch IN (?3,?3+1)))",
+                    params![id, payload, task_epoch],
+                )? {
+                    return Ok(json!(current.0));
+                }
+            }
             if let Some(plan) = &wiki_rename {
                 if wiki_rename_token(tx)? != plan.token {
                     return Err(Error::Conflict);
@@ -697,15 +883,7 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
                 }
                 write_checklist(tx, &id, &entries)?;
             }
-            let bindings = match wiki_bindings {
-                Some(bindings) => serialize_wiki_bindings(tx, workspace,&id, &markdown, bindings)?,
-                None if current.2 == markdown => current.3.clone(),
-                // Legacy callers do not know which occurrences moved or disappeared.
-                None => "[]".to_owned(),
-            };
-            if (current.1.as_str(), current.2.as_str(), current.3.as_str())
-                == (title.as_str(), markdown.as_str(), bindings.as_str())
-            {
+            if identical && current.0 == revision {
                 return Ok(json!(current.0));
             }
             if current.0 != revision {
@@ -719,14 +897,7 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
             }
             capture_note_revision(tx, &id)?;
             tx.execute("UPDATE notes SET title=?2,markdown=?3,revision=revision+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),wiki_bindings=?4 WHERE id=?1", params![id,title,markdown,bindings])?;
-            tx.execute("DELETE FROM references_index WHERE note_id=?1", [&id])?;
-            let mut insert =
-                tx.prepare_cached("INSERT OR IGNORE INTO references_index VALUES (?1,?2,?3)")?;
-            for (kind, values) in [("tag", tags), ("wiki", links)] {
-                for value in values {
-                    insert.execute(params![id, kind, name(&value)?])?;
-                }
-            }
+            write_references(tx, &id, tags, links)?;
             return Ok(json!(revision + 1));
         }
         Mutation::MoveNote {

@@ -112,6 +112,8 @@ export type EventMove = {
   allDay: boolean;
 };
 export type Mutation =
+  | { kind: "recoverDraft"; id: string; title: string; markdown: string; tags: string[]; links: string[] }
+  | { kind: "repairReferences"; id: string; revision: number; tags: string[]; links: string[] }
   | { kind: "indexChecklist"; id: string; revision: number; count: number }
   | { kind: "meetingFolder"; id: string | null }
   | EventMove

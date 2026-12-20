@@ -75,3 +75,49 @@ it("does not submit a rename when the target's revision was changed elsewhere", 
   await expect(local.saveNote("space", change, "Plan")).rejects.toBe("conflict");
   expect(invoke).toHaveBeenCalledTimes(1);
 });
+
+it("confirms a lost receipt only against the exact reread, including task metadata", async () => {
+  const request = { ...change, title: target.title, taskEpoch: 3, checklist: [] };
+  const committed = { ...target, revision: 2, taskEpoch: 3, checklist: [] };
+  invoke.mockRejectedValueOnce("lost").mockResolvedValueOnce({ notes: [committed] });
+  await expect(local.saveNote("space", request, target.title)).resolves.toBe(2);
+  for (const mismatch of [
+    { revision: 3 },
+    { markdown: "other" },
+    { checklist: [{ id: "other" }] },
+    { taskEpoch: 5 },
+    { wikiBindings: [] },
+  ]) {
+    invoke.mockRejectedValueOnce("lost").mockResolvedValueOnce({ notes: [{ ...committed, ...mismatch }] });
+    await expect(local.saveNote("space", request, target.title)).rejects.toBe("lost");
+  }
+});
+
+it("reads back a commit when the IPC promise never settles", async () => {
+  vi.useFakeTimers();
+  try {
+    invoke.mockReturnValueOnce(new Promise(() => {})).mockResolvedValueOnce({ notes: [{ ...target, revision: 2 }] });
+    const result = local.saveNote("space", { ...change, title: target.title }, target.title);
+    await vi.advanceTimersByTimeAsync(15000);
+    await expect(result).resolves.toBe(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("repairs missing and stale references from the canonical text", async () => {
+  const original = { ...target, markdown: "[[Project]] #work" };
+  invoke
+    .mockResolvedValueOnce({ notes: [original], references: [{ noteId: target.id, kind: "tag", value: "obsolete" }] })
+    .mockResolvedValueOnce(null);
+  const result = await local.snapshot("repair");
+  expect(invoke.mock.calls[1][1].mutation).toEqual({
+    kind: "repairReferences",
+    id: target.id,
+    revision: 1,
+    tags: ["work"],
+    links: ["project"],
+  });
+  expect(result.notes).toEqual([original]);
+  expect(result.references.map((r) => r.value)).toEqual(["work", "project"]);
+});

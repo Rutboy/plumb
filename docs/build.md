@@ -95,6 +95,15 @@ The script uses a temporary WebView2 profile, a loopback proxy that rejects outb
 
 Set `PLUMB_TEST_DOWNLOADS` to the Windows Downloads folder to exercise the Markdown menu action and verify the bytes and distinct filenames. The script uses a unique synthetic title and removes the two verified exports.
 
+## Storage regression
+
+Run `npm run rust:test` for historical schemas, media, failure injection and child-process termination. The barriers exist only in the Rust test binary. On Windows the junction test uses Windows PowerShell. Use separate disposable libraries with the Windows smoke setup above for each of the following commands.
+
+- `npm run test:desktop -- --storage` terminates the app after a confirmed write and after a conflicting edit, verifies recovery into a separate note and reopens it.
+- `npm run test:desktop -- --storage-window` terminates the app at several delays after input. The output distinguishes SQLite persistence from a surviving WebView buffer. Results depend on the machine and load.
+
+Both runs terminate only their own child process. Use a build with a unique identifier and an explicit `PLUMB_TEST_LIBRARY`. See the [storage audit](storage-audit.md) for the separate native folder dialog check.
+
 ## Workspace regression
 
 Run `npm run test:desktop -- --workspace` with the same executable and library safeguards above and a separate empty test library for each run. The comparison fixture uses 19 October 2026 in Europe/Moscow. The harness checks the WebView's IPC media root before writing and stores local screenshots under `.tooling/desktop-smoke`. The regular smoke and workspace smoke each require their own starting state. On Windows the harness controls WebView2 through a local debugging port and rejects outbound traffic. CDP supplies disk-backed ICS files to the native drop handler. Verify the operating system file chooser separately. The workspace run closes the process and reopens it with the same disposable WebView profile and library to check preferences, board placement and saved content.
@@ -115,4 +124,6 @@ $env:EDITOR_AUDIT_BENCHMARK = 'true'
 npm test -- tests/editor-audit --maxWorkers=1 --testTimeout=180000
 ```
 
-The audit runs serially in the actual WebView. Each scenario creates a workspace. It uses the system clipboard and changes settings inside the test profile. Run only one clipboard or system input suite at a time on the same desktop, including across isolated WebView profiles. Set `PLUMB_TEST_DOWNLOADS` to the actual Downloads directory for byte comparisons. The memory test collects heap snapshots. Keep those, the screenshots and all profiles in the ignored `.tooling` directory. See the [editor audit](editor-audit.md) for the coverage and limitations.
+The audit runs serially in the actual WebView. Each scenario creates a workspace. The fixture checks that the editor has settled and cleared its recovery buffer before the next scenario. When testing a round trip, assert the expected SQLite content before reloading the WebView. A reload before the commit can legitimately open the recovery dialog on the next launch.
+
+The audit uses the system clipboard and changes settings inside the test profile. Run only one clipboard or system input suite at a time on the same desktop, including across isolated WebView profiles. Set `PLUMB_TEST_DOWNLOADS` to the actual Downloads directory for byte comparisons. The memory test collects heap snapshots. Keep those, the screenshots and all profiles in the ignored `.tooling` directory. See the [editor audit](editor-audit.md) for the coverage and limitations.

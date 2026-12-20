@@ -5,7 +5,13 @@ import { local } from "@/platform";
 import { localDateToDateKey } from "@/lib/date";
 import type { Note, Snapshot } from "@/model";
 
-vi.mock("@/note-view", () => ({ NoteView: ({ note }: { note: Note }) => <article>{note.markdown}</article> }));
+const flush = vi.fn<() => Promise<boolean>>();
+vi.mock("@/note-view", () => ({
+  NoteView: ({ note, guard }: { note: Note; guard: { current: typeof flush } }) => {
+    guard.current = flush;
+    return <article>{note.markdown}</article>;
+  },
+}));
 vi.mock("@/components/journal/desktop/desktop-journal-shell", async () => {
   const { useJournalController } = await import("@/components/journal/shared/journal-controller");
   return {
@@ -23,20 +29,27 @@ vi.mock("@/components/journal/desktop/desktop-journal-shell", async () => {
   };
 });
 vi.mock("@/settings-dialog", () => ({
-  SettingsDialog: ({ onRestore }: { onRestore(): void }) => (
-    <button type="button" onClick={onRestore}>
-      Restore
-    </button>
+  SettingsDialog: ({ onRestore, onBackup }: { onRestore(): void; onBackup(): void }) => (
+    <>
+      <button type="button" onClick={onBackup}>
+        Backup
+      </button>
+      <button type="button" onClick={onRestore}>
+        Restore
+      </button>
+    </>
   ),
 }));
 vi.mock("sonner", () => ({ Toaster: () => null }));
 afterEach(() => {
   cleanup();
+  flush.mockReset();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
-it("retires the old editor after native restore, even when the new snapshot requires a retry", async () => {
+function setup() {
+  flush.mockResolvedValue(true);
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
   vi.stubGlobal("confirm", () => true);
   vi.spyOn(local, "onClose").mockResolvedValue(() => {});
@@ -67,6 +80,67 @@ it("retires the old editor after native restore, even when the new snapshot requ
     calendars: [],
     references: [],
   });
+  return { workspace, snapshot };
+}
+
+it("blocks backup and restore on failed writes and waits for the last edit", async () => {
+  const { snapshot } = setup();
+  vi.spyOn(local, "snapshot").mockResolvedValue(snapshot("Original"));
+  const backup = vi.spyOn(local, "backup").mockResolvedValue("new folder");
+  render(<App />);
+  expect(await screen.findByText("Original")).toBeVisible();
+  for (const name of ["Backup", "Restore"]) {
+    flush.mockResolvedValueOnce(false);
+    fireEvent.click(screen.getByText("Settings"));
+    fireEvent.click(screen.getByText(name));
+    await waitFor(() => expect(screen.queryByText(name)).toBeNull());
+    expect(backup).not.toHaveBeenCalled();
+    expect(local.restore).not.toHaveBeenCalled();
+  }
+  let finish!: (ok: boolean) => void;
+  flush.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  fireEvent.click(screen.getByText("Settings"));
+  fireEvent.click(screen.getByText("Backup"));
+  fireEvent.click(screen.getByText("Restore"));
+  expect(backup).not.toHaveBeenCalled();
+  expect(local.restore).not.toHaveBeenCalled();
+  finish(true);
+  await waitFor(() => expect(backup).toHaveBeenCalledTimes(1));
+});
+
+it("recovers text only by consent and retries the same new id", async () => {
+  const { snapshot, workspace } = setup();
+  const { recoveryWriter, readRecovery } = await import("@/recovery");
+  const original = snapshot("Original");
+  const source = original.notes[0].id;
+  recoveryWriter(workspace, source)({ title: "Pending", markdown: "unsaved #draft" });
+  const pending = readRecovery(workspace)!;
+  vi.spyOn(local, "snapshot").mockResolvedValue(original);
+  const write = vi.spyOn(local, "mutate").mockRejectedValueOnce("file").mockResolvedValue(undefined);
+  render(<App />);
+  const save = await screen.findByText("Save a copy");
+  expect(write).not.toHaveBeenCalled();
+  fireEvent.click(save);
+  await screen.findByRole("alert");
+  expect(readRecovery(workspace)).toEqual(pending);
+  fireEvent.click(save);
+  await waitFor(() => expect(readRecovery(workspace)).toBeUndefined());
+  expect(write.mock.calls[0]).toEqual(write.mock.calls[1]);
+  expect(write.mock.calls[0][1]).toMatchObject({
+    kind: "recoverDraft",
+    id: pending.copyId,
+    markdown: pending.markdown,
+    tags: ["draft"],
+  });
+  expect(pending.copyId).not.toBe(source);
+});
+
+it("retires the old editor after native restore, even when the new snapshot requires a retry", async () => {
+  const { snapshot } = setup();
   const read = vi
     .spyOn(local, "snapshot")
     .mockResolvedValueOnce(snapshot("Before"))

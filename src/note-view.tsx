@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } 
 import { editorViewCtx, parserCtx } from "@milkdown/kit/core";
 import { Check, CircleAlert, LoaderCircle, Lock } from "lucide-react";
 import { toast } from "sonner";
+import { recoveryWriter } from "./recovery";
 import { Autosave, wikiBindingsEqual, type SaveStatus } from "./autosave";
 import { Control, dateFormat, Modal } from "./components";
 import { localizedError, tFor } from "./i18n";
@@ -218,6 +219,7 @@ export function NoteView(props: Props) {
             rename?.sources,
           );
         },
+        recoveryWriter(workspace, note.id),
       ),
   );
   const readonly = Boolean(note.deletedAt);
@@ -320,7 +322,7 @@ export function NoteView(props: Props) {
     }
   }
 
-  async function flush() {
+  async function flush(): Promise<boolean> {
     if (
       importingDrop.current ||
       recordings.current.size ||
@@ -329,8 +331,19 @@ export function NoteView(props: Props) {
       latest.current.onError("busy_media");
       return false;
     }
-    editorRuntime.current?.flush(true);
-    return session.flush();
+    // Input can arrive while a previous IPC write is outstanding, before
+    // Milkdown's next scheduled serialization. Recheck before leaving.
+    const runtime = editorRuntime.current;
+    runtime?.flush(true);
+    if (runtime?.persistence.dirtySinceEmit || !(await session.flush())) return false;
+    if (
+      runtime?.persistence.dirtySinceEmit ||
+      importingDrop.current ||
+      recordings.current.size ||
+      [...transfers.current].some((transfer) => transfer.state === "uploading" || transfer.state === "idle")
+    )
+      return flush();
+    return true;
   }
 
   useEffect(() => {

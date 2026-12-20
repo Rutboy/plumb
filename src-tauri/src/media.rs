@@ -3,9 +3,10 @@ use crate::{
     store::{serialize_wiki_bindings, valid_id, Store, MIGRATIONS},
 };
 use rusqlite::{params, Connection, OpenFlags, TransactionBehavior};
+use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File, OpenOptions},
-    io::{self, BufReader, Read, Write},
+    io::{self, Read, Write},
     path::{Path, PathBuf},
 };
 use uuid::Uuid;
@@ -41,11 +42,64 @@ fn backup_has_table(version: i64, table: &str) -> bool {
     }
 }
 
-fn regular_file(path: &Path) -> Result<File> {
-    if !path.symlink_metadata()?.file_type().is_file() {
+fn checked_metadata(path: &Path) -> Result<fs::Metadata> {
+    let metadata = path.symlink_metadata()?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        // Reject reparse points, including directory junctions.
+        if metadata.file_attributes() & 0x400 != 0 {
+            return Err(Error::Invalid);
+        }
+    }
+    if metadata.is_symlink() {
+        return Err(Error::Invalid);
+    }
+    Ok(metadata)
+}
+
+pub(crate) fn directory(path: &Path) -> Result<()> {
+    if !checked_metadata(path)?.is_dir() {
+        return Err(Error::Invalid);
+    }
+    Ok(())
+}
+
+pub(crate) fn regular_file(path: &Path) -> Result<File> {
+    if !checked_metadata(path)?.is_file() {
         return Err(Error::Invalid);
     }
     Ok(File::open(path)?)
+}
+
+fn digest(mut input: File) -> Result<String> {
+    let mut hash = Sha256::new();
+    let mut buffer = [0; 65536];
+    loop {
+        let n = input.read(&mut buffer)?;
+        if n == 0 {
+            break;
+        }
+        hash.update(&buffer[..n]);
+    }
+    use std::fmt::Write as _;
+    let mut result = String::with_capacity(64);
+    for byte in hash.finalize() {
+        write!(result, "{byte:02x}").unwrap();
+    }
+    Ok(result)
+}
+
+fn verify_file(path: &Path, size: u64, expected: Option<&str>) -> Result<String> {
+    let file = regular_file(path)?;
+    if file.metadata()?.len() != size {
+        return Err(Error::Backup);
+    }
+    let actual = digest(file)?;
+    if expected.is_some_and(|value| value != actual) {
+        return Err(Error::Backup);
+    }
+    Ok(actual)
 }
 
 fn classification(name: &str, header: &[u8]) -> (&'static str, &'static str) {
@@ -124,32 +178,16 @@ fn write_new(path: &Path, mut source: impl Read) -> io::Result<u64> {
     result
 }
 
-fn same_contents(left: File, right: File) -> Result<bool> {
-    if left.metadata()?.len() != right.metadata()?.len() {
-        return Ok(false);
-    }
-    let mut left = BufReader::new(left);
-    let mut right = BufReader::new(right);
-    let length = left.get_ref().metadata()?.len();
-    let mut first = [0; 65536];
-    let mut second = [0; 65536];
-    let mut remaining = length;
-    while remaining > 0 {
-        let count = remaining.min(first.len() as u64) as usize;
-        left.read_exact(&mut first[..count])?;
-        right.read_exact(&mut second[..count])?;
-        if first[..count] != second[..count] {
-            return Ok(false);
-        }
-        remaining -= count as u64;
-    }
-    Ok(true)
-}
-
 fn safe_filename(id: &str, filename: &str) -> Result<()> {
     valid_id(id)?;
     if let Some((stem, ext)) = filename.split_once('.') {
-        if stem == id
+        let alternate = stem
+            .strip_prefix(id)
+            .and_then(|suffix| suffix.strip_prefix('-'))
+            .is_some_and(|suffix| {
+                suffix.len() == 64 && suffix.bytes().all(|b| b.is_ascii_hexdigit())
+            });
+        if (stem == id || alternate)
             && matches!(
                 ext,
                 "bin"
@@ -188,25 +226,48 @@ fn sync_dir(_: &Path) -> Result<()> {
 impl Store {
     pub fn attachment(&self, id: &str) -> Result<Attachment> {
         valid_id(id)?;
-        let item = self.db.query_row(
-            "SELECT id,name,filename,kind,size FROM attachments WHERE id=?1",
+        let (item, checksum) = self.db.query_row(
+            "SELECT id,name,filename,kind,size,sha256 FROM attachments WHERE id=?1",
             [id],
             |r| {
-                Ok(Attachment {
-                    id: r.get(0)?,
-                    name: r.get(1)?,
-                    filename: r.get(2)?,
-                    kind: r.get(3)?,
-                    size: r.get::<_, i64>(4)? as u64,
-                })
+                Ok((
+                    Attachment {
+                        id: r.get(0)?,
+                        name: r.get(1)?,
+                        filename: r.get(2)?,
+                        kind: r.get(3)?,
+                        size: r.get::<_, i64>(4)? as u64,
+                    },
+                    r.get::<_, Option<String>>(5)?,
+                ))
             },
         )?;
         safe_filename(id, &item.filename)?;
+        let media = self.root.join("media");
+        directory(&media)?;
+        verify_file(&media.join(&item.filename), item.size, checksum.as_deref())
+            .map_err(|_| Error::File)?;
         Ok(item)
     }
 
-    pub fn import_file(&self, path: &Path) -> Result<Attachment> {
-        self.import_path(path, false)
+    pub fn import_files(&self, paths: &[PathBuf]) -> Result<Vec<Attachment>> {
+        let tx = self.db.unchecked_transaction()?;
+        let mut batch: Vec<Attachment> = Vec::with_capacity(paths.len());
+        for path in paths {
+            match self.import_path(path, false) {
+                Ok(item) => batch.push(item),
+                Err(error) => {
+                    tx.rollback()?;
+                    // Only unpublished, fresh UUIDs from this batch are eligible.
+                    for item in batch {
+                        let _ = fs::remove_file(self.root.join("media").join(item.filename));
+                    }
+                    return Err(error);
+                }
+            }
+        }
+        tx.commit()?;
+        Ok(batch)
     }
 
     pub fn import_audio_file(&self, path: &Path) -> Result<Attachment> {
@@ -242,22 +303,30 @@ impl Store {
         let id = Uuid::new_v4().to_string();
         let filename = format!("{id}.{ext}");
         let directory = self.root.join("media");
+        self::directory(&directory)?;
         let staged = directory.join(format!(".{id}.partial"));
         let target = directory.join(&filename);
         let size = write_new(&staged, header.as_slice().chain(input))?;
+        #[cfg(test)]
+        crate::tests::checkpoint("import-staged");
+        let checksum = digest(regular_file(&staged)?)?;
         if let Err(error) = fs::rename(&staged, &target) {
             let _ = fs::remove_file(&staged);
             return Err(error.into());
         }
         let result = sync_dir(&directory).and_then(|()| {
+            #[cfg(test)]
+            crate::tests::checkpoint("import-renamed");
+            verify_file(&target, size, Some(&checksum))?;
             self.db.execute(
-                "INSERT INTO attachments VALUES (?1,?2,?3,?4,?5)",
+                "INSERT INTO attachments VALUES (?1,?2,?3,?4,?5,?6)",
                 params![
                     id,
                     name,
                     filename,
                     kind,
-                    i64::try_from(size).map_err(|_| Error::TooLarge)?
+                    i64::try_from(size).map_err(|_| Error::TooLarge)?,
+                    checksum
                 ],
             )?;
             Ok(())
@@ -326,6 +395,7 @@ impl Store {
     }
 
     pub fn backup(&self, parent: &Path) -> Result<PathBuf> {
+        directory(parent)?;
         let parent = parent.canonicalize()?;
         if parent.starts_with(self.root.canonicalize()?) {
             return Err(Error::Invalid);
@@ -340,11 +410,24 @@ impl Store {
             let database = stage.join("plumb.sqlite3");
             self.db
                 .backup("main", &database, None::<fn(rusqlite::backup::Progress)>)?;
-            Connection::open(&database)?.execute_batch("PRAGMA journal_mode=DELETE;")?;
-            OpenOptions::new().write(true).open(database)?.sync_all()?;
-            copy_media(&self.db, "main", &self.root.join("media"), &media)?;
+            let mut snapshot = Connection::open(&database)?;
+            snapshot.execute_batch("PRAGMA journal_mode=DELETE;")?;
+            crate::store::check_database(&snapshot, true)?;
+            let tx = snapshot.transaction()?;
+            validate_library(&tx)?;
+            // Enumerate the actual snapshot, including files used only by history.
+            copy_media(&tx, &self.root.join("media"), &media)?;
+            tx.commit()?;
+            drop(snapshot);
+            OpenOptions::new().write(true).open(&database)?.sync_all()?;
+            write_new(
+                &stage.join("plumb.sha256"),
+                digest(regular_file(&database)?)?.as_bytes(),
+            )?;
             sync_dir(&media)?;
             sync_dir(&stage)?;
+            #[cfg(test)]
+            crate::tests::checkpoint("backup");
             let target = parent.join(name);
             fs::rename(&stage, &target)?;
             sync_dir(&parent)?;
@@ -357,41 +440,61 @@ impl Store {
     }
 
     pub fn restore(&mut self, source: &Path) -> Result<()> {
+        directory(source)?;
         let source = source.canonicalize()?;
-        let path = source.join("plumb.sqlite3");
         if source.starts_with(self.root.canonicalize()?)
-            || !path.symlink_metadata()?.file_type().is_file()
-            || !source
-                .join("media")
-                .symlink_metadata()?
-                .file_type()
-                .is_dir()
+            || source
+                .file_name()
+                .is_some_and(|name| name.to_string_lossy().ends_with(".partial"))
         {
             return Err(Error::Backup);
         }
-        let backup = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-        backup.execute_batch("PRAGMA trusted_schema=OFF;")?;
-        let version: i64 = backup.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        let check: String = backup.pragma_query_value(None, "quick_check", |r| r.get(0))?;
-        if !(2..=MIGRATIONS.len() as i64).contains(&version) || check != "ok" {
-            return Err(Error::Backup);
-        }
-        for table in TABLES {
-            if !backup_has_table(version, table) {
-                continue;
-            }
-            let found: bool = backup.query_row(
-                "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name=?1 AND type='table')",
-                [table],
-                |r| r.get(0),
-            )?;
-            if !found {
+        directory(&source.join("media"))?;
+        for suffix in ["-wal", "-shm", "-journal"] {
+            if source
+                .join(format!("plumb.sqlite3{suffix}"))
+                .symlink_metadata()
+                .is_ok()
+            {
                 return Err(Error::Backup);
             }
         }
+        // Validate and ATTACH the very same private, closed snapshot. Neither
+        // SQLite sidecars nor changes at the selected path can change the input.
+        let path = self
+            .root
+            .join(format!(".restore-{}.partial", Uuid::new_v4()));
+        write_new(&path, regular_file(&source.join("plumb.sqlite3"))?)?;
+        let result = self.restore_snapshot(&source, &path);
+        let _ = fs::remove_file(path);
+        result
+    }
+
+    fn restore_snapshot(&mut self, source: &Path, path: &Path) -> Result<()> {
+        let backup = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        backup.execute_batch("PRAGMA trusted_schema=OFF;")?;
+        let version: i64 = backup.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        if !(2..=MIGRATIONS.len() as i64).contains(&version) {
+            return Err(Error::Backup);
+        }
+        if version >= 11 {
+            let checksum = regular_file(&source.join("plumb.sha256")).map_err(|_| Error::Backup)?;
+            let mut value = String::new();
+            checksum.take(65).read_to_string(&mut value)?;
+            if value != digest(regular_file(path)?)? {
+                return Err(Error::Backup);
+            }
+        }
+        crate::store::check_database(&backup, true).map_err(|_| Error::Backup)?;
+        validate_layout(&backup, version as usize)?;
         let media = self.root.join("media");
-        copy_media(&backup, "main", &source.join("media"), &media)?;
-        sync_dir(&media)?;
+        if version >= 11
+            && backup
+                .prepare("SELECT 1 FROM attachments WHERE sha256 IS NULL")?
+                .exists([])?
+        {
+            return Err(Error::Backup);
+        }
         drop(backup);
         self.db.execute(
             "ATTACH DATABASE ?1 AS restored",
@@ -409,8 +512,13 @@ impl Store {
                     continue;
                 }
                 tx.execute_batch(&format!(
-                    "CREATE TEMP TABLE restore_{table} AS SELECT * FROM restored.{table};"
+                    "CREATE TEMP TABLE restore_{table} AS SELECT * FROM restored.{table} ORDER BY rowid;"
                 ))?;
+                if version < 11 && *table == "attachments" {
+                    tx.execute_batch(
+                        "ALTER TABLE temp.restore_attachments ADD COLUMN sha256 TEXT;",
+                    )?;
+                }
                 if version < 9 && *table == "folder_preferences" {
                     tx.execute_batch("ALTER TABLE temp.restore_folder_preferences ADD COLUMN meeting_notes INTEGER NOT NULL DEFAULT 0;")?;
                 }
@@ -435,7 +543,7 @@ impl Store {
                     tx.execute_batch("ALTER TABLE temp.restore_notes ADD COLUMN checklist TEXT NOT NULL DEFAULT '[]';ALTER TABLE temp.restore_notes ADD COLUMN task_epoch INTEGER NOT NULL DEFAULT 0;")?;
                 }
             }
-            tx.execute_batch("PRAGMA trusted_schema=ON;")?;
+            tx.execute_batch("PRAGMA trusted_schema=ON; DELETE FROM note_search;")?;
             for table in TABLES.iter().rev() {
                 tx.execute_batch(&format!("DELETE FROM main.{table};"))?;
             }
@@ -458,18 +566,26 @@ impl Store {
             if version < 8 {
                 tx.execute_batch("INSERT INTO meeting_notes SELECT id,note_id FROM events WHERE note_id IS NOT NULL;UPDATE events SET note_id=NULL;")?;
             }
-            crate::store::validate_task_metadata(&tx)?;
-            crate::store::meetings::validate_links(&tx)?;
-            crate::store::tree::validate_restored_tree(&tx)?;
-            crate::store::tree::validate_aliases(&tx)?;
-            if version >= 4 {
-                validate_restored_wiki_bindings(&tx)?;
-            }
+            #[cfg(test)]
+            crate::tests::checkpoint("restore-rows");
+            validate_library(&tx)?;
+            copy_media(&tx, &source.join("media"), &media)?;
+            sync_dir(&media)?;
+            #[cfg(test)]
+            crate::tests::checkpoint("restore-before");
+            crate::store::check_database(&tx, true)?;
             tx.commit()?;
+            #[cfg(test)]
+            crate::tests::checkpoint("restore-after");
             Ok(())
         })();
-        self.db
-            .execute_batch("PRAGMA trusted_schema=ON; DETACH DATABASE restored;")?;
+        // A post-commit cleanup failure must not revive the pre-restore editor.
+        let cleanup = self
+            .db
+            .execute_batch("PRAGMA trusted_schema=ON; DETACH DATABASE restored;");
+        if result.is_err() {
+            cleanup?;
+        }
         result
     }
 }
@@ -506,43 +622,139 @@ pub(crate) fn validate_restored_wiki_bindings(tx: &rusqlite::Transaction<'_>) ->
     Ok(())
 }
 
-fn copy_media(db: &Connection, schema: &str, source: &Path, target: &Path) -> Result<()> {
-    let mut rows = db.prepare(&format!(
-        "SELECT id,filename,size FROM {schema}.attachments"
-    ))?;
-    let entries = rows.query_map([], |r| {
-        Ok((
-            r.get::<_, String>(0)?,
-            r.get::<_, String>(1)?,
-            r.get::<_, i64>(2)?,
-        ))
-    })?;
-    for entry in entries {
-        let (id, filename, size) = entry?;
-        let size = u64::try_from(size).map_err(|_| Error::Backup)?;
-        safe_filename(&id, &filename)?;
-        let path = source.join(&filename);
-        let file = regular_file(&path)?;
-        if file.metadata()?.len() != size {
+fn validate_payloads(db: &Connection) -> Result<()> {
+    // SQLite permits invalid UTF-8 even in STRICT TEXT columns. Check the
+    // actual bytes before publishing a backup or committing replacement rows.
+    for table in TABLES {
+        let mut statement = db.prepare(&format!("SELECT * FROM main.{table}"))?;
+        let columns = statement.column_count();
+        let mut rows = statement.query([])?;
+        while let Some(row) = rows.next()? {
+            for index in 0..columns {
+                if let rusqlite::types::ValueRef::Text(bytes) = row.get_ref(index)? {
+                    std::str::from_utf8(bytes).map_err(|_| Error::Backup)?;
+                }
+            }
+        }
+    }
+    crate::store::validate_workspaces(db)?;
+    let mut ids = db.prepare(
+        "SELECT id FROM notes UNION ALL SELECT id FROM folders
+         UNION ALL SELECT id FROM calendars UNION ALL SELECT id FROM events
+         UNION ALL SELECT id FROM meeting_series UNION ALL SELECT id FROM kanban_columns",
+    )?;
+    for id in ids.query_map([], |row| row.get::<_, String>(0))? {
+        valid_id(&id?)?;
+    }
+    let mut days = db.prepare(
+        "SELECT day FROM notes WHERE day IS NOT NULL UNION ALL SELECT slot FROM meeting_slots",
+    )?;
+    for day in days.query_map([], |row| row.get::<_, String>(0))? {
+        crate::store::valid_day(db, &day?)?;
+    }
+    let mut events = db.prepare("SELECT start,end,all_day FROM events")?;
+    let mut rows = events.query([])?;
+    while let Some(row) = rows.next()? {
+        crate::store::valid_interval(
+            db,
+            &row.get::<_, String>(0)?,
+            &row.get::<_, String>(1)?,
+            row.get(2)?,
+        )?;
+    }
+    Ok(())
+}
+
+fn validate_library(tx: &rusqlite::Transaction<'_>) -> Result<()> {
+    let invalid = "SELECT 1 WHERE NOT EXISTS(SELECT 1 FROM settings WHERE id=1)
+        OR NOT EXISTS(SELECT 1 FROM workspaces)
+        OR EXISTS(SELECT 1 FROM notes WHERE revision<0 OR task_epoch<0)
+        OR EXISTS(SELECT 1 FROM note_versions v JOIN notes n ON n.id=v.note_id WHERE v.revision<0 OR v.revision>=n.revision)";
+    if tx.prepare(invalid)?.exists([])? {
+        return Err(Error::Backup);
+    }
+    validate_payloads(tx).map_err(|_| Error::Backup)?;
+    crate::store::validate_task_metadata(tx)?;
+    crate::store::meetings::validate_links(tx)?;
+    crate::store::tree::validate_restored_tree(tx)?;
+    crate::store::tree::validate_aliases(tx)?;
+    validate_restored_wiki_bindings(tx)
+}
+
+// Restore uses positional INSERTs. A table with swapped TEXT columns
+// could otherwise pass integrity_check and silently exchange title and body.
+pub(crate) fn validate_layout(db: &Connection, version: usize) -> Result<()> {
+    let schema = Connection::open_in_memory()?;
+    for migration in &MIGRATIONS[..version] {
+        schema.execute_batch(migration)?;
+    }
+    let columns = |db: &Connection, table: &str| -> Result<String> {
+        let sql = "SELECT group_concat(name,',' ORDER BY cid) FROM pragma_table_xinfo(?1)
+            WHERE hidden=0 AND EXISTS(SELECT 1 FROM pragma_table_list WHERE schema='main' AND name=?1 AND type='table' AND strict=1)";
+        db.query_row(sql, [table], |row| row.get(0))
+            .map_err(|_| Error::Backup)
+    };
+    for table in TABLES {
+        if backup_has_table(version as i64, table)
+            && columns(&schema, table)? != columns(db, table)?
+        {
             return Err(Error::Backup);
         }
-        let destination = target.join(filename);
-        if destination.exists() {
-            if !same_contents(file, regular_file(&destination)?)? {
-                return Err(Error::Conflict);
+    }
+    Ok(())
+}
+
+fn copy_media(db: &Connection, source: &Path, target: &Path) -> Result<()> {
+    directory(source)?;
+    directory(target)?;
+    let mut rows =
+        db.prepare("SELECT id,filename,size,sha256 FROM main.attachments ORDER BY id")?;
+    let mut rows = rows.query([])?;
+    let mut updates = Vec::new();
+    while let Some(row) = rows.next()? {
+        let id: String = row.get(0)?;
+        let filename: String = row.get(1)?;
+        let size = u64::try_from(row.get::<_, i64>(2)?).map_err(|_| Error::Backup)?;
+        let expected: Option<String> = row.get(3)?;
+        safe_filename(&id, &filename)?;
+        let path = source.join(&filename);
+        let hash = verify_file(&path, size, expected.as_deref())?;
+        let mut destination = target.join(&filename);
+        // Keep the old file untouched until (and after) commit. A checksummed
+        // backup can repair corrupt live media without reusing the damaged path.
+        if expected.is_some() && destination.symlink_metadata().is_ok() {
+            regular_file(&destination)?;
+            if verify_file(&destination, size, Some(&hash)).is_ok() {
+                continue;
             }
+            let extension = filename.rsplit_once('.').ok_or(Error::Backup)?.1;
+            destination = target.join(format!("{id}-{hash}.{extension}"));
+        }
+        if destination.symlink_metadata().is_ok() {
+            verify_file(&destination, size, Some(&hash)).map_err(|_| Error::Conflict)?;
         } else {
             let staged = target.join(format!(".{id}.{}.partial", Uuid::new_v4()));
-            let written = write_new(&staged, file)?;
-            if written != size {
+            write_new(&staged, regular_file(&path)?)?;
+            let result = verify_file(&staged, size, Some(&hash))
+                .and_then(|_| Ok(fs::rename(&staged, &destination)?));
+            if let Err(error) = result {
                 let _ = fs::remove_file(&staged);
-                return Err(Error::Backup);
-            }
-            if let Err(error) = fs::rename(&staged, destination) {
-                let _ = fs::remove_file(&staged);
-                return Err(error.into());
+                return Err(error);
             }
         }
+        let managed = destination
+            .file_name()
+            .and_then(|s| s.to_str())
+            .ok_or(Error::Backup)?;
+        if expected.is_none() || managed != filename {
+            updates.push((id, hash, managed.to_owned()));
+        }
+    }
+    for (id, hash, filename) in updates {
+        db.execute(
+            "UPDATE main.attachments SET sha256=?2,filename=?3 WHERE id=?1",
+            params![id, hash, filename],
+        )?;
     }
     Ok(())
 }

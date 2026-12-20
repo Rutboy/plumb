@@ -17,6 +17,14 @@ assert(
   "Set PLUMB_TEST_INSTALL to the installed Windows plumb.exe",
 );
 assert(process.env.APPDATA, "APPDATA is required for the disposable-profile check");
+if (process.argv.includes("--storage") || process.argv.includes("--storage-window")) {
+  assert(process.env.PLUMB_TEST_LIBRARY, "Crash tests require an explicit disposable PLUMB_TEST_LIBRARY");
+  assert.notEqual(
+    resolve(process.env.PLUMB_TEST_LIBRARY).toLowerCase(),
+    join(process.env.APPDATA, "app.plumb.desktop").toLowerCase(),
+    "Crash tests cannot target the standard Plumb directory",
+  );
+}
 const scratch = resolve(".tooling", "desktop-smoke");
 const library = process.env.PLUMB_TEST_LIBRARY
   ? resolve(process.env.PLUMB_TEST_LIBRARY)
@@ -84,7 +92,7 @@ async function expectOneCreationRow(row, size, gap, labelVisible = true) {
   return layout;
 }
 
-async function run(perform, profile) {
+async function run(perform, profile, crash = false) {
   const port = await getPort();
   const endpoint = `http://127.0.0.1:${port}`;
   // The test WebView has a loopback-only reject proxy even before CDP attaches.
@@ -145,6 +153,12 @@ async function run(perform, profile) {
       await page.screenshot({ path: join(scratch, "smoke-error.png") }).catch(() => undefined);
       console.error(failures);
       throw error;
+    }
+    if (crash) {
+      const exited = once(processHandle, "exit");
+      assert(processHandle.kill("SIGKILL"));
+      await exited;
+      return;
     }
     await runFile(
       "powershell.exe",
@@ -223,7 +237,111 @@ async function checkGrip(page, pid) {
   await checkFileDrop(page, ipc, scratch, workspace, fixture);
 }
 
-if (process.argv.includes("--editor-audit")) {
+if (process.argv.includes("--storage-window")) {
+  const profile = join(scratch, "window-" + randomUUID());
+  const committed = new Set();
+  for (const wait of [100, 300, 390, 500, 750]) {
+    const token = "Edit" + wait + fixture;
+    let workspace;
+    let elapsed;
+    await run(
+      async (page) => {
+        workspace = (await ipc(page, "bootstrap", { language: "en" })).workspaces[0].id;
+        const editor = page.locator(".ProseMirror[contenteditable=true]").first();
+        await editor.click();
+        await page.keyboard.press("Control+End");
+        await page.keyboard.insertText(token);
+        const start = Date.now();
+        await delay(wait);
+        elapsed = Date.now() - start;
+      },
+      profile,
+      true,
+    );
+    await run(async (page) => {
+      const state = await ipc(page, "snapshot", { workspace });
+      const persisted = state.notes.some((note) => note.markdown.includes(token));
+      const recovery = page.getByRole("dialog").locator("textarea");
+      const buffered = (await recovery.count()) && (await recovery.inputValue()).includes(token);
+      console.log("Kill after %d ms, SQLite %s, recovery %s", elapsed, persisted, Boolean(buffered));
+      if (persisted) committed.add(token);
+      for (const earlier of committed) assert(state.notes.some((note) => note.markdown.includes(earlier)));
+      if (buffered) {
+        await page.getByRole("button", { name: /Save a copy|Сохранить копию/ }).click();
+        await expect(recovery).toHaveCount(0);
+      }
+    }, profile);
+  }
+  assert(committed.size > 0);
+  assert.deepEqual(failures, []);
+  assert.deepEqual(network, []);
+} else if (process.argv.includes("--storage")) {
+  const profile = join(scratch, "storage-" + randomUUID());
+  const confirmed = "Confirmed" + fixture;
+  const external = "Concurrent" + fixture;
+  const pending = "Pending" + fixture;
+  const editor = (page) => page.locator(".ProseMirror[contenteditable=true]").first();
+  let workspace;
+  let id;
+  const notes = async (page) => (await ipc(page, "snapshot", { workspace })).notes;
+  await run(
+    async (page) => {
+      workspace = (await ipc(page, "bootstrap", { language: "en" })).workspaces[0].id;
+      assert.equal((await notes(page)).length, 0, "Storage smoke requires an empty library");
+      await editor(page).click();
+      const start = Date.now();
+      await page.keyboard.insertText(confirmed);
+      let note;
+      while (Date.now() - start < 7500) {
+        note = (await notes(page)).find((candidate) => candidate.markdown.includes(confirmed));
+        if (note) break;
+        await delay(20);
+      }
+      assert(note, "Timed out waiting for the committed journal edit");
+      console.log("First edit visible through SQLite snapshot after %d ms", Date.now() - start);
+      id = note.id;
+      await expect(page.locator(".save-saved")).toBeVisible();
+    },
+    profile,
+    true,
+  );
+  await run(
+    async (page) => {
+      await expect(editor(page)).toContainText(confirmed);
+      const note = (await notes(page)).find((n) => n.id === id);
+      assert.equal(note.revision, 1);
+      await ipc(page, "mutate", {
+        workspace,
+        mutation: { kind: "saveNote", id, revision: 1, title: "", markdown: external, tags: [], links: [] },
+      });
+      await editor(page).click();
+      await page.keyboard.press("Control+End");
+      await page.keyboard.insertText(pending);
+      await expect(page.locator(".save-error")).toBeVisible();
+      assert.equal((await notes(page)).find((n) => n.id === id).markdown, external);
+      // Allow the separate WebView profile to persist its best-effort buffer.
+      await delay(2000);
+    },
+    profile,
+    true,
+  );
+  await run(async (page) => {
+    await expect(page.getByRole("dialog").locator("textarea")).toHaveValue(new RegExp(pending));
+    await page.getByRole("button", { name: /Save a copy|Сохранить копию/ }).click();
+    await expect(editor(page)).toContainText(pending);
+    const rows = await notes(page);
+    assert.equal(rows.length, 2);
+    assert.equal(rows.find((n) => n.id === id).markdown, external);
+    assert(rows.some((n) => n.id !== id && n.markdown.includes(confirmed) && n.markdown.includes(pending)));
+  }, profile);
+  await run(async (page) => {
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    assert.equal((await notes(page)).length, 2);
+  }, profile);
+  assert.deepEqual(failures, []);
+  assert.deepEqual(network, []);
+  console.log("Storage crash, conflict, recovery and restart passed.");
+} else if (process.argv.includes("--editor-audit")) {
   await run(async (page, _pid, endpoint) => {
     const audit = spawn(
       process.execPath,

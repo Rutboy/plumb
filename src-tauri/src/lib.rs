@@ -12,7 +12,7 @@ use model::{Attachment, Error, HistoryRequest, Mutation, Result};
 use serde_json::Value;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
-    Mutex, MutexGuard,
+    Mutex, MutexGuard, OnceLock,
 };
 use std::{collections::HashMap, path::PathBuf};
 use store::Store;
@@ -35,7 +35,7 @@ fn is_local_origin(uri: &str, development: bool) -> bool {
 }
 
 struct AppState {
-    store: Mutex<Store>,
+    store: OnceLock<Mutex<Store>>,
     close_guard: AtomicBool,
     dropped_files: Mutex<HashMap<String, Vec<PathBuf>>>,
 }
@@ -49,7 +49,11 @@ struct FileDrop {
 
 impl AppState {
     fn store(&self) -> Result<MutexGuard<'_, Store>> {
-        self.store.lock().map_err(|_| Error::Database)
+        self.store
+            .get()
+            .ok_or(Error::Database)?
+            .lock()
+            .map_err(|_| Error::Database)
     }
 
     fn record_file_drop(
@@ -111,12 +115,19 @@ impl AppState {
             let path = paths.first().ok_or(Error::Invalid)?;
             return Ok(vec![store.import_audio_file(path)?]);
         }
-        paths.iter().map(|path| store.import_file(path)).collect()
+        store.import_files(&paths)
     }
 }
 
 #[tauri::command]
-fn bootstrap(state: State<AppState>, language: String) -> Result<Value> {
+fn bootstrap(app: tauri::AppHandle, state: State<AppState>, language: String) -> Result<Value> {
+    // Surface open/migration failures through the existing bilingual Retry
+    // screen. Never replace an unreadable library or panic during setup.
+    if state.store.get().is_none() {
+        let root = app.path().app_data_dir().map_err(|_| Error::File)?;
+        let store = Store::open(root)?;
+        let _ = state.store.set(Mutex::new(store));
+    }
     state.store()?.bootstrap(&language)
 }
 
@@ -184,11 +195,12 @@ async fn pick_attachments(app: tauri::AppHandle, kind: Option<String>) -> Result
     let Some(paths) = dialog.blocking_pick_files() else {
         return Ok(Vec::new());
     };
-    let store = state.store()?;
-    paths
+    let paths = paths
         .into_iter()
-        .map(|path| store.import_file(&path.into_path().map_err(|_| Error::Invalid)?))
-        .collect()
+        .map(|path| path.into_path().map_err(|_| Error::Invalid))
+        .collect::<Result<Vec<_>>>()?;
+    let store = state.store()?;
+    store.import_files(&paths)
 }
 
 #[tauri::command]
@@ -421,11 +433,8 @@ pub fn run() {
                 .build(),
         )
         .setup(|app| {
-            let root = app.path().app_data_dir()?;
-            let store =
-                Store::open(root).map_err(|error| std::io::Error::other(format!("{error:?}")))?;
             app.manage(AppState {
-                store: Mutex::new(store),
+                store: OnceLock::new(),
                 close_guard: AtomicBool::new(false),
                 dropped_files: Mutex::new(HashMap::new()),
             });

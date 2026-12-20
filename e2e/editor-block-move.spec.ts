@@ -123,6 +123,9 @@ test("native grip drag clears both indicators and saves only committed moves", a
   });
   await expect(paragraphs.last()).toHaveText("First—pasted");
   await cleared();
+  // The next fixture reloads the WebView. Confirm the paste reached SQLite
+  // before that reload can legitimately offer recovery of the pending edit.
+  await expect.poll(async () => (await read()).markdown).toContain("First—pasted");
 });
 
 test("moves a heading, text, task list, table and image as one range with no uploads", async ({ page }, info) => {

@@ -127,6 +127,12 @@ const ru = {
   Saved: "Сохранено",
   "Saving…": "Сохранение…",
   "Retry save": "Повторить сохранение",
+  "Unsaved text": "Несохранённый текст",
+  "Plumb found an unconfirmed edit. Save the text as a separate note or discard it.":
+    "Plumb не получил подтверждение сохранения. Можно сохранить текст отдельной заметкой или удалить черновик.",
+  "Discard unsaved text?": "Удалить несохранённый текст?",
+  Discard: "Удалить черновик",
+  "Save a copy": "Сохранить копию",
   "Could not save your changes": "Не удалось сохранить изменения",
   "Loading Plumb…": "Plumb загружается…",
   "Loading note…": "Загружаем заметку…",

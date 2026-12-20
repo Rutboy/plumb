@@ -21,6 +21,9 @@ import { MeetingDialog, type MeetingDialogMode } from "./components/meeting-dial
 import { meetingNoteTitle } from "./lib/meetings/time";
 import { eventsOnDay } from "./calendar-data";
 
+import { Button } from "./components/ui/button";
+import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogFooter } from "./components/ui/dialog";
+import { readRecovery, forgetRecovery } from "./recovery";
 import { Control } from "./components";
 import { localizedError, setLanguage, tFor } from "./i18n";
 import { JournalMeetings } from "./journal-meetings";
@@ -73,6 +76,9 @@ export function App() {
   }, [data.series, data.slots]);
   const [notice, setNotice] = useState("");
 
+  const [recovery, setRecovery] = useState<ReturnType<typeof readRecovery>>();
+  const [recoveryError, setRecoveryError] = useState(false);
+  const libraryBusy = useRef(false);
   const guard = useRef<(() => Promise<boolean>) | undefined>(undefined);
   const dropFiles = useRef<((drop: NativeFileDrop) => void) | undefined>(undefined);
   const dataEpoch = useRef(0);
@@ -154,11 +160,27 @@ export function App() {
         const last = localStorage.getItem("plumb:space");
         id = state.workspaces.find((s) => s.id === last)?.id ?? id;
       } catch {}
+      const pendingWorkspace = state.workspaces.find((space) => readRecovery(space.id));
+      if (pendingWorkspace) id = pendingWorkspace.id;
       const snapshot = await local.snapshot(id);
       navigationEpoch.current++;
       dataEpoch.current++;
       if (scope.current.generation !== generation) return false;
       scope.current = { id, generation };
+      const pending = readRecovery(id);
+      if (
+        pending &&
+        snapshot.notes.some(
+          (note) =>
+            (note.id === pending.id || note.id === pending.copyId) &&
+            note.title === pending.title &&
+            note.markdown === pending.markdown &&
+            !note.deletedAt,
+        )
+      ) {
+        forgetRecovery(id, pending.copyId);
+        setRecovery(undefined);
+      } else setRecovery(pending);
       let collapsed = false;
       try {
         collapsed = localStorage.getItem(journalMeetingPreference(state.workspaces[0].id)) === "true";
@@ -205,6 +227,7 @@ export function App() {
     }
     void local
       .onClose(() => {
+        if (libraryBusy.current) return;
         void Promise.resolve(guard.current?.() ?? true)
           .then((ok) => {
             if (ok) return local.close(false);
@@ -223,6 +246,7 @@ export function App() {
       .catch(() => undefined);
     function keyboard(event: KeyboardEvent) {
       if (
+        libraryBusy.current ||
         !scope.current.id ||
         event.defaultPrevented ||
         !(event.ctrlKey || event.metaKey) ||
@@ -264,6 +288,7 @@ export function App() {
   }, []);
 
   async function canLeave() {
+    if (libraryBusy.current || recovery) return false;
     return guard.current?.() ?? true;
   }
 
@@ -415,15 +440,45 @@ export function App() {
     }
   }
 
-  async function restore() {
-    if (!window.confirm(t("Select the Plumb backup folder. Restoring will replace the current library."))) return;
-    if (!(await (guard.current?.() ?? true))) return;
+  async function libraryOperation(restore: boolean) {
+    if (libraryBusy.current || recovery) return;
+    if (restore && !window.confirm(t("Select the Plumb backup folder. Restoring will replace the current library.")))
+      return;
+    libraryBusy.current = true;
     try {
-      if (await local.restore()) {
-        if (await initialize()) setNotice(t("Backup restored"));
+      if (!(await (guard.current?.() ?? true))) {
+        setSettingsOpen(false);
+        setNotice(t("Could not save your changes"));
+        return;
+      }
+      if (restore) {
+        if ((await local.restore()) && (await initialize())) setNotice(t("Backup restored"));
+      } else {
+        const path = await local.backup();
+        if (path) setNotice(t("Backup created") + " \u00b7 " + path);
       }
     } catch (error) {
       report(error);
+    } finally {
+      libraryBusy.current = false;
+    }
+  }
+
+  async function recoverCopy() {
+    if (!recovery || libraryBusy.current) return;
+    libraryBusy.current = true;
+    try {
+      const { copyId: id, title, markdown } = recovery;
+      await local.mutate(workspace, { kind: "recoverDraft", id, title, markdown, ...noteProjections(markdown) });
+      const next = await local.snapshot(workspace);
+      setData(next);
+      forgetRecovery(workspace, id);
+      setRecovery(undefined);
+      setPath(notePathForId(id, workspace, path));
+    } catch {
+      setRecoveryError(true);
+    } finally {
+      libraryBusy.current = false;
     }
   }
 
@@ -626,16 +681,11 @@ export function App() {
               settings={bootstrap.settings}
               t={t}
               onChange={(patch) => void applySettings(patch)}
-              onClose={() => setSettingsOpen(false)}
-              onRestore={() => void restore()}
-              onBackup={() =>
-                void local
-                  .backup()
-                  .then((path) => {
-                    if (path) setNotice(t("Backup created") + " · " + path);
-                  })
-                  .catch(report)
-              }
+              onClose={() => {
+                if (!libraryBusy.current) setSettingsOpen(false);
+              }}
+              onRestore={() => void libraryOperation(true)}
+              onBackup={() => void libraryOperation(false)}
             />
           )}
           {route === "journal" && journalMeeting && (
@@ -647,6 +697,37 @@ export function App() {
               meeting={journalMeeting.event}
               onClose={() => setJournalMeeting(undefined)}
             />
+          )}
+          {recovery && (
+            <Dialog open>
+              <DialogContent showCloseButton={false}>
+                <DialogTitle>{t("Unsaved text")}</DialogTitle>
+                <DialogDescription>
+                  {t("Plumb found an unconfirmed edit. Save the text as a separate note or discard it.")}
+                </DialogDescription>
+                <textarea
+                  className="field"
+                  rows={6}
+                  readOnly
+                  aria-label={t("Unsaved text")}
+                  value={[recovery.title, recovery.markdown].join("\n")}
+                />
+                {recoveryError && <p role="alert">{t("Could not save your changes")}</p>}
+                <DialogFooter>
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      if (libraryBusy.current || !window.confirm(t("Discard unsaved text?"))) return;
+                      forgetRecovery(workspace, recovery.copyId);
+                      setRecovery(undefined);
+                    }}
+                  >
+                    {t("Discard")}
+                  </Button>
+                  <Button onClick={() => void recoverCopy()}>{t("Save a copy")}</Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
           )}
           {notice && (
             <div className="notice" role="status">

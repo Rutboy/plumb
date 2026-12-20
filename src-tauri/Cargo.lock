@@ -2404,11 +2404,12 @@ dependencies = [
 
 [[package]]
 name = "plumb"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "sha2",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",

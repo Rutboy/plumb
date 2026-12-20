@@ -156,6 +156,19 @@ pub enum Mutation {
         area: Option<String>,
         title: Option<String>,
     },
+    RecoverDraft {
+        id: String,
+        title: String,
+        markdown: String,
+        tags: Vec<String>,
+        links: Vec<String>,
+    },
+    RepairReferences {
+        id: String,
+        revision: i64,
+        tags: Vec<String>,
+        links: Vec<String>,
+    },
     IndexChecklist {
         id: String,
         revision: i64,
