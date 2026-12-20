@@ -4,7 +4,7 @@ import { closeHistory, undo, redo, undoDepth, redoDepth } from "@milkdown/kit/pr
 import { TextSelection, NodeSelection } from "@milkdown/kit/prose/state";
 import { fireEvent, screen, within, waitFor } from "@testing-library/dom";
 import { act } from "react";
-import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { KakDelaEditor, type KakDelaEditorConfig } from "../../editor";
 import { menuAPI } from "../block-edit/menu";
 import { getGroups } from "../block-edit/menu/config";
@@ -37,12 +37,6 @@ afterEach(async () => {
   document.body.replaceChildren();
   vi.unstubAllGlobals();
   vi.useRealTimers();
-});
-afterAll(async () => {
-  // Milkdown 7.22 keeps resolved readiness timeout callbacks for three seconds.
-  // These tests switch fake/real clocks; drain the remaining real callbacks
-  // while DOM globals still exist rather than leaking them into a Node file.
-  await new Promise((resolve) => setTimeout(resolve, 3100));
 });
 
 async function create(markdown: string, config: Partial<KakDelaEditorConfig> = {}) {
@@ -391,8 +385,21 @@ it("formats the captured text selection with inline code without inserting a blo
 
 it("uses the same inline-code action from slash and keeps caret typing available", async () => {
   const app = await create("");
-  app.view.dispatch(app.view.state.tr.insertText("/строч"));
-  const menu = await screen.findByRole("menu", { name: "Добавить блок" });
+  // SlashProvider debounces the transaction before rendering a separate React root.
+  // Flush both stages before querying the menu, even on a busy test worker.
+  vi.useFakeTimers();
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  try {
+    await act(async () => {
+      app.view.dispatch(app.view.state.tr.insertText("/строч"));
+      await vi.advanceTimersByTimeAsync(20);
+    });
+  } finally {
+    vi.useRealTimers();
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", false);
+  }
+  expect(app.view.hasFocus()).toBe(true);
+  const menu = screen.getByRole("menu", { name: "Добавить блок" });
   fireEvent.click(within(menu).getByRole("menuitem", { name: "Строчный код" }));
   expect(app.editor.getMarkdown().trim()).toBe("");
   app.view.dispatch(app.view.state.tr.insertText("code"));
