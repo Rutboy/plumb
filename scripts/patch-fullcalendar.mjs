@@ -1,13 +1,13 @@
-// Derived observer code: FullCalendar 7.1.5, Copyright (c) 2026 Adam Shaw,
+// Derived observer code: FullCalendar 7.2.0, Copyright (c) 2026 Adam Shaw,
 // MIT License; full notice is retained in scripts/LICENSE.fullcalendar and npm.
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 const require = createRequire(import.meta.url);
-const upstreamSha256 = "3de2d32093d179f32c74d643c2bfa9aeb4acc250d40e1e08c785d917edd0c2d6";
-const upstreamTimeGridSha256 = "781d01501eb50c4e24eed85fbf645f2bf0a537b79d0ea3456751aeddda7717c4";
+const upstreamSha256 = "478a8d2d4cacc6f5257febbd71fa2d3a8e943471a6b5e746a38bffe90f7c1659";
+const upstreamTimeGridSha256 = "e3169adac53b2f389f1ba34ffd87613d5bfa82dc9f34be5e9579bdad2b0187be";
 const originalObserver = `const globalResizeObserver = typeof ResizeObserver !== 'undefined' && new ResizeObserver((entries) => {
     isHandling = true;
     markSettleActivity();
@@ -45,12 +45,12 @@ const originalObserver = `const globalResizeObserver = typeof ResizeObserver !==
     });
 });
 `;
-// FullCalendar 7.1.5 measures DayGrid event harnesses and changes their parent
+// FullCalendar 7.2.0 measures DayGrid event harnesses and changes their parent
 // geometry synchronously during native observation. WebKit then has to defer
 // notifications at an already-visited depth. Collect boxes in the observer;
 // coalesce and render only this library's geometry in its next tracked frame.
 // No native observer/error handler is replaced in the application.
-export const calendarSizingObserverCode = `// KakDela FullCalendar 7.1.5 sizing scheduler (MIT upstream retained).
+export const calendarSizingObserverCode = `// KakDela FullCalendar 7.2.0 sizing scheduler (MIT upstream retained).
 const pendingCalendarSizes = new Map();
 let calendarResizeFrame = false;
 const globalResizeObserver = typeof ResizeObserver !== 'undefined' && new ResizeObserver((entries) => {
@@ -107,30 +107,21 @@ export function patchCalendarSizingSource(raw) {
     throw new Error("FullCalendar sizing patch: upstream source changed; review the patch before upgrading.");
   return restored.replace(originalObserver, calendarSizingObserverCode).replace(cleanup, patchedCleanup);
 }
-// The drag interaction centers the subject inside the initial hit rectangle.
-// A TimeGrid hit already identifies one snap; centering it in the whole slat
-// can jump into the next snap when the interaction step is smaller.
-function patchTimeGridSnapRect(raw) {
-  const source = raw.replaceAll("\r\n", "\n");
-  const original = "                top: slatTop,\n                bottom: slatTop + slatHeight,";
-  const corrected =
-    "                top: slatTop + slatHeight * localSnapIndex / snapsPerSlot,\n                bottom: slatTop + slatHeight * (localSnapIndex + 1) / snapsPerSlot,";
-  const restored = source.replace(corrected, original);
-  if (createHash("sha256").update(restored).digest("hex") !== upstreamTimeGridSha256) {
-    throw new Error(
-      "FullCalendar TimeGrid patch: upstream source changed; review snap hit rectangles before upgrading.",
-    );
-  }
-  return restored.replace(original, corrected);
+// Since 7.2.0 TimeGrid uses snapTop and snapHeight upstream. Keep the
+// reviewed hash so upgrades must check the hit rectangle before shipping.
+function verifyTimeGrid(raw) {
+  if (createHash("sha256").update(raw.replaceAll("\r\n", "\n")).digest("hex") !== upstreamTimeGridSha256)
+    throw new Error("FullCalendar TimeGrid source changed; review snap hit rectangles before upgrading.");
+  return raw;
 }
 
 function patchInstalledFullCalendar() {
   const packagePath = require.resolve("@fullcalendar/react/package.json");
-  if (JSON.parse(readFileSync(packagePath, "utf8")).version !== "7.1.5")
-    throw new Error("FullCalendar patches require reviewed version 7.1.5.");
+  if (JSON.parse(readFileSync(packagePath, "utf8")).version !== "7.2.0")
+    throw new Error("FullCalendar patches require reviewed version 7.2.0.");
   const patches = [
-    ["chunks/cb566841.js", patchCalendarSizingSource],
-    ["chunks/9577d4c5.js", patchTimeGridSnapRect],
+    ["chunks/8db9e3dc.js", patchCalendarSizingSource],
+    ["chunks/87974d5f.js", verifyTimeGrid],
   ].map(([file, patch]) => {
     const target = join(dirname(packagePath), file);
     const source = readFileSync(target, "utf8");
@@ -138,4 +129,5 @@ function patchInstalledFullCalendar() {
   });
   for (const { target, source, patched } of patches) if (patched !== source) writeFileSync(target, patched);
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) patchInstalledFullCalendar();
+if (import.meta.main ?? (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href))
+  patchInstalledFullCalendar();

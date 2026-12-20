@@ -28,17 +28,6 @@
     "Zlib OR Apache-2.0 OR MIT"
   ],
   "reviewed": {
-    "npm:remark-math@6.0.0": {
-      "expression": "MIT",
-      "scope": "Frontend runtime",
-      "reason": "The published npm tarball omits its MIT license. Include the notice from the exact published npm gitHead commit.",
-      "materials": [
-        {
-          "file": "remark-math-6.0.0-LICENSE.txt",
-          "source": "https://github.com/remarkjs/remark-math/blob/d5d0660b150810a535bbb07eac6cc96a4510aa24/license"
-        }
-      ]
-    },
     "cargo:alloc-stdlib@0.3.0": {
       "expression": "BSD-3-Clause",
       "scope": "Windows x64, macOS arm64, macOS x64",
@@ -367,17 +356,7 @@
       "scope": "Frontend runtime",
       "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
     },
-    "npm:lightningcss-android-arm64@1.32.0": {
-      "expression": "MPL-2.0",
-      "scope": "Development",
-      "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
-    },
     "npm:lightningcss-android-arm64@1.33.0": {
-      "expression": "MPL-2.0",
-      "scope": "Development",
-      "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
-    },
-    "npm:lightningcss-darwin-arm64@1.32.0": {
       "expression": "MPL-2.0",
       "scope": "Development",
       "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
@@ -387,17 +366,7 @@
       "scope": "Development",
       "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
     },
-    "npm:lightningcss-darwin-x64@1.32.0": {
-      "expression": "MPL-2.0",
-      "scope": "Development",
-      "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
-    },
     "npm:lightningcss-darwin-x64@1.33.0": {
-      "expression": "MPL-2.0",
-      "scope": "Development",
-      "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
-    },
-    "npm:lightningcss-freebsd-x64@1.32.0": {
       "expression": "MPL-2.0",
       "scope": "Development",
       "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
@@ -407,17 +376,7 @@
       "scope": "Development",
       "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
     },
-    "npm:lightningcss-linux-arm-gnueabihf@1.32.0": {
-      "expression": "MPL-2.0",
-      "scope": "Development",
-      "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
-    },
     "npm:lightningcss-linux-arm-gnueabihf@1.33.0": {
-      "expression": "MPL-2.0",
-      "scope": "Development",
-      "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
-    },
-    "npm:lightningcss-linux-arm64-gnu@1.32.0": {
       "expression": "MPL-2.0",
       "scope": "Development",
       "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
@@ -427,17 +386,7 @@
       "scope": "Development",
       "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
     },
-    "npm:lightningcss-linux-arm64-musl@1.32.0": {
-      "expression": "MPL-2.0",
-      "scope": "Development",
-      "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
-    },
     "npm:lightningcss-linux-arm64-musl@1.33.0": {
-      "expression": "MPL-2.0",
-      "scope": "Development",
-      "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
-    },
-    "npm:lightningcss-linux-x64-gnu@1.32.0": {
       "expression": "MPL-2.0",
       "scope": "Development",
       "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
@@ -447,17 +396,7 @@
       "scope": "Development",
       "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
     },
-    "npm:lightningcss-linux-x64-musl@1.32.0": {
-      "expression": "MPL-2.0",
-      "scope": "Development",
-      "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
-    },
     "npm:lightningcss-linux-x64-musl@1.33.0": {
-      "expression": "MPL-2.0",
-      "scope": "Development",
-      "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
-    },
-    "npm:lightningcss-win32-arm64-msvc@1.32.0": {
       "expression": "MPL-2.0",
       "scope": "Development",
       "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
@@ -467,17 +406,7 @@
       "scope": "Development",
       "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
     },
-    "npm:lightningcss-win32-x64-msvc@1.32.0": {
-      "expression": "MPL-2.0",
-      "scope": "Development",
-      "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
-    },
     "npm:lightningcss-win32-x64-msvc@1.33.0": {
-      "expression": "MPL-2.0",
-      "scope": "Development",
-      "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."
-    },
-    "npm:lightningcss@1.32.0": {
       "expression": "MPL-2.0",
       "scope": "Development",
       "reason": "Keep upstream MPL terms. This is build tooling unless listed in the frontend runtime; provide exact unmodified covered source for runtime code."

@@ -9,7 +9,7 @@ Plumb includes editor, UI, styling, date, Markdown, task and calendar code and t
 - Inter font, [SIL Open Font License 1.1](public/fonts/OFL.inter.txt).
 - shadcn-derived primitives, copyright (c) 2023 shadcn, [MIT notice](public/licenses/LICENSE.shadcn).
 
-FullCalendar React 7.1.5 is distributed with two local patches for resize scheduling and timed drag hit rectangles. Its [MIT notice](scripts/LICENSE.fullcalendar) and published package notices are retained. The [patch](scripts/patch-fullcalendar.mjs) verifies upstream source hashes before changing either chunk.
+FullCalendar React 7.2.0 is distributed with a local patch for resize scheduling. Timed drag hit rectangles are fixed upstream. Its [MIT notice](scripts/LICENSE.fullcalendar) and published package notices are retained. The [patch](scripts/patch-fullcalendar.mjs) verifies upstream source hashes before modifying the sizing chunk.
 
 ## Dependency review
 

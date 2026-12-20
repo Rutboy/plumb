@@ -25,7 +25,7 @@ SQLite owns library data through `src/platform.ts`. The WebView profile holds de
 
 The journal meeting panel shares one disclosure preference across days and spaces in the same library. The native adapter notifies open searches after committed note, folder and task changes. Search updates preserve the editor's focus during autosave.
 
-FullCalendar renders locally packaged views. The build applies the reviewed sizing and snap patches to the locked 7.1.5 package on installation. The local calendar adapter computes civil intervals and candidate slots before a revision-checked Store transaction. The note editor and task list share the same Markdown task parser and scheduling actions.
+FullCalendar renders locally packaged views. The build applies the reviewed sizing patch and verifies the upstream snap fix in the locked 7.2.0 package on installation. The local calendar adapter computes civil intervals and candidate slots before a revision-checked Store transaction. The note editor and task list share the same Markdown task parser and scheduling actions.
 
 ## Offline and IPC
 
