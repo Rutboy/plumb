@@ -36,7 +36,7 @@
     "@floating-ui/dom": "1.8.0",
     "@fullcalendar/react": "7.1.5",
     "@milkdown/kit": "7.22.1",
-    "@milkdown/react": "7.22.1",
+    "@milkdown/react": "7.26.1",
     "@tauri-apps/api": "2.13.0",
     "chrono-node": "2.10.1",
     "class-variance-authority": "0.7.1",
