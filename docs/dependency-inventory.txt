@@ -1,4 +1,4 @@
-# package-lock.json SHA-256 01b26c9e3f910b992343c651be94d49404974a365bb7d4e88c8ce50264942b6c
+# package-lock.json SHA-256 89532e5741d029a2019b92ecc40a92fd5dc05da0b3ee2a19e255bb60ef935c74
 # Package | Declared license | Scope | Source | npm lockfile location
 @adobe/css-tools@4.5.0 | MIT | Development | https://registry.npmjs.org/@adobe/css-tools/-/css-tools-4.5.0.tgz | node_modules/@adobe/css-tools
 @babel/code-frame@7.29.20 | MIT | Development | https://registry.npmjs.org/@babel/code-frame/-/code-frame-7.29.20.tgz | node_modules/@babel/code-frame
@@ -191,7 +191,7 @@
 @tauri-apps/cli-win32-x64-msvc@2.13.1 | Apache-2.0 OR MIT | Development | https://registry.npmjs.org/@tauri-apps/cli-win32-x64-msvc/-/cli-win32-x64-msvc-2.13.1.tgz | node_modules/@tauri-apps/cli-win32-x64-msvc
 @tauri-apps/cli@2.13.1 | Apache-2.0 OR MIT | Development | https://registry.npmjs.org/@tauri-apps/cli/-/cli-2.13.1.tgz | node_modules/@tauri-apps/cli
 @testing-library/dom@10.4.2 | MIT | Development | https://registry.npmjs.org/@testing-library/dom/-/dom-10.4.2.tgz | node_modules/@testing-library/dom
-@testing-library/jest-dom@7.0.1 | MIT | Development | https://registry.npmjs.org/@testing-library/jest-dom/-/jest-dom-7.0.1.tgz | node_modules/@testing-library/jest-dom
+@testing-library/jest-dom@8.0.0 | MIT | Development | https://registry.npmjs.org/@testing-library/jest-dom/-/jest-dom-8.0.0.tgz | node_modules/@testing-library/jest-dom
 @testing-library/react@16.3.3 | MIT | Development | https://registry.npmjs.org/@testing-library/react/-/react-16.3.3.tgz | node_modules/@testing-library/react
 @tybys/wasm-util@0.10.3 | MIT | Development | node_modules/@tailwindcss/oxide-wasm32-wasi/node_modules/@tybys/wasm-util
 @types/aria-query@5.0.4 | MIT | Development | https://registry.npmjs.org/@types/aria-query/-/aria-query-5.0.4.tgz | node_modules/@types/aria-query
