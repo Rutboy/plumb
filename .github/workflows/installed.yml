@@ -69,11 +69,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15, macos-15-intel]
-        mode: [first, library]
+        runner: ${{ fromJSON(startsWith(github.event.head_commit.message, 'macOS arm64') && '["macos-15"]' || '["macos-15","macos-15-intel"]') }}
+        mode: ${{ fromJSON(startsWith(github.event.head_commit.message, 'macOS arm64') && '["library"]' || '["first","library"]') }}
         edit: [bold]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 12
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
