@@ -70,7 +70,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: ${{ fromJSON(startsWith(github.event.head_commit.message, 'macOS arm64') && '["macos-15"]' || '["macos-15","macos-15-intel"]') }}
-        mode: ${{ fromJSON(startsWith(github.event.head_commit.message, 'macOS arm64') && '["library"]' || '["first","library"]') }}
+        mode: ${{ fromJSON((startsWith(github.event.head_commit.message, 'macOS arm64') || startsWith(github.event.head_commit.message, 'macOS restore')) && '["library"]' || '["first","library"]') }}
         edit: [bold]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40

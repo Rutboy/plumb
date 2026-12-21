@@ -96,12 +96,13 @@ sleep 2
 "$control" cancel
 sleep 2
 test "$(sqlite3 -readonly "$db" 'select count(*) from notes')" = 103
+restore_folder() {
 "$control" restore
 sleep 2
 "$control" accept
 sleep 3
 "$control" panel
-export COPY_PATH="$(dirname "$backup")/"
+export COPY_PATH="$1/"
 osascript <<'APPLESCRIPT'
 set the clipboard to (system attribute "COPY_PATH")
 tell application "System Events"
@@ -117,6 +118,29 @@ tell application "System Events"
 end tell
 APPLESCRIPT
 sleep 8
+}
+snapshot_notes() {
+  sqlite3 -readonly "$db" 'select quote(id),revision,quote(title),quote(markdown),quote(checklist),quote(deleted_at) from notes order by id; select * from note_versions order by note_id,revision;'
+}
+snapshot_notes > "$FIXTURE/before"
+bad="$FIXTURE/damaged/$(basename "$(dirname "$backup")")"
+ditto "$(dirname "$backup")" "$bad"
+python3 - "$bad/media/$file" <<'PY'
+from pathlib import Path
+import sys
+p=Path(sys.argv[1])
+data=p.read_bytes()
+assert data == b'Plumb synthetic content'
+p.write_bytes(bytes([data[0] ^ 1])+data[1:])
+PY
+restore_folder "$bad"
+snapshot_notes > "$FIXTURE/after"
+cmp "$FIXTURE/before" "$FIXTURE/after"
+cmp "$lib/media/$file" "$FIXTURE/plumb-test.txt"
+test "$(sqlite3 -readonly "$db" 'pragma quick_check')" = ok
+test "$(sqlite3 -readonly "$db" 'select count(*) from notes')" = 103
+echo 'Damaged copy left all 103 notes, their revisions, history and the live attachment intact'
+restore_folder "$(dirname "$backup")"
 test "$(sqlite3 -readonly "$db" 'select count(*) from notes')" = 102
 test "$(sqlite3 -readonly "$db" "select count(*) from notes where title='findertest' and markdown like '%/api/note-files/%'")" = 1
 echo 'Native restoration verified'
