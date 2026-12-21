@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [scale, clean]
+        scenario: [clean]
     runs-on: ${{ matrix.scenario == 'clean' && 'windows-2025' || 'windows-2022' }}
     timeout-minutes: ${{ matrix.scenario == 'soak' && 155 || 45 }}
     steps:

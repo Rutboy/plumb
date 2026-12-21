@@ -77,9 +77,16 @@ function Install-PackageFixture([string]$Version) {
 }
 function Test-ShortcutLaunch {
     Start-Process -FilePath $startLink -WindowStyle Normal
-    Start-Sleep 9
-    $first = Get-Process plumb
-    if ($first.Path -ne $env:PLUMB_TEST_INSTALL -or !$first.MainWindowHandle -or !(Test-Path "$library/plumb.sqlite3")) { throw 'First launch' }
+    $start = Get-Date
+    do {
+        Start-Sleep 1
+        $first = Get-Process plumb -ErrorAction SilentlyContinue
+        $loaded = Test-Path "$library/plumb.sqlite3"
+        $elapsed = ((Get-Date) - $start).TotalSeconds
+        "Launch $elapsed s, exe $($first.Path), hwnd $($first.MainWindowHandle), DB $loaded"
+        if ($elapsed -gt 60) { throw 'First launch timed out' }
+    } until ($first.Path -eq $env:PLUMB_TEST_INSTALL -and $first.MainWindowHandle -and $loaded)
+    Start-Sleep 4
     Start-Process -FilePath $desktopLink -WindowStyle Normal
     Start-Sleep 4
     $active = @(Get-Process plumb)
