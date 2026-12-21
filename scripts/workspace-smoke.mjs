@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import { unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect } from "@playwright/test";
@@ -6,6 +7,14 @@ import { expect } from "@playwright/test";
 // Reference fixtures and interactions from e2e/visual/ui.spec.ts, sidebar,
 // journal, folder-preferences, note-search, smart-folders, tasks and kanban.
 export async function workspaceSmoke(page, ipc, scratch) {
+  function checkpoint() {
+    if (process.env.PLUMB_OFFLINE_RULE) {
+      execFileSync("pwsh", ["-NoProfile", "-File", "scripts/offline.ps1", "-Scenario", "checkpoint"], {
+        stdio: "inherit",
+        windowsHide: true,
+      });
+    }
+  }
   const { workspaces } = await ipc(page, "bootstrap", { language: "ru" });
   const workspace = workspaces[0].id;
   const read = () => ipc(page, "snapshot", { workspace });
@@ -111,13 +120,16 @@ export async function workspaceSmoke(page, ipc, scratch) {
   });
   const linkedMeetingId = await workingDay();
   await calendars();
+  checkpoint();
   await meetingSeries(linkedMeetingId);
   await templates();
   const { card, cardId, secondTitle, width } = await projectBoard();
+  checkpoint();
   await searchAndMove(card, cardId);
   await linksAndRename(card, cardId);
   await journalTasks();
   await journalConflicts();
+  checkpoint();
   await spacesAndFolders();
   await archivedSeries();
   await searchAndDelete();

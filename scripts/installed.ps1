@@ -124,6 +124,10 @@ if ($Scenario -in '0.2.3','0.2.5') {
     Test-DatabaseFixture before
 }
 Install-PackageFixture '0.2.6'
+if ($env:PLUMB_OFFLINE_RULE) {
+    pwsh -NoProfile -File "$PSScriptRoot/offline.ps1" -Scenario checkpoint
+    if ($LASTEXITCODE) {throw 'Installation network checkpoint failed'}
+}
 if ($Scenario -eq 'control') {
     node scripts/browser-control.mjs
     if ($LASTEXITCODE) {throw 'Control failed'}
