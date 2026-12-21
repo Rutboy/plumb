@@ -71,6 +71,7 @@ jobs:
       matrix:
         runner: [macos-15, macos-15-intel]
         mode: [library]
+        edit: [plain, bold]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 12
     steps:
@@ -174,16 +175,27 @@ jobs:
             end repeat
             keystroke "acceptancebody"
             delay 1
-            keystroke "b" using command down
-            delay 0.5
-            keystroke "bold"
+            if "${{ matrix.edit }}" is "bold" then
+              keystroke "b" using command down
+              delay 0.5
+              keystroke "bold"
+            end if
             delay 1
             tell process "plumb" to log (value of attribute "AXFocusedUIElement")
           end tell
           APPLESCRIPT
             sleep 4
-            osascript -e 'tell application "Plumb" to quit'
-            sleep 5
+            sqlite3 -readonly "$db" "select revision,title,markdown from notes where title like '%plumbcheck%' or markdown like '%acceptancebody%'"
+            osascript -e 'tell application "System Events" to tell process "plumb" to keystroke "q" using command down'
+            sleep 10
+            if pgrep -ix plumb; then
+              ps -axo pid,ppid,%cpu,rss,comm | grep -Ei 'WebKit|plumb' || true
+              sqlite3 -readonly "$db" "select revision,title,markdown from notes where title like '%plumbcheck%'"
+              sample "$(pgrep -ix plumb | head -1)" 2 -file "$RUNNER_TEMP/plumb.sample" || true
+              head -50 "$RUNNER_TEMP/plumb.sample" || true
+              osascript -e 'with timeout of 5 seconds' -e 'tell application "System Events" to tell process "plumb" to log (get entire contents of window 1)' -e 'end timeout' 2>&1 | cut -c1-1200 || true
+              exit 1
+            fi
             sqlite3 -readonly "$db" "select title,markdown from notes where title like '%plumbcheck%' or markdown like '%acceptancebody%'"
             test "$(sqlite3 -readonly "$db" 'select count(*) from notes')" = 101
             test "$(sqlite3 -readonly "$db" "select count(*) from notes where title='plumbcheck' and markdown like '%acceptancebody%'")" = 1
