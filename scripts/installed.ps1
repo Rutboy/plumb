@@ -25,9 +25,9 @@ if ($Scenario -eq 'standard') {
     New-Item -ItemType Directory $location | Out-Null
     Copy-Item candidate/installer-artifacts/*.exe $location
     Copy-Item scripts/standard.ps1 $location
-    $userJob = Start-Process -FilePath (Get-Command pwsh).Source -Credential $identity -LoadUserProfile -WorkingDirectory $location -ArgumentList '-NoProfile -File standard.ps1' -WindowStyle Hidden -PassThru
+    $userJob = Start-Process -FilePath (Get-Command pwsh).Source -Credential $identity -LoadUserProfile -WorkingDirectory $location -ArgumentList "-NoProfile -File $location\standard.ps1" -WindowStyle Hidden -RedirectStandardOutput "$env:RUNNER_TEMP\standard.log" -RedirectStandardError "$env:RUNNER_TEMP\errors.log" -PassThru
     if (!$userJob.WaitForExit(300000)) {throw 'Standard user timeout'}
-    Get-Content "C:\Users\$name\acceptance.txt"
+    Get-Content "$env:RUNNER_TEMP\standard.log","$env:RUNNER_TEMP\errors.log"
     if ($userJob.ExitCode) {throw 'Non-admin install failed'}
     return
 }
@@ -62,8 +62,10 @@ function Install-PackageFixture([string]$Version) {
     if ($reg.DisplayVersion -ne $Version -or $reg.DisplayName -ne 'Plumb' -or $info.ProductName -ne 'Plumb' -or $info.ProductVersion -notlike "$Version*") { throw 'Version or branding mismatch' }
     if ($Scenario -in 'clean','0.2.3','0.2.4') {
       foreach ($link in $startLink,$desktopLink) {
-        $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
-        if ($shortcut.TargetPath -ne $env:PLUMB_TEST_INSTALL) { throw "Shortcut $link -> $($shortcut.TargetPath)" }
+        $shell = New-Object -ComObject Shell.Application
+        $shortcut = $shell.Namespace((Split-Path $link)).ParseName('Plumb.lnk').GetLink()
+        "Shell link $link -> $($shortcut.Path)"
+        if ($shortcut.Path -ne $env:PLUMB_TEST_INSTALL) { throw 'Incorrect Unicode shortcut target' }
       }
     }
     if ($Version -eq '0.2.5') {

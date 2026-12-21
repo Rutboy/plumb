@@ -1,7 +1,12 @@
 $ErrorActionPreference = 'Stop'
-if ($env:USERNAME -ne 'Проверка Пламб' -or $env:USERPROFILE -ne 'C:\Users\Проверка Пламб') { throw 'Expected disposable account' }
-Start-Transcript -Path "$env:USERPROFILE\acceptance.txt"
-try {
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $env:USERPROFILE = [Environment]::GetFolderPath('UserProfile')
+    $env:LOCALAPPDATA = [Environment]::GetFolderPath('LocalApplicationData')
+    $env:APPDATA = [Environment]::GetFolderPath('ApplicationData')
+    "Account $($identity.Name) $env:USERPROFILE $env:LOCALAPPDATA $env:APPDATA"
+    if ($identity.Name -ne "$env:COMPUTERNAME\Проверка Пламб" -or $env:USERPROFILE -ne 'C:\Users\Проверка Пламб') { throw 'Expected disposable account' }
+    $env:TEMP = $env:TMP = Join-Path $env:LOCALAPPDATA 'Temp'
+    New-Item -ItemType Directory -Force $env:TEMP | Out-Null
     $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
     if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Unexpected administrator' }
     "Installing as standard user under $env:USERPROFILE"
@@ -14,6 +19,3 @@ try {
     if ($first.HasExited -or !(Test-Path "$env:APPDATA\app.plumb.desktop\plumb.sqlite3")) { throw 'First launch failed' }
     if (!$first.CloseMainWindow() -or !$first.WaitForExit(20000)) {throw 'Close failed'}
     'Standard user installation and first launch passed'
-} finally {
-    Stop-Transcript
-}

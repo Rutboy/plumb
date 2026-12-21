@@ -25,7 +25,8 @@ public static class NativePicker {
 if (!$cancel -or !$ok -or !$edit) {$all|Where-Object {$_.Current.ClassName -in 'Button','Edit'} | ForEach-Object {"$($_.Current.AutomationId) $($_.Current.ClassName)"};throw 'No picker controls'}
 $button=$cancel
 if ($Path) {
- if (([IO.Path]::GetFullPath($Path)) -notmatch ('^'+[regex]::Escape($env:TEMP)+'\\plumb-backup-test-[0-9a-f]{8}(\\Plumb-[0-9a-f-]{36})?$')) {throw 'unexpected fixture'}
+ $tempRoot=[IO.Path]::GetFullPath($env:TEMP).TrimEnd('\')
+ if (([IO.Path]::GetFullPath($Path)) -notmatch ('^'+[regex]::Escape($tempRoot)+'\\plumb-backup-test-[0-9a-f]{8}(\\Plumb-[0-9a-f-]{36})?$')) {throw 'unexpected fixture'}
  [void][NativePicker]::SendMessage([IntPtr]$edit.Current.NativeWindowHandle,12,[IntPtr]::Zero,$Path)
  $button=$ok
 }

@@ -157,7 +157,9 @@ async function run(perform, profile, crash = false) {
       },
     );
     if (profiling) await page.locator(".journal-navigation-desktop > nav").waitFor({ timeout: 120000 });
-    else await expect(page.locator(".journal-navigation-desktop > nav")).toBeVisible({ timeout: 20000 });
+    else if (scale && (await page.evaluate(() => innerWidth < 768))) {
+      await expect(page.getByRole("button", { name: "Open navigation" })).toBeVisible({ timeout: 20000 });
+    } else await expect(page.locator(".journal-navigation-desktop > nav")).toBeVisible({ timeout: 20000 });
     // Guard every launch, including restarts, before fixtures or failure screenshots.
     assert.equal(
       normalize(await ipc(page, "media_root", {})).toLowerCase(),
@@ -269,6 +271,10 @@ if (process.argv.includes("--ci-scale")) {
       assert.equal(state[2], scale);
       assert(state[3] <= state[0]);
       await expect(page.locator(".ProseMirror").first()).toBeVisible();
+      if (state[0] < 768) {
+        await page.getByRole("button", { name: "Open navigation" }).click();
+        await expect(page.getByRole("img", { name: "Plumb" }).first()).toBeAttached();
+      }
       await page.getByRole("button", { name: /^Settings$|^Настройки$/ }).click();
       await expect(page.getByRole("dialog")).toBeVisible();
       await page.keyboard.press("Escape");
