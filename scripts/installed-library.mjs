@@ -6,7 +6,10 @@ import { DatabaseSync } from "node:sqlite";
 import { generate, noteId } from "./performance-library.mjs";
 
 assert.equal(process.env.ACCEPTANCE_HOST, "github-hosted");
-const library = join(process.env.APPDATA, "app.plumb.desktop");
+const library = join(
+  process.platform === "darwin" ? join(process.env.HOME, "Library", "Application Support") : process.env.APPDATA,
+  "app.plumb.desktop",
+);
 const [action, source] = process.argv.slice(2);
 const schema = source === "0.2.3" ? 10 : 11;
 if (action === "generate") generate(library, 100);

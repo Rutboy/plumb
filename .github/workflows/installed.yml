@@ -70,16 +70,22 @@ jobs:
       fail-fast: false
       matrix:
         runner: [macos-15, macos-15-intel]
-        mode: [first, upgrade]
+        mode: [library]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 12
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: plumb-macos
           github-token: ${{ github.token }}
           run-id: 50866296218
-      - if: matrix.mode == 'upgrade'
+      - if: matrix.mode != 'first'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: plumb-macos
@@ -87,6 +93,8 @@ jobs:
           github-token: ${{ github.token }}
           run-id: 50678857148
       - shell: bash
+        env:
+          ACCEPTANCE_HOST: ${{ runner.environment }}
         run: |
           shasum -a 256 -c SHA256SUMS
           test "$(unzip -z plumb-source.zip | tail -1)" = 2a315920e2ecc94f4f13d808a7c9d29b2e4f914e
@@ -96,7 +104,10 @@ jobs:
           app=/Applications/Plumb.app
           db="$HOME/Library/Application Support/app.plumb.desktop/plumb.sqlite3"
           test ! -e "$app" && test ! -e "$db" || exit 1
-          if [[ "${{ matrix.mode }}" == "upgrade" ]]; then
+          if [[ "${{ matrix.mode }}" == "library" ]]; then
+            node scripts/installed-library.mjs generate 0.2.4
+          fi
+          if [[ "${{ matrix.mode }}" != "first" ]]; then
             ditto -x -k previous/installer-artifacts/Plumb-universal.app.zip /Applications
             /usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist"
             open "$app"
@@ -107,6 +118,9 @@ jobs:
             osascript -e 'tell application "Plumb" to quit'
             sleep 5
             if pgrep -ix plumb; then exit 1; fi
+            if [[ "${{ matrix.mode }}" == "library" ]]; then
+              node scripts/installed-library.mjs before 0.2.4
+            fi
             mv "$app" "$RUNNER_TEMP/Previous.app"
           fi
           hdiutil attach installer-artifacts/*.dmg -nobrowse -readonly -mountpoint "$mount" <<< Y
@@ -120,11 +134,39 @@ jobs:
             pgrep -ix plumb
             test -s "$db"
             sqlite3 -readonly "$db" 'pragma quick_check; pragma user_version; select id,name from workspaces; select * from settings;'
-            test "$(sqlite3 -readonly "$db" 'select count(*) from workspaces')" = 1
+            if [[ "${{ matrix.mode }}" == "library" ]]; then
+              node scripts/installed-library.mjs compare 0.2.4
+            else
+              test "$(sqlite3 -readonly "$db" 'select count(*) from workspaces')" = 1
+            fi
             id="$(sqlite3 -readonly "$db" 'select id from workspaces')"
-            if [[ "${{ matrix.mode }}" == "upgrade" ]]; then test "$id" = "$previous"; fi
+            if [[ "${{ matrix.mode }}" != "first" ]]; then test "$id" = "$previous"; fi
             if [[ "$i" == 1 ]]; then first="$id"; else test "$first" = "$id"; fi
             osascript -e 'tell application "Plumb" to quit'
             sleep 5
             if pgrep -ix plumb; then exit 1; fi
           done
+          if [[ "$(osascript -e 'tell application "System Events" to get UI elements enabled')" == "true" ]]; then
+            open "$app"
+            sleep 12
+            osascript <<'APPLESCRIPT'
+          tell application "Plumb" to activate
+          delay 1
+          tell application "System Events"
+            if name of first application process whose frontmost is true is not "Plumb" then error "Wrong focus"
+            keystroke "n" using command down
+            delay 2
+            keystroke "PlumbCheck"
+            key code 36
+            delay 1
+            keystroke "AcceptanceBody"
+          end tell
+          APPLESCRIPT
+            sleep 4
+            osascript -e 'tell application "Plumb" to quit'
+            sleep 5
+            sqlite3 -readonly "$db" "select title,markdown from notes where title like '%PlumbCheck%' or markdown like '%AcceptanceBody%'"
+            test "$(sqlite3 -readonly "$db" 'select count(*) from notes')" = 101
+          else
+            echo 'Accessibility unavailable. Keyboard and editor tests not performed.'
+          fi
