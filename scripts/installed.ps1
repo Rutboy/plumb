@@ -55,6 +55,9 @@ function Install-PackageFixture([string]$Version) {
     }
     $reg = Get-ItemProperty $key
     $info = (Get-Item $env:PLUMB_TEST_INSTALL).VersionInfo
+    Get-FileHash $env:PLUMB_TEST_INSTALL | Format-List
+    $info | Select-Object ProductName,ProductVersion,FileVersion | Format-List
+    Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' -ErrorAction SilentlyContinue | Select-Object pv | Format-List
     $reg | Select-Object DisplayVersion,DisplayName,DisplayIcon,InstallLocation | Format-List
     if ($reg.DisplayVersion -ne $Version -or $reg.DisplayName -ne 'Plumb' -or $info.ProductName -ne 'Plumb' -or $info.ProductVersion -notlike "$Version*") { throw 'Version or branding mismatch' }
     if ($Scenario -in 'clean','0.2.3','0.2.4') {

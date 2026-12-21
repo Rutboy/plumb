@@ -53,7 +53,7 @@ jobs:
         working-directory: candidate
         run: |
           sha256sum -c SHA256SUMS
-          test "$(unzip -z plumb-source.zip | tail -1)" = 2a315920e2ecc94f4f13d808a7c9d29b2e4f914e
+          python -c "import zipfile; assert zipfile.ZipFile('plumb-source.zip').comment == b'2a315920e2ecc94f4f13d808a7c9d29b2e4f914e'"
       - run: ./scripts/installed.ps1 -Scenario '${{ matrix.scenario }}'
         env:
           ACCEPTANCE_HOST: ${{ runner.environment }}
