@@ -149,7 +149,7 @@ jobs:
           if [[ "$(osascript -e 'tell application "System Events" to get UI elements enabled')" == "true" ]]; then
             open "$app"
             sleep 12
-            osascript > point.txt <<'APPLESCRIPT'
+            osascript <<'APPLESCRIPT'
           tell application "Plumb" to activate
           delay 1
           tell application "System Events"
@@ -161,28 +161,24 @@ jobs:
             keystroke "plumbcheck"
             key code 48
             delay 1
-            tell process "plumb"
-              try
+            repeat 5 times
+              tell process "plumb"
                 set focusedControl to value of attribute "AXFocusedUIElement"
-                log (role of focusedControl)
-              end try
-              set {leftEdge, topEdge} to position of window 1
-              set {widthPx, heightPx} to size of window 1
-              log {leftEdge, topEdge, widthPx, heightPx}
-              return ((leftEdge + (widthPx * 2 div 3)) as text) & " " & ((topEdge + 195) as text)
-            end tell
-          end tell
-          APPLESCRIPT
-            swift scripts/click.swift $(cat point.txt)
-            osascript <<'APPLESCRIPT'
-          tell application "System Events"
-            set activeApp to name of (first application process whose frontmost is true)
-            if activeApp is not "plumb" then error "Wrong focus"
-            delay 1
+                log focusedControl
+                log (get role of focusedControl)
+                log (get position of focusedControl)
+                if (role of focusedControl) is "AXTextArea" then exit repeat
+              end tell
+              key code 48
+              delay 0.6
+            end repeat
             keystroke "acceptancebody"
             delay 1
             keystroke "b" using command down
+            delay 0.5
             keystroke "bold"
+            delay 1
+            tell process "plumb" to log (value of attribute "AXFocusedUIElement")
           end tell
           APPLESCRIPT
             sleep 4
