@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: ${{ fromJSON(startsWith(github.event.head_commit.message, 'Runtime') && '["runtime"]' || '["soak","clean","standard","scale","workspace","backups","crash","timing","0.2.5","0.2.3"]') }}
+        scenario: ${{ fromJSON(startsWith(github.event.head_commit.message, 'Runtime') && '["runtime"]' || startsWith(github.event.head_commit.message, 'Windows migration') && '["0.2.3"]' || '["soak","clean","standard","scale","workspace","backups","crash","timing","0.2.5","0.2.3"]') }}
     runs-on: ${{ (matrix.scenario == 'clean' || matrix.scenario == 'runtime') && 'windows-2025' || 'windows-2022' }}
     timeout-minutes: ${{ matrix.scenario == 'soak' && 155 || 45 }}
     steps:

@@ -14,6 +14,17 @@ const [action, source] = process.argv.slice(2);
 const schema = source === "0.2.3" ? 10 : 11;
 if (action === "generate") generate(library, 100);
 const db = new DatabaseSync(join(library, "plumb.sqlite3"), { readOnly: action !== "generate" });
+if (action === "ready") {
+  const start = Date.now();
+  const count = db.prepare("SELECT count(*) AS n FROM meeting_slots");
+  while (count.get().n === 0 && Date.now() - start < 90000) {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  assert.equal(count.get().n, 1);
+  console.log("Old version finished first materialization after", Date.now() - start, "ms");
+  db.close();
+  process.exit(0);
+}
 if (action === "generate") {
   db.prepare("UPDATE notes SET deleted_at=updated_at WHERE id=?").run(noteId(9));
   db.exec("UPDATE settings SET theme='dark'");

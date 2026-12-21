@@ -102,6 +102,9 @@ function Test-ShortcutLaunch {
         "Launch $elapsed s, exe $($first.Path), hwnd $($first.MainWindowHandle), DB $loaded"
         if ($elapsed -gt 60) { throw 'First launch timed out' }
     } until ($first.Path -eq $env:PLUMB_TEST_INSTALL -and $first.MainWindowHandle -and $loaded)
+    if ($Scenario -in '0.2.3','0.2.5') {
+        Test-DatabaseFixture ready
+    }
     Start-Sleep 4
     Start-Process -FilePath $desktopLink -WindowStyle Normal
     Start-Sleep 4
