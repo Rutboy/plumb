@@ -149,7 +149,7 @@ jobs:
           if [[ "$(osascript -e 'tell application "System Events" to get UI elements enabled')" == "true" ]]; then
             open "$app"
             sleep 12
-            osascript <<'APPLESCRIPT'
+            osascript > point.txt <<'APPLESCRIPT'
           tell application "Plumb" to activate
           delay 1
           tell application "System Events"
@@ -161,7 +161,28 @@ jobs:
             keystroke "plumbcheck"
             key code 48
             delay 1
+            tell process "plumb"
+              try
+                set focusedControl to value of attribute "AXFocusedUIElement"
+                log (role of focusedControl)
+              end try
+              set {leftEdge, topEdge} to position of window 1
+              set {widthPx, heightPx} to size of window 1
+              log {leftEdge, topEdge, widthPx, heightPx}
+              return ((leftEdge + (widthPx * 2 div 3)) as text) & " " & ((topEdge + 195) as text)
+            end tell
+          end tell
+          APPLESCRIPT
+            swift scripts/click.swift $(cat point.txt)
+            osascript <<'APPLESCRIPT'
+          tell application "System Events"
+            set activeApp to name of (first application process whose frontmost is true)
+            if activeApp is not "plumb" then error "Wrong focus"
+            delay 1
             keystroke "acceptancebody"
+            delay 1
+            keystroke "b" using command down
+            keystroke "bold"
           end tell
           APPLESCRIPT
             sleep 4
@@ -170,6 +191,10 @@ jobs:
             sqlite3 -readonly "$db" "select title,markdown from notes where title like '%plumbcheck%' or markdown like '%acceptancebody%'"
             test "$(sqlite3 -readonly "$db" 'select count(*) from notes')" = 101
             test "$(sqlite3 -readonly "$db" "select count(*) from notes where title='plumbcheck' and markdown like '%acceptancebody%'")" = 1
+            open "$app"
+            sleep 10
+            test "$(sqlite3 -readonly "$db" "select count(*) from notes where title='plumbcheck' and markdown like '%acceptancebody%'")" = 1
+            osascript -e 'tell application "Plumb" to quit'
           else
             echo 'Accessibility unavailable. Keyboard and editor tests not performed.'
           fi
