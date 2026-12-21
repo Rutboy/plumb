@@ -1,11 +1,12 @@
 $ErrorActionPreference = 'Stop'
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     $env:USERPROFILE = [Environment]::GetFolderPath('UserProfile')
-    $env:LOCALAPPDATA = [Environment]::GetFolderPath('LocalApplicationData')
+    $env:LOCALAPPDATA = Join-Path $env:USERPROFILE 'AppData\Local'
     $env:APPDATA = [Environment]::GetFolderPath('ApplicationData')
     "Account $($identity.Name) $env:USERPROFILE $env:LOCALAPPDATA $env:APPDATA"
     if ($identity.Name -ne "$env:COMPUTERNAME\Проверка Пламб" -or $env:USERPROFILE -ne 'C:\Users\Проверка Пламб') { throw 'Expected disposable account' }
     $env:TEMP = $env:TMP = Join-Path $env:LOCALAPPDATA 'Temp'
+    $env:USERNAME = 'Проверка Пламб'
     New-Item -ItemType Directory -Force $env:TEMP | Out-Null
     $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
     if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Unexpected administrator' }

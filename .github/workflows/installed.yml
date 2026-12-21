@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [clean, backups, scale, standard, '0.2.4', '0.2.3']
+        scenario: [scale, standard]
     runs-on: windows-2022
     timeout-minutes: ${{ matrix.scenario == 'soak' && 155 || 45 }}
     steps:

@@ -157,8 +157,13 @@ async function run(perform, profile, crash = false) {
       },
     );
     if (profiling) await page.locator(".journal-navigation-desktop > nav").waitFor({ timeout: 120000 });
-    else if (scale && (await page.evaluate(() => innerWidth < 768))) {
-      await expect(page.getByRole("button", { name: "Open navigation" })).toBeVisible({ timeout: 20000 });
+    else if (scale) {
+      await expect(page.locator(".ProseMirror").first()).toBeVisible({ timeout: 20000 });
+      if (await page.evaluate(() => innerWidth < 768)) {
+        await expect(page.getByRole("button", { name: "Open navigation" })).toBeVisible();
+      } else {
+        await expect(page.locator(".journal-navigation-desktop > nav")).toBeVisible();
+      }
     } else await expect(page.locator(".journal-navigation-desktop > nav")).toBeVisible({ timeout: 20000 });
     // Guard every launch, including restarts, before fixtures or failure screenshots.
     assert.equal(
