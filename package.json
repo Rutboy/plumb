@@ -9,7 +9,7 @@
   },
   "scripts": {
     "postinstall": "node scripts/patch-fullcalendar.mjs",
-    "dev": "tauri dev",
+    "dev": "tauri dev --config src-tauri/tauri.dev.json",
     "dev:web": "vite --configLoader native",
     "typecheck": "tsc --noEmit",
     "lint": "biome lint",

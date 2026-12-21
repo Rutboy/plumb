@@ -18,6 +18,6 @@ body:
     id: behavior
     attributes:
       label: What happened?
-      description: Explain what you expected and how to reproduce the problem. Remove private notes, credentials, and personal details from attachments.
+      description: Include the package type, previous version if upgrading, expected result and steps with sample data. Keep backups, databases, private notes, credentials and personal details out of attachments.
     validations:
       required: true

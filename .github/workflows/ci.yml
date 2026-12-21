@@ -127,6 +127,7 @@ jobs:
           extracted="$(mktemp -d)"
           "/c/Program Files/7-Zip/7z.exe" x -y "-o$(cygpath -w "$extracted")" installer-artifacts/*.exe
           node scripts/verify-bundle-notices.mjs "$extracted/licenses"
+          node scripts/verify-release-binary.mjs "$extracted/plumb.exe"
       - name: Verify macOS APP and DMG license files
         if: inputs.installers && runner.os == 'macOS'
         env:
@@ -134,6 +135,7 @@ jobs:
         run: |
           app="$BUNDLE_DIR/macos/Plumb.app"
           lipo "$app/Contents/MacOS/plumb" -verify_arch arm64 x86_64
+          node scripts/verify-release-binary.mjs "$app/Contents/MacOS/plumb"
           node scripts/verify-bundle-notices.mjs "$app/Contents/Resources/licenses"
           mount="$(mktemp -d)"
           # Acknowledge the project's embedded AGPL text for this read-only CI mount.
@@ -145,7 +147,12 @@ jobs:
           ditto -c -k --sequesterRsrc --keepParent "$app" installer-artifacts/Plumb-universal.app.zip
       - name: Archive the matching source
         if: inputs.installers
-        run: git archive --format=zip --prefix=plumb/ -o plumb-source.zip HEAD
+        run: |
+          TZ=UTC git archive --format=zip --prefix=plumb/ -o plumb-source.zip HEAD
+          node -e 'const fs = require("node:fs"), crypto = require("node:crypto");
+            for (const file of ["plumb-source.zip", ...fs.readdirSync("installer-artifacts").sort().map(f => "installer-artifacts/" + f)]) {
+              console.log(crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex") + "  " + file);
+            }' | tee SHA256SUMS
       - name: Upload installers and source
         if: inputs.installers
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -154,6 +161,7 @@ jobs:
           path: |
             installer-artifacts/
             plumb-source.zip
+            SHA256SUMS
           if-no-files-found: error
           retention-days: 7
 

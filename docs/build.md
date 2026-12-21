@@ -19,6 +19,7 @@ npm run build
 ```
 
 `npm run build` generates frontend assets. Use `npm run format` to apply the frontend formatter.
+Use `npm run dev` to load the Vite URL and development CSP from `src-tauri/tauri.dev.json`. Additional local overrides follow this file. Keep it out of release builds.
 
 Use the [application versioning policy](versioning.md) when completing a task
 or changing the application version. The version tooling tests use temporary
@@ -48,6 +49,8 @@ file and test data outside source control. When a regular Plumb instance is open
 CI checks agent instructions, TypeScript, lint, formatting, tests and the frontend build on Linux. It reuses that frontend output for the Windows x64 and macOS Apple Silicon desktop builds. Both desktop jobs run Clippy and Rust tests. The Windows job also checks Rust formatting. Separate Linux jobs check [dependency licenses](dependency-licenses.md) and scan for secrets.
 
 To create installers for a commit on `main`, open the [CI workflow](https://github.com/Rutboy/plumb/actions/workflows/ci.yml), select **Run workflow**, and enable **Build unsigned Windows and universal macOS installers**. CI verifies the license payload in the Windows EXE and the macOS APP and DMG. Download the EXE, universal DMG or zipped APP and the matching source archive from the run's artifacts. See [Release validation](release-validation.md) for verified statuses and the installed-product checks below for release acceptance.
+
+Each installer artifact includes `SHA256SUMS`. After extraction, run `sha256sum -c SHA256SUMS` in Git Bash or `shasum -a 256 -c SHA256SUMS` on macOS. Check the source ZIP comment against the run's full commit ID. Use a single run for both platforms. CI checks the application ID and scans packaged executables for known development markers. Rust binaries can embed local build paths. Inspect the final payload before distribution and do not distribute local test builds.
 
 ## Windows x64
 

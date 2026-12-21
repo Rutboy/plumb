@@ -11,13 +11,33 @@ Plumb is a free, open-source desktop workspace for notes, tasks, meetings, and p
 - View meetings by day, week, month or agenda. Import ICS files and link notes to events.
 - Keep your notes and settings in a local SQLite database. Attachments stay on your device, and you can back up and restore your library from Settings.
 
-![Plumb showing a new daily journal and the monthly calendar](docs/screenshots/journal.png)
+![A journal entry with a meeting and checklist in Plumb's Russian interface](docs/screenshots/journal.png)
 
-The interface is available in English and Russian. CI has built the Windows x64 EXE and the universal macOS APP and DMG for Apple Silicon and Intel. Installed-app validation on macOS and public release signing and notarization are pending. Android and iOS apps are outside the current release scope. Plumb Cloud is planned as an optional paid service. The current app works locally and has no cloud sync.
+![A week of meetings in the local calendar](docs/screenshots/meetings.png)
 
-## Install or build
+## Alpha status
 
-See [GitHub Releases](https://github.com/Rutboy/plumb/releases) for published installers when available. To run or package Plumb from source, install Node.js 24 and the platform prerequisites in [Build and test](docs/build.md).
+Plumb 0.2.5 is a candidate for testing. The interface supports English and Russian. There is **no cloud sync**. See [release validation](docs/release-validation.md) for the evidence and remaining checks before public distribution.
+
+| Target | Package | Tested scope |
+| --- | --- | --- |
+| Windows x64 | Per-user NSIS installer with the WebView2 offline installer | Windows 11 WebView2 workflows, SQLite and recovery tests |
+| macOS 13+ on Apple Silicon | Universal APP and DMG | CI build and native tests. Interactive acceptance pending |
+| macOS 13+ on Intel | Same universal packages | Build target. Intel runtime acceptance pending |
+
+Use [GitHub Releases](https://github.com/Rutboy/plumb/releases) for published downloads. No public release was available at this review. CI testing packages are unsigned.
+
+## First use and backups
+
+On first launch, Plumb opens today's journal in a personal workspace. Start typing to create the entry, or choose **New note** for a separate document. A checklist item in a note also appears in **Tasks**. Use **Meetings** for the calendar.
+
+Plumb stores its database and media in `%APPDATA%\app.plumb.desktop` on Windows and `~/Library/Application Support/app.plumb.desktop` on macOS. Local files and backups are readable by your OS account. Store copies somewhere private, preferably on another device.
+
+Before upgrading or uninstalling, choose **Settings → Storage → Create backup**. Keep the entire generated `Plumb-…` folder together. **Restore backup** replaces the current library across all workspaces. Save a separate copy first. A Markdown export alone leaves attachments behind. See [storage and recovery](docs/storage.md) for details.
+
+## Run from source
+
+Install Node.js 24, stable Rust and the [platform prerequisites](docs/build.md). Development uses the same library as an ordinary install by default. Follow the [isolated setup](docs/build.md#codex) for experiments.
 
 ```sh
 git clone https://github.com/Rutboy/plumb.git
@@ -30,7 +50,7 @@ Use the [Windows and macOS build commands](docs/build.md) to create a desktop pa
 
 ## Contribute
 
-Use [Issues](https://github.com/Rutboy/plumb/issues) for bugs and feature requests and [Discussions](https://github.com/Rutboy/plumb/discussions) for questions and ideas. See the [contribution guide](CONTRIBUTING.md) for development and validation and the [security policy](SECURITY.md) for private vulnerability reports.
+Report bugs in [Issues](https://github.com/Rutboy/plumb/issues) with the version, OS, architecture and steps to reproduce using sample data. Keep notes, backups and private paths out of reports. Use [Discussions](https://github.com/Rutboy/plumb/discussions) for questions and ideas. See the [contribution guide](CONTRIBUTING.md) for development and validation and the [security policy](SECURITY.md) for private vulnerability reports.
 
 - [Architecture](docs/architecture.md)
 - [Data model and backups](docs/storage.md)
@@ -39,4 +59,4 @@ Use [Issues](https://github.com/Rutboy/plumb/issues) for bugs and feature reques
 
 ## License and brand
 
-The Plumb source code is licensed under the [GNU Affero General Public License, version 3 only](LICENSE) (`AGPL-3.0-only`). See [Third-party notices](THIRD_PARTY_NOTICES.md) for components with their own terms. The source-code license does not automatically grant rights to the Plumb name, logo, or other brand assets. The planned Plumb Cloud service is outside the scope of this repository and its license.
+The Plumb source code is licensed under the [GNU Affero General Public License, version 3 only](LICENSE) (`AGPL-3.0-only`). See [Third-party notices](THIRD_PARTY_NOTICES.md) for components with their own terms. The source-code license does not automatically grant rights to the Plumb name, logo, or other brand assets.

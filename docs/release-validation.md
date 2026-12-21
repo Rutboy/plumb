@@ -1,52 +1,30 @@
-# Plumb 0.1.1 validation
+# Plumb 0.2.5 · public alpha candidate
 
-| Area | Coverage |
-| --- | --- |
-| Windows app | The 0.1.1 desktop smoke uses a release build with an isolated data directory. It exercises opening today's journal, creating the entry only on the first write, note editing and restart persistence, file cards, image and audio playback, synthetic microphone recording, task lists and boards, meetings, settings and native close. The test WebView rejects external HTTP(S) through a loopback proxy and CDP interception. |
-| Local storage | 7 Rust tests cover schema upgrade, journal uniqueness, FTS, optimistic revisions, trash/restore, workspace boundaries, attachment backup, prior-schema restore, recurring task completion and editing/reimporting ICS occurrences. |
-| Frontend | 100 tests cover the editor and Markdown, task dates and recurrence, immediate capture of a rich edit, autosave, live editor localization, calendar navigation and ICS import. TypeScript, Rust formatting and Clippy are checked separately. |
-| Standalone source | Exported the staged project into a separate directory, then installed from the npm cache, built the frontend and ran a locked offline Cargo check. |
+Pre-packaging review on 21 December 2026. **Hold publication on all three targets.** This is a snapshot of the checks available before building the candidate. Keep the final run ID, source ZIP comment, package hashes and installed-test results together with the artifacts. A later build bearing the same version needs its own record.
 
-## Desktop builds and installers
+The clean starting revision was [ee23159](https://github.com/Rutboy/plumb/commit/ee23159db97e05f165aa2a25ef4a3dbf5149750d). Its [push CI](https://github.com/Rutboy/plumb/actions/runs/50795577932) succeeded. The candidate keeps the same application logic, dependencies, storage schema 11 and production CSP. Vite development settings now load only through the development command. An executable scan detected the loopback URL in the old binary and passed after the configuration split. This was embedded configuration. No runtime connection to Vite was demonstrated. The [version decision](versioning.md) is NONE.
 
-| Check | Status |
-| --- | --- |
-| Windows x64 build | Confirmed in CI. |
-| Windows NSIS EXE | Confirmed in CI. The EXE includes the offline WebView2 runtime. |
-| Universal macOS build | Confirmed in CI for Apple Silicon and Intel. |
-| macOS APP and DMG | Both generated in CI. |
-| macOS installation and full runtime acceptance | Pending on Apple Silicon and Intel. |
-| Public release signing and notarization | Pending. |
+## Evidence at the packaging boundary
 
-The [0.1.1 installer run](https://github.com/Rutboy/plumb/actions/runs/50541499407) built the Windows and macOS packages. The Windows installer and installed payload were also exercised locally on 0.1.0.
+| Area | Evidence | Limits |
+| --- | --- | --- |
+| Windows x64 | Windows 11 build 26300, WebView2 159, 31.2 GiB. Separate optimized WebView2 runs with synthetic data | These smoke results use a separate ID and data directory. They cannot establish production install or upgrade safety |
+| Frontend | TypeScript, lint, formatting, build, 983 Vitest tests including profiles, 11 version tests and license inventory passed locally | Large Vite chunk and jsdom navigation warnings remain |
+| Native | Rustfmt, Clippy and 47 standard Rust tests passed locally | Includes real WAL interruption, schema upgrades, previous backups, invalid data, attachment damage, retry and rollback. Disk failure and power loss remain outside the test |
+| Workspace | First journal, notes, folders, boards, task dates, meetings, ICS, navigation, compact windows, Russian and English, system/light/dark, saved preferences and restart | Synthetic fixtures and WebView sizing. Physical display scaling needs separate checks |
+| Editor | System input, drag cancellation, move, undo/redo, export, attachments and synthetic audio in the Windows smoke | Recheck actual Explorer/Finder gestures, physical microphone, permission denial and codecs on target systems |
+| Crash recovery | Confirmed edit visible after 455 ms. Conflict recovery and restart passed. At 100 ms the edit was absent, at 299 and 391 ms only the recovery buffer survived, at 499 and 749 ms SQLite held the edit | A single timing series gives no durability guarantee for unconfirmed text. See [storage](storage.md#commits-and-interruption) |
+| Offline | Bundled assets, local IPC, restricted media scope, external WebView HTTP(S) denied by the harness. Explicit external links use the system browser | No blanket claim about OS or WebView traffic. Repeat with networking disconnected on a disposable machine |
+| macOS | Existing universal build workflow verifies both architectures and the license files in APP and mounted DMG | Both Intel and Apple Silicon require installed-app acceptance. Native CI alone cannot establish WKWebView behavior |
+| Distribution | Unsigned packaging workflow with a matching source archive, license comparison and SHA-256 manifest | Signing and notarization pending. Do not instruct users to bypass SmartScreen or Gatekeeper |
 
-The Windows machine already had the system WebView2 runtime. A clean Windows image without WebView2, an OS-level disconnect, recording from a physical microphone, dragging a real file from Explorer/Finder, and all native dialogs still need platform acceptance checks.
+## Release gates
 
-## Acceptance checklist
+1. Run [installer CI](build.md#github-actions) on the candidate SHA. Check both ZIP comments, package versions, hashes, notices and personal path scan. Keep the exact packages tested. The Actions retention period is seven days.
+2. On disposable Windows systems install the NSIS package with and without WebView2, offline and as a standard user. Check shortcuts, second launch, non-ASCII and spaced paths, 100/125/150% display scaling and ordinary uninstall/reinstall without choosing data removal. Verify updates from 0.2.4 and 0.2.3 (schema 10), then reinstall the same version.
+3. Exercise the [installed checklist](build.md#installed-product-checks). Compare the database and attachment bytes across updates. Test rejected and successful restore, current and cached workspaces, history, trash, media, preferences, close and restart. Keep crash tests on synthetic libraries only.
+4. Repeat the two-hour 1,000-note workload with no persistent CDP attachment and external process counters. The [previous profile](performance-audit.md) showed +49.14 MiB private bytes over the second half with CDP, including +0.54 MiB JS heap. Stable DOM counts and a short detached control do not resolve this signal. Profile retained allocations if growth repeats. Review a lower-memory PC separately.
+5. On each Mac architecture install from DMG, launch, verify local saves, editing, shortcuts, Finder drops, dialogs, recording/playback, close, reopen and upgrade. Record each result independently of Windows.
+6. Obtain owner-approved signing identities and timestamp the Windows package. Sign the Mac app with Developer ID, notarize and staple the distribution, verify trust and repeat installation on clean machines. Recompute final hashes after signing. Get the owner's publication decision.
 
-| Criterion | Status |
-| --- | --- |
-| Independent local Plumb repository | Local Git, project lockfiles and independent source build. |
-| KakDela source preserved | The reference checkout remains at the reviewed revision with a clean worktree. |
-| Tauri 2 and Rust local kernel | Implemented with typed IPC and SQLite. |
-| Account-free, offline startup | Covered on Windows with external HTTP(S) denied for the test WebView. |
-| Main KakDela offline scenarios | Core workflows are available. Embedded checklist scheduling and several calendar workflows remain below source parity. |
-| Local data survives restart | Covered by native storage and installed Windows tests. |
-| Attachments and media | Installed smoke covers files, images, local playback and synthetic recording. Platform interaction checks remain. |
-| Cloud backend independence | Static frontend assets, local IPC and filesystem-backed attachments. |
-| Familiar KakDela interface | Uses the production desktop layout and KakDela visual references for the rail, notes context, journal editor, task list, meetings time grid and settings dialog. Notes opens on today's journal. Boards remain available within Tasks. |
-| English and Russian localization | App UI catalogs and runtime switching are in place, including editor menus and notifications. OS controls follow the system language. Full manual coverage on both platforms is pending. |
-| Windows and macOS builds | CI built the Windows EXE and universal macOS APP and DMG. Installed-app validation on macOS is pending. |
-| Future mobile support | Storage and frontend logic are separate from desktop adapters. Mobile pickers and media integration still need implementation and device tests. |
-| Tests and current documentation | Test results, architecture, build instructions and migration scope are documented. |
-| Local Git history | Implementation and acceptance changes are recorded locally. |
-
-## v1 scope
-
-- Notes, journal, workspaces, folders, text/tag smart filters, search, archive, templates, trash and version history are local workflows.
-- The Crepe-derived Markdown editor includes CommonMark, GFM, the inherited marker, callout and checklist behavior, wiki links, tags and managed media. Wiki links resolve by title or journal date. Historical cloud media requires the actual files to be imported locally.
-- Task boards have local cards, four statuses, due-date filters and journal reminders. Repetition retains its original calendar anchor. Embedded Markdown checklist items remain in their notes and can be toggled from Tasks. They do not have their own schedule.
-- Meetings have day, week and month views and one optional note link per event. ICS import materializes recurring events up to two years ahead, with safety bounds on unusually large or dense files. Imported occurrences can be edited locally. Recurring meeting authoring, time-grid drag/resize and multiple note links per meeting remain below source parity.
-- Native media support is subject to OS codec and microphone permissions. Local backups include referenced and retained media. Automatic pruning of unreferenced assets is deferred.
-- Registration, cloud or external calendar connections, collaboration, public sharing, billing, ads, telemetry, AI, transcription and sync are outside this release.
-- Plumb source is licensed under [AGPL-3.0-only](../LICENSE). Public distribution signing is pending.
+See the [draft release notes](alpha-notes.md), [editor](editor-audit.md), [workspace](workspace-audit.md), [storage](storage-audit.md) and [performance](performance-audit.md) audits for context. The earlier audits describe their own builds.
