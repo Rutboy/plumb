@@ -127,3 +127,36 @@ npm test -- tests/editor-audit --maxWorkers=1 --testTimeout=180000
 The audit runs serially in the actual WebView. Each scenario creates a workspace. The fixture checks that the editor has settled and cleared its recovery buffer before the next scenario. When testing a round trip, assert the expected SQLite content before reloading the WebView. A reload before the commit can legitimately open the recovery dialog on the next launch.
 
 The audit uses the system clipboard and changes settings inside the test profile. Run only one clipboard or system input suite at a time on the same desktop, including across isolated WebView profiles. Set `PLUMB_TEST_DOWNLOADS` to the actual Downloads directory for byte comparisons. The memory test collects heap snapshots. Keep those, the screenshots and all profiles in the ignored `.tooling` directory. See the [editor audit](editor-audit.md) for the coverage and limitations.
+
+## Performance profiles
+
+See the [performance audit](performance-audit.md) for the workload, results and budgets. From the Plumb root with Node 24, run the following independent profiles. The native test generates a synthetic database in a temporary directory.
+
+```powershell
+$env:PLUMB_PERFORMANCE = '1'
+npm test -- tests/performance.test.ts --maxWorkers=1 --reporter=verbose --silent=false
+cargo test --locked --release --manifest-path src-tauri/Cargo.toml --lib library_profile -- --ignored --nocapture
+```
+
+For Windows, use an optimized executable with a separate application ID. The profiler checks the resolved media root on a blank launch before creating fixtures. It refuses to start with an existing library. Close the other test instance first. Never choose a real library or a junction to one. The harness requires an interactive desktop, WebView2, PowerShell with CIM access, and a writable ignored directory. Allow the application to remain visible.
+
+```powershell
+$perf = Join-Path (Get-Location) '.tooling/perf'
+New-Item -ItemType Directory -Force -Path $perf | Out-Null
+$env:PLUMB_TEST_LIBRARY = Join-Path $perf 'library'
+@{identifier='app.plumb.perfaudit';app=@{appDirectoriesOverride=$env:PLUMB_TEST_LIBRARY}} |
+  ConvertTo-Json | Set-Content -Encoding utf8 .tooling/perf/profile.json
+npm run build:desktop -- --config .tooling/perf/profile.json --no-bundle -- --locked
+if ($LASTEXITCODE) {throw 'Build failed'}
+$env:PLUMB_TEST_INSTALL = (Resolve-Path src-tauri/target/release/plumb.exe).Path
+npm run test:desktop -- --performance
+npm run test:desktop -- --performance --actions
+npm run test:desktop -- --performance --listeners
+npm run test:desktop -- --performance --ipc-memory
+npm run test:desktop -- --performance --retention-control
+npm run test:desktop -- --performance --soak
+```
+
+Each successful invocation moves its own generated libraries into a fresh `run-*` directory. After an interruption inspect and preserve the failed test directory before retrying. The optional second isolated build uses `.tooling/perf/candidate/library` and a distinct identifier. Run the profiles sequentially. The default profile includes forced termination of its own child. The interaction test uses a disk-backed synthetic ICS file. The listener regression checks four batches of 16 workspace changes with the system theme. The IPC memory control reads 160 full snapshots with CDP attached, detaches for another 160 and checks the same document after reconnecting. The loopback reject proxy stays enabled during this interval. The soak runs for at least 7,200 real seconds after startup. For a summary, pass one or more run directories to `node scripts/performance-report.mjs`. Its JSON lines contain count, median, nearest-rank p95, maximum and per-stage process counters. Keep all generated databases, resource samples, logs and WebView profiles out of Git.
+
+The retention control replays 250 shorter cycles with the debugger detached. Inside the synthetic WebView a DOM edit goes through the editor observer and autosave. The driver reads the checkpoint title over the loopback target listing and samples the process tree every 25 cycles. It reconnects once to check the document identity and committed revision. Compare the process counters with the full soak to assess measurement overhead. Only the full soak measures two hours of uninterrupted work.

@@ -26,6 +26,7 @@ export function formatWikiLink(target: string, alias?: string | null, inTable = 
 }
 
 export function findWikiLinks(markdown: string, options?: { inTable?: boolean }): WikiLinkOccurrence[] {
+  if (!markdown.includes("[[")) return [];
   const ignored = ignoredMarkdownCharacters(markdown);
   const structure = markdownStructure(markdown);
   for (const image of structure.images) ignored.fill(1, image.from, image.to);

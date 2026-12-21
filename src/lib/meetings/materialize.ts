@@ -1,8 +1,33 @@
-import { addCalendarDaysToDateKey, parseDateKey, type DateKey } from "@/lib/date";
+import { addCalendarDaysToDateKey, dateKeyToLocalDate, nextDateKey, parseDateKey, type DateKey } from "@/lib/date";
 import { calendarWindowRange } from "@/lib/calendar/day-range";
 import { recurrenceDates, parseTaskRecurrence } from "@/lib/tasks/recurrence";
 import { meetingOccurrenceInterval, meetingWallTime } from "./time";
-import type { Snapshot, Occurrence } from "@/model";
+import type { Snapshot, Occurrence, EventRecord } from "@/model";
+
+export function eventsInPeriod<T extends EventRecord>(events: T[], period: { from: string; to: string }, zone: string) {
+  const { from, to } = period;
+  const { timeMin, timeMax } = calendarWindowRange(parseDateKey(from), parseDateKey(to), zone);
+  return overlapping(events, from, to, Date.parse(timeMin), Date.parse(timeMax));
+}
+
+export function eventsOnDay(events: EventRecord[], day: DateKey): EventRecord[] {
+  const next = nextDateKey(day);
+  return overlapping(events, day, next, dateKeyToLocalDate(day).getTime(), dateKeyToLocalDate(next).getTime()).sort(
+    (a, b) =>
+      Number(b.allDay) - Number(a.allDay) ||
+      (a.allDay ? a.start.localeCompare(b.start) : Date.parse(a.start) - Date.parse(b.start)) ||
+      a.id.localeCompare(b.id),
+  );
+}
+
+function overlapping<T extends EventRecord>(events: T[], from: string, to: string, start: number, end: number) {
+  return events.filter((event) => {
+    if (event.allDay) return event.start < to && event.end > from;
+    const begins = Date.parse(event.start),
+      finishes = Date.parse(event.end);
+    return begins < end && (finishes > start || (begins === finishes && begins >= start));
+  });
+}
 
 export function expandMeetings(data: Snapshot, date: DateKey, end: DateKey, zone: string) {
   const rows: Occurrence[] = [];

@@ -95,6 +95,8 @@ function normalizedBlock(source: string, from: number, to: number): string {
  * extension without rewriting the source or requiring editor implementation.
  */
 export function parseMarkdownTasks(source: string): MarkdownTask[] {
+  // Every accepted marker below includes this exact authored sequence.
+  if (!/\[[\t xX-]\]/u.test(source)) return [];
   const tree = parser.parse(source) as Root;
   const tasks: MarkdownTask[] = [];
 

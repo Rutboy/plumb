@@ -14,13 +14,16 @@ import type { Note } from "@/model";
 import { createRegularNotePreview } from "@/lib/regular-note-content";
 export { regularNoteDisplayTitle } from "@/lib/regular-note-display";
 export function summary(note: Note, spaceId: string): RegularNoteSummary {
+  let preview: string | undefined;
   return {
     id: note.id,
     title: note.title,
     spaceId,
     area: note.area.toUpperCase() as RegularNoteSummary["area"],
     folderId: note.folderId,
-    preview: createRegularNotePreview(note.markdown),
+    get preview() {
+      return (preview ??= createRegularNotePreview(note.markdown));
+    },
     updatedAt: note.updatedAt,
   };
 }

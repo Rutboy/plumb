@@ -110,6 +110,16 @@ export function createMarkdownSearchContext(
     : mention
       ? findMentions(markdown).find((candidate) => candidate.normalized === mention)
       : undefined;
+  if ((hashtag || mention) && !occurrence) return null;
+  // Without escapes or entities the searchable text equals the source. Avoid
+  // building a character offset map for every non-matching document.
+  if (
+    !hashtag &&
+    !mention &&
+    !/[&\\]/u.test(markdown) &&
+    !normalizeForMatch(markdown).includes(normalizeForMatch(trimmed))
+  )
+    return null;
   const projection = projectMarkdownForSearch(markdown);
   const source = projection.text;
   const index =

@@ -7,7 +7,6 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useJournalController } from "@/components/journal/shared/journal-controller";
 import { CalendarFields } from "./calendar-fields";
-import { parseCalendar } from "@/calendar-data";
 import { local, uuid } from "@/platform";
 import { tFor } from "@/i18n";
 import type { EventRecord } from "@/model";
@@ -90,6 +89,7 @@ export function CalendarImportDialog({ onClose }: { onClose(): void }) {
       if (file && (!file.name.toLowerCase().endsWith(".ics") || file.size > 32 * 1024 * 1024)) throw Error();
       const text = file ? await file.text() : await local.readCalendar(ticket);
       if (text === null) return;
+      const { parseCalendar } = await import("@/calendar-data");
       const events = parseCalendar(text, "", tFor(journal.language)("Untitled"));
       setName(file?.name.replace(/\.ics$/i, "") || "iCalendar");
       setPreview(events);

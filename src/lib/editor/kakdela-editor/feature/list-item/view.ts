@@ -1,7 +1,7 @@
 import { editorText } from "@/i18n";
 // Adapted from @milkdown/components 7.22.1 (MIT); see ../../LICENSE.crepe.
 import type { Node as ProseMirrorNode } from "@milkdown/kit/prose/model";
-import type { NodeViewConstructor } from "@milkdown/kit/prose/view";
+import type { EditorView, NodeViewConstructor } from "@milkdown/kit/prose/view";
 
 import { listItemSchema } from "@milkdown/kit/preset/commonmark";
 import { TextSelection } from "@milkdown/kit/prose/state";
@@ -13,6 +13,51 @@ import { createRoot, type Root } from "react-dom/client";
 import { listItemBlockConfig } from "./config";
 import { editorTaskTarget, type EditorTaskAction } from "./tasks";
 import { TaskItemMenu } from "./task-menu";
+
+// All list items mounted for the same document and caret need one selection
+// repair. Replaying a transaction per row repeatedly updates the entire view.
+const selectionFrames = new WeakMap<
+  EditorView,
+  {
+    doc: ProseMirrorNode;
+    selection: TextSelection;
+    frame: number;
+    items: number;
+  }
+>();
+
+function scheduleSelection(view: EditorView) {
+  const { doc, selection } = view.state;
+  if (!(selection instanceof TextSelection)) return;
+  const pending = selectionFrames.get(view);
+  if (pending?.doc === doc && pending.selection.eq(selection)) {
+    pending.items++;
+    return pending.frame;
+  }
+  const owner = view.dom.ownerDocument.defaultView ?? window;
+  if (pending) owner.cancelAnimationFrame(pending.frame);
+  const frame = owner.requestAnimationFrame(() => {
+    if (selectionFrames.get(view)?.frame !== frame) return;
+    selectionFrames.delete(view);
+    if (view.isDestroyed || view.composing) return;
+    const { state } = view;
+    // Input rules can mount the view between typed characters. Never rewind
+    // a caret that advanced while the next frame was pending.
+    if (state.doc !== doc || !state.selection.eq(selection)) return;
+    const { anchor, head } = selection;
+    if (anchor > doc.content.size || head > doc.content.size) return;
+    view.dispatch(state.tr.setSelection(TextSelection.between(doc.resolve(anchor), doc.resolve(head))));
+  });
+  selectionFrames.set(view, { doc, selection, frame, items: 1 });
+  return frame;
+}
+
+function releaseSelection(view: EditorView, frame: number | undefined) {
+  const pending = selectionFrames.get(view);
+  if (!pending || pending.frame !== frame || --pending.items) return;
+  selectionFrames.delete(view);
+  (view.dom.ownerDocument.defaultView ?? window).cancelAnimationFrame(frame);
+}
 
 export const listItemBlockView = $view(
   listItemSchema.node,
@@ -231,26 +276,7 @@ export const listItemBlockView = $view(
       };
       labelWrapper.addEventListener("keydown", onLabelKeyDown);
 
-      const initialDocument = view.state.doc;
-      const initialSelection = view.state.selection;
-      const { anchor, head } = initialSelection;
-      const ownerWindow = view.dom.ownerDocument.defaultView ?? window;
-      let selectionFrame = ownerWindow.requestAnimationFrame(() => {
-        selectionFrame = 0;
-        if (view.isDestroyed || view.composing) return;
-        const { state } = view;
-        // Input rules can mount this view between typed characters. Never
-        // replace a caret that advanced while the next frame was pending.
-        if (
-          state.doc !== initialDocument ||
-          !state.selection.eq(initialSelection) ||
-          !(initialSelection instanceof TextSelection)
-        )
-          return;
-        const docSize = state.doc.content.size;
-        if (anchor > docSize || head > docSize) return;
-        view.dispatch(state.tr.setSelection(TextSelection.between(state.doc.resolve(anchor), state.doc.resolve(head))));
-      });
+      const selectionFrame = scheduleSelection(view);
 
       return {
         dom,
@@ -287,7 +313,7 @@ export const listItemBlockView = $view(
           unsubscribeMoves?.();
           if (moveFrame) cancelAnimationFrame(moveFrame);
           highlightObserver?.disconnect();
-          if (selectionFrame) ownerWindow.cancelAnimationFrame(selectionFrame);
+          releaseSelection(view, selectionFrame);
           labelWrapper.removeEventListener("pointerdown", onLabelPointerDown);
           labelWrapper.removeEventListener("keydown", onLabelKeyDown);
           menuRoot?.unmount();

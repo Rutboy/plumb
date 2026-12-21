@@ -132,10 +132,17 @@ fn bootstrap(app: tauri::AppHandle, state: State<AppState>, language: String) ->
 }
 
 #[tauri::command]
-fn snapshot(state: State<AppState>, workspace: String, wiki_rename: Option<bool>) -> Result<Value> {
+async fn snapshot(
+    state: State<'_, AppState>,
+    workspace: String,
+    wiki_rename: Option<bool>,
+    known: Option<String>,
+) -> Result<Value> {
     let store = state.store()?;
     if wiki_rename == Some(true) {
         store.wiki_rename_snapshot(&workspace)
+    } else if let Some(token) = known {
+        store.snapshot_since(&workspace, &token)
     } else {
         store.snapshot(&workspace)
     }

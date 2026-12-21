@@ -1,0 +1,178 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
+export const id = (n) => "10000000-0000-4000-8000-" + String(n).padStart(12, "0");
+export const workspace = id(1);
+export const noteId = (n) => id(10000 + n);
+const folder = (n) => id(1000 + n);
+const day = (n) => new Date(Date.UTC(2026, 11, 21 - n)).toISOString().slice(0, 10);
+
+// Use the checked-in migrations and triggers. Never populate a pre-existing directory.
+export function generate(library, count) {
+  assert([100, 1000, 10000].includes(count));
+  mkdirSync(library);
+  mkdirSync(join(library, "media"));
+  const db = new DatabaseSync(join(library, "plumb.sqlite3"));
+  try {
+    db.exec("PRAGMA foreign_keys=ON; BEGIN IMMEDIATE");
+    const migrations = readdirSync("src-tauri/migrations")
+      .filter((n) => n.endsWith(".sql"))
+      .sort();
+    for (const file of migrations) db.exec(readFileSync(join("src-tauri/migrations", file), "utf8"));
+    db.exec("PRAGMA user_version=" + migrations.length + "; UPDATE settings SET language='ru'");
+    const insert = (table, columns) => {
+      const statement = db.prepare(
+        "INSERT INTO " +
+          table +
+          "(" +
+          columns +
+          ") VALUES (" +
+          columns
+            .split(",")
+            .map(() => "?")
+            .join(",") +
+          ")",
+      );
+      return (...values) => statement.run(...values);
+    };
+    const space = insert("workspaces", "id,name");
+    space(workspace, "Research");
+    space(id(2), "Home");
+    const folders = Math.max(6, Math.ceil(count / 50));
+    for (let i = 0; i < folders; i++) {
+      insert("folders", "id,workspace_id,parent_id,name")(
+        folder(i),
+        workspace,
+        i > 2 && i % 4 !== 0 ? folder(i - 1) : null,
+        "Folder " + i,
+      );
+      insert("folder_preferences", "folder_id,expanded,view_mode")(folder(i), 0, i === 1 ? "BOARD" : "LIST");
+    }
+    for (let c = 0; c < 3; c++)
+      insert("kanban_columns", "id,folder_id,name,position")(id(10 + c), folder(1), "Stage " + c, c);
+    const media = [];
+    for (let i = 0; i < 24; i++) {
+      const bytes = Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+        "base64",
+      );
+      const key = id(100 + i);
+      writeFileSync(join(library, "media", key + ".png"), bytes);
+      insert("attachments", "id,name,filename,kind,size,sha256")(
+        key,
+        "Image " + i + ".png",
+        key + ".png",
+        "image",
+        bytes.length,
+        createHash("sha256").update(bytes).digest("hex"),
+      );
+      media.push("![Image " + i + "](/api/images/" + key + ")");
+    }
+    const note = insert(
+      "notes",
+      "id,workspace_id,folder_id,day,title,markdown,revision,updated_at,checklist,wiki_bindings",
+    );
+    const reference = insert("references_index", "note_id,kind,value");
+    const history = insert("note_versions", "note_id,revision,title,markdown,updated_at");
+    const card = insert("card_positions", "note_id,folder_id,column_id,position");
+    const prose = "Результаты проверки проекта. Review decisions, assumptions and proposed changes. ";
+    const blocks = (n, fn) => Array.from({ length: n }, (_, i) => fn(i));
+    const heavy = [
+      blocks(500, (i) => i + " " + prose.repeat(3)).join("\n\n"),
+      blocks(
+        12,
+        (i) =>
+          "|Code|Date|Status|Budget|\n|---|---|---|---|\n" +
+          blocks(12, (j) => "|" + i + "|2026|Review|" + j + "|").join("\n"),
+      ).join("\n\n"),
+      blocks(500, (i) => "- Item " + i).join("\n"),
+      media.join("\n\n"),
+    ];
+    for (let n = 0; n < count; n++) {
+      const journal = n >= 10 && n % 5 === 0;
+      const task = n >= 10 && n % 4 === 0;
+      const link = n >= 10 && n % 7 === 0;
+      const date = journal ? day((n - 10) / 5) : null;
+      const parent = journal || n < 10 ? null : n % folders;
+      const markdown =
+        "Marker" +
+        n +
+        "Z\n\n" +
+        (heavy[n - 4] ?? prose.repeat(1 + (n % 9))) +
+        (task ? "\n\n- [ ] Review " + n : "") +
+        (link ? "\n\n#project [[Entry 0]]" : "");
+      const updated = day(n % 900) + "T08:00:00.000Z";
+      note(
+        noteId(n),
+        workspace,
+        parent === null ? null : folder(parent),
+        date,
+        journal ? "" : "Entry " + n,
+        markdown,
+        2,
+        updated,
+        JSON.stringify(
+          task
+            ? [
+                {
+                  id: id(30000 + n),
+                  plannedDate: n % 12 === 0 ? day(n % 20) : null,
+                  recurrence: null,
+                  occurrenceDate: null,
+                  seriesId: null,
+                  nextId: null,
+                },
+              ]
+            : [],
+        ),
+        JSON.stringify(link ? [{ kind: "WIKI", ordinal: 0, targetId: noteId(0) }] : []),
+      );
+      if (link) {
+        reference(noteId(n), "wiki", "entry 0");
+        reference(noteId(n), "tag", "project");
+      }
+      if (parent === 1) card(noteId(n), folder(1), id(10 + (n % 3)), n);
+      history(noteId(n), 1, "Draft", prose, updated);
+    }
+    for (let c = 0; c < 2; c++) insert("calendars", "id,workspace_id,name")(id(20 + c), workspace, "Calendar " + c);
+    const event = insert(
+      "events",
+      "id,workspace_id,calendar_id,title,start,end,all_day,location,description,time_zone",
+    );
+    for (let n = 0; n < count / 5; n++)
+      event(
+        id(50000 + n),
+        workspace,
+        id(20 + (n % 2)),
+        "Review " + n,
+        day(n % 730) + "T08:00:00.000Z",
+        day(n % 730) + "T08:30:00.000Z",
+        0,
+        "Room",
+        "Agenda",
+        "Europe/Moscow",
+      );
+    insert("meeting_notes", "event_id,note_id")(id(50000), noteId(1));
+    insert("meeting_series", "id,calendar_id,definition")(
+      id(30),
+      id(20),
+      JSON.stringify({
+        title: "Standup",
+        allDay: false,
+        startTime: "09:00",
+        endTime: "09:30",
+        endDayOffset: 0,
+        timeZone: "Europe/Moscow",
+        rule: { version: 1, unit: "DAY", interval: 1, startDate: day(365) },
+      }),
+    );
+    db.exec("COMMIT");
+    assert.equal(db.prepare("PRAGMA quick_check").get().quick_check, "ok");
+    assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
+  } finally {
+    db.close();
+  }
+}

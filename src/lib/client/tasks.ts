@@ -15,6 +15,7 @@ import {
 } from "@/lib/tasks/markdown";
 import { findWikiLinks } from "@/lib/wiki-links";
 import { nextRecurrenceDate } from "@/lib/tasks/recurrence";
+import { taskSummary } from "@/lib/tasks/summary";
 
 export const TASKS_CHANGED = "tasks-changed";
 
@@ -45,7 +46,7 @@ export function taskItems(note: Note, spaceId: string): TaskItem[] {
 function sourceTasks(note: Note, spaceId: string): TaskItem[] {
   if (note.deletedAt || !note.checklist?.length) return [];
   const metadata = checklist(note);
-  return parseMarkdownTasks(note.markdown)
+  return taskSummary(note)
     .slice(0, metadata.length)
     .map((t, ordinal) => {
       const meta = metadata[ordinal];
@@ -94,7 +95,13 @@ export async function loadTasks({
   const query = new URLSearchParams({ spaceId, view, today });
   if (date) query.set("date", date);
   if (includeClosed) query.set("includeClosed", "1");
-  const tasks = data.notes.flatMap((n) => taskItems(n, spaceId)).filter((t) => matchesTaskQuery(t, query));
+  const tasks = data.notes
+    .flatMap((n) => {
+      if (!n.checklist?.length || (date && (n.day || !n.checklist.some((item) => item.plannedDate === date))))
+        return [];
+      return taskItems(n, spaceId);
+    })
+    .filter((t) => matchesTaskQuery(t, query));
   tasks.sort((a, b) =>
     a.effectiveDate === b.effectiveDate
       ? a.id.localeCompare(b.id)

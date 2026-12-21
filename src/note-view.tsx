@@ -602,28 +602,33 @@ export function NoteView(props: Props) {
     });
   }, [editorState, props.referenceToFocus, props.focusTask, props.audioEntry]);
 
-  const wikiTargets = useMemo(() => localWikiTargets(props.notes, props.folders), [props.notes, props.folders]);
-  const backlinks = connectionsOpen
-    ? props.notes.flatMap((candidate) => {
-        if (candidate.deletedAt || candidate.area === "templates" || candidate.id === note.id) return [];
-        const bound = new Map(candidate.wikiBindings?.map(({ ordinal, targetId }) => [ordinal, targetId]));
-        if (
-          ![...bound.values()].includes(note.id) &&
-          !props.references.some((ref) => ref.kind === "wiki" && ref.noteId === candidate.id)
-        )
-          return [];
-        const references = findWikiLinks(candidate.markdown).flatMap((link) => {
-          if (note.day) return link.date === note.day ? [connectionExcerpt(candidate.markdown, link)] : [];
-          const matches = wikiTargets.matches(link.target, bound.get(link.ordinal));
-          return matches.length === 1 && matches[0]?.id === note.id
-            ? [connectionExcerpt(candidate.markdown, link)]
+  const wikiTargets = useMemo(
+    () => (connectionsOpen ? localWikiTargets(props.notes, props.folders) : null),
+    [connectionsOpen, props.notes, props.folders],
+  );
+  const wikiSources = useMemo(
+    () =>
+      connectionsOpen ? new Set(props.references.filter((ref) => ref.kind === "wiki").map((ref) => ref.noteId)) : null,
+    [connectionsOpen, props.references],
+  );
+  const backlinks =
+    wikiTargets && wikiSources
+      ? props.notes.flatMap((candidate) => {
+          if (candidate.deletedAt || candidate.area === "templates" || candidate.id === note.id) return [];
+          const bound = new Map(candidate.wikiBindings?.map(({ ordinal, targetId }) => [ordinal, targetId]));
+          if (![...bound.values()].includes(note.id) && !wikiSources.has(candidate.id)) return [];
+          const references = findWikiLinks(candidate.markdown).flatMap((link) => {
+            if (note.day) return link.date === note.day ? [connectionExcerpt(candidate.markdown, link)] : [];
+            const matches = wikiTargets.matches(link.target, bound.get(link.ordinal));
+            return matches.length === 1 && matches[0]?.id === note.id
+              ? [connectionExcerpt(candidate.markdown, link)]
+              : [];
+          });
+          return references.length
+            ? [{ id: candidate.id, title: candidate.title || candidate.day || t("Untitled"), references }]
             : [];
-        });
-        return references.length
-          ? [{ id: candidate.id, title: candidate.title || candidate.day || t("Untitled"), references }]
-          : [];
-      })
-    : [];
+        })
+      : [];
   async function attachDrop(drop: NativeFileDrop) {
     const current = editor.current;
     if (!current || readonly) return;
@@ -705,7 +710,7 @@ export function NoteView(props: Props) {
   }
 
   const location = props.folders.find((folder) => folder.id === note.folderId)?.name ?? t("Notes");
-  const outgoing = connectionsOpen
+  const outgoing = wikiTargets
     ? findWikiLinks(markdown).map(({ ordinal, alias, target, date }) => {
         const label = alias ?? target;
         if (date) return { ordinal, label, follow: () => props.onOpenDay(date) };

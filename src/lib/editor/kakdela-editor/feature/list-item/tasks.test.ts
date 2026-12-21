@@ -143,6 +143,17 @@ describe("portable task Markdown", () => {
     },
   );
 
+  it("restores selection only once for a whole list mounted in one frame", async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => frames.push(callback));
+    const { view } = await createEditor(Array.from({ length: 50 }, (_, i) => "- Entry " + i).join("\n"));
+    const dispatch = vi.spyOn(view, "dispatch");
+    const caret = view.state.selection;
+    for (const frame of frames.splice(0)) frame(0);
+    expect(view.state.selection.eq(caret)).toBe(true);
+    expect(dispatch.mock.calls.filter(([tr]) => tr.selectionSet)).toHaveLength(1);
+  });
+
   it("does not rewind typing when the bullet NodeView's deferred selection frame runs", async () => {
     const frames: FrameRequestCallback[] = [];
     vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {

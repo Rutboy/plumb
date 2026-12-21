@@ -1,7 +1,7 @@
 import ICAL from "ical.js";
 import { bindCalendarTimezones } from "./lib/calendar/caldav/timezone";
 import { calendarRecurrenceIterator } from "./lib/calendar/caldav/recurrence";
-import { dateKeyToLocalDate, nextDateKey, parseDateKey, type DateKey } from "./lib/date";
+import { parseDateKey } from "./lib/date";
 import type { EventRecord } from "./model";
 
 function recurrenceKey(time: ICAL.Time) {
@@ -85,21 +85,4 @@ export function parseCalendar(source: string, calendarId: string, untitled: stri
   return [...result.values()];
 }
 
-export function eventsOnDay(events: EventRecord[], day: DateKey): EventRecord[] {
-  const next = nextDateKey(day);
-  const start = dateKeyToLocalDate(day).getTime();
-  const end = dateKeyToLocalDate(next).getTime();
-  return events
-    .filter((event) => {
-      if (event.allDay) return event.start < next && event.end > day;
-      const from = Date.parse(event.start);
-      const to = Date.parse(event.end);
-      return from < end && (to > start || (to === from && from >= start));
-    })
-    .sort(
-      (a, b) =>
-        Number(b.allDay) - Number(a.allDay) ||
-        (a.allDay ? a.start.localeCompare(b.start) : Date.parse(a.start) - Date.parse(b.start)) ||
-        a.id.localeCompare(b.id),
-    );
-}
+export { eventsOnDay } from "./lib/meetings/materialize";

@@ -161,7 +161,7 @@ export async function loadNoteSearch(
     spaces
       .filter((s) => !spaceId || s.id === spaceId)
       .map(async (s) => {
-        const data = await local.snapshot(s.id);
+        const data = await local.snapshot(s.id, false);
         signal.throwIfAborted();
         const paths = folderDisplayPaths(data.folders);
         return data.notes
@@ -233,18 +233,20 @@ export async function loadNoteSearch(
       Math.max(journalResults.length, regularResults.length) > NOTE_SEARCH_PAGE_SIZE ? NOTE_SEARCH_PAGE_SIZE : null,
     tags,
     nextTagOffset: null,
-    mentions: mergeMentionCatalog(
-      [],
-      [
-        ...journal
-          .filter((note) => matchesSpace(note.spaceId))
-          .map((note) => ({ operation: "PUT" as const, markdown: note.markdown, connectionBindings: undefined })),
-        ...regular
-          .filter((note) => matchesSpace(note.spaceId))
-          .map((note) => ({ operation: "PUT" as const, markdown: note.markdown, connectionBindings: undefined })),
-      ],
-      parseMentionCatalogQuery(query) ?? "",
-    ),
+    mentions: query.trim().startsWith("@")
+      ? mergeMentionCatalog(
+          [],
+          [
+            ...journal
+              .filter((note) => matchesSpace(note.spaceId))
+              .map((note) => ({ operation: "PUT" as const, markdown: note.markdown, connectionBindings: undefined })),
+            ...regular
+              .filter((note) => matchesSpace(note.spaceId))
+              .map((note) => ({ operation: "PUT" as const, markdown: note.markdown, connectionBindings: undefined })),
+          ],
+          parseMentionCatalogQuery(query) ?? "",
+        )
+      : [],
     nextMentionOffset: null,
   };
 }

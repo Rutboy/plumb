@@ -19,7 +19,7 @@ import { MeetingsSessionProvider } from "./components/meetings/meetings-session"
 import { MeetingsPage } from "./components/meetings/meetings-page";
 import { MeetingDialog, type MeetingDialogMode } from "./components/meeting-dialog";
 import { meetingNoteTitle } from "./lib/meetings/time";
-import { eventsOnDay } from "./calendar-data";
+import { eventsOnDay } from "./lib/meetings/materialize";
 
 import { Button } from "./components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogFooter } from "./components/ui/dialog";
@@ -43,6 +43,7 @@ const journalMeetingPreference = (library: string) => `kakdela:meetings:${librar
 const NoteView = lazy(() => import("./note-view").then((module) => ({ default: module.NoteView })));
 export function App() {
   const [bootstrap, setBootstrap] = useState<Bootstrap>();
+  const [resolvedTheme, setResolvedTheme] = useState<"light" | "dark">("light");
   const [failure, setFailure] = useState<unknown>();
   const [data, setData] = useState(empty);
   const [workspace, setWorkspace] = useState("");
@@ -206,12 +207,13 @@ export function App() {
     const preference = bootstrap?.settings.theme ?? "system";
     const query = matchMedia("(prefers-color-scheme: dark)");
     function sync() {
-      document.documentElement.dataset.journalTheme =
-        preference === "dark" || (preference === "system" && query.matches) ? "dark" : "light";
-      document.documentElement.classList.toggle(
-        "dark",
-        preference === "dark" || (preference === "system" && query.matches),
-      );
+      const dark = preference === "dark" || (preference === "system" && query.matches);
+      const theme = dark ? "dark" : "light";
+      document.documentElement.dataset.journalTheme = theme;
+      document.documentElement.classList.toggle("dark", dark);
+      // Sonner's system mode leaves a media listener behind on each remount.
+      // The app already owns this subscription across workspace switches.
+      setResolvedTheme(theme);
     }
     sync();
     query.addEventListener("change", sync);
@@ -394,8 +396,11 @@ export function App() {
     if (!ownsWorkspace()) return;
     window.dispatchEvent(new CustomEvent("regular-note-outbox-state", { detail: { id: note.id, status: "saved" } }));
     setData((previous) => {
-      const currentRevisions = new Map(previous.notes.map(({ id, revision }) => [id, revision]));
-      const notes = [note, ...sources.filter(({ id, revision }) => (currentRevisions.get(id) ?? -1) < revision)];
+      const notes = [note];
+      if (sources.length) {
+        const currentRevisions = new Map(previous.notes.map(({ id, revision }) => [id, revision]));
+        notes.push(...sources.filter(({ id, revision }) => (currentRevisions.get(id) ?? -1) < revision));
+      }
       const changed = new Set(notes.map(({ id }) => id));
       return {
         ...previous,
@@ -486,7 +491,6 @@ export function App() {
     const current = data.notes.find((n) => n.id === id && !n.deletedAt) ?? (route === "journal" ? dayDraft : undefined);
     if (!current) return null;
     const back = noteListReturnTarget(new URLSearchParams(path.split("?")[1]).get("returnTo"), workspace);
-    const meetings = eventsOnDay(data.events, day);
     return (
       <Suspense
         fallback={
@@ -548,7 +552,7 @@ export function App() {
               <>
                 <JournalMeetings
                   date={day}
-                  events={meetings}
+                  events={eventsOnDay(data.events, day)}
                   recurringIds={recurringIds}
                   language={language}
                   open={journalMeetingsOpen}
@@ -736,7 +740,7 @@ export function App() {
             </div>
           )}
           <Toaster
-            theme={bootstrap.settings.theme}
+            theme={resolvedTheme}
             position="bottom-right"
             containerAriaLabel={t("Notifications")}
             toastOptions={{ closeButtonAriaLabel: t("Close") }}

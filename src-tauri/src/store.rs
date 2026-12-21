@@ -160,21 +160,58 @@ impl Store {
           WHERE n.workspace_id=?1 AND n.deleted_at IS NULL ORDER BY m.rowid",
             p,
         )?;
-        let events=array(&self.db,"SELECT json_object('id',id,'calendarId',calendar_id,'title',title,'start',start,'end',end,
+        let mut events=array(&self.db,"SELECT json_object('id',id,'calendarId',calendar_id,'title',title,'start',start,'end',end,
           'allDay',json(iif(all_day,'true','false')),'location',location,'description',description,
-          'noteId',(SELECT m.note_id FROM meeting_notes m JOIN notes n ON n.id=m.note_id
-            WHERE m.event_id=events.id AND n.workspace_id=?1 AND n.deleted_at IS NULL ORDER BY m.rowid LIMIT 1),
           'importKey',import_key,'details',json(details),'timeZone',time_zone)
           FROM events WHERE calendar_id IN (SELECT calendar_id FROM calendar_spaces WHERE workspace_id=?1)
           ORDER BY start,id",p)?;
-        Ok(
-            json!({ "columns":columns,"positions":positions,"folders": folders, "notes": notes, "references": refs, "calendars": calendars, "events": events,"series":series,"slots":slots,"meetingNotes":meeting_notes,"meetingFolder":meeting_folder }),
-        )
+        // The scoped links above already exclude trash and are ordered by rowid.
+        // Pick the first visible note once instead of rescanning notes for each event.
+        let mut first = std::collections::HashMap::new();
+        for link in &meeting_notes {
+            if let Some(id) = link["eventId"].as_str() {
+                first.entry(id).or_insert(&link["noteId"]);
+            }
+        }
+        for event in &mut events {
+            event["noteId"] = event["id"]
+                .as_str()
+                .and_then(|id| first.get(id).copied())
+                .cloned()
+                .unwrap_or(Value::Null);
+        }
+        let mut snapshot = json!({"meetingFolder":meeting_folder});
+        for (key, rows) in [
+            ("columns", columns),
+            ("positions", positions),
+            ("folders", folders),
+            ("notes", notes),
+            ("references", refs),
+            ("calendars", calendars),
+            ("events", events),
+            ("series", series),
+            ("slots", slots),
+            ("meetingNotes", meeting_notes),
+        ] {
+            snapshot[key] = Value::Array(rows);
+        }
+        Ok(snapshot)
+    }
+
+    pub fn snapshot_since(&self, workspace: &str, known: &str) -> Result<Value> {
+        valid_id(workspace)?;
+        let token = format!("{workspace}:{}", change_token(&self.db)?);
+        if known == token {
+            return Ok(Value::Null);
+        }
+        let mut state = self.snapshot(workspace)?;
+        state["snapshotToken"] = Value::String(token);
+        Ok(state)
     }
 
     pub fn wiki_rename_snapshot(&self, workspace: &str) -> Result<Value> {
         valid_id(workspace)?;
-        let token = wiki_rename_token(&self.db)?;
+        let token = change_token(&self.db)?;
         let folders = self.folders(workspace)?;
         let notes = self.notes(workspace)?;
         Ok(json!({ "folders": folders, "notes": notes, "wikiRenameToken": token }))
@@ -425,7 +462,7 @@ pub(crate) fn valid_day(db: &Connection, day: &str) -> Result<()> {
     }
 }
 
-fn wiki_rename_token(db: &Connection) -> Result<String> {
+fn change_token(db: &Connection) -> Result<String> {
     // total_changes detects writes by this Store. data_version detects writes by
     // another connection before the immediate transaction acquires the database.
     let version: i64 = db.pragma_query_value(None, "data_version", |row| row.get(0))?;
@@ -864,7 +901,7 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
                 }
             }
             if let Some(plan) = &wiki_rename {
-                if wiki_rename_token(tx)? != plan.token {
+                if change_token(tx)? != plan.token {
                     return Err(Error::Conflict);
                 }
             }

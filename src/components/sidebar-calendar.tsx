@@ -166,12 +166,17 @@ export function SidebarCalendar({
       ),
     [notes],
   );
-  const marked = useMemo(
-    () => notes.filter((note) => !progressByDate.has(note.date)).map((note) => dateKeyToLocalDate(note.date)),
-    [notes, progressByDate],
-  );
-  const progressDates = useMemo(() => [...progressByDate.keys()].map(dateKeyToLocalDate), [progressByDate]);
   const noteDates = useMemo(() => new Set(notes.map((note) => note.date)), [notes]);
+  const modifiers = useMemo(
+    () => ({
+      hasNote: (date: Date) => {
+        const day = localDateToDateKey(date);
+        return noteDates.has(day) && !progressByDate.has(day);
+      },
+      hasChecklist: (date: Date) => progressByDate.has(localDateToDateKey(date)),
+    }),
+    [noteDates, progressByDate],
+  );
   return (
     <CalendarContext.Provider
       key={`${routePrefix}:${canDelete}`}
@@ -204,7 +209,7 @@ export function SidebarCalendar({
           showWeekNumber
           showOutsideDays
           locale={getLanguage() === "ru" ? ru : undefined}
-          modifiers={{ hasNote: marked, hasChecklist: progressDates }}
+          modifiers={modifiers}
           modifiersClassNames={{ hasNote: "has-note", hasChecklist: "has-checklist" }}
           components={calendarComponents}
         />

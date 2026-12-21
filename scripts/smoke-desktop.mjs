@@ -12,6 +12,7 @@ import { chromium, expect } from "@playwright/test";
 import { checkFileDrop, editorSmoke, reopenMoved } from "./editor-smoke.mjs";
 
 const exe = process.env.PLUMB_TEST_INSTALL;
+assert(!process.argv.slice(2).includes("-"), "Pass desktop options as complete arguments");
 assert(
   process.platform === "win32" && exe && existsSync(exe),
   "Set PLUMB_TEST_INSTALL to the installed Windows plumb.exe",
@@ -30,6 +31,11 @@ const library = process.env.PLUMB_TEST_LIBRARY
   ? resolve(process.env.PLUMB_TEST_LIBRARY)
   : join(process.env.APPDATA, "app.plumb.desktop");
 const marker = join(library, ".plumb-smoke-profile");
+const profiling = process.argv.includes("--performance");
+if (profiling) {
+  assert([resolve(".tooling/perf/library"), resolve(".tooling/perf/candidate/library")].includes(library));
+  assert(!existsSync(library), "Performance runs require a fresh directory");
+}
 if (existsSync(join(library, "plumb.sqlite3")))
   assert(existsSync(marker), "Use a disposable Windows account or a fresh Plumb library");
 mkdirSync(library, { recursive: true });
@@ -98,6 +104,7 @@ async function run(perform, profile, crash = false) {
   // The test WebView has a loopback-only reject proxy even before CDP attaches.
   const rejectProxy = createServer((socket) => socket.destroy()).listen(0, "127.0.0.1");
   await once(rejectProxy, "listening");
+  const started = Date.now();
   const processHandle = spawn(exe, [], {
     cwd: scratch,
     stdio: "ignore",
@@ -126,7 +133,7 @@ async function run(perform, profile, crash = false) {
         break;
       } catch (error) {
         if (Date.now() > deadline) throw error;
-        await delay(350);
+        await delay(profiling ? 20 : 350);
       }
     }
     const context = browser.contexts()[0];
@@ -139,7 +146,8 @@ async function run(perform, profile, crash = false) {
         await route.abort("internetdisconnected");
       },
     );
-    await expect(page.locator(".journal-navigation-desktop > nav")).toBeVisible({ timeout: 20000 });
+    if (profiling) await page.locator(".journal-navigation-desktop > nav").waitFor({ timeout: 120000 });
+    else await expect(page.locator(".journal-navigation-desktop > nav")).toBeVisible({ timeout: 20000 });
     // Guard every launch, including restarts, before fixtures or failure screenshots.
     assert.equal(
       normalize(await ipc(page, "media_root", {})).toLowerCase(),
@@ -148,7 +156,7 @@ async function run(perform, profile, crash = false) {
     );
     page.setDefaultTimeout(7500);
     try {
-      await perform(page, processHandle.pid, endpoint);
+      await perform(page, processHandle.pid, endpoint, started);
     } catch (error) {
       await page.screenshot({ path: join(scratch, "smoke-error.png") }).catch(() => undefined);
       console.error(failures);
@@ -173,7 +181,7 @@ async function run(perform, profile, crash = false) {
     if (processHandle.exitCode === null) {
       await Promise.race([
         once(processHandle, "exit"),
-        delay(10000).then(() => {
+        delay(profiling ? 180000 : 10000, undefined, { ref: false }).then(() => {
           throw new Error("Plumb did not close");
         }),
       ]);
@@ -237,7 +245,12 @@ async function checkGrip(page, pid) {
   await checkFileDrop(page, ipc, scratch, workspace, fixture);
 }
 
-if (process.argv.includes("--storage-window")) {
+if (profiling) {
+  const { profileDesktop } = await import("./performance-desktop.mjs");
+  await profileDesktop(run, library);
+  assert.deepEqual(failures, []);
+  assert.deepEqual(network, []);
+} else if (process.argv.includes("--storage-window")) {
   const profile = join(scratch, "window-" + randomUUID());
   const committed = new Set();
   for (const wait of [100, 300, 390, 500, 750]) {

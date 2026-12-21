@@ -1,4 +1,4 @@
-import { parseMarkdownTasks } from "./lib/tasks/markdown";
+import { taskSummary } from "./lib/tasks/summary";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { noteProjections, wikiBindingsEqual } from "./autosave";
@@ -149,9 +149,18 @@ async function saveNote(workspace: string, change: SaveNote, previousTitle: stri
   throw "conflict";
 }
 
-const checkedReferences = new Set<string>();
+let checkedReferences = new Set<string>();
+type VersionedSnapshot = Snapshot & { snapshotToken: string };
+// Keep at most the foreground workspace and its last switch destination.
+const recent = new Map<string, VersionedSnapshot>();
+const reading = new Map<string, Promise<Snapshot>>();
+let writeGeneration = 0;
+let restoring: Promise<boolean> | undefined;
 
 async function repairReferences(workspace: string, state: Snapshot) {
+  const library = checkedReferences;
+  const repaired = new Set<string>();
+  const replacements: Snapshot["references"] = [];
   const indexed = new Map<string, Set<string>>();
   for (const { noteId, kind, value } of state.references) {
     const current = indexed.get(noteId) ?? new Set<string>();
@@ -170,33 +179,78 @@ async function repairReferences(workspace: string, state: Snapshot) {
     )
       continue;
     await local.mutate(workspace, { kind: "repairReferences", id: note.id, revision: note.revision, tags, links });
-    state.references = state.references
-      .filter((r) => r.noteId !== note.id)
-      .concat(
-        tags.map((value) => ({ noteId: note.id, kind: "tag" as const, value })),
-        links.map((value) => ({ noteId: note.id, kind: "wiki" as const, value })),
-      );
+    if (library !== checkedReferences) throw Error("conflict");
+    repaired.add(note.id);
+    for (const value of tags) replacements.push({ noteId: note.id, kind: "tag", value });
+    for (const value of links) replacements.push({ noteId: note.id, kind: "wiki", value });
   }
-  checkedReferences.add(workspace);
+  if (repaired.size) state.references = state.references.filter((r) => !repaired.has(r.noteId)).concat(replacements);
+  return repaired.size;
+}
+
+async function readSnapshot(workspace: string, retain: boolean): Promise<Snapshot> {
+  const checked = checkedReferences;
+  const generation = writeGeneration;
+  const previous = recent.get(workspace);
+  // Rust checks both this connection's writes and changes from other connections.
+  const state = await invoke<VersionedSnapshot | null>("snapshot", { workspace, known: previous?.snapshotToken ?? "" });
+  if (checked !== checkedReferences) throw Error("conflict");
+  // An asynchronous IPC reply can arrive after a newer commit. That commit
+  // retired this pending promise, so a fresh request cannot await itself.
+  if (generation !== writeGeneration) return local.snapshot(workspace, retain);
+  if (state === null) {
+    if (!previous) throw Error("missing");
+    if (retain) remember(workspace, previous);
+    return previous;
+  }
+  if (!checked.has(workspace)) {
+    const repairs = await repairReferences(workspace, state);
+    if (checked !== checkedReferences) throw Error("conflict");
+    if (generation + repairs !== writeGeneration) return local.snapshot(workspace, retain);
+    checked.add(workspace);
+  }
+  const before = previous && new Map(previous.notes.map((note) => [note.id, note]));
+  let changed = false;
+  for (const note of state.notes) {
+    if (!/\[[\t xX-]\]/u.test(note.markdown)) continue;
+    const count = taskSummary(note, before?.get(note.id)).length;
+    if (count <= (note.checklist?.length ?? 0)) continue;
+    await local.mutate(workspace, { kind: "indexChecklist", id: note.id, revision: note.revision, count });
+    if (checked !== checkedReferences) throw Error("conflict");
+    changed = true;
+  }
+  // indexChecklist invalidates the pending read. Re-enter through the same
+  // generation checks, including when another write races the read-back.
+  if (changed) return local.snapshot(workspace, retain);
+  if (retain && state.snapshotToken) remember(workspace, state);
+  return state;
+}
+
+function remember(workspace: string, state: VersionedSnapshot) {
+  recent.delete(workspace);
+  recent.set(workspace, state);
+  if (recent.size > 2) recent.delete(recent.keys().next().value!);
 }
 
 export const local = {
   bootstrap: () => invoke<Bootstrap>("bootstrap", { language: systemLanguage() }),
-  async snapshot(workspace: string): Promise<Snapshot> {
-    const state = await invoke<Snapshot>("snapshot", { workspace });
-    if (!checkedReferences.has(workspace)) await repairReferences(workspace, state);
-    let changed = false;
-    for (const note of state.notes) {
-      if (!/\[[ xX-]\]/u.test(note.markdown)) continue;
-      const count = parseMarkdownTasks(note.markdown).length;
-      if (count <= (note.checklist?.length ?? 0)) continue;
-      await local.mutate(workspace, { kind: "indexChecklist", id: note.id, revision: note.revision, count });
-      changed = true;
-    }
-    return changed ? invoke<Snapshot>("snapshot", { workspace }) : state;
+  snapshot(workspace: string, retain = true): Promise<Snapshot> {
+    if (restoring) return restoring.then(() => local.snapshot(workspace, retain));
+    const pending = reading.get(workspace);
+    if (pending) return pending;
+    const request = readSnapshot(workspace, retain).finally(() => {
+      if (reading.get(workspace) === request) reading.delete(workspace);
+    });
+    reading.set(workspace, request);
+    return request;
   },
   async mutate<T = void>(workspace: string, mutation: Mutation) {
-    const result = await invoke<T>("mutate", { workspace, mutation });
+    // Moves and shared calendars can invalidate several workspaces at once.
+    reading.clear();
+    const result = await invoke<T>("mutate", { workspace, mutation }).finally(() => {
+      writeGeneration++;
+      reading.clear();
+    });
     // KakDela's search listens for confirmed content and location changes.
     // In Plumb the SQLite commit replaces the replica/outbox notification.
     switch (mutation.kind) {
@@ -235,9 +289,16 @@ export const local = {
   exportNoteMarkdown: (workspace: string, id: string) => invoke<string>("save_note_markdown", { workspace, id }),
   backup: () => invoke<string | null>("create_backup"),
   async restore() {
-    const restored = await invoke<boolean>("restore_backup");
-    if (restored) checkedReferences.clear();
-    return restored;
+    if (restoring) return restoring;
+    // A replacement may reuse both note IDs and revisions. Retire old
+    // projection repairs before handing control to the native restore dialog.
+    reading.clear();
+    recent.clear();
+    checkedReferences = new Set();
+    restoring = invoke<boolean>("restore_backup").finally(() => {
+      restoring = undefined;
+    });
+    return restoring;
   },
   close: (armed: boolean) => invoke<void>("arm_close", { armed }),
   onClose: (callback: () => void) => listen("plumb-close-request", callback),

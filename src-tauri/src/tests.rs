@@ -8,6 +8,7 @@ use std::fs;
 use tempfile::tempdir;
 use uuid::Uuid;
 
+mod performance;
 mod reliability;
 pub(crate) use reliability::checkpoint;
 

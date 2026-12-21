@@ -39,6 +39,7 @@ function hashtagCharacterAt(
 }
 
 export function findHashtags(markdown: string): HashtagOccurrence[] {
+  if (!markdown.includes("#")) return [];
   const ignored = ignoredMarkdownCharacters(markdown);
   for (const image of markdownStructure(markdown).images) ignored.fill(1, image.from, image.to);
   for (const link of findWikiLinks(markdown)) ignored.fill(1, link.from, link.to);

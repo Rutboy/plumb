@@ -24,6 +24,7 @@ import { calendarColor } from "./calendar-colors";
 import { MeetingsOverlays } from "./meetings-overlays";
 import type { MeetingAnchor } from "./meeting-overlay";
 import { CalendarTimeZone } from "./calendar-time-zone";
+import { eventsInPeriod } from "@/lib/meetings/materialize";
 import styles from "./meetings.module.css";
 
 const plugins = [dayGrid, timeGrid, list, interaction];
@@ -103,7 +104,10 @@ export function MeetingsPage() {
   }, [controller, s.view]);
   const writable = s.calendars;
   const canCreate = writable.length > 0;
-  const rangeEvents = s.events;
+  const rangeEvents = useMemo(
+    () => (s.period ? eventsInPeriod(s.events, s.period, s.timeZone) : []),
+    [s.events, s.period, s.timeZone],
+  );
   const events = useMemo(() => {
     const query = s.query.trim().toLocaleLowerCase("ru");
     const calendars = new Map(s.calendars.map((calendar) => [calendar.id, calendar]));

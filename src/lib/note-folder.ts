@@ -26,9 +26,8 @@ export function noteFolderNameKey(name: string): string {
   return noteFolderNameSchema.parse(name).toLocaleLowerCase("ru-RU").normalize("NFC");
 }
 
-export function compareNoteNames(left: string, right: string): number {
-  return left.localeCompare(right, "ru-RU", { numeric: true, sensitivity: "base" });
-}
+const noteNames = new Intl.Collator("ru-RU", { numeric: true, sensitivity: "base" });
+export const compareNoteNames = noteNames.compare;
 
 export interface NoteFolderSummary {
   id: NoteFolderId;
