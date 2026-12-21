@@ -42,6 +42,22 @@ if ($Scenario -ne 'soak') {
     Block-RemoteTraffic $env:PLUMB_TEST_INSTALL
     foreach ($exe in $wv) {Block-RemoteTraffic $exe.FullName}
 }
+if ($Scenario -eq 'runtime') {
+    # Only use normal supported removal on this disposable hosted VM.
+    # Do not change registration or force removal if the OS requires the runtime.
+    if ($wv) {
+        winget uninstall --name 'Microsoft Edge WebView2 Runtime' --exact --source winget --silent --disable-interactivity
+        if ($LASTEXITCODE) {throw 'No supported removable runtime on this VM'}
+    }
+    $wv = @(Get-ChildItem 'C:\Program Files (x86)\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe',"$env:LOCALAPPDATA\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe" -ErrorAction SilentlyContinue)
+    if ($wv) { throw 'Existing runtime binaries remain' }
+    foreach ($reg in 'HKLM:\SOFTWARE\WOW6432Node','HKCU:\SOFTWARE') {
+        if ((Get-ItemProperty "$reg\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" -ErrorAction SilentlyContinue).pv) { throw 'Runtime remains registered' }
+    }
+    Block-RemoteTraffic "$env:TEMP\MicrosoftEdgeWebView2RuntimeInstaller.exe"
+    'No registered or installed WebView2 before setup'
+    $Scenario = 'clean'
+}
 function Install-PackageFixture([string]$Version) {
     $base = if ($Version -eq '0.2.6') {'candidate'} else {'previous'}
     $file = (Resolve-Path "$base/installer-artifacts/Plumb_${Version}_x64-setup.exe").Path

@@ -7,12 +7,12 @@ permissions:
   actions: read
 jobs:
   windows:
-    if: startsWith(github.event.head_commit.message, 'Windows') || startsWith(github.event.head_commit.message, 'Installed')
+    if: startsWith(github.event.head_commit.message, 'Windows') || startsWith(github.event.head_commit.message, 'Installed') || startsWith(github.event.head_commit.message, 'Runtime')
     strategy:
       fail-fast: false
       matrix:
-        scenario: [soak, clean, standard, scale, workspace, backups, crash, timing, '0.2.5', '0.2.3']
-    runs-on: ${{ matrix.scenario == 'clean' && 'windows-2025' || 'windows-2022' }}
+        scenario: ${{ fromJSON(startsWith(github.event.head_commit.message, 'Runtime') && '["runtime"]' || '["soak","clean","standard","scale","workspace","backups","crash","timing","0.2.5","0.2.3"]') }}
+    runs-on: ${{ (matrix.scenario == 'clean' || matrix.scenario == 'runtime') && 'windows-2025' || 'windows-2022' }}
     timeout-minutes: ${{ matrix.scenario == 'soak' && 155 || 45 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
