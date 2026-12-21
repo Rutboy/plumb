@@ -1,0 +1,213 @@
+name: Installed Plumb acceptance
+on:
+  push:
+    branches: [qa/alpha-0.2.6]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  windows:
+    if: startsWith(github.event.head_commit.message, 'Windows') || startsWith(github.event.head_commit.message, 'Installed')
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [soak, clean, standard, scale, workspace, backups, crash, timing, '0.2.5', '0.2.3']
+    runs-on: ${{ matrix.scenario == 'clean' && 'windows-2025' || 'windows-2022' }}
+    timeout-minutes: ${{ matrix.scenario == 'soak' && 155 || 45 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+      - run: npm ci
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: plumb-windows-x64
+          path: candidate
+          github-token: ${{ github.token }}
+          run-id: 50878644461
+      - if: matrix.scenario == '0.2.5'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: plumb-windows-x64
+          path: previous
+          github-token: ${{ github.token }}
+          run-id: 50866296218
+      - if: matrix.scenario == '0.2.3'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: 88014b7b242bbeaff5a727c8ad9b8facdd9b7b65
+          path: previous
+      - if: matrix.scenario == '0.2.3'
+        working-directory: previous
+        shell: bash
+        run: |
+          npm ci
+          npm run build:desktop -- --target x86_64-pc-windows-msvc --bundles nsis -- --locked
+          mkdir installer-artifacts
+          cp src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe installer-artifacts/
+      - shell: bash
+        working-directory: candidate
+        run: |
+          sha256sum -c SHA256SUMS
+          python -c "import zipfile; assert zipfile.ZipFile('plumb-source.zip').comment == b'e868f930fe242feeca6760aab71dab4f8c21d25c'"
+      - run: ./scripts/installed.ps1 -Scenario '${{ matrix.scenario }}'
+        env:
+          ACCEPTANCE_HOST: ${{ runner.environment }}
+      - if: always() && matrix.scenario == 'soak'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: process-counters
+          path: counters.jsonl
+          retention-days: 7
+
+  mac:
+    if: startsWith(github.event.head_commit.message, 'macOS') || startsWith(github.event.head_commit.message, 'Installed')
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+        mode: [first, library]
+        edit: [bold]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: plumb-macos
+          github-token: ${{ github.token }}
+          run-id: 50878644461
+      - if: matrix.mode != 'first'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: plumb-macos
+          path: previous
+          github-token: ${{ github.token }}
+          run-id: 50866296218
+      - shell: bash
+        env:
+          ACCEPTANCE_HOST: ${{ runner.environment }}
+        run: |
+          shasum -a 256 -c SHA256SUMS
+          test "$(unzip -z plumb-source.zip | tail -1)" = e868f930fe242feeca6760aab71dab4f8c21d25c
+          uname -m
+          sw_vers
+          mount="$(mktemp -d)"
+          app=/Applications/Plumb.app
+          db="$HOME/Library/Application Support/app.plumb.desktop/plumb.sqlite3"
+          test ! -e "$app" && test ! -e "$db" || exit 1
+          if [[ "${{ matrix.mode }}" == "library" ]]; then
+            node scripts/installed-library.mjs generate 0.2.5
+          fi
+          if [[ "${{ matrix.mode }}" != "first" ]]; then
+            ditto -x -k previous/installer-artifacts/Plumb-universal.app.zip /Applications
+            /usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist"
+            open "$app"
+            sleep 15
+            test -s "$db"
+            previous="$(sqlite3 -readonly "$db" 'select id from workspaces')"
+            test -n "$previous"
+            osascript -e 'tell application "Plumb" to quit'
+            sleep 5
+            if pgrep -ix plumb; then exit 1; fi
+            if [[ "${{ matrix.mode }}" == "library" ]]; then
+              node scripts/installed-library.mjs before 0.2.5
+            fi
+            mv "$app" "$RUNNER_TEMP/Previous.app"
+          fi
+          hdiutil attach installer-artifacts/*.dmg -nobrowse -readonly -mountpoint "$mount" <<< Y
+          ditto "$mount/Plumb.app" "$app"
+          hdiutil detach "$mount"
+          /usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist"
+          codesign -dv "$app" 2>&1 || echo 'No distribution identity'
+          for i in 1 2; do
+            open "$app"
+            sleep 15
+            pgrep -ix plumb
+            test -s "$db"
+            sqlite3 -readonly "$db" 'pragma quick_check; pragma user_version; select id,name from workspaces; select * from settings;'
+            if [[ "${{ matrix.mode }}" == "library" ]]; then
+              node scripts/installed-library.mjs compare 0.2.5
+            else
+              test "$(sqlite3 -readonly "$db" 'select count(*) from workspaces')" = 1
+            fi
+            id="$(sqlite3 -readonly "$db" 'select id from workspaces')"
+            if [[ "${{ matrix.mode }}" != "first" ]]; then test "$id" = "$previous"; fi
+            if [[ "$i" == 1 ]]; then first="$id"; else test "$first" = "$id"; fi
+            osascript -e 'tell application "Plumb" to quit'
+            sleep 5
+            if pgrep -ix plumb; then exit 1; fi
+          done
+          if [[ "${{ matrix.mode }}" == "first" ]]; then exit 0; fi
+          if [[ "$(osascript -e 'tell application "System Events" to get UI elements enabled')" == "true" ]]; then
+            open "$app"
+            sleep 12
+            osascript <<'APPLESCRIPT'
+          tell application "Plumb" to activate
+          delay 1
+          tell application "System Events"
+            set activeApp to name of (first application process whose frontmost is true)
+            log activeApp
+            if activeApp is not "Plumb" then error "Wrong focus"
+            keystroke "n" using command down
+            delay 2
+            keystroke "plumbcheck"
+            key code 48
+            delay 1
+            repeat 5 times
+              tell process "plumb"
+                set focusedControl to value of attribute "AXFocusedUIElement"
+                log focusedControl
+                log (get role of focusedControl)
+                log (get position of focusedControl)
+                if (role of focusedControl) is "AXTextArea" then exit repeat
+              end tell
+              key code 48
+              delay 0.6
+            end repeat
+            keystroke "acceptancebody"
+            delay 1
+            if "${{ matrix.edit }}" is "bold" then
+              keystroke "b" using command down
+              delay 0.5
+              keystroke "bold"
+            end if
+            delay 1
+            tell process "plumb" to log (value of attribute "AXFocusedUIElement")
+          end tell
+          APPLESCRIPT
+            sleep 4
+            sqlite3 -readonly "$db" "select revision,title,markdown from notes where title like '%plumbcheck%' or markdown like '%acceptancebody%'"
+            osascript -e 'tell application "System Events" to tell process "plumb" to keystroke "q" using command down'
+            sleep 10
+            if pgrep -ix plumb; then
+              ps -axo pid,ppid,%cpu,rss,comm | grep -Ei 'WebKit|plumb' || true
+              sqlite3 -readonly "$db" "select revision,title,markdown from notes where title like '%plumbcheck%'"
+              sample "$(pgrep -ix plumb | head -1)" 2 -file "$RUNNER_TEMP/plumb.sample" || true
+              head -50 "$RUNNER_TEMP/plumb.sample" || true
+              osascript -e 'with timeout of 5 seconds' -e 'tell application "System Events" to tell process "plumb" to log (get entire contents of window 1)' -e 'end timeout' 2>&1 | cut -c1-1200 || true
+              exit 1
+            fi
+            sqlite3 -readonly "$db" "select title,markdown from notes where title like '%plumbcheck%' or markdown like '%acceptancebody%'"
+            test "$(sqlite3 -readonly "$db" 'select count(*) from notes')" = 101
+            test "$(sqlite3 -readonly "$db" "select count(*) from notes where title='plumbcheck' and markdown like '%acceptancebody%'")" = 1
+            open "$app"
+            sleep 10
+            test "$(sqlite3 -readonly "$db" "select count(*) from notes where title='plumbcheck' and markdown like '%acceptancebody%'")" = 1
+            osascript -e 'tell application "Plumb" to quit'
+          else
+            echo 'Accessibility unavailable. Keyboard and editor tests not performed.'
+          fi
+      - run: bash scripts/mac-integrations.sh
+        if: matrix.mode == 'library'
+        env:
+          ACCEPTANCE_HOST: ${{ runner.environment }}
