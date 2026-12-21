@@ -1,0 +1,108 @@
+name: Installed Plumb acceptance
+on:
+  push:
+    branches: [qa/alpha-0.2.5]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  windows:
+    if: startsWith(github.event.head_commit.message, 'Windows')
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [soak, clean, workspace, backups, crash, timing, scale, standard, '0.2.4', '0.2.3']
+    runs-on: windows-2022
+    timeout-minutes: ${{ matrix.scenario == 'soak' && 155 || 45 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+      - run: npm ci
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: plumb-windows-x64
+          path: candidate
+          github-token: ${{ github.token }}
+          run-id: 50866296218
+      - if: matrix.scenario == '0.2.4'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: plumb-windows-x64
+          path: previous
+          github-token: ${{ github.token }}
+          run-id: 50678857148
+      - if: matrix.scenario == '0.2.3'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: 88014b7b242bbeaff5a727c8ad9b8facdd9b7b65
+          path: previous
+      - if: matrix.scenario == '0.2.3'
+        working-directory: previous
+        shell: bash
+        run: |
+          npm ci
+          npm run build:desktop -- --target x86_64-pc-windows-msvc --bundles nsis -- --locked
+          mkdir installer-artifacts
+          cp src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe installer-artifacts/
+      - shell: bash
+        working-directory: candidate
+        run: |
+          sha256sum -c SHA256SUMS
+          test "$(unzip -z plumb-source.zip | tail -1)" = 2a315920e2ecc94f4f13d808a7c9d29b2e4f914e
+      - run: ./scripts/installed.ps1 -Scenario '${{ matrix.scenario }}'
+        env:
+          ACCEPTANCE_HOST: ${{ runner.environment }}
+      - if: always() && matrix.scenario == 'soak'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: process-counters
+          path: counters.jsonl
+          retention-days: 7
+
+  mac:
+    if: startsWith(github.event.head_commit.message, 'macOS')
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: plumb-macos
+          github-token: ${{ github.token }}
+          run-id: 50866296218
+      - shell: bash
+        run: |
+          shasum -a 256 -c SHA256SUMS
+          test "$(unzip -z plumb-source.zip | tail -1)" = 2a315920e2ecc94f4f13d808a7c9d29b2e4f914e
+          uname -m
+          sw_vers
+          mount="$(mktemp -d)"
+          app=/Applications/Plumb.app
+          db="$HOME/Library/Application Support/app.plumb.desktop/plumb.sqlite3"
+          test ! -e "$app" && test ! -e "$db" || exit 1
+          hdiutil attach installer-artifacts/*.dmg -nobrowse -readonly -mountpoint "$mount" <<< Y
+          ditto "$mount/Plumb.app" "$app"
+          hdiutil detach "$mount"
+          /usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist"
+          codesign -dv "$app" 2>&1 || echo 'No distribution identity'
+          for i in 1 2; do
+            open "$app"
+            sleep 15
+            pgrep -x plumb
+            test -s "$db"
+            sqlite3 -readonly "$db" 'pragma quick_check; pragma user_version; select id,name from workspaces; select * from settings;'
+            test "$(sqlite3 -readonly "$db" 'select count(*) from workspaces')" = 1
+            id="$(sqlite3 -readonly "$db" 'select id from workspaces')"
+            if [[ "$i" == 1 ]]; then first="$id"; else test "$first" = "$id"; fi
+            osascript -e 'tell application "Plumb" to quit'
+            sleep 5
+            if pgrep -x plumb; then exit 1; fi
+          done

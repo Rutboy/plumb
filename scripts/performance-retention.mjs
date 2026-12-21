@@ -7,7 +7,7 @@ import { noteId, workspace } from "./performance-library.mjs";
 export async function detachedCycles(page, endpoint, sample) {
   const origin = await page.evaluate(() => performance.timeOrigin);
   await page.evaluate(
-    (ids) => {
+    ({ ids, long }) => {
       const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       const find = (selector) => document.querySelector(selector);
       async function until(fn, label) {
@@ -37,15 +37,18 @@ export async function detachedCycles(page, endpoint, sample) {
       async function run() {
         for (let i = 1; i <= 250; i++) {
           await open(4 + ((i - 1) % 4));
+          if (long) await sleep(2500);
           await open(1);
           find(".ProseMirror").lastElementChild.append(" update");
           await until(() => find(".save-saving"), "dirty");
           await until(() => find(".save-saved"), "saved");
+          if (long) await sleep(2000);
           nav("Задачи");
           await until(() => find("[data-task-id]"), "tasks");
+          if (long) await sleep(2500);
           nav("Встречи");
           await until(() => find('[aria-label="Вид календаря"]'), "calendar");
-          await sleep(120);
+          await sleep(long ? 3000 : 120);
           nav("Заметки");
           await until(() => find(".ProseMirror"), "back");
           if (i % 5 === 1) {
@@ -53,10 +56,10 @@ export async function detachedCycles(page, endpoint, sample) {
             await switchTo("Research");
           }
           await open(2);
-          if (i % 25 === 0) {
-            await sleep(6000);
+          if (long || i % 25 === 0) {
+            await sleep(long ? 8000 : 6000);
             document.title = "Checkpoint " + i;
-            await sleep(3000);
+            await sleep(long ? 10500 : 3000);
           }
         }
       }
@@ -68,10 +71,11 @@ export async function detachedCycles(page, endpoint, sample) {
         1500,
       );
     },
-    Array.from({ length: 8 }, (_, i) => noteId(i)),
+    { ids: Array.from({ length: 8 }, (_, i) => noteId(i)), long: process.env.PLUMB_LONG === "1" },
   );
   await page.context().browser().close();
-  for (let i = 25; i <= 250; i += 25) {
+  const step = process.env.PLUMB_LONG === "1" ? 1 : 25;
+  for (let i = step; i <= 250; i += step) {
     const limit = Date.now() + 150000;
     while (true) {
       await delay(800);

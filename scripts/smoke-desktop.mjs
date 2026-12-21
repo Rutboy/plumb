@@ -31,6 +31,15 @@ const library = process.env.PLUMB_TEST_LIBRARY
   ? resolve(process.env.PLUMB_TEST_LIBRARY)
   : join(process.env.APPDATA, "app.plumb.desktop");
 const marker = join(library, ".plumb-smoke-profile");
+const hosted = process.argv.some((s) => s.startsWith("--ci-") || s === "--native-backup");
+if (hosted) {
+  assert.equal(process.env.ACCEPTANCE_HOST, "github-hosted");
+  assert.equal(process.env.GITHUB_REPOSITORY, "Rutboy/plumb");
+  assert.equal(process.env.GITHUB_REF, "refs/heads/qa/alpha-0.2.5");
+  assert.equal(exe, join(process.env.LOCALAPPDATA, "Приёмка Plumb", "Plumb", "plumb.exe"));
+  assert(!existsSync(library));
+}
+let scale;
 const profiling = process.argv.includes("--performance");
 if (profiling) {
   assert([resolve(".tooling/perf/library"), resolve(".tooling/perf/candidate/library")].includes(library));
@@ -119,6 +128,7 @@ async function run(perform, profile, crash = false) {
         `--proxy-bypass-list=localhost;127.0.0.1;${localHosts.join(";")}`,
         "--disable-background-networking",
         "--disable-quic",
+        ...(scale ? ["--force-device-scale-factor=" + scale] : []),
         ...(testRecording ? ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] : []),
       ].join(" "),
     },
@@ -245,12 +255,115 @@ async function checkGrip(page, pid) {
   await checkFileDrop(page, ipc, scratch, workspace, fixture);
 }
 
-if (profiling) {
+if (process.argv.includes("--ci-scale")) {
+  for (scale of [1, 1.25, 1.5]) {
+    await run(async (page) => {
+      const state = await page.evaluate(() => [
+        innerWidth,
+        innerHeight,
+        devicePixelRatio,
+        document.documentElement.scrollWidth,
+        navigator.language,
+      ]);
+      console.log(scale, state);
+      assert.equal(state[2], scale);
+      assert(state[3] <= state[0]);
+      await expect(page.locator(".ProseMirror").first()).toBeVisible();
+      await page.getByRole("button", { name: /^Settings$|^Настройки$/ }).click();
+      await expect(page.getByRole("dialog")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+    });
+  }
+  assert.deepEqual(network, []);
+  assert.deepEqual(failures, []);
+} else if (process.argv.includes("--native-backup")) {
+  assert.equal(process.env.ACCEPTANCE_HOST, "github-hosted");
+  const profile = join(scratch, "native-" + fixture);
+  const temp = join(process.env.TEMP, "plumb-backup-test-" + fixture);
+  mkdirSync(temp);
+  await run(async (page, pid) => {
+    const workspace = (await ipc(page, "bootstrap", { language: "en" })).workspaces[0].id;
+    await ipc(page, "mutate", { workspace, mutation: { kind: "settings", language: "en", theme: "dark" } });
+    await page.reload();
+    const editor = page.locator(".ProseMirror[contenteditable=true]").first();
+    await editor.click();
+    const item = await importFixture(page, "audit.txt", Buffer.from("audit-media"));
+    await page.keyboard.insertText("Snapshot " + fixture + " /api/note-files/" + item.id);
+    async function pick(path) {
+      await runFile(
+        "powershell.exe",
+        ["-NoProfile", "-NonInteractive", "-File", resolve("scripts/picker.ps1"), "-AppId", String(pid), "-Path", path],
+        { windowsHide: true, timeout: 14000 },
+      );
+    }
+    const button = (name) => page.getByRole("button", { name, exact: true });
+    const settings = page.locator(".journal-navigation-desktop > nav").getByRole("button", { name: "Settings" });
+    await settings.click();
+    await button("Storage").click();
+    console.log("settings");
+    await button("Create backup").click();
+    await pick(temp);
+    await expect(page.locator(".notice")).toContainText("Backup created", { timeout: 12000 });
+    const backup = (await page.locator(".notice").innerText()).match(/Plumb-[0-9a-f-]{36}/)[0];
+    const path = join(temp, backup);
+    assert.equal(readFileSync(join(path, "media", item.filename), "utf8"), "audit-media");
+    console.log("backup", path);
+    const old = (await ipc(page, "snapshot", { workspace })).notes[0];
+    assert(old.markdown.includes(fixture));
+    const history = await ipc(page, "history", { workspace, id: old.id });
+    const cached = await ipc(page, "snapshot", { workspace, known: "" });
+    assert.equal(await ipc(page, "snapshot", { workspace, known: cached.snapshotToken }), null);
+    const change = {
+      kind: "saveNote",
+      id: old.id,
+      title: "",
+      revision: old.revision,
+      markdown: "Later",
+      tags: [],
+      links: [],
+    };
+    await ipc(page, "mutate", { workspace, mutation: change });
+    const dirty = await ipc(page, "snapshot", { workspace, known: cached.snapshotToken });
+    assert.equal(dirty.notes[0].markdown, "Later");
+    // Tauri uses a native confirmation in production. Accept just this test prompt.
+    await page.evaluate(() => {
+      window.confirm = (message) => message.includes("replace the current library");
+    });
+    const damaged = join(path, "media", item.filename);
+    const original = readFileSync(damaged);
+    const bad = Buffer.from(original);
+    bad[0] ^= 1;
+    writeFileSync(damaged, bad);
+    await button("Restore backup").click();
+    await pick(path);
+    await expect(page.locator(".notice")).toContainText("backup is incomplete or incompatible", { timeout: 12000 });
+    const afterFailure = (await ipc(page, "snapshot", { workspace })).notes[0];
+    assert.equal(afterFailure.markdown, "Later");
+    assert.equal(afterFailure.revision, old.revision + 1);
+    console.log("same-size corruption was rejected by the native restore, later revision preserved");
+    writeFileSync(damaged, original);
+    await button("Restore backup").click();
+    await pick(path);
+    await expect(page.locator(".notice")).toContainText("Backup restored", { timeout: 12000 });
+    await expect(editor).toContainText(fixture);
+    assert.deepEqual((await ipc(page, "snapshot", { workspace })).notes[0], old);
+    assert.deepEqual((await ipc(page, "snapshot", { workspace, known: dirty.snapshotToken })).notes[0], old);
+    assert.deepEqual(await ipc(page, "history", { workspace, id: old.id }), history);
+    console.log("native restore matched receipt and snapshot");
+  }, profile);
+  await run(async (page) => {
+    await expect(page.locator(".ProseMirror").first()).toContainText(fixture);
+    console.log("native restore restart passed");
+  }, profile);
+  assert.deepEqual(failures, []);
+  assert.deepEqual(network, []);
+} else if (profiling) {
   const { profileDesktop } = await import("./performance-desktop.mjs");
   await profileDesktop(run, library);
   assert.deepEqual(failures, []);
   assert.deepEqual(network, []);
-} else if (process.argv.includes("--storage-window")) {
+} else if (process.argv.includes("--storage-window") || (hosted && process.argv.includes("--ci-timing"))) {
   const profile = join(scratch, "window-" + randomUUID());
   const committed = new Set();
   for (const wait of [100, 300, 390, 500, 750]) {
@@ -288,7 +401,7 @@ if (profiling) {
   assert(committed.size > 0);
   assert.deepEqual(failures, []);
   assert.deepEqual(network, []);
-} else if (process.argv.includes("--storage")) {
+} else if (process.argv.includes("--storage") || (hosted && process.argv.includes("--ci-crash"))) {
   const profile = join(scratch, "storage-" + randomUUID());
   const confirmed = "Confirmed" + fixture;
   const external = "Concurrent" + fixture;
