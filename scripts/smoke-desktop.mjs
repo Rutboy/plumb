@@ -277,13 +277,15 @@ if (process.argv.includes("--ci-scale")) {
       assert(state[3] <= state[0]);
       await expect(page.locator(".ProseMirror").first()).toBeVisible();
       if (state[0] < 768) {
+        await expect(page.getByRole("img", { name: "Plumb" }).first()).toBeVisible();
         await page.getByRole("button", { name: "Open navigation" }).click();
-        await expect(page.getByRole("img", { name: "Plumb" }).first()).toBeAttached();
+        await expect(page.locator('.mobile-bar [role="img"][aria-label="Plumb"]')).toBeAttached();
       }
       await page.getByRole("button", { name: /^Settings$|^Настройки$/ }).click();
       await expect(page.getByRole("dialog")).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(page.getByRole("dialog")).toHaveCount(0);
+      if (state[0] < 768) await expect(page.getByRole("img", { name: "Plumb" }).first()).toBeVisible();
     });
   }
   assert.deepEqual(network, []);
