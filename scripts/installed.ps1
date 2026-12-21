@@ -37,7 +37,7 @@ function Block-RemoteTraffic([string]$File) {
         "Internet block created for $File"
     } catch { Write-Warning "Firewall coverage unavailable: $_" }
 }
-if ($Scenario -ne 'soak') {
+if ($Scenario -notin 'soak','control') {
     Get-NetFirewallProfile -ErrorAction Continue | Format-Table Name,Enabled
     Block-RemoteTraffic $env:PLUMB_TEST_INSTALL
     foreach ($exe in $wv) {Block-RemoteTraffic $exe.FullName}
@@ -62,7 +62,7 @@ function Install-PackageFixture([string]$Version) {
     $base = if ($Version -eq '0.2.6') {'candidate'} else {'previous'}
     $file = (Resolve-Path "$base/installer-artifacts/Plumb_${Version}_x64-setup.exe").Path
     Get-FileHash $file | Format-List
-    if ($Scenario -ne 'soak') {Block-RemoteTraffic $file}
+    if ($Scenario -notin 'soak','control') {Block-RemoteTraffic $file}
     $installed = Start-Process -FilePath $file -ArgumentList "/S /D=$dir" -WindowStyle Hidden -PassThru
     if (!$installed.WaitForExit(300000)) { throw 'NSIS timeout' }
     if ($installed.ExitCode) {throw "NSIS exit $($installed.ExitCode)"}
@@ -124,7 +124,10 @@ if ($Scenario -in '0.2.3','0.2.5') {
     Test-DatabaseFixture before
 }
 Install-PackageFixture '0.2.6'
-if ($Scenario -eq 'soak') {
+if ($Scenario -eq 'control') {
+    node scripts/browser-control.mjs
+    if ($LASTEXITCODE) {throw 'Control failed'}
+} elseif ($Scenario -eq 'soak') {
     node scripts/installed-soak.mjs
     if ($LASTEXITCODE) {throw 'Soak failed'}
 } elseif ($Scenario -eq 'workspace') {
