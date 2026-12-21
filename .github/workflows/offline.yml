@@ -1,0 +1,51 @@
+name: Installed offline checks
+on:
+  push:
+    branches: [qa/alpha-0.2.6]
+    paths:
+      - .github/workflows/offline.yml
+      - scripts/offline.*
+permissions:
+  actions: read
+  contents: read
+jobs:
+  offline:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-2022, target: windows-x64, scenario: workspace}
+          - {os: windows-2022, target: windows-x64, scenario: backups}
+          - {os: macos-15, target: macos, scenario: notes}
+          - {os: macos-15-intel, target: macos, scenario: notes}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - if: runner.os == 'Windows'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+      - if: runner.os == 'Windows'
+        run: npm ci
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: plumb-${{ matrix.target }}
+          path: candidate
+          github-token: ${{ github.token }}
+          run-id: 50878644461
+      - shell: bash
+        working-directory: candidate
+        run: |
+          if [[ "$RUNNER_OS" = "Windows" ]]; then sha256sum -c SHA256SUMS; else shasum -a 256 -c SHA256SUMS; fi
+          python3 -c "import zipfile; assert zipfile.ZipFile('plumb-source.zip').comment == b'e868f930fe242feeca6760aab71dab4f8c21d25c'"
+      - if: runner.os == 'Windows'
+        env:
+          ACCEPTANCE_HOST: ${{ runner.environment }}
+        run: ./scripts/offline.ps1 -Scenario '${{ matrix.scenario }}'
+      - if: runner.os == 'macOS'
+        env:
+          ACCEPTANCE_HOST: ${{ runner.environment }}
+        run: bash scripts/offline.sh
