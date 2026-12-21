@@ -153,20 +153,23 @@ jobs:
           tell application "Plumb" to activate
           delay 1
           tell application "System Events"
-            if name of first application process whose frontmost is true is not "Plumb" then error "Wrong focus"
+            set activeApp to name of (first application process whose frontmost is true)
+            log activeApp
+            if activeApp is not "Plumb" then error "Wrong focus"
             keystroke "n" using command down
             delay 2
-            keystroke "PlumbCheck"
-            key code 36
+            keystroke "plumbcheck"
+            key code 48
             delay 1
-            keystroke "AcceptanceBody"
+            keystroke "acceptancebody"
           end tell
           APPLESCRIPT
             sleep 4
             osascript -e 'tell application "Plumb" to quit'
             sleep 5
-            sqlite3 -readonly "$db" "select title,markdown from notes where title like '%PlumbCheck%' or markdown like '%AcceptanceBody%'"
+            sqlite3 -readonly "$db" "select title,markdown from notes where title like '%plumbcheck%' or markdown like '%acceptancebody%'"
             test "$(sqlite3 -readonly "$db" 'select count(*) from notes')" = 101
+            test "$(sqlite3 -readonly "$db" "select count(*) from notes where title='plumbcheck' and markdown like '%acceptancebody%'")" = 1
           else
             echo 'Accessibility unavailable. Keyboard and editor tests not performed.'
           fi
