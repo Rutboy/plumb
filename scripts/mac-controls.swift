@@ -1,0 +1,87 @@
+import AppKit
+import ApplicationServices
+
+let action = CommandLine.arguments[1]
+guard AXIsProcessTrusted() else { fatalError("No existing accessibility permission") }
+func app(_ id: String) -> AXUIElement {
+    let running = NSRunningApplication.runningApplications(withBundleIdentifier: id)
+    precondition(running.count == 1)
+    return AXUIElementCreateApplication(running[0].processIdentifier)
+}
+func read(_ el: AXUIElement, _ key: String) -> CFTypeRef? {
+    var value: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(el, key as CFString, &value) == .success else { return nil }
+    return value
+}
+func string(_ el: AXUIElement, _ key: String) -> String {
+    read(el,key) as? String ?? ""
+}
+func rect(_ el: AXUIElement) -> CGRect {
+    var point = CGPoint.zero
+    var size = CGSize.zero
+    if let v = read(el,"AXPosition") { AXValueGetValue(v as! AXValue, .cgPoint, &point) }
+    if let v = read(el,"AXSize") { AXValueGetValue(v as! AXValue, .cgSize, &size) }
+    return CGRect(origin: point, size:size)
+}
+func elements(_ el: AXUIElement, _ depth: Int = 0) -> [AXUIElement] {
+    if depth > 24 {return []}
+    let children = read(el,"AXChildren") as? [AXUIElement] ?? []
+    return [el] + children.flatMap {elements($0, depth+1)}
+}
+func send(_ kind: CGEventType, _ point: CGPoint, _ seconds: Double) {
+    let e = CGEvent(mouseEventSource: nil, mouseType: kind, mouseCursorPosition: point, mouseButton: .left)!
+    e.setIntegerValueField(.mouseEventClickState,value:1)
+    e.post(tap:.cghidEventTap)
+    Thread.sleep(forTimeInterval:seconds)
+}
+let plumb = app("app.plumb.desktop")
+let finder = action == "drag"
+let owner = finder ? app("com.apple.finder") : plumb
+let win = read(owner,"AXFocusedWindow") as! AXUIElement
+let tree = elements(win)
+print("Tree",action,tree.count,rect(win))
+let labels = ["settings":"Настройки","storage":"Хранилище","backup":"Создать копию","drag":"plumb-test.txt"]
+if action == "panel" {
+    let windows = read(plumb, "AXWindows") as? [AXUIElement] ?? []
+    for w in windows {print("Window",string(w,"AXTitle"),string(w,"AXSubrole"))}
+    precondition(windows.count > 1 || tree.contains { string($0,"AXRole") == "AXSheet" } || string(win,"AXSubrole") == "AXDialog")
+    exit(0)
+}
+let name = labels[action]!
+var matched: AXUIElement?
+for el in tree {
+    let role = string(el,"AXRole")
+    if !finder && !["AXButton","AXRadioButton","AXTab","AXStaticText","AXLink","AXPopUpButton"].contains(role) {continue}
+    let values = ["AXTitle","AXDescription","AXValue","AXHelp"].map {string(el,$0)}
+    if values.contains(name) || values.contains(where:{$0.hasPrefix(name + ",")}) {
+        print("Match",name,role,rect(el))
+        if !rect(el).isEmpty && matched == nil {matched=el}
+    }
+}
+if matched == nil {
+    print("Missing",name)
+    for el in tree where ["AXButton","AXRadioButton","AXPopUpButton"].contains(string(el,"AXRole")) {
+        print("Button",string(el,"AXTitle"),string(el,"AXDescription"))
+    }
+    exit(2)
+}
+let box = rect(matched!)
+let point = CGPoint(x:box.midX,y:box.midY)
+if finder {
+    let target = rect(read(plumb,"AXFocusedUIElement") as! AXUIElement)
+    print("Drop editor",target)
+    precondition(target.minX > 380 && !target.isEmpty)
+    let end = CGPoint(x:target.minX+min(60,target.width/2),y:target.minY+min(12,target.height/2))
+    send(.mouseMoved,point,0.3)
+    send(.leftMouseDown,point,0.2)
+    for i in 1...60 {
+        let f = CGFloat(i)/60
+        send(.leftMouseDragged,CGPoint(x:point.x+f*(end.x-point.x),y:point.y+f*(end.y-point.y)),0.025)
+    }
+    send(.leftMouseUp,end,0.5)
+} else {
+    precondition(NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "app.plumb.desktop")
+    send(.mouseMoved,point,0.2)
+    send(.leftMouseDown,point,0.08)
+    send(.leftMouseUp,point,0.5)
+}

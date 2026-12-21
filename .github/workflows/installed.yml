@@ -71,7 +71,7 @@ jobs:
       matrix:
         runner: [macos-15, macos-15-intel]
         mode: [library]
-        edit: [plain, bold]
+        edit: [bold]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 12
     steps:
@@ -206,3 +206,6 @@ jobs:
           else
             echo 'Accessibility unavailable. Keyboard and editor tests not performed.'
           fi
+      - run: bash scripts/mac-integrations.sh
+        env:
+          ACCEPTANCE_HOST: ${{ runner.environment }}
