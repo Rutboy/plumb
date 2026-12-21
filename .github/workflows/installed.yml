@@ -70,6 +70,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: [macos-15, macos-15-intel]
+        mode: [first, upgrade]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 12
     steps:
@@ -78,6 +79,13 @@ jobs:
           name: plumb-macos
           github-token: ${{ github.token }}
           run-id: 50866296218
+      - if: matrix.mode == 'upgrade'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: plumb-macos
+          path: previous
+          github-token: ${{ github.token }}
+          run-id: 50678857148
       - shell: bash
         run: |
           shasum -a 256 -c SHA256SUMS
@@ -88,6 +96,19 @@ jobs:
           app=/Applications/Plumb.app
           db="$HOME/Library/Application Support/app.plumb.desktop/plumb.sqlite3"
           test ! -e "$app" && test ! -e "$db" || exit 1
+          if [[ "${{ matrix.mode }}" == "upgrade" ]]; then
+            ditto -x -k previous/installer-artifacts/Plumb-universal.app.zip /Applications
+            /usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist"
+            open "$app"
+            sleep 15
+            test -s "$db"
+            previous="$(sqlite3 -readonly "$db" 'select id from workspaces')"
+            test -n "$previous"
+            osascript -e 'tell application "Plumb" to quit'
+            sleep 5
+            if pgrep -ix plumb; then exit 1; fi
+            mv "$app" "$RUNNER_TEMP/Previous.app"
+          fi
           hdiutil attach installer-artifacts/*.dmg -nobrowse -readonly -mountpoint "$mount" <<< Y
           ditto "$mount/Plumb.app" "$app"
           hdiutil detach "$mount"
@@ -96,13 +117,14 @@ jobs:
           for i in 1 2; do
             open "$app"
             sleep 15
-            pgrep -x plumb
+            pgrep -ix plumb
             test -s "$db"
             sqlite3 -readonly "$db" 'pragma quick_check; pragma user_version; select id,name from workspaces; select * from settings;'
             test "$(sqlite3 -readonly "$db" 'select count(*) from workspaces')" = 1
             id="$(sqlite3 -readonly "$db" 'select id from workspaces')"
+            if [[ "${{ matrix.mode }}" == "upgrade" ]]; then test "$id" = "$previous"; fi
             if [[ "$i" == 1 ]]; then first="$id"; else test "$first" = "$id"; fi
             osascript -e 'tell application "Plumb" to quit'
             sleep 5
-            if pgrep -x plumb; then exit 1; fi
+            if pgrep -ix plumb; then exit 1; fi
           done
