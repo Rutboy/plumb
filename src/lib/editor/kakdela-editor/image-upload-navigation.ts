@@ -10,12 +10,15 @@ export function confirmImageUploadNavigation(owner: Window = window) {
     (operation) => operation.pending() && !operation.canContinue?.(),
   );
   if (!pending.length) return true;
+  // The desktop host tracks its transfers across navigation. A foreground-only
+  // operation must stay attached when synchronous confirmation is unavailable.
+  if ("__TAURI_INTERNALS__" in owner) return false;
   if (
-    !owner.confirm(
+    owner.confirm(
       editorText(
         "Изображения ещё загружаются. Покинуть редактор и отменить их вставку? После возвращения изображения можно добавить снова.",
       ),
-    )
+    ) !== true
   )
     return false;
   // Cancel the intent before navigation starts. An already completed HTTP upload

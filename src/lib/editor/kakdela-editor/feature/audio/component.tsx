@@ -363,10 +363,10 @@ export function AudioBlock({
     if (canEdit()) void session.pick();
   };
   const removeBlock = () => {
-    if (canEdit() && session.confirmDiscard?.() !== false) remove();
+    if (canEdit() && session.confirmDiscard?.(remove) !== false) remove();
   };
   const clearReference = () => {
-    if (canEdit() && session.confirmDiscard?.() !== false) clear();
+    if (canEdit() && session.confirmDiscard?.(clear) !== false) clear();
   };
   return (
     <section

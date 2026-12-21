@@ -2,6 +2,9 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createLocalAudio } from "./local-audio";
 import { MAX_RECORDING_SECONDS } from "./lib/editor/kakdela-editor/feature/audio/types";
 import { local } from "./platform";
+import { confirmAction } from "./confirm-action";
+
+vi.mock("./confirm-action", () => ({ confirmAction: vi.fn() }));
 
 vi.mock("./platform", async (load) => ({
   ...(await load<typeof import("./platform")>()),
@@ -54,6 +57,29 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.resetAllMocks();
+});
+
+it("keeps a recording until explicit consent and scopes that consent to a single retry", async () => {
+  const session = createLocalAudio("", () => true, "en", vi.fn());
+  const retry = vi.fn(() => expect(session.confirmDiscard?.(vi.fn())).toBe(true));
+  try {
+    await session.record();
+    for (const answer of [false, true, false]) {
+      vi.mocked(confirmAction).mockResolvedValueOnce(answer);
+      expect(session.confirmDiscard?.(retry)).toBe(false);
+      expect(retry).not.toHaveBeenCalled();
+      await Promise.resolve();
+      expect(retry).toHaveBeenCalledTimes(Number(answer));
+      retry.mockClear();
+    }
+    vi.mocked(confirmAction).mockResolvedValueOnce(true);
+    expect(session.confirmDiscard?.(retry)).toBe(false);
+    session.pause();
+    await Promise.resolve();
+    expect(retry).not.toHaveBeenCalled();
+  } finally {
+    session.destroy();
+  }
 });
 
 it("keeps paused time out of the elapsed recording and saves once when stopped while paused", async () => {

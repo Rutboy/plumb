@@ -467,6 +467,41 @@ it("protects an unsaved recording from block drag while allowing harmless text i
   expect(app.view.state.doc.lastChild?.attrs.src ?? original.firstChild?.attrs.src).toBe(href);
 });
 
+it("does not replay a pending discard against an edited document", async () => {
+  const app = await create(markdown);
+  const confirm = vi.fn((_retry: () => void) => false);
+  app.sessions[0]!.session.confirmDiscard = confirm;
+  const original = app.view.state.doc;
+  app.view.dispatch(app.view.state.tr.delete(0, original.firstChild!.nodeSize));
+  expect(app.view.state.doc).toBe(original);
+  const paragraph = app.view.state.schema.nodes.paragraph!.create(null, app.view.state.schema.text("Keep"));
+  app.view.dispatch(app.view.state.tr.insert(0, paragraph));
+  const edited = app.view.state.doc;
+  confirm.mock.calls[0]![0]();
+  expect(app.view.state.doc).toBe(edited);
+  expect(app.markdown()).toContain(href);
+});
+
+it("confirms each draft once when removing two audio blocks together", async () => {
+  const app = await create(markdown + "\n\n" + markdown);
+  const prompts: Array<() => void> = [];
+  expect(app.sessions).toHaveLength(2);
+  for (const entry of app.sessions)
+    entry.session.confirmDiscard = (retry) => {
+      prompts.push(retry);
+      return false;
+    };
+  const original = app.view.state.doc;
+  app.view.dispatch(app.view.state.tr.delete(0, original.content.size));
+  expect(prompts).toHaveLength(1);
+  prompts[0]!();
+  expect(app.view.state.doc).toBe(original);
+  expect(prompts).toHaveLength(2);
+  prompts[1]!();
+  expect(prompts).toHaveLength(2);
+  expect(app.markdown()).not.toContain(href);
+});
+
 it("updates live readonly controls and rejects a late upload without changing persisted Markdown", async () => {
   const app = await create();
   app.editor.editor.action((ctx) => runBlockInsert(ctx, "audio"));

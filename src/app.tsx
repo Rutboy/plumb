@@ -33,6 +33,7 @@ import { resolveInternalNoteLink } from "./lib/internal-note-links";
 
 import { attachmentId, installExplorerDrop, local, systemLanguage, uuid, type NativeFileDrop } from "./platform";
 import { SettingsDialog } from "./settings-dialog";
+import { confirmAction } from "./confirm-action";
 import { TasksPage } from "./components/tasks-page";
 import { JournalLinkedTasks } from "./components/journal-linked-tasks";
 import { TASKS_CHANGED } from "./lib/client/tasks";
@@ -447,10 +448,17 @@ export function App() {
 
   async function libraryOperation(restore: boolean) {
     if (libraryBusy.current || recovery) return;
-    if (restore && !window.confirm(t("Select the Plumb backup folder. Restoring will replace the current library.")))
-      return;
     libraryBusy.current = true;
     try {
+      if (
+        restore &&
+        !(await confirmAction(
+          t("Restore backup"),
+          t("Restore"),
+          t("Select the Plumb backup folder. Restoring will replace the current library."),
+        ))
+      )
+        return;
       if (!(await (guard.current?.() ?? true))) {
         setSettingsOpen(false);
         setNotice(t("Could not save your changes"));
@@ -720,8 +728,17 @@ export function App() {
                 <DialogFooter>
                   <Button
                     variant="outline"
-                    onClick={() => {
-                      if (libraryBusy.current || !window.confirm(t("Discard unsaved text?"))) return;
+                    onClick={async () => {
+                      if (
+                        libraryBusy.current ||
+                        !(await confirmAction(
+                          t("Discard unsaved text?"),
+                          t("Discard"),
+                          t("You cannot undo this action."),
+                        ))
+                      )
+                        return;
+                      if (libraryBusy.current || !ownsWorkspace()) return;
                       forgetRecovery(workspace, recovery.copyId);
                       setRecovery(undefined);
                     }}

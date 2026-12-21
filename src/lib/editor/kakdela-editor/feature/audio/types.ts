@@ -18,7 +18,7 @@ export interface AudioBlockSession {
   pick(): Promise<void>;
   retryUpload(): Promise<void>;
   downloadDraft?(): void;
-  confirmDiscard?(): boolean;
+  confirmDiscard?(retry: () => void): boolean;
   destroy(): void;
 }
 

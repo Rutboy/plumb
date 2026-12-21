@@ -1,4 +1,4 @@
-import { cleanup, render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { App } from "@/app";
 import { local } from "@/platform";
@@ -51,7 +51,6 @@ afterEach(() => {
 function setup() {
   flush.mockResolvedValue(true);
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
-  vi.stubGlobal("confirm", () => true);
   vi.spyOn(local, "onClose").mockResolvedValue(() => {});
   vi.spyOn(local, "onDrop").mockResolvedValue(() => {});
   vi.spyOn(local, "close").mockResolvedValue(undefined);
@@ -83,6 +82,28 @@ function setup() {
   return { workspace, snapshot };
 }
 
+async function answer(name: string, action: string) {
+  const prompt = await screen.findByRole("alertdialog", { name });
+  expect(within(prompt).getByRole("button", { name: "Cancel" })).toHaveFocus();
+  await act(async () => {
+    fireEvent.click(within(prompt).getByRole("button", { name: action }));
+  });
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+}
+
+it("keeps the existing library when restore is cancelled", async () => {
+  const { snapshot } = setup();
+  vi.spyOn(local, "snapshot").mockResolvedValue(snapshot("Original"));
+  render(<App />);
+  await screen.findByText("Original");
+  fireEvent.click(screen.getByText("Settings"));
+  fireEvent.click(screen.getByText("Restore"));
+  await answer("Restore backup", "Cancel");
+  expect(local.restore).not.toHaveBeenCalled();
+  expect(flush).not.toHaveBeenCalled();
+  expect(screen.getByText("Original")).toBeVisible();
+});
+
 it("blocks backup and restore on failed writes and waits for the last edit", async () => {
   const { snapshot } = setup();
   vi.spyOn(local, "snapshot").mockResolvedValue(snapshot("Original"));
@@ -93,6 +114,7 @@ it("blocks backup and restore on failed writes and waits for the last edit", asy
     flush.mockResolvedValueOnce(false);
     fireEvent.click(screen.getByText("Settings"));
     fireEvent.click(screen.getByText(name));
+    if (name === "Restore") await answer("Restore backup", "Restore");
     await waitFor(() => expect(screen.queryByText(name)).toBeNull());
     expect(backup).not.toHaveBeenCalled();
     expect(local.restore).not.toHaveBeenCalled();
@@ -110,6 +132,24 @@ it("blocks backup and restore on failed writes and waits for the last edit", asy
   expect(local.restore).not.toHaveBeenCalled();
   finish(true);
   await waitFor(() => expect(backup).toHaveBeenCalledTimes(1));
+});
+
+it("keeps recovery on cancel and forgets it only after explicit discard", async () => {
+  const { snapshot, workspace } = setup();
+  const { recoveryWriter, readRecovery } = await import("@/recovery");
+  const original = snapshot("Original");
+  recoveryWriter(workspace, original.notes[0].id)({ title: "Pending", markdown: "unsaved" });
+  const pending = readRecovery(workspace)!;
+  vi.spyOn(local, "snapshot").mockResolvedValue(original);
+  render(<App />);
+  const discard = await screen.findByText("Discard");
+  fireEvent.click(discard);
+  await answer("Discard unsaved text?", "Cancel");
+  expect(readRecovery(workspace)).toEqual(pending);
+  fireEvent.click(discard);
+  await answer("Discard unsaved text?", "Discard");
+  expect(readRecovery(workspace)).toBeUndefined();
+  expect(screen.queryByRole("dialog")).toBeNull();
 });
 
 it("recovers text only by consent and retries the same new id", async () => {
@@ -150,6 +190,8 @@ it("retires the old editor after native restore, even when the new snapshot requ
   expect(await screen.findByText("Before")).toBeVisible();
   fireEvent.click(screen.getByText("Settings"));
   fireEvent.click(screen.getByText("Restore"));
+  expect(local.restore).not.toHaveBeenCalled();
+  await answer("Restore backup", "Restore");
   expect(await screen.findByRole("alert")).toBeVisible();
   expect(screen.queryByText("Before")).toBeNull();
   expect(screen.queryByText("Backup restored")).toBeNull();

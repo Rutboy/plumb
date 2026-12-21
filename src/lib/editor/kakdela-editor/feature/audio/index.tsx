@@ -1,5 +1,5 @@
 import { $nodeSchema, $prose, $remark, $view } from "@milkdown/kit/utils";
-import { Plugin } from "@milkdown/kit/prose/state";
+import { Plugin, type Transaction } from "@milkdown/kit/prose/state";
 import { closeHistory } from "@milkdown/kit/prose/history";
 import type { Node as ProseMirrorNode } from "@milkdown/kit/prose/model";
 import type { EditorView } from "@milkdown/kit/prose/view";
@@ -14,6 +14,7 @@ import type { AudioBlockSession, AudioFeatureConfig } from "./types";
 import { audioOccurrenceTitle } from "@/lib/audio/summary-markdown";
 
 type AudioEntry = {
+  view: EditorView;
   node: ProseMirrorNode;
   session: AudioBlockSession;
   getPos(): number | undefined;
@@ -105,6 +106,7 @@ export function currentAudioPosition(view: EditorView, assetId: string, getPos: 
 export const audio: DefineFeature<AudioFeatureConfig> = (editor, config) => {
   if (!config) return;
   const sessions = new Set<AudioEntry>();
+  const approvals = new WeakMap<Transaction, Set<AudioEntry>>();
   const protectDraft = $prose(
     () =>
       new Plugin({
@@ -152,7 +154,7 @@ export const audio: DefineFeature<AudioFeatureConfig> = (editor, config) => {
             },
           };
         },
-        filterTransaction(transaction) {
+        filterTransaction(transaction, state) {
           if (!transaction.docChanged) return true;
           const nodes = new Set<ProseMirrorNode>();
           transaction.doc.descendants((node) => {
@@ -162,7 +164,18 @@ export const audio: DefineFeature<AudioFeatureConfig> = (editor, config) => {
             const previousPosition = entry.getPos();
             const movedOrRemoved =
               previousPosition !== undefined && transaction.mapping.mapResult(previousPosition, 1).deleted;
-            if ((!nodes.has(entry.node) || movedOrRemoved) && entry.session.confirmDiscard?.() === false) return false;
+            if (nodes.has(entry.node) && !movedOrRemoved) continue;
+            if (approvals.get(transaction)?.has(entry)) continue;
+            const retry = () => {
+              const { view } = entry;
+              if (view.isDestroyed || !view.editable || view.state.doc !== state.doc || !sessions.has(entry)) return;
+              // A range can contain more than one draft. Never carry consent
+              // to another transaction or ask again for an already approved block.
+              const accepted = approvals.get(transaction) ?? new Set<AudioEntry>();
+              approvals.set(transaction, accepted.add(entry));
+              view.dispatch(transaction);
+            };
+            if (entry.session.confirmDiscard?.(retry) === false) return false;
           }
           return true;
         },
@@ -191,7 +204,7 @@ export const audio: DefineFeature<AudioFeatureConfig> = (editor, config) => {
       const applied = getPos();
       return applied !== undefined && view.state.doc.nodeAt(applied)?.attrs.src === src;
     });
-    const entry = { node, session, getPos, refreshEditable: () => render() };
+    const entry = { view, node, session, getPos, refreshEditable: () => render() };
     sessions.add(entry);
     const render = () => {
       dom.dataset.kakdelaAudio = String(node.attrs.src);

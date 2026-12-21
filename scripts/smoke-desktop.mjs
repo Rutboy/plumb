@@ -340,6 +340,12 @@ if (profiling) {
   );
   await run(async (page) => {
     await expect(page.getByRole("dialog").locator("textarea")).toHaveValue(new RegExp(pending));
+    const discard = page.getByRole("button", { name: /^(Discard|Удалить черновик)$/ });
+    await discard.click();
+    const prompt = page.getByRole("alertdialog", { name: /Discard unsaved text|Удалить несохранённый текст/ });
+    await expect(prompt).toBeVisible();
+    await prompt.getByRole("button", { name: /Cancel|Отмена/ }).click();
+    await expect(page.getByRole("dialog").locator("textarea")).toHaveValue(new RegExp(pending));
     await page.getByRole("button", { name: /Save a copy|Сохранить копию/ }).click();
     await expect(editor(page)).toContainText(pending);
     const rows = await notes(page);
@@ -423,6 +429,14 @@ if (profiling) {
     await nav.getByRole("button", { name: /Settings|Настройки/ }).click();
     await page.getByRole("combobox", { name: /Language|Язык/ }).selectOption("ru");
     await expect(page.getByRole("heading", { name: "Настройки" })).toBeVisible();
+    await button("Хранилище").click();
+    await button("Восстановить копию").click();
+    const replace = page.getByRole("alertdialog", { name: "Восстановить копию" });
+    await expect(replace.getByRole("button", { name: "Отмена" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(replace).toHaveCount(0);
+    await expect(button("Восстановить копию")).toBeVisible();
+    await button("Основные").click();
     await page.locator("label").filter({ hasText: "Светлая" }).click();
     await page.getByRole("dialog", { name: "Настройки" }).getByRole("button", { name: "Закрыть", exact: true }).click();
     await expect(

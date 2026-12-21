@@ -17,7 +17,7 @@ Plumb is a free, open-source desktop workspace for notes, tasks, meetings, and p
 
 ## Alpha status
 
-Plumb 0.2.5 is a candidate for testing. The interface supports English and Russian. There is **no cloud sync**. See [release validation](docs/release-validation.md) for the evidence and remaining checks before public distribution.
+Plumb 0.2.6 is a candidate for testing. The interface supports English and Russian. There is **no cloud sync**. See [release validation](docs/release-validation.md) for the evidence and remaining checks before public distribution.
 
 | Target | Package | Tested scope |
 | --- | --- | --- |

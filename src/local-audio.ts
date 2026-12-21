@@ -1,4 +1,5 @@
 import { tFor } from "./i18n";
+import { confirmAction } from "./confirm-action";
 import {
   MAX_RECORDING_SECONDS,
   type AudioBlockSession,
@@ -20,6 +21,7 @@ export function createLocalAudio(
   let draft: File | undefined;
   let stream: MediaStream | undefined;
   let destroyed = false;
+  let discarding = false;
   let timer: ReturnType<typeof setInterval> | undefined;
   let started: number | undefined;
   let recorded = 0;
@@ -175,7 +177,24 @@ export function createLocalAudio(
         setTimeout(() => URL.revokeObjectURL(url), 60_000);
       }
     },
-    confirmDiscard: () => ["empty", "ready"].includes(state.phase) || window.confirm(t("Discard this recording?")),
+    confirmDiscard(retry) {
+      if (discarding || ["empty", "ready"].includes(state.phase)) return true;
+      const { phase } = state;
+      const source = draft;
+      void confirmAction(t("Discard this recording?"), t("Delete"), t("You cannot undo this action.")).then(
+        (accepted) => {
+          if (!accepted || destroyed || phase !== state.phase || source !== draft) return;
+          // The editor filters transactions synchronously. Authorize only this retry.
+          discarding = true;
+          try {
+            retry();
+          } finally {
+            discarding = false;
+          }
+        },
+      );
+      return false;
+    },
     destroy() {
       destroyed = true;
       stopClock();
