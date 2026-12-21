@@ -35,12 +35,20 @@ func send(_ kind: CGEventType, _ point: CGPoint, _ seconds: Double) {
     Thread.sleep(forTimeInterval:seconds)
 }
 let plumb = app("app.plumb.desktop")
+if action == "target" {
+    guard let focus = read(plumb,"AXFocusedUIElement") else { exit(3) }
+    let editor = focus as! AXUIElement
+    let bounds = rect(editor)
+    guard string(editor,"AXRole") == "AXTextArea" && bounds.minX > 380 && !bounds.isEmpty else { exit(3) }
+    print(Int(bounds.minX+min(60,bounds.width/2)),Int(bounds.minY+min(12,bounds.height/2)))
+    exit(0)
+}
 let finder = action == "drag"
 let owner = finder ? app("com.apple.finder") : plumb
 let win = read(owner,"AXFocusedWindow") as! AXUIElement
 let tree = elements(win)
 print("Tree",action,tree.count,rect(win))
-let labels = ["settings":"Настройки","storage":"Хранилище","backup":"Создать копию","drag":"plumb-test.txt"]
+let labels = ["settings":"Настройки","storage":"Хранилище","backup":"Создать копию","restore":"Восстановить копию","drag":"plumb-test.txt"]
 if action == "panel" {
     let windows = read(plumb, "AXWindows") as? [AXUIElement] ?? []
     for w in windows {print("Window",string(w,"AXTitle"),string(w,"AXSubrole"))}
@@ -68,10 +76,9 @@ if matched == nil {
 let box = rect(matched!)
 let point = CGPoint(x:box.midX,y:box.midY)
 if finder {
-    let target = rect(read(plumb,"AXFocusedUIElement") as! AXUIElement)
-    print("Drop editor",target)
-    precondition(target.minX > 380 && !target.isEmpty)
-    let end = CGPoint(x:target.minX+min(60,target.width/2),y:target.minY+min(12,target.height/2))
+    guard CommandLine.arguments.count == 4, let x = Double(CommandLine.arguments[2]), let y = Double(CommandLine.arguments[3]), x > 380 else {exit(4)}
+    let end = CGPoint(x:x,y:y)
+    print("Drop from",point,"to",end)
     send(.mouseMoved,point,0.3)
     send(.leftMouseDown,point,0.2)
     for i in 1...60 {

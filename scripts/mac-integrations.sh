@@ -26,9 +26,12 @@ tell application "System Events"
   delay 1
   key code 48
   delay 1
-  keystroke "firstline"
+  keystroke "test 123"
 end tell
 delay 2
+APPLESCRIPT
+"$control" target > editor.txt
+osascript <<'APPLESCRIPT'
 tell application "Finder"
   activate
   open (POSIX file (system attribute "FIXTURE") as alias)
@@ -38,7 +41,7 @@ tell application "Finder"
 end tell
 APPLESCRIPT
 sleep 3
-"$control" drag || echo 'Drag driver unavailable'
+"$control" drag $(cat editor.txt)
 sleep 5
 sqlite3 -readonly "$db" "select revision,title,markdown from notes where title='findertest'"
 file=$(sqlite3 -readonly "$db" "select filename from attachments where name='plumb-test.txt'")
@@ -77,4 +80,39 @@ test -n "$file"
 cmp "$(dirname "$backup")/media/$file" "$FIXTURE/plumb-test.txt"
 test "$(sqlite3 -readonly "$backup" "select count(*) from notes where title='findertest' and markdown like '%/api/note-files/%'")" = 1
 echo 'Native backup and Finder attachment verified'
+osascript -e 'tell application "System Events" to key code 53'
+sleep 1
+osascript -e 'tell application "System Events" to tell process "plumb" to keystroke "n" using command down'
+sleep 2
+osascript -e 'tell application "System Events" to tell process "plumb" to keystroke "temporary"'
+sleep 3
+test "$(sqlite3 -readonly "$db" 'select count(*) from notes')" = 103
+"$control" settings
+sleep 2
+"$control" storage
+sleep 2
+"$control" restore
+sleep 2
+osascript -e 'tell application "System Events" to tell process "plumb" to key code 36'
+sleep 3
+"$control" panel
+export COPY_PATH="$(dirname "$backup")/"
+osascript <<'APPLESCRIPT'
+set the clipboard to (system attribute "COPY_PATH")
+tell application "System Events"
+  set activeApp to name of (first application process whose frontmost is true)
+  if activeApp is not "plumb" then error "Wrong dialog"
+  keystroke "g" using {command down, shift down}
+  delay 1
+  keystroke "v" using command down
+  delay 1
+  key code 36
+  delay 2
+  key code 36
+end tell
+APPLESCRIPT
+sleep 8
+test "$(sqlite3 -readonly "$db" 'select count(*) from notes')" = 102
+test "$(sqlite3 -readonly "$db" "select count(*) from notes where title='findertest' and markdown like '%/api/note-files/%'")" = 1
+echo 'Native restoration verified'
 osascript -e 'tell application "System Events" to tell process "plumb" to keystroke "q" using command down'
