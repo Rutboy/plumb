@@ -30,6 +30,7 @@ for (const table of [
   "events",
   "calendars",
   "meeting_series",
+  "meeting_slots",
   "meeting_notes",
   "card_positions",
   "folder_preferences",
@@ -64,6 +65,25 @@ if (source === "clean") {
 }
 const result = JSON.stringify(snapshot);
 const path = join(process.env.RUNNER_TEMP, "fixture.json");
-if (action === "compare" || action === "before") assert(result === readFileSync(path, "utf8"), "Changed records");
-else writeFileSync(path, result);
+if (action === "before") {
+  const expected = JSON.parse(readFileSync(path, "utf8"));
+  const today = new Date().toISOString().slice(0, 10);
+  assert.equal(snapshot.meeting_slots.length, 1);
+  const slot = snapshot.meeting_slots[0];
+  assert.equal(slot.series_id, expected.meeting_series[0].id);
+  assert.equal(slot.slot, today);
+  assert.equal(slot.exception, 0);
+  const event = snapshot.events.find((e) => e.id === slot.event_id);
+  assert.equal(event.title, "Standup");
+  assert.equal(event.calendar_id, expected.meeting_series[0].calendar_id);
+  console.log("Verified materialized daily occurrence", slot.slot, event.title);
+  expected.events.push(event);
+  expected.meeting_slots.push(slot);
+  assert.equal(result, JSON.stringify(expected));
+  writeFileSync(path, result);
+} else if (action === "compare") {
+  const previous = readFileSync(path, "utf8");
+  assert(result === previous, "Changed records");
+  console.log("Identical rows and attachment bytes", createHash("sha256").update(previous).digest("hex"));
+} else writeFileSync(path, result);
 db.close();
