@@ -1,3 +1,4 @@
+import { requireHosted } from "./require-hosted.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -5,7 +6,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { generate, noteId } from "./performance-library.mjs";
 
-assert.equal(process.env.ACCEPTANCE_HOST, "github-hosted");
+requireHosted("installed");
 const library = join(
   process.platform === "darwin" ? join(process.env.HOME, "Library", "Application Support") : process.env.APPDATA,
   "app.plumb.desktop",

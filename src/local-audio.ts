@@ -41,11 +41,22 @@ export function createLocalAudio(
     }
     draft = undefined;
   }
-  async function upload() {
-    if (!draft || destroyed || state.phase === "uploading") return;
+  async function confirmReplacement() {
+    const previous = state;
+    const accepted = await confirmAction(
+      t("Discard this recording?"),
+      t("Replace audio"),
+      t("You cannot undo this action."),
+    );
+    return accepted && !destroyed && previous === state;
+  }
+  async function upload(file = draft) {
+    if (!file || destroyed || state.phase === "uploading") return;
+    // A dropped replacement may also fail. Keep the original until apply commits it.
+    draft ??= file;
     update({ phase: "uploading", error: undefined });
     try {
-      const attachment = await local.putFile(draft);
+      const attachment = await local.putFile(file);
       if (!destroyed) apply(attachment);
     } catch {
       if (!destroyed) update({ phase: "upload-error", error: t("Could not save your changes") });
@@ -146,11 +157,12 @@ export function createLocalAudio(
     finish,
     async upload(file) {
       if (destroyed || !["empty", "ready", "upload-error"].includes(state.phase)) return;
-      draft = file;
-      await upload();
+      if (draft && !(await confirmReplacement())) return;
+      await upload(file);
     },
     async pick() {
       if (destroyed || !["empty", "ready", "upload-error"].includes(state.phase)) return;
+      if (draft && !(await confirmReplacement())) return;
       const previous = state;
       update({ phase: "uploading", error: undefined });
       try {
@@ -162,7 +174,7 @@ export function createLocalAudio(
         if (!destroyed) update({ ...previous, error: t("Could not load audio") });
       }
     },
-    retryUpload: upload,
+    retryUpload: () => upload(),
     downloadDraft() {
       if (!draft || destroyed) return;
       const url = URL.createObjectURL(draft);

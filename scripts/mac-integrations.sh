@@ -1,6 +1,5 @@
 set -euo pipefail
-test "$ACCEPTANCE_HOST" = github-hosted
-test "$GITHUB_REPOSITORY" = Rutboy/plumb
+node scripts/require-hosted.mjs installed darwin
 app=/Applications/Plumb.app
 lib="$HOME/Library/Application Support/app.plumb.desktop"
 db="$lib/plumb.sqlite3"

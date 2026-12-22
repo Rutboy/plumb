@@ -1,4 +1,9 @@
 $ErrorActionPreference = 'Stop'
+$workflow = 'installed'
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:ACCEPTANCE_HOST -ne 'github-hosted' -or
+    $env:GITHUB_REPOSITORY -ne 'Rutboy/plumb' -or $env:GITHUB_REF -ne 'refs/heads/main' -or
+    $env:GITHUB_EVENT_NAME -ne 'workflow_dispatch' -or $env:RUNNER_OS -ne 'Windows' -or
+    $env:GITHUB_WORKFLOW_REF -ne "Rutboy/plumb/.github/workflows/$workflow.yml@refs/heads/main") {throw 'Disposable CI only'}
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     $env:USERPROFILE = [Environment]::GetFolderPath('UserProfile')
     $env:LOCALAPPDATA = Join-Path $env:USERPROFILE 'AppData\Local'
@@ -11,7 +16,7 @@ $ErrorActionPreference = 'Stop'
     $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
     if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Unexpected administrator' }
     "Installing as standard user under $env:USERPROFILE"
-    $setup = Start-Process -FilePath "$PSScriptRoot\Plumb_0.2.6_x64-setup.exe" -ArgumentList '/S' -WindowStyle Hidden -PassThru
+    $setup = Start-Process -FilePath "$PSScriptRoot\setup.exe" -ArgumentList '/S' -WindowStyle Hidden -PassThru
     if (!$setup.WaitForExit(180000) -or $setup.ExitCode) { throw 'Setup failed' }
     $exe = "$env:LOCALAPPDATA\Plumb\plumb.exe"
     (Get-Item $exe).VersionInfo | Select-Object ProductName,ProductVersion | Format-List

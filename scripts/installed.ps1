@@ -1,6 +1,10 @@
-param([string]$Scenario)
+param([ValidateSet('clean','standard','scale','workspace','backups','crash','timing','0.2.3','0.2.5','control','soak')][string]$Scenario)
 $ErrorActionPreference = 'Stop'
-if ($env:ACCEPTANCE_HOST -ne 'github-hosted' -or $env:GITHUB_REPOSITORY -ne 'Rutboy/plumb' -or $env:GITHUB_REF -ne 'refs/heads/qa/alpha-0.2.6') { throw 'Disposable CI only' }
+if (!$Scenario) { throw 'Select a scenario' }
+$workflow = if ($env:PLUMB_OFFLINE_RULE) {'offline'} else {'installed'}
+node "$PSScriptRoot/require-hosted.mjs" $workflow win32
+if ($LASTEXITCODE) { throw 'Disposable CI only' }
+$candidateVersion = (Get-Content -Raw "$PSScriptRoot/../package.json" | ConvertFrom-Json).version
 $dir = Join-Path $env:LOCALAPPDATA 'Приёмка Plumb\Plumb'
 $env:PLUMB_TEST_INSTALL = Join-Path $dir 'plumb.exe'
 $library = Join-Path $env:APPDATA 'app.plumb.desktop'
@@ -23,7 +27,7 @@ if ($Scenario -eq 'standard') {
     $identity = [pscredential]::new("$env:COMPUTERNAME\$name",$secret)
     $location = Join-Path $env:PUBLIC 'PlumbTest'
     New-Item -ItemType Directory $location | Out-Null
-    Copy-Item candidate/installer-artifacts/*.exe $location
+    Copy-Item "candidate/installer-artifacts/Plumb_${candidateVersion}_x64-setup.exe" "$location/setup.exe"
     Copy-Item scripts/standard.ps1 $location
     $userJob = Start-Process -FilePath (Get-Command pwsh).Source -Credential $identity -LoadUserProfile -WorkingDirectory $location -ArgumentList "-NoProfile -File $location\standard.ps1" -WindowStyle Hidden -RedirectStandardOutput "$env:RUNNER_TEMP\standard.log" -RedirectStandardError "$env:RUNNER_TEMP\errors.log" -PassThru
     if (!$userJob.WaitForExit(300000)) {throw 'Standard user timeout'}
@@ -35,31 +39,15 @@ function Block-RemoteTraffic([string]$File) {
     try {
         New-NetFirewallRule -DisplayName "Plumb acceptance $File" -Program $File -Direction Outbound -Action Block -Profile Any -RemoteAddress Internet | Out-Null
         "Internet block created for $File"
-    } catch { Write-Warning "Firewall coverage unavailable: $_" }
+    } catch { throw "Firewall coverage unavailable: $_" }
 }
 if ($Scenario -notin 'soak','control') {
     Get-NetFirewallProfile -ErrorAction Continue | Format-Table Name,Enabled
     Block-RemoteTraffic $env:PLUMB_TEST_INSTALL
     foreach ($exe in $wv) {Block-RemoteTraffic $exe.FullName}
 }
-if ($Scenario -eq 'runtime') {
-    # Only use normal supported removal on this disposable hosted VM.
-    # Do not change registration or force removal if the OS requires the runtime.
-    if ($wv) {
-        winget uninstall --name 'Microsoft Edge WebView2 Runtime' --exact --source winget --silent --disable-interactivity
-        if ($LASTEXITCODE) {throw 'No supported removable runtime on this VM'}
-    }
-    $wv = @(Get-ChildItem 'C:\Program Files (x86)\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe',"$env:LOCALAPPDATA\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe" -ErrorAction SilentlyContinue)
-    if ($wv) { throw 'Existing runtime binaries remain' }
-    foreach ($reg in 'HKLM:\SOFTWARE\WOW6432Node','HKCU:\SOFTWARE') {
-        if ((Get-ItemProperty "$reg\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" -ErrorAction SilentlyContinue).pv) { throw 'Runtime remains registered' }
-    }
-    Block-RemoteTraffic "$env:TEMP\MicrosoftEdgeWebView2RuntimeInstaller.exe"
-    'No registered or installed WebView2 before setup'
-    $Scenario = 'clean'
-}
 function Install-PackageFixture([string]$Version) {
-    $base = if ($Version -eq '0.2.6') {'candidate'} else {'previous'}
+    $base = if ($Version -eq $candidateVersion) {'candidate'} else {'previous'}
     $file = (Resolve-Path "$base/installer-artifacts/Plumb_${Version}_x64-setup.exe").Path
     Get-FileHash $file | Format-List
     if ($Scenario -notin 'soak','control') {Block-RemoteTraffic $file}
@@ -84,7 +72,7 @@ function Install-PackageFixture([string]$Version) {
         if ($shortcut.Path -ne $env:PLUMB_TEST_INSTALL) { throw 'Incorrect Unicode shortcut target' }
       }
     }
-    if ($Version -eq '0.2.6') {
+    if ($Version -eq $candidateVersion) {
         node scripts/verify-release-binary.mjs $env:PLUMB_TEST_INSTALL
         if ($LASTEXITCODE) {throw 'Release markers'}
         node scripts/verify-bundle-notices.mjs "$dir/licenses"
@@ -123,7 +111,7 @@ if ($Scenario -in '0.2.3','0.2.5') {
     Test-ShortcutLaunch
     Test-DatabaseFixture before
 }
-Install-PackageFixture '0.2.6'
+Install-PackageFixture $candidateVersion
 if ($env:PLUMB_OFFLINE_RULE) {
     pwsh -NoProfile -File "$PSScriptRoot/offline.ps1" -Scenario checkpoint
     if ($LASTEXITCODE) {throw 'Installation network checkpoint failed'}
@@ -147,14 +135,14 @@ if ($Scenario -eq 'control') {
 } else {
     Test-ShortcutLaunch
     if ($Scenario -eq 'clean') {Test-DatabaseFixture fresh} else {Test-DatabaseFixture compare}
-    Install-PackageFixture '0.2.6'
+    Install-PackageFixture $candidateVersion
     Test-ShortcutLaunch
     Test-DatabaseFixture compare
     $removed = Start-Process -FilePath "$dir\uninstall.exe" -ArgumentList '/S' -Wait -WindowStyle Hidden -PassThru
     Start-Sleep 3
     if ($removed.ExitCode -or (Test-Path $key) -or (Test-Path $env:PLUMB_TEST_INSTALL) -or (Test-Path $startLink) -or (Test-Path $desktopLink)) {throw 'Uninstall'}
     Test-DatabaseFixture compare
-    Install-PackageFixture '0.2.6'
+    Install-PackageFixture $candidateVersion
     Test-ShortcutLaunch
     Test-DatabaseFixture compare
 }

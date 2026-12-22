@@ -1,0 +1,36 @@
+name: Check candidate provenance
+description: Accept only a successful installer build of the checked out main commit
+inputs:
+  run-id:
+    required: true
+    description: Installer CI run
+  target:
+    required: true
+    description: Artifact suffix
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        BUILD_ID: ${{ inputs.run-id }}
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        [[ "$BUILD_ID" =~ ^[1-9][0-9]*$ ]]
+        test "${{ runner.environment }}" = github-hosted
+        test "$GITHUB_EVENT_NAME" = workflow_dispatch
+        test "$GITHUB_REPOSITORY" = Rutboy/plumb
+        test "$GITHUB_REF" = refs/heads/main
+        test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+        gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_ID" | jq -e '
+          .path == ".github/workflows/ci.yml" and .event == "workflow_dispatch" and
+          .conclusion == "success" and .head_repository.full_name == env.GITHUB_REPOSITORY and
+          .head_branch == "main" and .head_sha == env.GITHUB_SHA'
+        echo "Testing $GITHUB_SHA from https://github.com/$GITHUB_REPOSITORY/actions/runs/$BUILD_ID"
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      with:
+        name: plumb-${{ inputs.target }}
+        path: candidate
+        github-token: ${{ github.token }}
+        run-id: ${{ inputs.run-id }}
+    - shell: bash
+      run: python3 scripts/check-candidate.py

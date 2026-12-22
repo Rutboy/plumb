@@ -1,15 +1,17 @@
 name: Installed offline checks
 on:
-  push:
-    branches: [qa/alpha-0.2.6]
-    paths:
-      - .github/workflows/offline.yml
-      - scripts/offline.*
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful installer CI run ID for the current main SHA
+        required: true
+        type: string
 permissions:
   actions: read
   contents: read
 jobs:
   offline:
+    if: github.repository == 'Rutboy/plumb' && github.ref == 'refs/heads/main'
     strategy:
       fail-fast: false
       matrix:
@@ -25,23 +27,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - if: runner.os == 'Windows'
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '24'
       - if: runner.os == 'Windows'
         run: npm ci
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - uses: ./.github/actions/candidate
         with:
-          name: plumb-${{ matrix.target }}
-          path: candidate
-          github-token: ${{ github.token }}
-          run-id: 50878644461
-      - shell: bash
-        working-directory: candidate
-        run: |
-          if [[ "$RUNNER_OS" = "Windows" ]]; then sha256sum -c SHA256SUMS; else shasum -a 256 -c SHA256SUMS; fi
-          python3 -c "import zipfile; assert zipfile.ZipFile('plumb-source.zip').comment == b'e868f930fe242feeca6760aab71dab4f8c21d25c'"
+          run-id: ${{ inputs.run_id }}
+          target: ${{ matrix.target }}
       - if: runner.os == 'Windows'
         env:
           ACCEPTANCE_HOST: ${{ runner.environment }}

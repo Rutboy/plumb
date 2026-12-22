@@ -1,18 +1,27 @@
 name: Installed Plumb acceptance
 on:
-  push:
-    branches: [qa/alpha-0.2.6]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful installer CI run ID for the current main SHA
+        required: true
+        type: string
+      suite:
+        description: Choose isolated tests
+        type: choice
+        options: [acceptance, upgrades, memory]
+        default: acceptance
 permissions:
   contents: read
   actions: read
 jobs:
   windows:
-    if: startsWith(github.event.head_commit.message, 'Windows') || startsWith(github.event.head_commit.message, 'Installed') || startsWith(github.event.head_commit.message, 'Runtime')
+    if: github.repository == 'Rutboy/plumb' && github.ref == 'refs/heads/main'
     strategy:
       fail-fast: false
       matrix:
-        scenario: ${{ fromJSON(startsWith(github.event.head_commit.message, 'Runtime') && '["runtime"]' || startsWith(github.event.head_commit.message, 'Windows migration') && '["0.2.3"]' || startsWith(github.event.head_commit.message, 'Windows memory') && '["control"]' || '["soak","clean","standard","scale","workspace","backups","crash","timing","0.2.5","0.2.3"]') }}
-    runs-on: ${{ (matrix.scenario == 'clean' || matrix.scenario == 'runtime') && 'windows-2025' || 'windows-2022' }}
+        scenario: ${{ fromJSON(inputs.suite == 'memory' && '["soak","control"]' || inputs.suite == 'upgrades' && '["0.2.5","0.2.3"]' || '["clean","standard","scale","workspace","backups","crash","timing"]') }}
+    runs-on: ${{ matrix.scenario == 'clean' && 'windows-2025' || 'windows-2022' }}
     timeout-minutes: ${{ matrix.scenario == 'soak' && 155 || 45 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -22,26 +31,17 @@ jobs:
         with:
           node-version: '24'
       - run: npm ci
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - uses: ./.github/actions/candidate
         with:
-          name: plumb-windows-x64
-          path: candidate
-          github-token: ${{ github.token }}
-          run-id: 50878644461
-      - if: matrix.scenario == '0.2.5'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: plumb-windows-x64
-          path: previous
-          github-token: ${{ github.token }}
-          run-id: 50866296218
-      - if: matrix.scenario == '0.2.3'
+          run-id: ${{ inputs.run_id }}
+          target: windows-x64
+      - if: startsWith(matrix.scenario, '0.2.')
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: 88014b7b242bbeaff5a727c8ad9b8facdd9b7b65
+          ref: ${{ matrix.scenario == '0.2.5' && '2a315920e2ecc94f4f13d808a7c9d29b2e4f914e' || '88014b7b242bbeaff5a727c8ad9b8facdd9b7b65' }}
           path: previous
-      - if: matrix.scenario == '0.2.3'
+      - if: startsWith(matrix.scenario, '0.2.')
         working-directory: previous
         shell: bash
         run: |
@@ -49,11 +49,6 @@ jobs:
           npm run build:desktop -- --target x86_64-pc-windows-msvc --bundles nsis -- --locked
           mkdir installer-artifacts
           cp src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe installer-artifacts/
-      - shell: bash
-        working-directory: candidate
-        run: |
-          sha256sum -c SHA256SUMS
-          python -c "import zipfile; assert zipfile.ZipFile('plumb-source.zip').comment == b'e868f930fe242feeca6760aab71dab4f8c21d25c'"
       - run: ./scripts/installed.ps1 -Scenario '${{ matrix.scenario }}'
         env:
           ACCEPTANCE_HOST: ${{ runner.environment }}
@@ -65,12 +60,12 @@ jobs:
           retention-days: 7
 
   mac:
-    if: startsWith(github.event.head_commit.message, 'macOS') || startsWith(github.event.head_commit.message, 'Installed')
+    if: github.repository == 'Rutboy/plumb' && github.ref == 'refs/heads/main' && inputs.suite != 'memory'
     strategy:
       fail-fast: false
       matrix:
-        runner: ${{ fromJSON(startsWith(github.event.head_commit.message, 'macOS arm64') && '["macos-15"]' || '["macos-15","macos-15-intel"]') }}
-        mode: ${{ fromJSON((startsWith(github.event.head_commit.message, 'macOS arm64') || startsWith(github.event.head_commit.message, 'macOS restore')) && '["library"]' || '["first","library"]') }}
+        runner: [macos-15, macos-15-intel]
+        mode: ${{ fromJSON(inputs.suite == 'upgrades' && '["upgrade"]' || '["first","library"]') }}
         edit: [bold]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
@@ -81,35 +76,39 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '24'
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - uses: ./.github/actions/candidate
         with:
-          name: plumb-macos
-          github-token: ${{ github.token }}
-          run-id: 50878644461
-      - if: matrix.mode != 'first'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+          run-id: ${{ inputs.run_id }}
+          target: macos
+      - if: matrix.mode == 'upgrade'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          name: plumb-macos
+          persist-credentials: false
+          ref: 2a315920e2ecc94f4f13d808a7c9d29b2e4f914e
           path: previous
-          github-token: ${{ github.token }}
-          run-id: 50866296218
+      - if: matrix.mode == 'upgrade'
+        working-directory: previous
+        shell: bash
+        run: |
+          npm ci
+          npm run build:desktop -- --bundles app -- --locked
       - shell: bash
         env:
           ACCEPTANCE_HOST: ${{ runner.environment }}
         run: |
-          shasum -a 256 -c SHA256SUMS
-          test "$(unzip -z plumb-source.zip | tail -1)" = e868f930fe242feeca6760aab71dab4f8c21d25c
+          node scripts/require-hosted.mjs installed
           uname -m
           sw_vers
           mount="$(mktemp -d)"
           app=/Applications/Plumb.app
           db="$HOME/Library/Application Support/app.plumb.desktop/plumb.sqlite3"
-          test ! -e "$app" && test ! -e "$db" || exit 1
-          if [[ "${{ matrix.mode }}" == "library" ]]; then
+          test ! -e "$app" && test ! -e "${db%/*}" || exit 1
+          if pgrep -ix plumb; then exit 1; fi
+          if [[ "${{ matrix.mode }}" != "first" ]]; then
             node scripts/installed-library.mjs generate 0.2.5
           fi
-          if [[ "${{ matrix.mode }}" != "first" ]]; then
-            ditto -x -k previous/installer-artifacts/Plumb-universal.app.zip /Applications
+          if [[ "${{ matrix.mode }}" == "upgrade" ]]; then
+            ditto previous/src-tauri/target/release/bundle/macos/Plumb.app "$app"
             /usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist"
             open "$app"
             sleep 15
@@ -119,15 +118,13 @@ jobs:
             osascript -e 'tell application "Plumb" to quit'
             sleep 5
             if pgrep -ix plumb; then exit 1; fi
-            if [[ "${{ matrix.mode }}" == "library" ]]; then
-              node scripts/installed-library.mjs before 0.2.5
-            fi
+            node scripts/installed-library.mjs before 0.2.5
             mv "$app" "$RUNNER_TEMP/Previous.app"
           fi
-          hdiutil attach installer-artifacts/*.dmg -nobrowse -readonly -mountpoint "$mount" <<< Y
+          hdiutil attach candidate/installer-artifacts/*.dmg -nobrowse -readonly -mountpoint "$mount" <<< Y
           ditto "$mount/Plumb.app" "$app"
           hdiutil detach "$mount"
-          /usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$(node -p "require('./package.json').version")"
           codesign -dv "$app" 2>&1 || echo 'No distribution identity'
           for i in 1 2; do
             open "$app"
@@ -135,13 +132,15 @@ jobs:
             pgrep -ix plumb
             test -s "$db"
             sqlite3 -readonly "$db" 'pragma quick_check; pragma user_version; select id,name from workspaces; select * from settings;'
-            if [[ "${{ matrix.mode }}" == "library" ]]; then
+            if [[ "${{ matrix.mode }}" == "library" && "$i" == 1 ]]; then
+              node scripts/installed-library.mjs before 0.2.5
+            elif [[ "${{ matrix.mode }}" == "upgrade" || "${{ matrix.mode }}" == "library" ]]; then
               node scripts/installed-library.mjs compare 0.2.5
             else
               test "$(sqlite3 -readonly "$db" 'select count(*) from workspaces')" = 1
             fi
             id="$(sqlite3 -readonly "$db" 'select id from workspaces')"
-            if [[ "${{ matrix.mode }}" != "first" ]]; then test "$id" = "$previous"; fi
+            if [[ "${{ matrix.mode }}" == "upgrade" ]]; then test "$id" = "$previous"; fi
             if [[ "$i" == 1 ]]; then first="$id"; else test "$first" = "$id"; fi
             osascript -e 'tell application "Plumb" to quit'
             sleep 5
@@ -206,8 +205,9 @@ jobs:
             osascript -e 'tell application "Plumb" to quit'
           else
             echo 'Accessibility unavailable. Keyboard and editor tests not performed.'
+            exit 1
           fi
       - run: bash scripts/mac-integrations.sh
-        if: matrix.mode == 'library'
+        if: matrix.mode != 'first'
         env:
           ACCEPTANCE_HOST: ${{ runner.environment }}

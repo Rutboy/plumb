@@ -52,6 +52,16 @@ To create installers for a commit on `main`, open the [CI workflow](https://gith
 
 Each installer artifact includes `SHA256SUMS`. After extraction, run `sha256sum -c SHA256SUMS` in Git Bash or `shasum -a 256 -c SHA256SUMS` on macOS. Check the source ZIP comment against the run's full commit ID. Use a single run for both platforms. CI checks the application ID and scans packaged executables for known development markers. Rust binaries can embed local build paths. Inspect the final payload before distribution and do not distribute local test builds.
 
+### Installed acceptance
+
+On `main`, run **Installed Plumb acceptance** or **Installed offline checks** manually with the numeric `run_id` of a successful installer dispatch on the same commit. The [candidate check](../.github/actions/candidate/action.yml) verifies the workflow, event, repository, branch, SHA, source ZIP comment, exact installer list and digests. Download and retain the complete set and run evidence before the seven-day installer retention expires. If unavailable, create a fresh build and repeat acceptance for its hashes.
+
+- **acceptance** runs Windows clean install, standard user, scaling, workspace, backup, crash and timing scenarios plus first launch and populated libraries on both Mac architectures.
+- **upgrades** rebuilds the pinned earlier sources for Windows 0.2.3 and 0.2.5 and macOS 0.2.5. These are migration fixtures. Their hashes differ from historical packages.
+- **memory** runs the separate Windows control and two-hour soak. **Installed offline checks** temporarily blocks guest networking during test phases and checks connectivity after restoration.
+
+Use only the named GitHub-hosted disposable runners. The installed workflows use the ordinary application profile and can change the guest account, clock zone, firewall, network and desktop. Never run their helpers on a development machine or simulate the runner environment. The local smoke commands below are separate. Test absence of WebView2 on a clean image that already lacks the runtime.
+
 ## Windows x64
 
 Install Visual Studio Build Tools with **Desktop development with C++**, the Windows SDK, and Microsoft Edge WebView2 Runtime for development. Use the x64 MSVC Rust toolchain.

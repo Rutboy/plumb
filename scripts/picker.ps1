@@ -1,5 +1,12 @@
 param([int]$AppId,[string]$Path)
 $ErrorActionPreference='Stop'
+$workflow = if ($env:PLUMB_OFFLINE_RULE) {'offline'} else {'installed'}
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:ACCEPTANCE_HOST -ne 'github-hosted' -or
+    $env:GITHUB_REPOSITORY -ne 'Rutboy/plumb' -or $env:GITHUB_REF -ne 'refs/heads/main' -or
+    $env:GITHUB_EVENT_NAME -ne 'workflow_dispatch' -or $env:RUNNER_OS -ne 'Windows' -or
+    $env:GITHUB_WORKFLOW_REF -ne "Rutboy/plumb/.github/workflows/$workflow.yml@refs/heads/main") {throw 'Disposable CI only'}
+$app = Get-Process -Id $AppId
+if ($app.ProcessName -ne 'plumb' -or !$env:PLUMB_TEST_INSTALL -or $app.Path -ne $env:PLUMB_TEST_INSTALL) {throw 'Unexpected picker owner'}
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 $root=[System.Windows.Automation.AutomationElement]::RootElement
 $condition=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty,$AppId)

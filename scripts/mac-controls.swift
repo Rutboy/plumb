@@ -1,6 +1,12 @@
 import AppKit
 import ApplicationServices
 
+let env = ProcessInfo.processInfo.environment
+guard env["GITHUB_ACTIONS"] == "true", env["ACCEPTANCE_HOST"] == "github-hosted",
+      env["RUNNER_OS"] == "macOS", env["GITHUB_REPOSITORY"] == "Rutboy/plumb",
+      env["GITHUB_REF"] == "refs/heads/main", env["GITHUB_EVENT_NAME"] == "workflow_dispatch",
+      env["GITHUB_WORKFLOW_REF"] == "Rutboy/plumb/.github/workflows/installed.yml@refs/heads/main"
+else { fatalError("Disposable CI only") }
 let action = CommandLine.arguments[1]
 guard AXIsProcessTrusted() else { fatalError("No existing accessibility permission") }
 func app(_ id: String) -> AXUIElement {
@@ -79,6 +85,7 @@ if matched == nil {
 let box = rect(matched!)
 let point = CGPoint(x:box.midX,y:box.midY)
 if finder {
+    precondition(NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.finder")
     guard CommandLine.arguments.count == 4, let x = Double(CommandLine.arguments[2]), let y = Double(CommandLine.arguments[3]), x > 380 else {exit(4)}
     let end = CGPoint(x:x,y:y)
     print("Drop from",point,"to",end)

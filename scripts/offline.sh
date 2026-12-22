@@ -1,11 +1,9 @@
 set -euo pipefail
-test "$ACCEPTANCE_HOST" = github-hosted
-test "$GITHUB_REPOSITORY" = Rutboy/plumb
-test "$GITHUB_REF" = refs/heads/qa/alpha-0.2.6
-test "$RUNNER_OS" = macOS
+node scripts/require-hosted.mjs offline darwin
 app=/Applications/Plumb.app
 db="$HOME/Library/Application Support/app.plumb.desktop/plumb.sqlite3"
-test ! -e "$app" && test ! -e "$db" || exit 1
+test ! -e "$app" && test ! -e "${db%/*}" || exit 1
+if pgrep -ix plumb; then exit 1; fi
 uname -m
 sw_vers
 probe() { curl --noproxy '*' --fail --silent --head --max-time 4 https://github.com/ -o /dev/null; }

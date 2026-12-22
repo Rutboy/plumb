@@ -1,11 +1,11 @@
+import { requireWindowsInstall } from "./require-hosted.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { generate } from "./performance-library.mjs";
 
-assert.equal(process.env.ACCEPTANCE_HOST, "github-hosted");
-assert.equal(process.env.GITHUB_REF, "refs/heads/qa/alpha-0.2.6");
+requireWindowsInstall("installed");
 const library = join(process.env.APPDATA, "app.plumb.desktop");
 generate(library, 1000);
 const endpoint = "http://127.0.0.1:19521/json/list";

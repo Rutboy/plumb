@@ -1,3 +1,4 @@
+import { requireWindowsInstall } from "./require-hosted.mjs";
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -33,10 +34,7 @@ const library = process.env.PLUMB_TEST_LIBRARY
 const marker = join(library, ".plumb-smoke-profile");
 const hosted = process.argv.some((s) => s.startsWith("--ci-") || s === "--native-backup");
 if (hosted) {
-  assert.equal(process.env.ACCEPTANCE_HOST, "github-hosted");
-  assert.equal(process.env.GITHUB_REPOSITORY, "Rutboy/plumb");
-  assert.equal(process.env.GITHUB_REF, "refs/heads/qa/alpha-0.2.6");
-  assert.equal(exe, join(process.env.LOCALAPPDATA, "Приёмка Plumb", "Plumb", "plumb.exe"));
+  requireWindowsInstall(process.env.PLUMB_OFFLINE_RULE ? "offline" : "installed");
   assert(!existsSync(library));
 }
 let scale;
@@ -884,7 +882,22 @@ if (process.argv.includes("--ci-scale")) {
       await button("Resume recording").click();
       await expect(button("Pause recording")).toBeVisible();
       await delay(750);
+      // Fail only the first read of this synthetic recording, before native import.
+      await page.evaluate(() => {
+        const read = File.prototype.arrayBuffer;
+        File.prototype.arrayBuffer = function () {
+          if (!this.name.startsWith("Plumb-")) return read.call(this);
+          delete File.prototype.arrayBuffer;
+          return Promise.reject(new Error("Synthetic recording read failure"));
+        };
+      });
       await button("Stop recording").click();
+      const failed = rich.locator('.kakdela-audio[data-phase="upload-error"]');
+      await failed.getByRole("button", { name: "Choose another file" }).click();
+      const discard = page.getByRole("alertdialog", { name: "Discard this recording?" });
+      await discard.getByRole("button", { name: "Cancel" }).click();
+      await expect(discard).toHaveCount(0);
+      await failed.getByRole("button", { name: "Retry" }).click();
       const recorded = rich.locator('audio:not([aria-label="Smoke audio"])');
       await playAudio(recorded);
       await expect

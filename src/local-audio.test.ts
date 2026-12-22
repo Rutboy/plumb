@@ -135,6 +135,82 @@ it("keeps the previous recording and retries the same local draft after a failed
   }
 });
 
+it.each(["drop", "pick"])("protects the original recording through a failed replacement via %s", async (method) => {
+  const persist = vi.fn(() => true);
+  const session = createLocalAudio("", persist, "en", vi.fn());
+  const replacement = new File(["other"], "other.webm", { type: "audio/webm" });
+  const replace = () => (method === "drop" ? session.upload(replacement) : session.pick());
+  try {
+    vi.mocked(local.putFile).mockRejectedValueOnce(new Error("disk full"));
+    await session.record();
+    session.finish();
+    await Promise.resolve();
+    const original = vi.mocked(local.putFile).mock.calls[0][0];
+    expect(session.getSnapshot().phase).toBe("upload-error");
+    vi.mocked(confirmAction).mockResolvedValueOnce(false);
+    await replace();
+    expect(confirmAction).toHaveBeenCalledTimes(1);
+    expect(local.putFile).toHaveBeenCalledTimes(1);
+    expect(local.pickAttachments).not.toHaveBeenCalled();
+    vi.mocked(confirmAction).mockResolvedValueOnce(true);
+    if (method === "drop") vi.mocked(local.putFile).mockRejectedValueOnce(new Error("still full"));
+    else vi.mocked(local.pickAttachments).mockResolvedValueOnce([]);
+    await replace();
+    if (method === "drop") expect(local.putFile).toHaveBeenLastCalledWith(replacement);
+    else expect(local.pickAttachments).toHaveBeenCalledWith("audio");
+    expect(session.getSnapshot().phase).toBe("upload-error");
+    expect(persist).not.toHaveBeenCalled();
+    await session.retryUpload();
+    expect(vi.mocked(local.putFile).mock.calls.at(-1)?.[0]).toBe(original);
+    expect(persist).toHaveBeenCalledExactlyOnceWith(href);
+  } finally {
+    session.destroy();
+  }
+});
+
+it.each(["drop", "pick"])("commits a replacement via %s only after consent", async (method) => {
+  const persist = vi.fn(() => true);
+  const session = createLocalAudio("", persist, "en", vi.fn());
+  try {
+    await session.record();
+    activeRecorder?.onerror?.();
+    vi.mocked(confirmAction).mockResolvedValueOnce(true);
+    if (method === "drop") await session.upload(new File(["replacement"], "replacement.webm"));
+    else {
+      vi.mocked(local.pickAttachments).mockResolvedValueOnce([attachment]);
+      await session.pick();
+    }
+    expect(confirmAction).toHaveBeenCalledTimes(1);
+    expect(session.getSnapshot()).toMatchObject({ phase: "ready", src: href });
+    await session.retryUpload();
+    expect(persist).toHaveBeenCalledExactlyOnceWith(href);
+  } finally {
+    session.destroy();
+  }
+});
+
+it("ignores delayed consent when a retry already saved the recording", async () => {
+  const session = createLocalAudio("", () => true, "en", vi.fn());
+  try {
+    await session.record();
+    activeRecorder?.onerror?.();
+    let answer!: (accepted: boolean) => void;
+    vi.mocked(confirmAction).mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const pending = session.pick();
+    await session.retryUpload();
+    answer(true);
+    await pending;
+    expect(local.pickAttachments).not.toHaveBeenCalled();
+    expect(session.getSnapshot().phase).toBe("ready");
+  } finally {
+    session.destroy();
+  }
+});
+
 it("caps an uninterrupted recording and stores it automatically", async () => {
   const persist = vi.fn(() => true);
   const session = createLocalAudio("", persist, "en", vi.fn());

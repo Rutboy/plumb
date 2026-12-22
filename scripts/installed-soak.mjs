@@ -1,3 +1,4 @@
+import { requireWindowsInstall } from "./require-hosted.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { appendFileSync } from "node:fs";
@@ -8,7 +9,7 @@ import { chromium } from "@playwright/test";
 import { generate, noteId } from "./performance-library.mjs";
 import { detachedCycles, checkCycles } from "./performance-retention.mjs";
 
-assert.equal(process.env.ACCEPTANCE_HOST, "github-hosted");
+requireWindowsInstall("installed");
 const library = join(process.env.APPDATA, "app.plumb.desktop");
 generate(library, 1000);
 const endpoint = "http://127.0.0.1:19521";

@@ -17,13 +17,13 @@ Plumb is a free, open-source desktop workspace for notes, tasks, meetings, and p
 
 ## Alpha status
 
-Plumb 0.2.6 is a candidate for testing. The interface supports English and Russian. There is **no cloud sync**. See [release validation](docs/release-validation.md) for the evidence and remaining checks before public distribution.
+Plumb 0.2.7 is an unsigned candidate for internal testing. It protects unsaved recordings when replacing audio after a failed save. The interface supports English and Russian. There is **no cloud sync**. See the [changes and limitations](docs/alpha-notes.md) and [release validation](docs/release-validation.md).
 
-| Target | Package | Tested scope |
+| Target | Package | Historical coverage for 0.2.6 only |
 | --- | --- | --- |
-| Windows x64 | Per-user NSIS installer with the WebView2 offline installer | Windows 11 WebView2 workflows, SQLite and recovery tests |
-| macOS 13+ on Apple Silicon | Universal APP and DMG | CI build and native tests. Interactive acceptance pending |
-| macOS 13+ on Intel | Same universal packages | Build target. Intel runtime acceptance pending |
+| Windows x64 | Per-user NSIS installer with the WebView2 offline installer | Windows Server VM installs, Windows 11 WebView2, SQLite and recovery |
+| macOS 13+ on Apple Silicon | Universal APP and DMG | macOS 15 arm64 installation, editing, Finder, backup and restore |
+| macOS 13+ on Intel | Same universal packages | macOS 15 Intel installation and interactive checks |
 
 Use [GitHub Releases](https://github.com/Rutboy/plumb/releases) for published downloads. No public release was available at this review. CI testing packages are unsigned.
 

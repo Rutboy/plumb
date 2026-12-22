@@ -1,6 +1,7 @@
 param([ValidateSet('workspace','backups','checkpoint')][string]$Scenario)
 $ErrorActionPreference = 'Stop'
-if ($env:ACCEPTANCE_HOST -ne 'github-hosted' -or $env:GITHUB_REPOSITORY -ne 'Rutboy/plumb' -or $env:GITHUB_REF -ne 'refs/heads/qa/alpha-0.2.6') {throw 'Disposable hosted runner only'}
+node "$PSScriptRoot/require-hosted.mjs" offline win32
+if ($LASTEXITCODE -or !$Scenario) { throw 'Disposable offline CI only' }
 function Test-InternetProbe {
     curl.exe --noproxy '*' --silent --fail --max-time 4 --head https://github.com/ --output NUL
     return ($LASTEXITCODE -eq 0)
