@@ -25,7 +25,6 @@
 @dnd-kit/core@6.3.1 | MIT | Frontend runtime | https://registry.npmjs.org/@dnd-kit/core/-/core-6.3.1.tgz | LICENSE
 @dnd-kit/utilities@3.2.2 | MIT | Frontend runtime | https://registry.npmjs.org/@dnd-kit/utilities/-/utilities-3.2.2.tgz | LICENSE
 @floating-ui/core@1.8.1 | MIT | Frontend runtime | https://registry.npmjs.org/@floating-ui/core/-/core-1.8.1.tgz | LICENSE
-@floating-ui/dom@1.8.0 | MIT | Frontend runtime | https://registry.npmjs.org/@floating-ui/dom/-/dom-1.8.0.tgz | LICENSE
 @floating-ui/dom@1.8.1 | MIT | Frontend runtime | https://registry.npmjs.org/@floating-ui/dom/-/dom-1.8.1.tgz | LICENSE
 @floating-ui/react-dom@2.1.10 | MIT | Frontend runtime | https://registry.npmjs.org/@floating-ui/react-dom/-/react-dom-2.1.10.tgz | LICENSE
 @floating-ui/utils@0.2.13 | MIT | Frontend runtime | https://registry.npmjs.org/@floating-ui/utils/-/utils-0.2.13.tgz | LICENSE
@@ -62,84 +61,85 @@
 @milkdown/transformer@7.26.1 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/transformer/-/transformer-7.26.1.tgz | LICENSE
 @milkdown/utils@7.26.1 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/utils/-/utils-7.26.1.tgz | LICENSE
 @ocavue/utils@1.14.0 | MIT | Frontend runtime | https://registry.npmjs.org/@ocavue/utils/-/utils-1.14.0.tgz | LICENSE
-@radix-ui/react-accessible-icon@1.2.4 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-accessible-icon/-/react-accessible-icon-1.2.4.tgz | LICENSE
-@radix-ui/react-accordion@1.3.5 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-accordion/-/react-accordion-1.3.5.tgz | LICENSE
-@radix-ui/react-alert-dialog@1.2.5 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-alert-dialog/-/react-alert-dialog-1.2.5.tgz | LICENSE
-@radix-ui/react-arrow@1.1.20 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-arrow/-/react-arrow-1.1.20.tgz | LICENSE
-@radix-ui/react-aspect-ratio@1.2.3 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-aspect-ratio/-/react-aspect-ratio-1.2.3.tgz | LICENSE
-@radix-ui/react-avatar@1.3.4 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-avatar/-/react-avatar-1.3.4.tgz | LICENSE
-@radix-ui/react-checkbox@1.4.5 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-checkbox/-/react-checkbox-1.4.5.tgz | LICENSE
-@radix-ui/react-collapsible@1.2.5 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-collapsible/-/react-collapsible-1.2.5.tgz | LICENSE
-@radix-ui/react-collection@1.2.3 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-collection/-/react-collection-1.2.3.tgz | LICENSE
+@radix-ui/react-accessible-icon@1.2.5 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-accessible-icon/-/react-accessible-icon-1.2.5.tgz | LICENSE
+@radix-ui/react-accordion@1.3.6 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-accordion/-/react-accordion-1.3.6.tgz | LICENSE
+@radix-ui/react-alert-dialog@1.2.6 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-alert-dialog/-/react-alert-dialog-1.2.6.tgz | LICENSE
+@radix-ui/react-arrow@1.1.21 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-arrow/-/react-arrow-1.1.21.tgz | LICENSE
+@radix-ui/react-aspect-ratio@1.2.4 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-aspect-ratio/-/react-aspect-ratio-1.2.4.tgz | LICENSE
+@radix-ui/react-avatar@1.3.5 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-avatar/-/react-avatar-1.3.5.tgz | LICENSE
+@radix-ui/react-checkbox@1.4.6 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-checkbox/-/react-checkbox-1.4.6.tgz | LICENSE
+@radix-ui/react-collapsible@1.2.6 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-collapsible/-/react-collapsible-1.2.6.tgz | LICENSE
+@radix-ui/react-collection@1.2.4 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-collection/-/react-collection-1.2.4.tgz | LICENSE
 @radix-ui/react-compose-refs@1.1.7 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-compose-refs/-/react-compose-refs-1.1.7.tgz | LICENSE
-@radix-ui/react-context-menu@2.5.0 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-context-menu/-/react-context-menu-2.5.0.tgz | LICENSE
+@radix-ui/react-context-menu@2.5.1 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-context-menu/-/react-context-menu-2.5.1.tgz | LICENSE
 @radix-ui/react-context@1.3.2 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-context/-/react-context-1.3.2.tgz | LICENSE
-@radix-ui/react-dialog@1.3.5 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-dialog/-/react-dialog-1.3.5.tgz | LICENSE
+@radix-ui/react-dialog@1.3.6 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-dialog/-/react-dialog-1.3.6.tgz | LICENSE
 @radix-ui/react-direction@1.2.2 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-direction/-/react-direction-1.2.2.tgz | LICENSE
-@radix-ui/react-dismissable-layer@1.2.4 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-dismissable-layer/-/react-dismissable-layer-1.2.4.tgz | LICENSE
-@radix-ui/react-dropdown-menu@2.3.0 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-dropdown-menu/-/react-dropdown-menu-2.3.0.tgz | LICENSE
+@radix-ui/react-dismissable-layer@1.2.5 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-dismissable-layer/-/react-dismissable-layer-1.2.5.tgz | LICENSE
+@radix-ui/react-dropdown-menu@2.3.1 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-dropdown-menu/-/react-dropdown-menu-2.3.1.tgz | LICENSE
 @radix-ui/react-focus-guards@1.2.2 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-focus-guards/-/react-focus-guards-1.2.2.tgz | LICENSE
-@radix-ui/react-focus-scope@1.3.4 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-focus-scope/-/react-focus-scope-1.3.4.tgz | LICENSE
-@radix-ui/react-form@0.3.4 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-form/-/react-form-0.3.4.tgz | LICENSE
-@radix-ui/react-hover-card@1.3.0 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-hover-card/-/react-hover-card-1.3.0.tgz | LICENSE
+@radix-ui/react-focus-scope@1.3.5 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-focus-scope/-/react-focus-scope-1.3.5.tgz | LICENSE
+@radix-ui/react-form@0.3.5 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-form/-/react-form-0.3.5.tgz | LICENSE
+@radix-ui/react-hover-card@1.3.1 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-hover-card/-/react-hover-card-1.3.1.tgz | LICENSE
 @radix-ui/react-id@1.1.7 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-id/-/react-id-1.1.7.tgz | LICENSE
-@radix-ui/react-label@2.1.20 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-label/-/react-label-2.1.20.tgz | LICENSE
-@radix-ui/react-menu@2.3.0 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-menu/-/react-menu-2.3.0.tgz | LICENSE
-@radix-ui/react-menubar@1.3.0 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-menubar/-/react-menubar-1.3.0.tgz | LICENSE
-@radix-ui/react-navigation-menu@1.4.5 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-navigation-menu/-/react-navigation-menu-1.4.5.tgz | LICENSE
-@radix-ui/react-one-time-password-field@0.2.5 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-one-time-password-field/-/react-one-time-password-field-0.2.5.tgz | LICENSE
-@radix-ui/react-password-toggle-field@0.2.5 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-password-toggle-field/-/react-password-toggle-field-0.2.5.tgz | LICENSE
-@radix-ui/react-popover@1.4.0 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-popover/-/react-popover-1.4.0.tgz | LICENSE
-@radix-ui/react-popper@1.5.0 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-popper/-/react-popper-1.5.0.tgz | LICENSE
-@radix-ui/react-portal@1.3.0 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-portal/-/react-portal-1.3.0.tgz | LICENSE
-@radix-ui/react-presence@1.1.14 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-presence/-/react-presence-1.1.14.tgz | LICENSE
-@radix-ui/react-primitive@2.2.3 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-primitive/-/react-primitive-2.2.3.tgz | LICENSE
-@radix-ui/react-progress@1.2.4 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-progress/-/react-progress-1.2.4.tgz | LICENSE
-@radix-ui/react-radio-group@1.5.5 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-radio-group/-/react-radio-group-1.5.5.tgz | LICENSE
-@radix-ui/react-roving-focus@1.2.5 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-roving-focus/-/react-roving-focus-1.2.5.tgz | LICENSE
-@radix-ui/react-scroll-area@1.4.4 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-scroll-area/-/react-scroll-area-1.4.4.tgz | LICENSE
-@radix-ui/react-select@2.5.0 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-select/-/react-select-2.5.0.tgz | LICENSE
-@radix-ui/react-separator@1.2.3 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-separator/-/react-separator-1.2.3.tgz | LICENSE
-@radix-ui/react-slider@1.7.0 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-slider/-/react-slider-1.7.0.tgz | LICENSE
-@radix-ui/react-slot@1.5.3 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-slot/-/react-slot-1.5.3.tgz | LICENSE
-@radix-ui/react-switch@1.4.5 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-switch/-/react-switch-1.4.5.tgz | LICENSE
-@radix-ui/react-tabs@1.2.5 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-tabs/-/react-tabs-1.2.5.tgz | LICENSE
-@radix-ui/react-toast@1.3.5 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-toast/-/react-toast-1.3.5.tgz | LICENSE
-@radix-ui/react-toggle-group@1.2.5 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-toggle-group/-/react-toggle-group-1.2.5.tgz | LICENSE
-@radix-ui/react-toggle@1.2.4 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-toggle/-/react-toggle-1.2.4.tgz | LICENSE
-@radix-ui/react-toolbar@1.2.5 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-toolbar/-/react-toolbar-1.2.5.tgz | LICENSE
-@radix-ui/react-tooltip@1.5.0 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-tooltip/-/react-tooltip-1.5.0.tgz | LICENSE
+@radix-ui/react-label@2.1.21 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-label/-/react-label-2.1.21.tgz | LICENSE
+@radix-ui/react-menu@2.3.1 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-menu/-/react-menu-2.3.1.tgz | LICENSE
+@radix-ui/react-menubar@1.3.1 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-menubar/-/react-menubar-1.3.1.tgz | LICENSE
+@radix-ui/react-navigation-menu@1.4.6 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-navigation-menu/-/react-navigation-menu-1.4.6.tgz | LICENSE
+@radix-ui/react-one-time-password-field@0.2.6 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-one-time-password-field/-/react-one-time-password-field-0.2.6.tgz | LICENSE
+@radix-ui/react-password-toggle-field@0.2.6 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-password-toggle-field/-/react-password-toggle-field-0.2.6.tgz | LICENSE
+@radix-ui/react-popover@1.4.1 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-popover/-/react-popover-1.4.1.tgz | LICENSE
+@radix-ui/react-popper@1.5.1 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-popper/-/react-popper-1.5.1.tgz | LICENSE
+@radix-ui/react-portal@1.3.1 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-portal/-/react-portal-1.3.1.tgz | LICENSE
+@radix-ui/react-presence@1.1.15 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-presence/-/react-presence-1.1.15.tgz | LICENSE
+@radix-ui/react-primitive@2.2.4 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-primitive/-/react-primitive-2.2.4.tgz | LICENSE
+@radix-ui/react-progress@1.2.5 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-progress/-/react-progress-1.2.5.tgz | LICENSE
+@radix-ui/react-radio-group@1.5.6 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-radio-group/-/react-radio-group-1.5.6.tgz | LICENSE
+@radix-ui/react-roving-focus@1.2.6 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-roving-focus/-/react-roving-focus-1.2.6.tgz | LICENSE
+@radix-ui/react-scroll-area@1.4.5 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-scroll-area/-/react-scroll-area-1.4.5.tgz | LICENSE
+@radix-ui/react-select@2.5.1 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-select/-/react-select-2.5.1.tgz | LICENSE
+@radix-ui/react-separator@1.2.4 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-separator/-/react-separator-1.2.4.tgz | LICENSE
+@radix-ui/react-slider@1.7.1 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-slider/-/react-slider-1.7.1.tgz | LICENSE
+@radix-ui/react-slot@1.5.4 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-slot/-/react-slot-1.5.4.tgz | LICENSE
+@radix-ui/react-switch@1.4.6 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-switch/-/react-switch-1.4.6.tgz | LICENSE
+@radix-ui/react-tabs@1.2.6 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-tabs/-/react-tabs-1.2.6.tgz | LICENSE
+@radix-ui/react-toast@1.3.6 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-toast/-/react-toast-1.3.6.tgz | LICENSE
+@radix-ui/react-toggle-group@1.2.6 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-toggle-group/-/react-toggle-group-1.2.6.tgz | LICENSE
+@radix-ui/react-toggle@1.2.5 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-toggle/-/react-toggle-1.2.5.tgz | LICENSE
+@radix-ui/react-toolbar@1.2.6 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-toolbar/-/react-toolbar-1.2.6.tgz | LICENSE
+@radix-ui/react-tooltip@1.5.1 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-tooltip/-/react-tooltip-1.5.1.tgz | LICENSE
 @radix-ui/react-use-callback-ref@1.1.7 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-use-callback-ref/-/react-use-callback-ref-1.1.7.tgz | LICENSE
-@radix-ui/react-use-controllable-state@1.3.3 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-use-controllable-state/-/react-use-controllable-state-1.3.3.tgz | LICENSE
+@radix-ui/react-use-controllable-state@1.3.4 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-use-controllable-state/-/react-use-controllable-state-1.3.4.tgz | LICENSE
 @radix-ui/react-use-effect-event@0.0.7 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-use-effect-event/-/react-use-effect-event-0.0.7.tgz | LICENSE
 @radix-ui/react-use-escape-keydown@1.1.8 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-use-escape-keydown/-/react-use-escape-keydown-1.1.8.tgz | LICENSE
 @radix-ui/react-use-is-hydrated@0.1.5 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-use-is-hydrated/-/react-use-is-hydrated-0.1.5.tgz | LICENSE
 @radix-ui/react-use-layout-effect@1.1.6 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-use-layout-effect/-/react-use-layout-effect-1.1.6.tgz | LICENSE
 @radix-ui/react-use-previous@1.1.6 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-use-previous/-/react-use-previous-1.1.6.tgz | LICENSE
 @radix-ui/react-use-size@1.1.8 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-use-size/-/react-use-size-1.1.8.tgz | LICENSE
-@radix-ui/react-visually-hidden@1.2.16 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-visually-hidden/-/react-visually-hidden-1.2.16.tgz | LICENSE
-@radix-ui/utils@0.0.5 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/utils/-/utils-0.0.5.tgz | LICENSE
+@radix-ui/react-visually-hidden@1.2.17 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-visually-hidden/-/react-visually-hidden-1.2.17.tgz | LICENSE
+@radix-ui/utils@0.0.6 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/utils/-/utils-0.0.6.tgz | LICENSE
 @tauri-apps/api@2.13.0 | Apache-2.0 OR MIT | Frontend runtime | https://registry.npmjs.org/@tauri-apps/api/-/api-2.13.0.tgz | LICENSE-APACHE-2.0, LICENSE-MIT
-@typescript/typescript-aix-ppc64@7.0.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/@typescript/typescript-aix-ppc64/-/typescript-aix-ppc64-7.0.2.tgz | LICENSE, NOTICE.txt
-@typescript/typescript-darwin-arm64@7.0.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/@typescript/typescript-darwin-arm64/-/typescript-darwin-arm64-7.0.2.tgz | LICENSE, NOTICE.txt
-@typescript/typescript-darwin-x64@7.0.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/@typescript/typescript-darwin-x64/-/typescript-darwin-x64-7.0.2.tgz | LICENSE, NOTICE.txt
-@typescript/typescript-freebsd-arm64@7.0.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/@typescript/typescript-freebsd-arm64/-/typescript-freebsd-arm64-7.0.2.tgz | LICENSE, NOTICE.txt
-@typescript/typescript-freebsd-x64@7.0.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/@typescript/typescript-freebsd-x64/-/typescript-freebsd-x64-7.0.2.tgz | LICENSE, NOTICE.txt
-@typescript/typescript-linux-arm64@7.0.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/@typescript/typescript-linux-arm64/-/typescript-linux-arm64-7.0.2.tgz | LICENSE, NOTICE.txt
-@typescript/typescript-linux-arm@7.0.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/@typescript/typescript-linux-arm/-/typescript-linux-arm-7.0.2.tgz | LICENSE, NOTICE.txt
-@typescript/typescript-linux-loong64@7.0.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/@typescript/typescript-linux-loong64/-/typescript-linux-loong64-7.0.2.tgz | LICENSE, NOTICE.txt
-@typescript/typescript-linux-mips64el@7.0.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/@typescript/typescript-linux-mips64el/-/typescript-linux-mips64el-7.0.2.tgz | LICENSE, NOTICE.txt
-@typescript/typescript-linux-ppc64@7.0.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/@typescript/typescript-linux-ppc64/-/typescript-linux-ppc64-7.0.2.tgz | LICENSE, NOTICE.txt
-@typescript/typescript-linux-riscv64@7.0.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/@typescript/typescript-linux-riscv64/-/typescript-linux-riscv64-7.0.2.tgz | LICENSE, NOTICE.txt
-@typescript/typescript-linux-s390x@7.0.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/@typescript/typescript-linux-s390x/-/typescript-linux-s390x-7.0.2.tgz | LICENSE, NOTICE.txt
-@typescript/typescript-linux-x64@7.0.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/@typescript/typescript-linux-x64/-/typescript-linux-x64-7.0.2.tgz | LICENSE, NOTICE.txt
-@typescript/typescript-netbsd-arm64@7.0.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/@typescript/typescript-netbsd-arm64/-/typescript-netbsd-arm64-7.0.2.tgz | LICENSE, NOTICE.txt
-@typescript/typescript-netbsd-x64@7.0.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/@typescript/typescript-netbsd-x64/-/typescript-netbsd-x64-7.0.2.tgz | LICENSE, NOTICE.txt
-@typescript/typescript-openbsd-arm64@7.0.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/@typescript/typescript-openbsd-arm64/-/typescript-openbsd-arm64-7.0.2.tgz | LICENSE, NOTICE.txt
-@typescript/typescript-openbsd-x64@7.0.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/@typescript/typescript-openbsd-x64/-/typescript-openbsd-x64-7.0.2.tgz | LICENSE, NOTICE.txt
-@typescript/typescript-sunos-x64@7.0.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/@typescript/typescript-sunos-x64/-/typescript-sunos-x64-7.0.2.tgz | LICENSE, NOTICE.txt
-@typescript/typescript-win32-arm64@7.0.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/@typescript/typescript-win32-arm64/-/typescript-win32-arm64-7.0.2.tgz | LICENSE, NOTICE.txt
-@typescript/typescript-win32-x64@7.0.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/@typescript/typescript-win32-x64/-/typescript-win32-x64-7.0.2.tgz | LICENSE, NOTICE.txt
+@typescript/typescript-aix-ppc64@7.1.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/@typescript/typescript-aix-ppc64/-/typescript-aix-ppc64-7.1.2.tgz | LICENSE, NOTICE.txt
+@typescript/typescript-android-arm64@7.1.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/@typescript/typescript-android-arm64/-/typescript-android-arm64-7.1.2.tgz | LICENSE, NOTICE.txt
+@typescript/typescript-darwin-arm64@7.1.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/@typescript/typescript-darwin-arm64/-/typescript-darwin-arm64-7.1.2.tgz | LICENSE, NOTICE.txt
+@typescript/typescript-darwin-x64@7.1.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/@typescript/typescript-darwin-x64/-/typescript-darwin-x64-7.1.2.tgz | LICENSE, NOTICE.txt
+@typescript/typescript-freebsd-arm64@7.1.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/@typescript/typescript-freebsd-arm64/-/typescript-freebsd-arm64-7.1.2.tgz | LICENSE, NOTICE.txt
+@typescript/typescript-freebsd-x64@7.1.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/@typescript/typescript-freebsd-x64/-/typescript-freebsd-x64-7.1.2.tgz | LICENSE, NOTICE.txt
+@typescript/typescript-linux-arm64@7.1.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/@typescript/typescript-linux-arm64/-/typescript-linux-arm64-7.1.2.tgz | LICENSE, NOTICE.txt
+@typescript/typescript-linux-arm@7.1.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/@typescript/typescript-linux-arm/-/typescript-linux-arm-7.1.2.tgz | LICENSE, NOTICE.txt
+@typescript/typescript-linux-loong64@7.1.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/@typescript/typescript-linux-loong64/-/typescript-linux-loong64-7.1.2.tgz | LICENSE, NOTICE.txt
+@typescript/typescript-linux-mips64el@7.1.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/@typescript/typescript-linux-mips64el/-/typescript-linux-mips64el-7.1.2.tgz | LICENSE, NOTICE.txt
+@typescript/typescript-linux-ppc64@7.1.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/@typescript/typescript-linux-ppc64/-/typescript-linux-ppc64-7.1.2.tgz | LICENSE, NOTICE.txt
+@typescript/typescript-linux-riscv64@7.1.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/@typescript/typescript-linux-riscv64/-/typescript-linux-riscv64-7.1.2.tgz | LICENSE, NOTICE.txt
+@typescript/typescript-linux-s390x@7.1.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/@typescript/typescript-linux-s390x/-/typescript-linux-s390x-7.1.2.tgz | LICENSE, NOTICE.txt
+@typescript/typescript-linux-x64@7.1.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/@typescript/typescript-linux-x64/-/typescript-linux-x64-7.1.2.tgz | LICENSE, NOTICE.txt
+@typescript/typescript-netbsd-arm64@7.1.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/@typescript/typescript-netbsd-arm64/-/typescript-netbsd-arm64-7.1.2.tgz | LICENSE, NOTICE.txt
+@typescript/typescript-netbsd-x64@7.1.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/@typescript/typescript-netbsd-x64/-/typescript-netbsd-x64-7.1.2.tgz | LICENSE, NOTICE.txt
+@typescript/typescript-openbsd-arm64@7.1.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/@typescript/typescript-openbsd-arm64/-/typescript-openbsd-arm64-7.1.2.tgz | LICENSE, NOTICE.txt
+@typescript/typescript-openbsd-x64@7.1.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/@typescript/typescript-openbsd-x64/-/typescript-openbsd-x64-7.1.2.tgz | LICENSE, NOTICE.txt
+@typescript/typescript-sunos-x64@7.1.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/@typescript/typescript-sunos-x64/-/typescript-sunos-x64-7.1.2.tgz | LICENSE, NOTICE.txt
+@typescript/typescript-win32-arm64@7.1.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/@typescript/typescript-win32-arm64/-/typescript-win32-arm64-7.1.2.tgz | LICENSE, NOTICE.txt
+@typescript/typescript-win32-x64@7.1.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/@typescript/typescript-win32-x64/-/typescript-win32-x64-7.1.2.tgz | LICENSE, NOTICE.txt
 @ungap/structured-clone@1.4.0 | ISC | Frontend runtime | https://registry.npmjs.org/@ungap/structured-clone/-/structured-clone-1.4.0.tgz | LICENSE
 @vitejs/plugin-react@6.3.1 | MIT | Frontend build output | https://registry.npmjs.org/@vitejs/plugin-react/-/plugin-react-6.3.1.tgz | LICENSE
 @vue/compiler-core@3.5.48 | MIT | Frontend runtime | https://registry.npmjs.org/@vue/compiler-core/-/compiler-core-3.5.48.tgz | LICENSE
@@ -279,7 +279,7 @@ prosemirror-tables@1.8.5 | MIT | Frontend runtime | https://registry.npmjs.org/p
 prosemirror-transform@1.13.0 | MIT | Frontend runtime | https://registry.npmjs.org/prosemirror-transform/-/prosemirror-transform-1.13.0.tgz | LICENSE
 prosemirror-view@1.44.4 | MIT | Frontend runtime | https://registry.npmjs.org/prosemirror-view/-/prosemirror-view-1.44.4.tgz | LICENSE
 prosemirror-virtual-cursor@0.4.2 | MIT | Frontend runtime | https://registry.npmjs.org/prosemirror-virtual-cursor/-/prosemirror-virtual-cursor-0.4.2.tgz | LICENSE
-radix-ui@1.9.0 | MIT | Frontend runtime | https://registry.npmjs.org/radix-ui/-/radix-ui-1.9.0.tgz | LICENSE
+radix-ui@1.9.1 | MIT | Frontend runtime | https://registry.npmjs.org/radix-ui/-/radix-ui-1.9.1.tgz | LICENSE
 react-day-picker@10.0.3 | MIT | Frontend runtime | https://registry.npmjs.org/react-day-picker/-/react-day-picker-10.0.3.tgz | LICENSE
 react-dom@19.3.1 | MIT | Frontend runtime | https://registry.npmjs.org/react-dom/-/react-dom-19.3.1.tgz | LICENSE
 react-markdown@10.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/react-markdown/-/react-markdown-10.1.0.tgz | license
@@ -311,7 +311,7 @@ temporal-utils@1.0.5 | MIT | Frontend runtime | https://registry.npmjs.org/tempo
 trim-lines@3.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/trim-lines/-/trim-lines-3.0.1.tgz | license
 trough@2.2.0 | MIT | Frontend runtime | https://registry.npmjs.org/trough/-/trough-2.2.0.tgz | license
 tslib@2.9.1 | 0BSD | Frontend runtime | https://registry.npmjs.org/tslib/-/tslib-2.9.1.tgz | LICENSE.txt
-typescript@7.0.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/typescript/-/typescript-7.0.2.tgz | LICENSE, NOTICE.txt, vendor/vscode-jsonrpc/License.txt
+typescript@7.1.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/typescript/-/typescript-7.1.2.tgz | LICENSE, NOTICE.txt, vendor/vscode-jsonrpc/License.txt
 unified@11.0.5 | MIT | Frontend runtime | https://registry.npmjs.org/unified/-/unified-11.0.5.tgz | license
 unist-util-is@6.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/unist-util-is/-/unist-util-is-6.0.1.tgz | license
 unist-util-position-from-estree@2.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/unist-util-position-from-estree/-/unist-util-position-from-estree-2.0.0.tgz | license
@@ -506,7 +506,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 @floating-ui/core@1.8.1 / LICENSE
-@floating-ui/dom@1.8.0 / LICENSE
 @floating-ui/dom@1.8.1 / LICENSE
 @floating-ui/react-dom@2.1.10 / LICENSE
 @floating-ui/utils@0.2.13 / LICENSE
@@ -703,64 +702,64 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-@radix-ui/react-accessible-icon@1.2.4 / LICENSE
-@radix-ui/react-accordion@1.3.5 / LICENSE
-@radix-ui/react-alert-dialog@1.2.5 / LICENSE
-@radix-ui/react-arrow@1.1.20 / LICENSE
-@radix-ui/react-aspect-ratio@1.2.3 / LICENSE
-@radix-ui/react-avatar@1.3.4 / LICENSE
-@radix-ui/react-checkbox@1.4.5 / LICENSE
-@radix-ui/react-collapsible@1.2.5 / LICENSE
-@radix-ui/react-collection@1.2.3 / LICENSE
+@radix-ui/react-accessible-icon@1.2.5 / LICENSE
+@radix-ui/react-accordion@1.3.6 / LICENSE
+@radix-ui/react-alert-dialog@1.2.6 / LICENSE
+@radix-ui/react-arrow@1.1.21 / LICENSE
+@radix-ui/react-aspect-ratio@1.2.4 / LICENSE
+@radix-ui/react-avatar@1.3.5 / LICENSE
+@radix-ui/react-checkbox@1.4.6 / LICENSE
+@radix-ui/react-collapsible@1.2.6 / LICENSE
+@radix-ui/react-collection@1.2.4 / LICENSE
 @radix-ui/react-compose-refs@1.1.7 / LICENSE
-@radix-ui/react-context-menu@2.5.0 / LICENSE
+@radix-ui/react-context-menu@2.5.1 / LICENSE
 @radix-ui/react-context@1.3.2 / LICENSE
-@radix-ui/react-dialog@1.3.5 / LICENSE
+@radix-ui/react-dialog@1.3.6 / LICENSE
 @radix-ui/react-direction@1.2.2 / LICENSE
-@radix-ui/react-dismissable-layer@1.2.4 / LICENSE
-@radix-ui/react-dropdown-menu@2.3.0 / LICENSE
+@radix-ui/react-dismissable-layer@1.2.5 / LICENSE
+@radix-ui/react-dropdown-menu@2.3.1 / LICENSE
 @radix-ui/react-focus-guards@1.2.2 / LICENSE
-@radix-ui/react-focus-scope@1.3.4 / LICENSE
-@radix-ui/react-form@0.3.4 / LICENSE
-@radix-ui/react-hover-card@1.3.0 / LICENSE
+@radix-ui/react-focus-scope@1.3.5 / LICENSE
+@radix-ui/react-form@0.3.5 / LICENSE
+@radix-ui/react-hover-card@1.3.1 / LICENSE
 @radix-ui/react-id@1.1.7 / LICENSE
-@radix-ui/react-label@2.1.20 / LICENSE
-@radix-ui/react-menu@2.3.0 / LICENSE
-@radix-ui/react-menubar@1.3.0 / LICENSE
-@radix-ui/react-navigation-menu@1.4.5 / LICENSE
-@radix-ui/react-one-time-password-field@0.2.5 / LICENSE
-@radix-ui/react-password-toggle-field@0.2.5 / LICENSE
-@radix-ui/react-popover@1.4.0 / LICENSE
-@radix-ui/react-popper@1.5.0 / LICENSE
-@radix-ui/react-portal@1.3.0 / LICENSE
-@radix-ui/react-presence@1.1.14 / LICENSE
-@radix-ui/react-primitive@2.2.3 / LICENSE
-@radix-ui/react-progress@1.2.4 / LICENSE
-@radix-ui/react-radio-group@1.5.5 / LICENSE
-@radix-ui/react-roving-focus@1.2.5 / LICENSE
-@radix-ui/react-scroll-area@1.4.4 / LICENSE
-@radix-ui/react-select@2.5.0 / LICENSE
-@radix-ui/react-separator@1.2.3 / LICENSE
-@radix-ui/react-slider@1.7.0 / LICENSE
-@radix-ui/react-slot@1.5.3 / LICENSE
-@radix-ui/react-switch@1.4.5 / LICENSE
-@radix-ui/react-tabs@1.2.5 / LICENSE
-@radix-ui/react-toast@1.3.5 / LICENSE
-@radix-ui/react-toggle-group@1.2.5 / LICENSE
-@radix-ui/react-toggle@1.2.4 / LICENSE
-@radix-ui/react-toolbar@1.2.5 / LICENSE
-@radix-ui/react-tooltip@1.5.0 / LICENSE
+@radix-ui/react-label@2.1.21 / LICENSE
+@radix-ui/react-menu@2.3.1 / LICENSE
+@radix-ui/react-menubar@1.3.1 / LICENSE
+@radix-ui/react-navigation-menu@1.4.6 / LICENSE
+@radix-ui/react-one-time-password-field@0.2.6 / LICENSE
+@radix-ui/react-password-toggle-field@0.2.6 / LICENSE
+@radix-ui/react-popover@1.4.1 / LICENSE
+@radix-ui/react-popper@1.5.1 / LICENSE
+@radix-ui/react-portal@1.3.1 / LICENSE
+@radix-ui/react-presence@1.1.15 / LICENSE
+@radix-ui/react-primitive@2.2.4 / LICENSE
+@radix-ui/react-progress@1.2.5 / LICENSE
+@radix-ui/react-radio-group@1.5.6 / LICENSE
+@radix-ui/react-roving-focus@1.2.6 / LICENSE
+@radix-ui/react-scroll-area@1.4.5 / LICENSE
+@radix-ui/react-select@2.5.1 / LICENSE
+@radix-ui/react-separator@1.2.4 / LICENSE
+@radix-ui/react-slider@1.7.1 / LICENSE
+@radix-ui/react-slot@1.5.4 / LICENSE
+@radix-ui/react-switch@1.4.6 / LICENSE
+@radix-ui/react-tabs@1.2.6 / LICENSE
+@radix-ui/react-toast@1.3.6 / LICENSE
+@radix-ui/react-toggle-group@1.2.6 / LICENSE
+@radix-ui/react-toggle@1.2.5 / LICENSE
+@radix-ui/react-toolbar@1.2.6 / LICENSE
+@radix-ui/react-tooltip@1.5.1 / LICENSE
 @radix-ui/react-use-callback-ref@1.1.7 / LICENSE
-@radix-ui/react-use-controllable-state@1.3.3 / LICENSE
+@radix-ui/react-use-controllable-state@1.3.4 / LICENSE
 @radix-ui/react-use-effect-event@0.0.7 / LICENSE
 @radix-ui/react-use-escape-keydown@1.1.8 / LICENSE
 @radix-ui/react-use-is-hydrated@0.1.5 / LICENSE
 @radix-ui/react-use-layout-effect@1.1.6 / LICENSE
 @radix-ui/react-use-previous@1.1.6 / LICENSE
 @radix-ui/react-use-size@1.1.8 / LICENSE
-@radix-ui/react-visually-hidden@1.2.16 / LICENSE
-@radix-ui/utils@0.0.5 / LICENSE
-radix-ui@1.9.0 / LICENSE
+@radix-ui/react-visually-hidden@1.2.17 / LICENSE
+@radix-ui/utils@0.0.6 / LICENSE
+radix-ui@1.9.1 / LICENSE
 
 MIT License
 
@@ -987,27 +986,28 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-@typescript/typescript-aix-ppc64@7.0.2 / LICENSE
-@typescript/typescript-darwin-arm64@7.0.2 / LICENSE
-@typescript/typescript-darwin-x64@7.0.2 / LICENSE
-@typescript/typescript-freebsd-arm64@7.0.2 / LICENSE
-@typescript/typescript-freebsd-x64@7.0.2 / LICENSE
-@typescript/typescript-linux-arm64@7.0.2 / LICENSE
-@typescript/typescript-linux-arm@7.0.2 / LICENSE
-@typescript/typescript-linux-loong64@7.0.2 / LICENSE
-@typescript/typescript-linux-mips64el@7.0.2 / LICENSE
-@typescript/typescript-linux-ppc64@7.0.2 / LICENSE
-@typescript/typescript-linux-riscv64@7.0.2 / LICENSE
-@typescript/typescript-linux-s390x@7.0.2 / LICENSE
-@typescript/typescript-linux-x64@7.0.2 / LICENSE
-@typescript/typescript-netbsd-arm64@7.0.2 / LICENSE
-@typescript/typescript-netbsd-x64@7.0.2 / LICENSE
-@typescript/typescript-openbsd-arm64@7.0.2 / LICENSE
-@typescript/typescript-openbsd-x64@7.0.2 / LICENSE
-@typescript/typescript-sunos-x64@7.0.2 / LICENSE
-@typescript/typescript-win32-arm64@7.0.2 / LICENSE
-@typescript/typescript-win32-x64@7.0.2 / LICENSE
-typescript@7.0.2 / LICENSE
+@typescript/typescript-aix-ppc64@7.1.2 / LICENSE
+@typescript/typescript-android-arm64@7.1.2 / LICENSE
+@typescript/typescript-darwin-arm64@7.1.2 / LICENSE
+@typescript/typescript-darwin-x64@7.1.2 / LICENSE
+@typescript/typescript-freebsd-arm64@7.1.2 / LICENSE
+@typescript/typescript-freebsd-x64@7.1.2 / LICENSE
+@typescript/typescript-linux-arm64@7.1.2 / LICENSE
+@typescript/typescript-linux-arm@7.1.2 / LICENSE
+@typescript/typescript-linux-loong64@7.1.2 / LICENSE
+@typescript/typescript-linux-mips64el@7.1.2 / LICENSE
+@typescript/typescript-linux-ppc64@7.1.2 / LICENSE
+@typescript/typescript-linux-riscv64@7.1.2 / LICENSE
+@typescript/typescript-linux-s390x@7.1.2 / LICENSE
+@typescript/typescript-linux-x64@7.1.2 / LICENSE
+@typescript/typescript-netbsd-arm64@7.1.2 / LICENSE
+@typescript/typescript-netbsd-x64@7.1.2 / LICENSE
+@typescript/typescript-openbsd-arm64@7.1.2 / LICENSE
+@typescript/typescript-openbsd-x64@7.1.2 / LICENSE
+@typescript/typescript-sunos-x64@7.1.2 / LICENSE
+@typescript/typescript-win32-arm64@7.1.2 / LICENSE
+@typescript/typescript-win32-x64@7.1.2 / LICENSE
+typescript@7.1.2 / LICENSE
 
 Apache License
 
@@ -1065,27 +1065,28 @@ If the Work includes a "NOTICE" text file as part of its distribution, then any 
 
 END OF TERMS AND CONDITIONS
 
-@typescript/typescript-aix-ppc64@7.0.2 / NOTICE.txt
-@typescript/typescript-darwin-arm64@7.0.2 / NOTICE.txt
-@typescript/typescript-darwin-x64@7.0.2 / NOTICE.txt
-@typescript/typescript-freebsd-arm64@7.0.2 / NOTICE.txt
-@typescript/typescript-freebsd-x64@7.0.2 / NOTICE.txt
-@typescript/typescript-linux-arm64@7.0.2 / NOTICE.txt
-@typescript/typescript-linux-arm@7.0.2 / NOTICE.txt
-@typescript/typescript-linux-loong64@7.0.2 / NOTICE.txt
-@typescript/typescript-linux-mips64el@7.0.2 / NOTICE.txt
-@typescript/typescript-linux-ppc64@7.0.2 / NOTICE.txt
-@typescript/typescript-linux-riscv64@7.0.2 / NOTICE.txt
-@typescript/typescript-linux-s390x@7.0.2 / NOTICE.txt
-@typescript/typescript-linux-x64@7.0.2 / NOTICE.txt
-@typescript/typescript-netbsd-arm64@7.0.2 / NOTICE.txt
-@typescript/typescript-netbsd-x64@7.0.2 / NOTICE.txt
-@typescript/typescript-openbsd-arm64@7.0.2 / NOTICE.txt
-@typescript/typescript-openbsd-x64@7.0.2 / NOTICE.txt
-@typescript/typescript-sunos-x64@7.0.2 / NOTICE.txt
-@typescript/typescript-win32-arm64@7.0.2 / NOTICE.txt
-@typescript/typescript-win32-x64@7.0.2 / NOTICE.txt
-typescript@7.0.2 / NOTICE.txt
+@typescript/typescript-aix-ppc64@7.1.2 / NOTICE.txt
+@typescript/typescript-android-arm64@7.1.2 / NOTICE.txt
+@typescript/typescript-darwin-arm64@7.1.2 / NOTICE.txt
+@typescript/typescript-darwin-x64@7.1.2 / NOTICE.txt
+@typescript/typescript-freebsd-arm64@7.1.2 / NOTICE.txt
+@typescript/typescript-freebsd-x64@7.1.2 / NOTICE.txt
+@typescript/typescript-linux-arm64@7.1.2 / NOTICE.txt
+@typescript/typescript-linux-arm@7.1.2 / NOTICE.txt
+@typescript/typescript-linux-loong64@7.1.2 / NOTICE.txt
+@typescript/typescript-linux-mips64el@7.1.2 / NOTICE.txt
+@typescript/typescript-linux-ppc64@7.1.2 / NOTICE.txt
+@typescript/typescript-linux-riscv64@7.1.2 / NOTICE.txt
+@typescript/typescript-linux-s390x@7.1.2 / NOTICE.txt
+@typescript/typescript-linux-x64@7.1.2 / NOTICE.txt
+@typescript/typescript-netbsd-arm64@7.1.2 / NOTICE.txt
+@typescript/typescript-netbsd-x64@7.1.2 / NOTICE.txt
+@typescript/typescript-openbsd-arm64@7.1.2 / NOTICE.txt
+@typescript/typescript-openbsd-x64@7.1.2 / NOTICE.txt
+@typescript/typescript-sunos-x64@7.1.2 / NOTICE.txt
+@typescript/typescript-win32-arm64@7.1.2 / NOTICE.txt
+@typescript/typescript-win32-x64@7.1.2 / NOTICE.txt
+typescript@7.1.2 / NOTICE.txt
 
 NOTICES AND INFORMATION
 Do Not Translate or Localize
@@ -1310,37 +1311,7 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 
 ---------------------------------------------------------
 
-github.com/go-json-experiment/json v0.0.0-20260623181947-01eb4420fa68 - BSD-3-Clause
-
-
-Copyright 2010 The Go Authors
-Copyright 2011 The Go Authors
-Copyright 2016 The Go Authors
-Copyright 2018 The Go Authors
-Copyright 2020 The Go Authors
-Copyright 2021 The Go Authors
-Copyright 2022 The Go Authors
-Copyright 2023 The Go Authors
-Copyright 2024 The Go Authors
-Copyright (c) 2020 The Go Authors
-
-Copyright (c) <year> <owner> . All rights reserved.
-
-Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
-
-   1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
-
-   2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
-
-   3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-
----------------------------------------------------------
-
----------------------------------------------------------
-
-golang.org/x/sync v0.21.0 - BSD-3-Clause AND LicenseRef-scancode-google-patent-license-golang
+golang.org/x/sync v0.23.0 - BSD-3-Clause AND LicenseRef-scancode-google-patent-license-golang
 
 
 Copyright 2009 The Go Authors
@@ -1355,7 +1326,7 @@ BSD-3-Clause AND LicenseRef-scancode-google-patent-license-golang
 
 ---------------------------------------------------------
 
-golang.org/x/sys v0.46.0 - BSD-3-Clause AND LicenseRef-scancode-google-patent-license-golang
+golang.org/x/sys v0.48.0 - BSD-3-Clause AND LicenseRef-scancode-google-patent-license-golang
 
 
 Copyright 2009 The Go Authors
@@ -1383,7 +1354,7 @@ BSD-3-Clause AND LicenseRef-scancode-google-patent-license-golang
 
 ---------------------------------------------------------
 
-golang.org/x/term v0.44.0 - BSD-3-Clause AND LicenseRef-scancode-google-patent-license-golang
+golang.org/x/term v0.46.0 - BSD-3-Clause AND LicenseRef-scancode-google-patent-license-golang
 
 
 Copyright 2009 The Go Authors
@@ -1398,7 +1369,7 @@ BSD-3-Clause AND LicenseRef-scancode-google-patent-license-golang
 
 ---------------------------------------------------------
 
-golang.org/x/text v0.38.0 - BSD-3-Clause AND LicenseRef-scancode-google-patent-license-golang
+golang.org/x/text v0.42.0 - BSD-3-Clause AND LicenseRef-scancode-google-patent-license-golang
 
 
 (c) AeHa (c)
@@ -1470,7 +1441,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ---------------------------------------------------------
 
-github.com/mackerelio/go-osstat v0.2.7 - Apache-2.0
+github.com/mackerelio/go-osstat v0.2.8 - Apache-2.0
 
 
 Copyright 2017-2019 Hatena Co., Ltd.
@@ -4361,7 +4332,7 @@ LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR
 OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
 
-typescript@7.0.2 / vendor/vscode-jsonrpc/License.txt
+typescript@7.1.2 / vendor/vscode-jsonrpc/License.txt
 
 Copyright (c) Microsoft Corporation
 
