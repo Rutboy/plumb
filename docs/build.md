@@ -46,11 +46,11 @@ file and test data outside source control. When a regular Plumb instance is open
 
 ## GitHub Actions
 
-CI checks agent instructions, TypeScript, lint, formatting, tests and the frontend build on Linux. It reuses that frontend output for the Windows x64 and macOS Apple Silicon desktop builds. Both desktop jobs run Clippy and Rust tests. The Windows job also checks Rust formatting. Separate Linux jobs check [dependency licenses](dependency-licenses.md) and scan for secrets.
+CI checks agent instructions, TypeScript, lint, formatting, tests and the frontend build on Linux. It reuses that frontend output for the Windows x64 and macOS desktop builds, with Apple Silicon on `macos-15` for routine CI. Both desktop jobs run Clippy and Rust tests. The Windows job also checks Rust formatting. Separate Linux jobs check [dependency licenses](dependency-licenses.md) and scan for secrets.
 
 To create installers for a commit on `main`, select **Run workflow** and enable **Build unsigned Windows and ad-hoc-signed universal macOS installers**. CI checks the Windows EXE for the offline WebView2 payload and verifies the macOS APP in the build output, mounted DMG and extracted ZIP. It checks the bundled licenses and executable markers before hashing. Download the EXE, universal DMG or zipped APP and the matching source archive from the run's artifacts. [CI workflow](https://github.com/Rutboy/plumb/actions/workflows/ci.yml) · [Release validation](release-validation.md)
 
-If GitHub cancels the macOS installer job before assigning an Apple Silicon runner, select `macos-15-intel` under **Runner for the universal macOS installer** in a new dispatch. CI verifies that the bundled executable contains both Apple Silicon and Intel slices on either runner.
+The installer dispatch defaults to `macos-15`. If GitHub cancels a job before assigning a runner, select another listed standard macOS runner under **Runner for the universal macOS installer** in a new dispatch. CI verifies that the bundled executable contains both Apple Silicon and Intel slices on every listed runner.
 
 Each installer artifact includes `SHA256SUMS`. After extraction, run `sha256sum -c SHA256SUMS` in Git Bash or `shasum -a 256 -c SHA256SUMS` on macOS. Check the source ZIP comment against the run's full commit ID. Use a single run for both platforms. CI checks the application ID and scans packaged executables for known development markers. Rust binaries can embed local build paths. Inspect the final payload before distribution and do not distribute local test builds.
 
