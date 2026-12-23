@@ -1,6 +1,6 @@
 # SignPath Foundation application
 
-**Status: draft, awaiting owner submission.** Plumb's Windows builds use unsigned NSIS packages while the application is pending or if the Foundation declines it. macOS packaging is independent.
+**Status: declined.** The owner submitted the application and reported that SignPath Foundation considered it too early for Plumb. Windows alpha builds continue to use unsigned NSIS packages. macOS packaging is independent.
 
 ## Eligibility review
 
@@ -34,7 +34,7 @@ If a future optional commercial synchronization service is proposed, review the 
 >
 > The existing NSIS package embeds Microsoft's Evergreen WebView2 Standalone Installer so that users can install on an offline system where the runtime is absent. We intend to retain Microsoft's original signature and sign only the Plumb-owned executable and installer. Could you confirm that the published alpha is suitable for the application and that the bundled, unchanged WebView2 installer is acceptable under your terms? If your policy requires signing the generated NSIS uninstaller as well, please advise on the supported packaging flow.
 
-## Owner submission
+## Future submission
 
 1. Review the [Foundation terms](https://signpath.org/terms), verify GitHub MFA for the people who will sign or approve releases and identify their roles. [GitHub security settings](https://github.com/settings/security)
 2. Open the [application form](https://signpath.org/apply), enter the owner-controlled contact details and the English text above, and submit after reviewing the terms. Include only facts you can verify about maintainers and project history. Save the response and ticket or request ID.
@@ -47,4 +47,8 @@ If a future optional commercial synchronization service is proposed, review the 
 - Extract the returned NSIS and confirm the embedded `plumb.exe` matches the signed executable. Run `signtool verify /pa /all /v /tw` on both files and require a valid timestamp, chain and the exact approved signer identity. Reject missing timestamps even if the tool only emits a warning. Verify the bundled notices, development markers and preserved Microsoft payload. Hash the final signed EXE after these checks and bind all installed evidence to its hash, source commit, CI run and SignPath request IDs. [SignTool](https://learn.microsoft.com/en-us/windows/win32/seccrypto/signtool)
 - Repeat the installed acceptance, offline and upgrade suites on that exact EXE. Use the [owner checklist](release-validation.md#windows-and-cross-platform-owner-checks) for browser and SmartScreen, standard user, upgrade, reinstall and no-WebView2 testing on a Windows client. SmartScreen prompts remain possible with a trusted signature. Update the download page and release notes with the actual publisher and policy once verified.
 
-If the Foundation declines, record the reason before choosing another route. The unsigned alpha remains available as a zero-cost option subject to its installed checks. Ask whether a future resubmission is possible if the identified issue can be addressed within Plumb's current distribution and licensing model.
+## Zero-cost options after the decision
+
+- Keep the unsigned Windows alpha, with checksums, matching source and installed acceptance. Windows may show publisher or reputation warnings.
+- Reapply to SignPath Foundation when the project can show a longer public maintenance and release history. The reply described by the owner gave no specific threshold. [Foundation terms](https://signpath.org/terms)
+- OSSign advertises free code signing for qualifying open-source projects. Before applying, confirm current eligibility, trusted Authenticode with timestamping, verifiable GitHub CI origin and support for the unchanged WebView2 payload in NSIS. Plumb's eligibility has not been confirmed. [OSSign](https://ossign.org/)
