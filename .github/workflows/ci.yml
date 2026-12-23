@@ -15,7 +15,7 @@ on:
         description: Runner for the universal macOS installer
         type: choice
         default: macos-15
-        options: [macos-15, macos-15-intel, macos-26, macos-26-intel]
+        options: [macos-15, macos-15-intel, macos-26, macos-26-intel, xcode-27]
 
 permissions:
   contents: read
@@ -68,7 +68,7 @@ jobs:
             installer-bundles: nsis
             bundle-directory: src-tauri/target/x86_64-pc-windows-msvc/release/bundle
           - platform: macos
-            runner: macos-15
+            runner: xcode-27
             target: aarch64-apple-darwin
             installer-target: universal-apple-darwin
             installer-bundles: app,dmg

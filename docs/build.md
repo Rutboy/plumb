@@ -46,7 +46,7 @@ file and test data outside source control. When a regular Plumb instance is open
 
 ## GitHub Actions
 
-CI checks agent instructions, TypeScript, lint, formatting, tests and the frontend build on Linux. It reuses that frontend output for the Windows x64 and macOS desktop builds, with Apple Silicon on `macos-15` for routine CI. Both desktop jobs run Clippy and Rust tests. The Windows job also checks Rust formatting. Separate Linux jobs check [dependency licenses](dependency-licenses.md) and scan for secrets.
+CI checks agent instructions, TypeScript, lint, formatting, tests and the frontend build on Linux. It reuses that frontend output for the Windows x64 and macOS desktop builds, with Apple Silicon on `xcode-27` for routine CI. Both desktop jobs run Clippy and Rust tests. The Windows job also checks Rust formatting. Separate Linux jobs check [dependency licenses](dependency-licenses.md) and scan for secrets.
 
 To create installers for a commit on `main`, select **Run workflow** and enable **Build unsigned Windows and ad-hoc-signed universal macOS installers**. CI checks the Windows EXE for the offline WebView2 payload and verifies the macOS APP in the build output, mounted DMG and extracted ZIP. It checks the bundled licenses and executable markers before hashing. Download the EXE, universal DMG or zipped APP and the matching source archive from the run's artifacts. [CI workflow](https://github.com/Rutboy/plumb/actions/workflows/ci.yml) · [Release validation](release-validation.md)
 
