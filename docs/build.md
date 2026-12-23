@@ -48,7 +48,7 @@ file and test data outside source control. When a regular Plumb instance is open
 
 CI checks agent instructions, TypeScript, lint, formatting, tests and the frontend build on Linux. It reuses that frontend output for the Windows x64 and macOS Apple Silicon desktop builds. Both desktop jobs run Clippy and Rust tests. The Windows job also checks Rust formatting. Separate Linux jobs check [dependency licenses](dependency-licenses.md) and scan for secrets.
 
-To create installers for a commit on `main`, open the [CI workflow](https://github.com/Rutboy/plumb/actions/workflows/ci.yml), select **Run workflow**, and enable **Build unsigned Windows and universal macOS installers**. CI verifies the license payload in the Windows EXE and the macOS APP and DMG. Download the EXE, universal DMG or zipped APP and the matching source archive from the run's artifacts. See [Release validation](release-validation.md) for verified statuses and the installed-product checks below for release acceptance.
+To create installers for a commit on `main`, select **Run workflow** and enable **Build unsigned Windows and ad-hoc-signed universal macOS installers**. CI checks the Windows EXE for the offline WebView2 payload and verifies the macOS APP in the build output, mounted DMG and extracted ZIP. It checks the bundled licenses and executable markers before hashing. Download the EXE, universal DMG or zipped APP and the matching source archive from the run's artifacts. [CI workflow](https://github.com/Rutboy/plumb/actions/workflows/ci.yml) · [Release validation](release-validation.md)
 
 If GitHub cancels the macOS installer job before assigning an Apple Silicon runner, select `macos-15-intel` under **Runner for the universal macOS installer** in a new dispatch. CI verifies that the bundled executable contains both Apple Silicon and Intel slices on either runner.
 
@@ -58,8 +58,8 @@ Each installer artifact includes `SHA256SUMS`. After extraction, run `sha256sum 
 
 On `main`, run **Installed Plumb acceptance** or **Installed offline checks** manually with the numeric `run_id` of a successful installer dispatch on the same commit. The [candidate check](../.github/actions/candidate/action.yml) verifies the workflow, event, repository, branch, SHA, source ZIP comment, exact installer list and digests. Download and retain the complete set and run evidence before the seven-day installer retention expires. If unavailable, create a fresh build and repeat acceptance for its hashes.
 
-- **acceptance** runs Windows clean install, standard user, scaling, workspace, backup, crash and timing scenarios plus first launch and populated libraries on both Mac architectures.
-- **upgrades** rebuilds the pinned earlier sources for Windows 0.2.3 and 0.2.5 and macOS 0.2.5. These are migration fixtures. Their hashes differ from historical packages.
+- **acceptance** runs Windows clean install, standard user, scaling, workspace, backup, crash and timing scenarios plus first launch and populated libraries on both Mac architectures. The Mac first-launch job records a Gatekeeper assessment of a separate copy with a synthetic quarantine attribute. Complete the [browser and Finder checklist](release-validation.md#macos-browser-and-finder-acceptance) on the same packages.
+- **upgrades** downloads and verifies the published 0.2.7 EXE and DMG on Windows and both Mac architectures. It also rebuilds pinned Windows 0.2.3 and 0.2.5 and macOS 0.2.5 migration fixtures. The rebuilt fixtures have their own hashes.
 - **memory** runs the separate Windows control and two-hour soak. **Installed offline checks** temporarily blocks guest networking during test phases and checks connectivity after restoration.
 
 Use only the named GitHub-hosted disposable runners. The installed workflows use the ordinary application profile and can change the guest account, clock zone, firewall, network and desktop. Never run their helpers on a development machine or simulate the runner environment. The local smoke commands below are separate. Test absence of WebView2 on a clean image that already lacks the runtime.
@@ -73,7 +73,7 @@ rustup target add x86_64-pc-windows-msvc
 npm run build:desktop -- --target x86_64-pc-windows-msvc --bundles nsis -- --locked
 ```
 
-The bundle is an EXE under `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`. The installer embeds the WebView2 offline installer. The local artifact can be unsigned. Public distribution should use the release owner’s signing identity. [Tauri Windows installer guide](https://v2.tauri.app/distribute/windows-installer/)
+The bundle is an EXE under `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`. It installs per user and embeds the WebView2 offline installer. Development and alpha builds use unsigned Windows packages. See [Windows signing preparation](signpath.md) for the conditional trusted signing process. [Tauri Windows installer guide](https://v2.tauri.app/distribute/windows-installer/)
 
 ## macOS Apple Silicon and Intel
 
@@ -85,7 +85,15 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin
 npm run build:desktop -- --target universal-apple-darwin --bundles app,dmg -- --locked
 ```
 
-An `.app` and `.dmg` are written under `src-tauri/target/universal-apple-darwin/release/bundle/`. Use the owner’s Developer ID, notarize and staple the DMG for public distribution. Verify it on both architectures. [Tauri macOS bundle guide](https://v2.tauri.app/distribute/macos-application-bundle/) · [Tauri DMG guide](https://v2.tauri.app/distribute/dmg/)
+Tauri uses the macOS overlay's `signingIdentity: "-"` to ad-hoc sign the complete APP before bundling the DMG. This uses the native toolchain with zero signing credentials. The minimum macOS version is 13.0. The output is under `src-tauri/target/universal-apple-darwin/release/bundle/`.
+
+```sh
+bundle=src-tauri/target/universal-apple-darwin/release/bundle
+bash scripts/verify-macos-app.sh "$bundle/macos/Plumb.app"
+ditto -c -k --sequesterRsrc --keepParent "$bundle/macos/Plumb.app" Plumb-universal.app.zip
+```
+
+Verify the APP again after opening the DMG and extracting the ZIP. A successful strict signature check establishes bundle integrity. Gatekeeper may still reject an ad-hoc app without Developer ID and Apple notarization. See the [Tauri signing guide](https://v2.tauri.app/distribute/sign/macos/#ad-hoc-signing) and the [browser and Finder checklist](release-validation.md#macos-browser-and-finder-acceptance).
 
 ## Installed-product checks
 

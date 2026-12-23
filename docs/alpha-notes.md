@@ -1,4 +1,4 @@
-# Plumb 0.2.7 · internal alpha candidate
+# Plumb 0.2.7 · published alpha
 
 Plumb is a local desktop workspace for Markdown notes, a daily journal, tasks and meetings. Start writing without an account. Work in English or Russian, with a light, dark or system theme.
 
@@ -19,6 +19,6 @@ Use a separate test profile and sample data. If upgrading, close Plumb after sav
 - Restoring replaces the whole library. Keep the database, checksum and media directory together. Local files and backups rely on OS access controls. Plumb does not automatically purge unused media.
 - ICS import creates local events. It does not keep an external calendar in sync. Recording and playback depend on OS permissions and codecs.
 - Long-session WebView2 memory, lower-memory systems and platform-specific integration still need validation. See [release checks](https://github.com/Rutboy/plumb/blob/main/docs/release-validation.md) for the candidate's scope.
-- Current test packages are unsigned. Public distribution is pending platform checks and signing.
+- The published Windows installer is unsigned. The macOS 0.2.7 APP lacks a complete bundle signature and notarization, and Gatekeeper can block launch. See [downloads and installation](../README.md#download-and-install--скачать-и-установить).
 
 [Report a bug](https://github.com/Rutboy/plumb/issues/new/choose) with your version, operating system and a synthetic example. For vulnerabilities, use [private reporting](https://github.com/Rutboy/plumb/security/advisories/new). Source is available under AGPL-3.0-only.

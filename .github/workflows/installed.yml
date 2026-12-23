@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: ${{ fromJSON(inputs.suite == 'memory' && '["soak","control"]' || inputs.suite == 'upgrades' && '["0.2.5","0.2.3"]' || '["clean","standard","scale","workspace","backups","crash","timing"]') }}
+        scenario: ${{ fromJSON(inputs.suite == 'memory' && '["soak","control"]' || inputs.suite == 'upgrades' && '["0.2.7","0.2.5","0.2.3"]' || '["clean","standard","scale","workspace","backups","crash","timing"]') }}
     runs-on: ${{ matrix.scenario == 'clean' && 'windows-2025' || 'windows-2022' }}
     timeout-minutes: ${{ matrix.scenario == 'soak' && 155 || 45 }}
     steps:
@@ -35,13 +35,13 @@ jobs:
         with:
           run-id: ${{ inputs.run_id }}
           target: windows-x64
-      - if: startsWith(matrix.scenario, '0.2.')
+      - if: matrix.scenario == '0.2.5' || matrix.scenario == '0.2.3'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
           ref: ${{ matrix.scenario == '0.2.5' && '2a315920e2ecc94f4f13d808a7c9d29b2e4f914e' || '88014b7b242bbeaff5a727c8ad9b8facdd9b7b65' }}
           path: previous
-      - if: startsWith(matrix.scenario, '0.2.')
+      - if: matrix.scenario == '0.2.5' || matrix.scenario == '0.2.3'
         working-directory: previous
         shell: bash
         run: |
@@ -49,6 +49,15 @@ jobs:
           npm run build:desktop -- --target x86_64-pc-windows-msvc --bundles nsis -- --locked
           mkdir installer-artifacts
           cp src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe installer-artifacts/
+      - name: Fetch the published Windows 0.2.7 fixture
+        if: matrix.scenario == '0.2.7'
+        shell: bash
+        run: |
+          mkdir -p previous/installer-artifacts
+          file=previous/installer-artifacts/Plumb_0.2.7_x64-setup.exe
+          curl --fail --silent --show-error --location --retry 3 \
+            --output "$file" https://github.com/Rutboy/plumb/releases/download/v0.2.7/Plumb_0.2.7_x64-setup.exe
+          echo "5106d077efc39c19caa5717fcfd3e01b7647bc6b5637d77551cecdbbc976db08  $file" | sha256sum --check
       - run: ./scripts/installed.ps1 -Scenario '${{ matrix.scenario }}'
         env:
           ACCEPTANCE_HOST: ${{ runner.environment }}
@@ -65,7 +74,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: [macos-15, macos-15-intel]
-        mode: ${{ fromJSON(inputs.suite == 'upgrades' && '["upgrade"]' || '["first","library"]') }}
+        mode: ${{ fromJSON(inputs.suite == 'upgrades' && '["upgrade-0.2.7","upgrade-0.2.5"]' || '["first","library"]') }}
         edit: [bold]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
@@ -80,36 +89,55 @@ jobs:
         with:
           run-id: ${{ inputs.run_id }}
           target: macos
-      - if: matrix.mode == 'upgrade'
+      - if: matrix.mode == 'upgrade-0.2.5'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
           ref: 2a315920e2ecc94f4f13d808a7c9d29b2e4f914e
           path: previous
-      - if: matrix.mode == 'upgrade'
+      - if: matrix.mode == 'upgrade-0.2.5'
         working-directory: previous
         shell: bash
         run: |
           npm ci
           npm run build:desktop -- --bundles app -- --locked
+      - name: Fetch the published macOS 0.2.7 fixture
+        if: matrix.mode == 'upgrade-0.2.7'
+        shell: bash
+        run: |
+          curl --fail --silent --show-error --location --retry 3 \
+            --output Plumb_0.2.7_universal.dmg https://github.com/Rutboy/plumb/releases/download/v0.2.7/Plumb_0.2.7_universal.dmg
+          echo '49c0636791037c08ba51e33e4b977d76f6cf094fae43f43395088b57bab7769f  Plumb_0.2.7_universal.dmg' | shasum -a 256 -c
       - shell: bash
         env:
           ACCEPTANCE_HOST: ${{ runner.environment }}
+          MODE: ${{ matrix.mode }}
         run: |
           node scripts/require-hosted.mjs installed
           uname -m
           sw_vers
-          mount="$(mktemp -d)"
           app=/Applications/Plumb.app
           db="$HOME/Library/Application Support/app.plumb.desktop/plumb.sqlite3"
           test ! -e "$app" && test ! -e "${db%/*}" || exit 1
           if pgrep -ix plumb; then exit 1; fi
-          if [[ "${{ matrix.mode }}" != "first" ]]; then
-            node scripts/installed-library.mjs generate 0.2.5
+          install_dmg() (
+            mount="$(mktemp -d)"
+            hdiutil attach "$1" -nobrowse -readonly -mountpoint "$mount" <<< Y
+            trap 'hdiutil detach "$mount"' EXIT
+            ditto "$mount/Plumb.app" "$app"
+          )
+          fixture=0.2.5
+          if [[ "$MODE" == upgrade-* ]]; then fixture="${MODE#upgrade-}"; fi
+          if [[ "$MODE" != first ]]; then
+            node scripts/installed-library.mjs generate "$fixture"
           fi
-          if [[ "${{ matrix.mode }}" == "upgrade" ]]; then
-            ditto previous/src-tauri/target/release/bundle/macos/Plumb.app "$app"
-            /usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist"
+          if [[ "$MODE" == upgrade-* ]]; then
+            if [[ "$fixture" == 0.2.7 ]]; then
+              install_dmg Plumb_0.2.7_universal.dmg
+            else
+              ditto previous/src-tauri/target/release/bundle/macos/Plumb.app "$app"
+            fi
+            test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$fixture"
             open "$app"
             sleep 15
             test -s "$db"
@@ -118,35 +146,43 @@ jobs:
             osascript -e 'tell application "Plumb" to quit'
             sleep 5
             if pgrep -ix plumb; then exit 1; fi
-            node scripts/installed-library.mjs before 0.2.5
+            node scripts/installed-library.mjs before "$fixture"
             mv "$app" "$RUNNER_TEMP/Previous.app"
           fi
-          hdiutil attach candidate/installer-artifacts/*.dmg -nobrowse -readonly -mountpoint "$mount" <<< Y
-          ditto "$mount/Plumb.app" "$app"
-          hdiutil detach "$mount"
+          install_dmg candidate/installer-artifacts/*.dmg
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$(node -p "require('./package.json').version")"
-          codesign -dv "$app" 2>&1 || echo 'No distribution identity'
+          bash scripts/verify-macos-app.sh "$app"
+          if [[ "$MODE" == first ]]; then
+            # Assess a separate quarantined copy. The Finder and Open Anyway flow is manual.
+            quarantined="$(mktemp -d)/Plumb.app"
+            ditto "$app" "$quarantined"
+            xattr -w com.apple.quarantine "0081;$(printf '%x' "$(date +%s)");Plumb CI;" "$quarantined"
+            xattr -p com.apple.quarantine "$quarantined"
+            status=0
+            spctl --assess --type execute --verbose=4 "$quarantined" || status=$?
+            echo "Gatekeeper diagnostic exit status: $status. Browser/Finder acceptance still required."
+          fi
           for i in 1 2; do
             open "$app"
             sleep 15
             pgrep -ix plumb
             test -s "$db"
             sqlite3 -readonly "$db" 'pragma quick_check; pragma user_version; select id,name from workspaces; select * from settings;'
-            if [[ "${{ matrix.mode }}" == "library" && "$i" == 1 ]]; then
-              node scripts/installed-library.mjs before 0.2.5
-            elif [[ "${{ matrix.mode }}" == "upgrade" || "${{ matrix.mode }}" == "library" ]]; then
-              node scripts/installed-library.mjs compare 0.2.5
+            if [[ "$MODE" == library && "$i" == 1 ]]; then
+              node scripts/installed-library.mjs before "$fixture"
+            elif [[ "$MODE" != first ]]; then
+              node scripts/installed-library.mjs compare "$fixture"
             else
               test "$(sqlite3 -readonly "$db" 'select count(*) from workspaces')" = 1
             fi
             id="$(sqlite3 -readonly "$db" 'select id from workspaces')"
-            if [[ "${{ matrix.mode }}" == "upgrade" ]]; then test "$id" = "$previous"; fi
+            if [[ "$MODE" == upgrade-* ]]; then test "$id" = "$previous"; fi
             if [[ "$i" == 1 ]]; then first="$id"; else test "$first" = "$id"; fi
             osascript -e 'tell application "Plumb" to quit'
             sleep 5
             if pgrep -ix plumb; then exit 1; fi
           done
-          if [[ "${{ matrix.mode }}" == "first" ]]; then exit 0; fi
+          if [[ "$MODE" == first ]]; then exit 0; fi
           if [[ "$(osascript -e 'tell application "System Events" to get UI elements enabled')" == "true" ]]; then
             open "$app"
             sleep 12

@@ -15,17 +15,31 @@ Plumb is a free, open-source desktop workspace for notes, tasks, meetings, and p
 
 ![A week of meetings in the local calendar](docs/screenshots/meetings.png)
 
-## Alpha status
+## Download and install · Скачать и установить
 
-Plumb 0.2.7 is an unsigned candidate for internal testing. It protects unsaved recordings when replacing audio after a failed save. The interface supports English and Russian. There is **no cloud sync**. See the [changes and limitations](docs/alpha-notes.md) and [release validation](docs/release-validation.md).
+The current published alpha is [Plumb v0.2.7](https://github.com/Rutboy/plumb/releases/tag/v0.2.7). GitHub Releases is the official download channel. Use the versioned release page for this prerelease.
 
-| Target | Package | Historical coverage for 0.2.6 only |
-| --- | --- | --- |
-| Windows x64 | Per-user NSIS installer with the WebView2 offline installer | Windows Server VM installs, Windows 11 WebView2, SQLite and recovery |
-| macOS 13+ on Apple Silicon | Universal APP and DMG | macOS 15 arm64 installation, editing, Finder, backup and restore |
-| macOS 13+ on Intel | Same universal packages | macOS 15 Intel installation and interactive checks |
+Текущая опубликованная альфа — [Plumb v0.2.7](https://github.com/Rutboy/plumb/releases/tag/v0.2.7). Скачивайте её со страницы этой версии в GitHub Releases.
 
-Use [GitHub Releases](https://github.com/Rutboy/plumb/releases) for published downloads. No public release was available at this review. CI testing packages are unsigned.
+| Platform · Платформа | v0.2.7 downloads · Файлы |
+| --- | --- |
+| Windows x64 | [NSIS installer · Установщик](https://github.com/Rutboy/plumb/releases/download/v0.2.7/Plumb_0.2.7_x64-setup.exe) |
+| macOS 13+ · Apple Silicon (arm64) / Intel (x86_64) | [Universal DMG](https://github.com/Rutboy/plumb/releases/download/v0.2.7/Plumb_0.2.7_universal.dmg) · [Universal APP ZIP](https://github.com/Rutboy/plumb/releases/download/v0.2.7/Plumb-universal.app.zip) |
+| SHA-256 | [SHA256SUMS](https://github.com/Rutboy/plumb/releases/download/v0.2.7/SHA256SUMS) |
+
+**English**
+
+- **Windows.** The 0.2.7 installer is unsigned and includes the offline WebView2 installer. Check its SHA-256 with `Get-FileHash .\Plumb_0.2.7_x64-setup.exe`, then run it and open Plumb from Start. If SmartScreen shows an unrecognized-app warning and you trust the official download, choose **More info → Run anyway** if available. To uninstall, use **Settings → Apps → Installed apps → Plumb**.
+- Windows WebView2 includes Microsoft Defender SmartScreen and sends diagnostic and security data to Microsoft as described in its privacy documentation. [WebView2 privacy](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/data-privacy)
+- **macOS.** The 0.2.7 APP lacks a complete bundle signature and Apple notarization. Gatekeeper can block launch. The next candidate is configured for ad-hoc signing and awaits browser and Finder acceptance. For a verified candidate, compare the DMG hash with `shasum -a 256 <downloaded-file>`, open it in Finder, drag Plumb to **Applications** and try opening it there. For an unidentified-developer warning, use **System Settings → Privacy & Security → Open Anyway** if macOS offers it and you trust the download. Stop if the hash differs or macOS reports damage or malware. [Apple's instructions](https://support.apple.com/en-us/102445)
+- Create a full backup in **Settings → Storage → Create backup** before updating. See the [alpha notes](docs/alpha-notes.md) and [release validation](docs/release-validation.md).
+
+**Русский**
+
+- **Windows.** Установщик 0.2.7 без цифровой подписи включает офлайн-установщик WebView2. Сравните SHA-256 файла командой `Get-FileHash .\Plumb_0.2.7_x64-setup.exe`, запустите установщик и откройте Plumb из меню «Пуск». Если SmartScreen предупреждает о неизвестном приложении, вы доверяете официальной загрузке и кнопка доступна, выберите **Подробнее → Выполнить в любом случае**. Для удаления откройте **Параметры → Приложения → Установленные приложения → Plumb**.
+- WebView2 в Windows включает Microsoft Defender SmartScreen и отправляет Microsoft диагностические данные и сведения для проверок безопасности в соответствии с документацией Microsoft. [Конфиденциальность WebView2](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/data-privacy)
+- **macOS.** У APP из 0.2.7 отсутствуют полноценная подпись бандла и нотаризация Apple. Gatekeeper может заблокировать запуск. Для следующего кандидата настроена ad-hoc подпись, приёмка скачивания в браузере и запуска из Finder ожидается. Для проверенного кандидата сравните хеш DMG с помощью `shasum -a 256 <скачанный-файл>`, откройте DMG в Finder, перетащите Plumb в «Программы» и попробуйте запустить. При предупреждении о неподтверждённом разработчике, если вы доверяете загрузке и macOS предлагает эту возможность, выберите **Системные настройки → Конфиденциальность и безопасность → Всё равно открыть**. При несовпадении хеша или сообщении о повреждении либо вредоносном ПО остановитесь. [Инструкция Apple](https://support.apple.com/ru-ru/102445)
+- Перед обновлением сделайте полную резервную копию в **Настройки → Хранилище → Создать резервную копию**.
 
 ## First use and backups
 
