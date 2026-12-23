@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       installers:
-        description: Build unsigned Windows and universal macOS installers
+        description: Build unsigned Windows and ad-hoc-signed universal macOS installers
         type: boolean
         default: false
       macos_installer_runner:
@@ -116,13 +116,13 @@ jobs:
       - name: Add Rust targets for universal macOS packaging
         if: inputs.installers && runner.os == 'macOS'
         run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
-      - name: Build unsigned installers
+      - name: Build installers
         if: inputs.installers
         run: npm run build:desktop -- --config .github/tauri-ci.json --target "$TAURI_TARGET" --bundles "$TAURI_BUNDLES" -- --locked
         env:
           TAURI_TARGET: ${{ matrix.installer-target }}
           TAURI_BUNDLES: ${{ matrix.installer-bundles }}
-      - name: Verify Windows installer license files
+      - name: Verify Windows installer contents
         if: inputs.installers && runner.os == 'Windows'
         env:
           BUNDLE_DIR: ${{ matrix.bundle-directory }}
@@ -131,25 +131,27 @@ jobs:
           cp "$BUNDLE_DIR"/nsis/*.exe installer-artifacts/
           extracted="$(mktemp -d)"
           "/c/Program Files/7-Zip/7z.exe" x -y "-o$(cygpath -w "$extracted")" installer-artifacts/*.exe
+          test -s "$extracted/"'$TEMP/MicrosoftEdgeWebView2RuntimeInstaller.exe'
           node scripts/verify-bundle-notices.mjs "$extracted/licenses"
           node scripts/verify-release-binary.mjs "$extracted/plumb.exe"
-      - name: Verify macOS APP and DMG license files
+      - name: Verify the signed APP in the final DMG and ZIP
         if: inputs.installers && runner.os == 'macOS'
         env:
           BUNDLE_DIR: ${{ matrix.bundle-directory }}
         run: |
           app="$BUNDLE_DIR/macos/Plumb.app"
-          lipo "$app/Contents/MacOS/plumb" -verify_arch arm64 x86_64
-          node scripts/verify-release-binary.mjs "$app/Contents/MacOS/plumb"
-          node scripts/verify-bundle-notices.mjs "$app/Contents/Resources/licenses"
-          mount="$(mktemp -d)"
-          # Acknowledge the project's embedded AGPL text for this read-only CI mount.
-          hdiutil attach "$BUNDLE_DIR"/dmg/*.dmg -nobrowse -readonly -mountpoint "$mount" <<< Y
-          trap 'hdiutil detach "$mount"' EXIT
-          node scripts/verify-bundle-notices.mjs "$mount/Plumb.app/Contents/Resources/licenses"
+          bash scripts/verify-macos-app.sh "$app"
           mkdir installer-artifacts
           cp "$BUNDLE_DIR"/dmg/*.dmg installer-artifacts/
           ditto -c -k --sequesterRsrc --keepParent "$app" installer-artifacts/Plumb-universal.app.zip
+          extracted="$(mktemp -d)"
+          ditto -x -k installer-artifacts/Plumb-universal.app.zip "$extracted"
+          bash scripts/verify-macos-app.sh "$extracted/Plumb.app"
+          mount="$(mktemp -d)"
+          # Acknowledge the project's embedded AGPL text for this read-only CI mount.
+          hdiutil attach installer-artifacts/*.dmg -nobrowse -readonly -mountpoint "$mount" <<< Y
+          trap 'hdiutil detach "$mount"' EXIT
+          bash scripts/verify-macos-app.sh "$mount/Plumb.app"
       - name: Archive the matching source
         if: inputs.installers
         run: |

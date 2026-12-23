@@ -31,6 +31,7 @@ mount="$(mktemp -d)"
 hdiutil attach candidate/installer-artifacts/*.dmg -nobrowse -readonly -mountpoint "$mount" <<< Y
 ditto "$mount/Plumb.app" "$app"
 hdiutil detach "$mount"
+bash scripts/verify-macos-app.sh "$app"
 open "$app"
 sleep 12
 offline

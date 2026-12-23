@@ -1,10 +1,11 @@
-param([ValidateSet('clean','standard','scale','workspace','backups','crash','timing','0.2.3','0.2.5','control','soak')][string]$Scenario)
+param([ValidateSet('clean','standard','scale','workspace','backups','crash','timing','0.2.3','0.2.5','0.2.7','control','soak')][string]$Scenario)
 $ErrorActionPreference = 'Stop'
 if (!$Scenario) { throw 'Select a scenario' }
 $workflow = if ($env:PLUMB_OFFLINE_RULE) {'offline'} else {'installed'}
 node "$PSScriptRoot/require-hosted.mjs" $workflow win32
 if ($LASTEXITCODE) { throw 'Disposable CI only' }
 $candidateVersion = (Get-Content -Raw "$PSScriptRoot/../package.json" | ConvertFrom-Json).version
+$upgrade = $Scenario -in '0.2.3','0.2.5','0.2.7'
 $dir = Join-Path $env:LOCALAPPDATA 'Приёмка Plumb\Plumb'
 $env:PLUMB_TEST_INSTALL = Join-Path $dir 'plumb.exe'
 $library = Join-Path $env:APPDATA 'app.plumb.desktop'
@@ -64,7 +65,7 @@ function Install-PackageFixture([string]$Version) {
     Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' -ErrorAction SilentlyContinue | Select-Object pv | Format-List
     $reg | Select-Object DisplayVersion,DisplayName,DisplayIcon,InstallLocation | Format-List
     if ($reg.DisplayVersion -ne $Version -or $reg.DisplayName -ne 'Plumb' -or $info.ProductName -ne 'Plumb' -or $info.ProductVersion -notlike "$Version*") { throw 'Version or branding mismatch' }
-    if ($Scenario -in 'clean','0.2.3','0.2.5') {
+    if ($Scenario -eq 'clean' -or $upgrade) {
       foreach ($link in $startLink,$desktopLink) {
         $shell = New-Object -ComObject Shell.Application
         $shortcut = $shell.Namespace((Split-Path $link)).ParseName('Plumb.lnk').GetLink()
@@ -90,7 +91,7 @@ function Test-ShortcutLaunch {
         "Launch $elapsed s, exe $($first.Path), hwnd $($first.MainWindowHandle), DB $loaded"
         if ($elapsed -gt 60) { throw 'First launch timed out' }
     } until ($first.Path -eq $env:PLUMB_TEST_INSTALL -and $first.MainWindowHandle -and $loaded)
-    if ($Scenario -in '0.2.3','0.2.5') {
+    if ($upgrade) {
         Test-DatabaseFixture ready
     }
     Start-Sleep 4
@@ -105,7 +106,7 @@ function Test-DatabaseFixture([string]$Step) {
     node scripts/installed-library.mjs $Step $Scenario
     if ($LASTEXITCODE) {throw "Database $Step"}
 }
-if ($Scenario -in '0.2.3','0.2.5') {
+if ($upgrade) {
     Install-PackageFixture $Scenario
     Test-DatabaseFixture generate
     Test-ShortcutLaunch
