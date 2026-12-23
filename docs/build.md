@@ -85,7 +85,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin
 npm run build:desktop -- --target universal-apple-darwin --bundles app,dmg -- --locked
 ```
 
-Tauri uses the macOS overlay's `signingIdentity: "-"` to ad-hoc sign the complete APP before bundling the DMG. This uses the native toolchain with zero signing credentials. The minimum macOS version is 13.0. The output is under `src-tauri/target/universal-apple-darwin/release/bundle/`.
+Tauri uses the macOS overlay's `signingIdentity: "-"` to ad-hoc sign the complete APP before bundling the DMG. The same overlay includes the audio-input entitlement so macOS can prompt for microphone permission when the user requests recording. This uses the native toolchain with zero signing credentials. The minimum macOS version is 13.0. The output is under `src-tauri/target/universal-apple-darwin/release/bundle/`.
 
 ```sh
 bundle=src-tauri/target/universal-apple-darwin/release/bundle
@@ -93,7 +93,7 @@ bash scripts/verify-macos-app.sh "$bundle/macos/Plumb.app"
 ditto -c -k --sequesterRsrc --keepParent "$bundle/macos/Plumb.app" Plumb-universal.app.zip
 ```
 
-Verify the APP again after opening the DMG and extracting the ZIP. A successful strict signature check establishes bundle integrity. Gatekeeper may still reject an ad-hoc app without Developer ID and Apple notarization. See the [Tauri signing guide](https://v2.tauri.app/distribute/sign/macos/#ad-hoc-signing) and the [browser and Finder checklist](release-validation.md#macos-browser-and-finder-acceptance).
+Verify the APP again after opening the DMG and extracting the ZIP. The verifier checks bundle integrity and the signed audio-input entitlement on both architectures. Gatekeeper may still reject an ad-hoc app without Developer ID and Apple notarization. See the [Tauri signing guide](https://v2.tauri.app/distribute/sign/macos/#ad-hoc-signing) and the [browser and Finder checklist](release-validation.md#macos-browser-and-finder-acceptance).
 
 ## Installed-product checks
 
