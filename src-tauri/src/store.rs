@@ -18,6 +18,7 @@ pub const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/009_meeting_folder.sql"),
     include_str!("../migrations/010_workspace_links.sql"),
     include_str!("../migrations/011_attachment_integrity.sql"),
+    include_str!("../migrations/012_audio_jobs.sql"),
 ];
 const HISTORY_PAGE_SIZE: usize = 50;
 
@@ -90,6 +91,10 @@ impl Store {
         if !exists(&db, "SELECT EXISTS(SELECT 1 FROM settings WHERE id=1)", [])? {
             return Err(Error::Database);
         }
+        db.execute(
+            "UPDATE audio_jobs SET status='uncertain' WHERE status='sending'",
+            [],
+        )?;
         repair_search(&mut db)?;
         fs::create_dir_all(&media)?;
         crate::media::directory(&media)?;
@@ -280,6 +285,47 @@ impl Store {
             params![workspace, id],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )?)
+    }
+
+    // Commit the application receipt alongside history, projections and note.
+    pub fn save_summary(
+        &mut self,
+        workspace: &str,
+        mutation: Mutation,
+        run: &str,
+    ) -> Result<Value> {
+        let Mutation::SaveNote { id, markdown, .. } = &mutation else {
+            return Err(Error::Invalid);
+        };
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let sql = "SELECT markdown,asset,occurrence,result,status
+                 FROM audio_jobs j JOIN notes n ON n.id=j.note
+                 WHERE j.run=? AND n.id=? AND n.workspace_id=? AND j.summary=1
+                   AND ((j.status='ready' AND j.error='REVIEW') OR j.status='applied')";
+        let (before, asset, occ, result, status): (String, String, String, String, String) = tx
+            .query_row(sql, params![run, id, workspace], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            })
+            .optional()?
+            .ok_or(Error::Conflict)?;
+        if status == "applied" {
+            if markdown != &before {
+                return Err(Error::Conflict);
+            }
+        } else {
+            if !crate::ai::jobs::matches_insertion(&before, &asset, &occ, &result, markdown) {
+                return Err(Error::Conflict);
+            }
+            tx.execute(
+                "UPDATE audio_jobs SET status='applied',error=NULL WHERE run=?",
+                [run],
+            )?;
+        }
+        let value = apply(&tx, workspace, mutation)?;
+        tx.commit()?;
+        Ok(value)
     }
 
     pub fn mutate(&mut self, workspace: &str, mutation: Mutation) -> Result<Value> {

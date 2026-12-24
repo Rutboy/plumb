@@ -549,6 +549,7 @@ fn refuses_missing_future_or_unavailable_library() {
 fn failed_second_file_rolls_back_the_whole_drop() {
     let dir = tempdir().unwrap();
     let state = crate::AppState {
+        audio: Default::default(),
         store: std::sync::Mutex::new(Store::open(dir.path().join("live")).unwrap()).into(),
         close_guard: false.into(),
         dropped_files: Default::default(),
@@ -779,7 +780,18 @@ fn restores_every_user_table_and_attachment_without_merging() {
         json!({"kind":"createSeries","seriesId":series,"definition":definition,"event":event}),
     )
     .unwrap();
-    let other = store.import_bytes("second", b"new file").unwrap();
+    let other = store
+        .import_bytes("second.wav", b"RIFF1234WAVEdata")
+        .unwrap();
+    let job = id();
+    store.db.execute("INSERT INTO audio_jobs(id,asset,note,occurrence,summary,provider,connection,run,status,result,total) VALUES(?,?,?,?,0,'OPENAI','',?,'done','test',1)",rusqlite::params![job,other.id,note,id(),id()]).unwrap();
+    store
+        .db
+        .execute(
+            "INSERT INTO audio_stages VALUES(?,0,0,?,'test')",
+            [&job, &"0".repeat(64)],
+        )
+        .unwrap();
     let backup = store.backup(dir.path()).unwrap();
     let mut live = Store::open(dir.path().join("live")).unwrap();
     let old_ws = workspace(&mut live);
@@ -813,7 +825,7 @@ fn restores_every_user_table_and_attachment_without_merging() {
             .unwrap();
         let tables=live.db.prepare("SELECT name FROM pragma_table_list WHERE schema='expected' AND type='table' AND strict=1").unwrap()
             .query_map([],|row|row.get::<_,String>(0)).unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap();
-        assert_eq!(tables.len(), 19);
+        assert_eq!(tables.len(), 21);
         for table in tables {
             let comparison = format!(
                 "SELECT EXISTS(SELECT 1 FROM expected.{table})

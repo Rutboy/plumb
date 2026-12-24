@@ -1,6 +1,6 @@
 [package]
 name = "plumb"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 publish = false
 license = "AGPL-3.0-only"
@@ -13,6 +13,10 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+base64 = "0.22"
+pulldown-cmark = { version = "0.13", default-features = false }
+opus-decoder = "0.1.1"
+symphonia = { version = "0.6.1", features = ["aac", "isomp4", "mp3", "alac"] }
 keyring = { version = "3.6.3", features = ["windows-native", "apple-native"] }
 reqwest = { version = "0.13", default-features = false, features = ["native-tls", "json"] }
 tiktoken-rs = "0.12"

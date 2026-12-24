@@ -1,5 +1,5 @@
 /**
- * Text-only AI contracts adapted from Milkdown Crepe 7.22.1 (MIT).
+ * Editor AI contracts adapted from Milkdown Crepe 7.22.1 (MIT).
  * Provider identity, credentials, model and transport deliberately stay outside
  * KakDela Editor. See ../../LICENSE.crepe.
  */
@@ -44,6 +44,7 @@ export type EditorAIProvider = (
 
 export interface AIFeatureConfig {
   provider: EditorAIProvider;
+  transcribe?: import("@/components/ai/speech/use-speech-recorder").SpeechTranscriber;
   onError?: (error: unknown) => void;
   /** The host owns access offers; the editor only publishes its own UI state. */
   onComposerChange?: (

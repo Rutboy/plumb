@@ -6,11 +6,12 @@ Plumb is a free, open-source desktop workspace for notes, tasks, meetings, and p
 
 - Write Markdown notes or keep a daily journal with a rich editor, wiki links, tags, and attachments.
 - Optionally connect OpenAI or OpenRouter in **Settings → AI** to edit a selection or the current note. Submitting sends that text to the provider and can incur charges. Review changes before accepting them.
+- Dictate an instruction for up to ten minutes. Choose **To text** to edit it or explicitly send it. **Transcribe** sends audio in short parts to the selected provider. **Create summary** also sends the transcript for summarization and adds the result after the recording when safe. These operations can incur separate charges. See [audio processing and recovery](docs/architecture.md#audio-ai).
 - Organize your library with workspaces, folders, templates, search, and smart filters. Recover earlier versions of notes or restore items from the trash.
 - Switch a folder between list and Kanban views. Each card opens its original note.
 - Schedule and repeat Markdown checklist items. Move journal tasks between days with their nested content.
 - View meetings by day, week, month or agenda. Import ICS files and link notes to events.
-- Keep your notes and settings in a local SQLite database. Attachments stay on your device, and you can back up and restore your library from Settings.
+- Keep your notes and settings in a local SQLite database. Original attachments are stored locally, and you can back up and restore your library from Settings.
 
 ![A journal entry with a meeting and checklist in Plumb's Russian interface](docs/screenshots/journal.png)
 

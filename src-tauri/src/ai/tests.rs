@@ -382,3 +382,63 @@ fn sealed_https_transport_and_secret_redaction() {
         assert!(!body.to_string().contains(&marker));
     }
 }
+
+#[tokio::test]
+async fn speech_profiles_have_distinct_transports_and_bounded_completion() {
+    for provider in [Provider::OpenAI, Provider::OpenRouter] {
+        let request = speech::request(provider, "synthetic", b"audio")
+            .unwrap()
+            .build()
+            .unwrap();
+        let bytes = request.body().unwrap().as_bytes().unwrap();
+        assert!(request.url().path().ends_with("/audio/transcriptions"));
+        match provider {
+            Provider::OpenAI => {
+                assert_eq!(request.url().host_str(), Some("api.openai.com"));
+                let body = std::str::from_utf8(bytes).unwrap();
+                assert!(body.contains("name=\"file\"; filename=\"audio.wav\""));
+                assert!(body.contains("\r\n\r\ngpt-transcribe\r\n"));
+            }
+            Provider::OpenRouter => {
+                assert_eq!(request.url().host_str(), Some("openrouter.ai"));
+                let data: Value = serde_json::from_slice(bytes).unwrap();
+                assert_eq!(data["model"], "openai/gpt-transcribe");
+                assert_eq!(data["provider"]["allow_fallbacks"], false);
+                assert_eq!(
+                    data["input_audio"],
+                    json!({"data":"YXVkaW8=","format":"wav"})
+                );
+            }
+        }
+        for (body, expected) in [
+            (
+                r#"{"text":" Привет\n  мир! ","languages":["ru"]}"#,
+                Ok("Привет мир!".to_owned()),
+            ),
+            (r#"{"text":"synthetic"}"#, Err(Error::InvalidResponse)),
+            ("{}", Err(Error::InvalidResponse)),
+        ] {
+            let socket = TcpListener::bind("127.0.0.1:0").unwrap();
+            let address = socket.local_addr().unwrap();
+            let server = thread::spawn(move || {
+                let (mut client, _) = socket.accept().unwrap();
+                let mut buf = [0; 4096];
+                assert!(client.read(&mut buf).unwrap() > 0);
+                write!(
+                    client,
+                    "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
+            });
+            let mock = reqwest::Client::builder()
+                .no_proxy()
+                .build()
+                .unwrap()
+                .post(format!("http://{address}/audio/transcriptions"))
+                .body(bytes.to_vec());
+            assert_eq!(speech::submit(mock, "synthetic").await, expected);
+            server.join().unwrap();
+        }
+    }
+}

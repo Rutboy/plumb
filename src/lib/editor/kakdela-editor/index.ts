@@ -12,7 +12,16 @@ export type {
 export { KakDelaEditorBuilder } from "./core";
 export type { EditorMediaHost, MediaTransferSnapshot, MediaPlacement } from "./media-transfer";
 export { KakDelaFeature } from "./feature";
-export type { AudioBlockSession, AudioBlockSnapshot, AudioFeatureConfig } from "./feature/audio/types";
+export type {
+  AudioJob,
+  AudioCommand,
+  AudioJobs,
+  AudioTarget,
+  AudioHost,
+  AudioBlockSession,
+  AudioBlockSnapshot,
+  AudioFeatureConfig,
+} from "./feature/audio/types";
 export { remarkCallout } from "./callout";
 export { remarkMarker } from "./marker";
 export { remarkTableBreaks } from "./feature/table/remark-table-breaks";

@@ -148,13 +148,19 @@ pub(super) fn editor_request(
     key: &str,
     body: &Value,
 ) -> Result<reqwest::RequestBuilder> {
-    let client = reqwest::Client::builder()
+    Ok(client()?
+        .post(provider.endpoint())
+        .bearer_auth(key)
+        .json(body))
+}
+
+pub(super) fn client() -> Result<reqwest::Client> {
+    reqwest::Client::builder()
         .https_only(true)
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .retry(reqwest::retry::never())
         .connect_timeout(Duration::from_secs(15))
         .build()
-        .map_err(|_| Error::Unavailable)?;
-    Ok(client.post(provider.endpoint()).bearer_auth(key).json(body))
+        .map_err(|_| Error::Unavailable)
 }

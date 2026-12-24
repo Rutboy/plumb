@@ -5,6 +5,9 @@
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
+    "allow-ai-speech",
+    "allow-audio-job",
+    "allow-audio-recovery",
     "allow-ai-settings",
     "allow-ai-configure",
     "allow-ai-prepare",

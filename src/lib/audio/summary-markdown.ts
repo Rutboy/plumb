@@ -58,3 +58,43 @@ export function insertAudioSummary(
     ? `${markdown.slice(0, block.end)}\n\n${result.trim()}${markdown.slice(block.end).startsWith("\n\n") ? "" : "\n\n"}${markdown.slice(block.end)}`
     : null;
 }
+
+// Only allow self-contained prose. Definitions, references, tasks and raw
+// embeds could affect the meaning or bindings of the surrounding document.
+export function safeSummaryInsertion(markdown: string, asset: string, occurrence: string, result: string) {
+  if (
+    !result.trim() ||
+    markdown.includes(result.trim()) ||
+    /\[\[|\/api\/|kakdela-audio:|\u0000|^\s*[-*+]\s+\[[^\]]\]/m.test(result)
+  )
+    return null;
+  const safe = (node: import("mdast").Nodes): boolean =>
+    [
+      "root",
+      "paragraph",
+      "heading",
+      "list",
+      "listItem",
+      "text",
+      "strong",
+      "emphasis",
+      "delete",
+      "inlineCode",
+      "break",
+      "blockquote",
+    ].includes(node.type) &&
+    !(node.type === "listItem" && node.checked != null) &&
+    (!("children" in node) || node.children.every(safe));
+  const tree = parser.parse(result.trim());
+  if (!safe(tree)) return null;
+  const next = insertAudioSummary(markdown, asset, occurrence, result);
+  if (!next) return null;
+  const before = parser.parse(markdown);
+  const after = parser.parse(next);
+  const block = findSummaryAudioBlock(markdown, asset, occurrence);
+  const index = before.children.findIndex((node) => node.position?.end.offset === block?.end);
+  if (index < 0) return null;
+  before.children.splice(index + 1, 0, ...tree.children);
+  const shape = (node: Root) => JSON.stringify(node, (key, v) => (key === "position" ? undefined : v));
+  return shape(before) === shape(after) ? next : null;
+}

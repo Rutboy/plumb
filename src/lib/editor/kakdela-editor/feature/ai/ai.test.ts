@@ -1276,3 +1276,95 @@ it.each(["accept", "reject"])("keeps an explicit single-hunk %s when accepting r
   editor.editor.action((ctx) => ctx.get(commandsCtx).call(acceptAIResultCmd.key));
   expect(markdown(editor)).toBe((action === "accept" ? "Alpha" : "First") + "\n\nSeparate\n\nOmega\n");
 });
+
+it("saves corrected task text on accept and restores task identity and text on undo", async () => {
+  const initialValue = "* [ ] Originnal";
+  const root = document.createElement("div");
+  roots.push(root);
+  document.body.append(root);
+  const persistence = createMarkdownPersistenceController(initialValue);
+  const writes: { revision: number; markdown: string }[] = [];
+  const queue = new Autosave(
+    "fixture",
+    { title: "", markdown: initialValue, revision: 8 },
+    async (change) => {
+      writes.push({ revision: change.revision, markdown: change.markdown });
+      return change.revision + 1;
+    },
+    vi.fn(),
+    vi.fn(),
+  );
+  let finish!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const editor = new KakDelaEditor({
+    root,
+    initialValue,
+    tasks: { getBindings: () => [{ ordinal: 0, id: "scheduled-task" }] },
+    ai: {
+      provider: async function* () {
+        yield "* [ ] Ori";
+        await gate;
+        yield "ginal";
+      },
+    },
+    extensions: [
+      createReliableMarkdownListener(persistence, () => ({
+        onChange: (markdown) => queue.change({ markdown }),
+        onDirty: vi.fn(),
+      })),
+    ],
+  });
+  editors.push(editor);
+  await editor.create();
+  const view = editor.editor.action((ctx) => ctx.get(editorViewCtx));
+  run(editor);
+  await waitFor(() => expect(document.querySelector(".kakdela-ai-preview")).toHaveTextContent("Ori"));
+  await new Promise((resolve) => setTimeout(resolve, 560));
+  expect(persistence.dirtySinceEmit).toBe(false);
+  expect(markdown(editor).trim()).toBe(initialValue);
+  expect(writes).toEqual([]);
+  finish();
+  await waitFor(() => expect(activeDiff(editor)).toBe(true));
+  expect(persistence.dirtySinceEmit).toBe(false);
+  expect(writes).toEqual([]);
+  editor.editor.action((ctx) => ctx.get(commandsCtx).call(acceptAIResultCmd.key));
+  await waitFor(() => expect(writes).toHaveLength(1), { timeout: 3000 });
+  expect(writes[0]!.revision).toBe(8);
+  expect(writes[0]!.markdown.trim()).toBe("* [ ] Original");
+  expect(tasksIn(view.state.doc)[0]?.node.attrs.taskId).toBe("scheduled-task");
+  await queue.flush();
+  await queue.flush();
+  expect(writes).toHaveLength(1);
+  expect(undo(view.state, view.dispatch)).toBe(true);
+  await waitFor(() => expect(writes).toHaveLength(2), { timeout: 3000 });
+  expect(tasksIn(view.state.doc)[0]?.node.attrs.taskId).toBe("scheduled-task");
+  expect(writes[1]!.revision).toBe(9);
+  expect(writes[1]!.markdown.trim()).toBe(initialValue);
+  const reopened = await createEditor(undefined, vi.fn(), "desktop", undefined, writes[1]!.markdown);
+  expect(markdown(reopened.editor).trim()).toBe(initialValue);
+});
+
+it.each([
+  "* [x] Buy bread\n* [ ] Call Sam",
+  "* [ ] Call Sam!\n* [ ] Buy bread!",
+  "* [ ] Call Sam\n* [ ] Call Sam",
+  "* [ ] Buy bread\n* [ ] Call Sam\n* [ ] Extra",
+  "* [ ] Buy bread\n  * [ ] Call Sam",
+])("rejects unsafe task rewrite %s", async (response) => {
+  const { editor, onError } = await createEditor(
+    async function* () {
+      yield response;
+    },
+    vi.fn(),
+    "desktop",
+    undefined,
+    "* [ ] Buy bread\n* [ ] Call Sam",
+  );
+  const original = markdown(editor);
+  run(editor);
+  await waitFor(() => expect(onError).toHaveBeenCalledOnce());
+  expect(markdown(editor)).toBe(original);
+  expect(activeDiff(editor)).toBe(false);
+});

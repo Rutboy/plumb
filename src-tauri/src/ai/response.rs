@@ -56,7 +56,7 @@ fn normalize(status: u16, payload: &Value) -> Error {
     }
 }
 
-async fn json_body(mut response: Response, limit: usize) -> Result<Value> {
+pub(super) async fn json_body(mut response: Response, limit: usize) -> Result<Value> {
     let mut bytes = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|_| Error::Unavailable)? {
         if bytes.len() + chunk.len() > limit {

@@ -490,6 +490,7 @@ fn native_file_drop_routes_main_window_coordinates_and_consumes_an_opaque_ticket
     let dir = tempdir().unwrap();
     let library = dir.path().join("live");
     let state = super::AppState {
+        audio: Default::default(),
         store: std::sync::Mutex::new(Store::open(library.clone()).unwrap()).into(),
         close_guard: false.into(),
         dropped_files: Default::default(),
@@ -1182,6 +1183,7 @@ fn calendar_drop_consumes_only_ics_tickets_and_import_is_atomic() {
     assert!(mutation(&mut store,&ws,json!({"kind":"importCalendar","id":calendar,"name":"File","color":"blue","events":[first,row]})).is_err());
     assert_eq!(store.snapshot(&ws).unwrap(), before);
     let state = super::AppState {
+        audio: Default::default(),
         store: std::sync::Mutex::new(store).into(),
         close_guard: false.into(),
         dropped_files: Default::default(),

@@ -2,6 +2,7 @@
 
 import { editorText } from "@/i18n";
 import { shift } from "@floating-ui/dom";
+import { aiComposerKey } from "./feature/ai/composer-state";
 import { abortAIRequestForContext, retireAI } from "./feature/ai/commands";
 import { EditorStatus, editorViewCtx } from "@milkdown/kit/core";
 import { captureEditorPresentation } from "./presentation";
@@ -397,6 +398,9 @@ export class KakDelaEditor {
   retireAI = () => {
     if (this.editor.status === EditorStatus.Created) this.editor.action(retireAI);
   };
+  aiBusy = () =>
+    this.editor.status !== EditorStatus.Created ||
+    this.editor.action((ctx) => (aiComposerKey.getState(ctx.get(editorViewCtx).state)?.phase ?? "closed") !== "closed");
   abortAI = () => {
     if (this.editor.status === EditorStatus.Created)
       this.editor.action((ctx) => abortAIRequestForContext(ctx.get(editorViewCtx)));

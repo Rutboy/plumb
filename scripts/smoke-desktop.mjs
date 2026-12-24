@@ -19,7 +19,12 @@ assert(
   "Set PLUMB_TEST_INSTALL to the installed Windows plumb.exe",
 );
 assert(process.env.APPDATA, "APPDATA is required for the disposable-profile check");
-if (process.argv.includes("--storage") || process.argv.includes("--storage-window") || process.argv.includes("--ai")) {
+if (
+  process.argv.includes("--storage") ||
+  process.argv.includes("--storage-window") ||
+  process.argv.includes("--ai") ||
+  process.argv.includes("--audio-ai")
+) {
   assert(process.env.PLUMB_TEST_LIBRARY, "Crash and AI tests require an explicit disposable PLUMB_TEST_LIBRARY");
   assert.notEqual(
     resolve(process.env.PLUMB_TEST_LIBRARY).toLowerCase(),
@@ -260,7 +265,13 @@ async function checkGrip(page, pid) {
   await checkFileDrop(page, ipc, scratch, workspace, fixture);
 }
 
-if (process.argv.includes("--ai")) {
+if (process.argv.includes("--audio-ai")) {
+  const { audioSmoke } = await import("./ai-smoke.mjs");
+  await audioSmoke(run, ipc, scratch, fixture, library, importFixture, silentWav);
+  assert.deepEqual(network, []);
+  assert.deepEqual(failures, []);
+  console.log("Windows audio recovery smoke passed");
+} else if (process.argv.includes("--ai")) {
   const { aiSmoke } = await import("./ai-smoke.mjs");
   await aiSmoke(run, ipc, scratch, fixture);
   assert.deepEqual(network, []);
@@ -561,7 +572,8 @@ if (process.argv.includes("--ai")) {
       "Opening today's empty editor must not create a note",
     );
     await nav.getByRole("button", { name: /Settings|Настройки/ }).click();
-    await page.getByRole("combobox", { name: /Language|Язык/ }).selectOption("ru");
+    await page.getByRole("combobox", { name: /Language|Язык/ }).click();
+    await page.getByRole("option", { name: "Русский", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Настройки" })).toBeVisible();
     await button("Хранилище").click();
     await button("Восстановить копию").click();
@@ -581,7 +593,8 @@ if (process.argv.includes("--ai")) {
     await checkBlockInsertionPreview("Добавить блок", "Новый блок", "P");
     await page.screenshot({ path: join(scratch, "installed-journal-ru.png") });
     await nav.getByRole("button", { name: "Настройки" }).click();
-    await page.getByRole("combobox", { name: /Language|Язык/ }).selectOption("en");
+    await page.getByRole("combobox", { name: /Language|Язык/ }).click();
+    await page.getByRole("option", { name: "English", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
     await page.locator("label").filter({ hasText: "Dark" }).click();
     await expect(page.locator("html")).toHaveClass(/dark/);
@@ -743,7 +756,7 @@ if (process.argv.includes("--ai")) {
     assert(
       await deleteNoteAction.evaluate((element) => {
         const sample = document.createElement("span");
-        sample.style.color = "var(--destructive)";
+        sample.style.color = "var(--destructive-action-foreground)";
         document.body.append(sample);
         const matches = getComputedStyle(element).color === getComputedStyle(sample).color;
         sample.remove();
@@ -1026,9 +1039,11 @@ if (process.argv.includes("--ai")) {
     );
     assert.equal(invalidExport, "invalid");
     await nav.getByRole("button", { name: "Settings" }).click();
-    await page.getByLabel("Language", { exact: true }).selectOption("ru");
+    await page.getByLabel("Language", { exact: true }).click();
+    await page.getByRole("option", { name: "Русский", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Настройки" })).toBeVisible();
-    await page.getByLabel("Язык", { exact: true }).selectOption("en");
+    await page.getByLabel("Язык", { exact: true }).click();
+    await page.getByRole("option", { name: "English", exact: true }).click();
     await page.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: "Close", exact: true }).click();
     assert((await ipc(page, "search", { workspace, query: "Local smoke" })).length > 0);
     await nav.getByRole("button", { name: "Notes" }).click();

@@ -3,7 +3,7 @@ import { editorText } from "@/i18n";
 import type { Ctx } from "@milkdown/kit/ctx";
 import { streamingPluginKey } from "@milkdown/kit/plugin/streaming";
 import { commandsCtx } from "@milkdown/kit/core";
-import { protectedContent } from "./preview";
+import { protectedContent, safeTaskText } from "./preview";
 import { clearDiffReviewCmd, diffPluginKey } from "@milkdown/kit/plugin/diff";
 import { Plugin, TextSelection, type PluginView } from "@milkdown/kit/prose/state";
 import type { EditorView } from "@milkdown/kit/prose/view";
@@ -200,6 +200,8 @@ class AIComposerProvider implements PluginView {
     if (!this.view.dom.contains(target) && !this.#layer.contains(target) && !this.#ownsSubmenu(target)) return;
     const current = this.#state();
     if (event.key === "Escape" && current.phase !== "closed") {
+      if (current.phase === "composing" && target.closest('[data-speech-phase]:not([data-speech-phase="idle"])'))
+        return;
       event.preventDefault();
       event.stopPropagation();
       if (current.phase === "composing") this.hide();
@@ -281,6 +283,7 @@ class AIComposerProvider implements PluginView {
         this.#root.render(
           composing ? (
             <ComposerPanel
+              transcribe={this.ctx.get(aiConfigCtx.key).transcribe}
               scope={state.range.type}
               scopeId={this.#scopeId}
               initialPrompt={
@@ -386,7 +389,7 @@ export const aiComposer = $prose(
           return false;
         if (!["accept", "acceptRange", "acceptAll"].includes(action)) return false;
         // A single hunk may split an otherwise safe pair of changes.
-        return protectedContent(ctx, tr.doc) === protectedContent(ctx, state.doc);
+        return safeTaskText(state.doc, tr.doc) && protectedContent(ctx, tr.doc) === protectedContent(ctx, state.doc);
       },
       props: { decorations: composerDecorations },
       view: (view) => new AIComposerProvider(ctx, view),

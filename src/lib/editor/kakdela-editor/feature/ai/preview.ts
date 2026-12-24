@@ -33,13 +33,23 @@ export const preview = $prose(
 
 export function protectedContent(ctx: Ctx, doc: Node) {
   const blocks: unknown[] = [];
-  doc.descendants((node) => {
+  // Keep the entire task tree (including marks and atom payloads) except
+  // for editable text. A task may never silently become empty.
+  function taskShape(node: Node): unknown {
+    if (node.isText) return { ...node.toJSON(), text: !!node.text?.trim() };
+    if (node.isAtom) return node.toJSON();
+    return { type: node.type.name, attrs: node.attrs, children: node.content.content.map(taskShape) };
+  }
+  doc.descendants((node, pos) => {
+    if (node.type.name === "list_item" && typeof node.attrs.checked === "boolean") {
+      const path = doc.resolve(pos);
+      blocks.push([Array.from({ length: path.depth }, (_, i) => path.node(i + 1).type.name), taskShape(node)]);
+      return false;
+    }
     if (
-      (node.type.name === "list_item" && typeof node.attrs.checked === "boolean") ||
       (node.isAtom && !node.isText && node.type.name !== "hardbreak") ||
       ["image-block", "audio", "note-file"].includes(node.type.name)
     ) {
-      // Preserve whole linked tasks, including identity, nesting and status.
       blocks.push(node.toJSON());
       return false;
     }
@@ -54,7 +64,7 @@ export function protectedContent(ctx: Ctx, doc: Node) {
 }
 
 // Markdown intentionally has no task UUIDs or wiki target identities. Only
-// restore them to the same ordered occurrences. Compare full tasks afterwards
+// restore them to the same ordered occurrences. Compare task structure afterwards
 // so a model cannot silently reassign schedules or change completion state.
 function restoreBindings(source: Node, next: Node) {
   const links = occurrences(source);
@@ -62,6 +72,7 @@ function restoreBindings(source: Node, next: Node) {
   const tasks = tasksIn(source);
   const updatedTasks = tasksIn(next);
   if (links.length !== updated.length || tasks.length !== updatedTasks.length) throw new Error("PROTECTED");
+  if (!safeTaskText(source, next)) throw new Error("PROTECTED");
   const tr = new Transform(next);
   updated.forEach((item, index) => {
     const original = links[index]!;
@@ -116,4 +127,25 @@ export function candidate(ctx: Ctx, state: EditorState, stream: StreamingState) 
   next.check();
   if (protectedContent(ctx, originalDoc) !== protectedContent(ctx, next)) throw new Error("PROTECTED");
   return next;
+}
+
+// Markdown has no task keys. Allow a single task label edit per proposal.
+// Exclude descendant tasks when comparing a parent label.
+export function safeTaskText(before: Node, after: Node) {
+  function labels(doc: Node) {
+    return tasksIn(doc).map(({ node }) => {
+      let value = "";
+      node.descendants((child) => {
+        if (child.type.name === "list_item" && typeof child.attrs.checked === "boolean") return false;
+        if (child.isText) value += child.text;
+        return true;
+      });
+      return value.trim();
+    });
+  }
+  const previous = labels(before),
+    next = labels(after);
+  if (previous.length !== next.length) return false;
+  const changes = next.filter((value, index) => value !== previous[index]);
+  return !changes.length || (changes.length === 1 && !!changes[0] && !previous.includes(changes[0]));
 }

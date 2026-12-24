@@ -120,6 +120,12 @@ The script uses a temporary WebView2 profile, a loopback proxy that rejects outb
 
 Set `PLUMB_TEST_DOWNLOADS` to the Windows Downloads folder to exercise the Markdown menu action and verify the bytes and distinct filenames. The script uses a unique synthetic title and removes the two verified exports.
 
+### Audio AI smoke
+
+Use a fresh disposable library per scenario. Run `npm run test:desktop -- --ai` with `PLUMB_TEST_RECORD=1` for the microphone, dictation and disconnected retry controls. Run `npm run test:desktop -- --audio-ai` for a synthetic transcript and ready summary across process restarts. The latter seeds SQLite only between processes in the guarded smoke library. It checks insertion, reopen, duplicate avoidance, English/light and Russian/compact dark controls and transcript replacement. Neither smoke sends paid requests.
+
+After the general desktop smoke with synthetic recording enabled, use the same test library for `cargo test --locked --manifest-path src-tauri/Cargo.toml ai::decode -- --ignored`. It checks actual WebView2 WebM input and streams a three-hour synthetic WAV. Allow about 346 MB of temporary storage. Also check real OS permission grant, denial and microphone removal on both desktop systems before claiming hardware coverage.
+
 ## Storage regression
 
 Run `npm run rust:test` for historical schemas, media, failure injection and child-process termination. The barriers exist only in the Rust test binary. On Windows the junction test uses Windows PowerShell. Use separate disposable libraries with the Windows smoke setup above for each of the following commands.

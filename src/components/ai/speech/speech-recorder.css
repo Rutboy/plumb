@@ -1,0 +1,49 @@
+.kakdela-ai-recorder { display: flex; align-items: center; gap: 8px; padding: 8px; min-width: 0; min-height: 64px; }
+.kakdela-ai-recording-signal { display: flex; flex: 1; min-width: 0; align-items: center; gap: 8px; color: var(--brand); }
+.kakdela-ai-recording-dot { width: 4px; height: 4px; flex-shrink: 0; border-radius: 50%; background: currentColor; }
+.kakdela-ai-waveform { display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); flex: 0 1 80px; min-width: 48px; align-items: center; justify-items: center; height: 32px; }
+.kakdela-ai-waveform span { width: 60%; min-width: 0; height: 4px; border-radius: 4px; background: currentColor; }
+.kakdela-ai-recording-time { flex-shrink: 0; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-secondary); white-space: nowrap; }
+.kakdela-ai-recording-limit { font-size: 11px; }
+.kakdela-ai-recording-actions { display: flex; flex-shrink: 0; gap: 4px; align-items: center; }
+.kakdela-ai-recording-actions button { min-height: var(--control-height); min-width: var(--control-height); border-radius: var(--radius-lg); font-size: 12px; }
+.kakdela-ai-recording-actions .kakdela-ai-transcribe { padding: 0 8px; gap: 4px; color: var(--text-secondary); }
+.kakdela-ai-recording-message { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; font-size: 13px; line-height: 20px; color: var(--text-secondary); overflow-wrap: anywhere; }
+.kakdela-ai-recording-message small { display: block; margin-top: 4px; font-size: 12px; }
+.kakdela-ai-spinner { width: 16px; height: 16px; flex-shrink: 0; animation: kakdela-ai-spin 1.2s linear infinite; }
+
+@media (max-width: 768px), (any-pointer: coarse) {
+  .kakdela-ai-waveform { flex-basis: 64px; }
+  .kakdela-ai-recording-dot { display: none; }
+  .kakdela-ai-recording-signal { gap: 4px; }
+}
+@keyframes kakdela-ai-spin { to { transform: rotate(360deg); } }
+.kakdela-speech-expanded { grid-area: 1 / 1; display: flex; align-items: center; padding: var(--space-1); container-type: inline-size; }
+.kakdela-speech-expanded:has(.kakdela-ai-recording-message) { padding: var(--space-4); }
+.kakdela-speech-expanded .kakdela-ai-recording-message { gap: var(--space-3); }
+.kakdela-speech-expanded .kakdela-ai-recorder { flex: 1; }
+@container (max-width: 300px) {
+  .kakdela-speech-expanded .kakdela-ai-recorder { flex-wrap: wrap; }
+  .kakdela-speech-expanded .kakdela-ai-recording-signal { flex-basis: 100%; }
+  .kakdela-speech-expanded .kakdela-ai-recording-message { flex-basis: 100%; }
+  .kakdela-speech-expanded .kakdela-ai-recording-actions { margin-left: auto; }
+}
+.kakdela-recording-waveform { display: block; flex: 1; min-width: 0; width: 0; height: 32px; color: var(--brand); order: -1; }
+.kakdela-speech-expanded .kakdela-ai-recorder[data-recording=true] { display: grid; grid-template-columns: var(--control-height) minmax(0, 1fr) auto var(--control-height); column-gap: var(--space-2); width: 100%; }
+.kakdela-speech-expanded [data-recording=true] .kakdela-ai-recording-signal { grid-column: 2; grid-row: 1; gap: var(--space-3); }
+.kakdela-speech-expanded [data-recording=true] .kakdela-ai-recording-dot, .kakdela-speech-expanded [data-recording=true] .kakdela-ai-waveform { display: none; }
+.kakdela-speech-expanded [data-recording=true] .kakdela-ai-recording-actions { display: contents; }
+.kakdela-speech-expanded [data-recording=true] .kakdela-ai-recording-actions > button { grid-row: 1; }
+.kakdela-speech-expanded [data-recording=true] button[aria-label="Отменить запись"] { grid-column: 1; }
+.kakdela-speech-expanded [data-recording=true] .kakdela-ai-transcribe { grid-column: 3; }
+.kakdela-speech-expanded [data-recording=true] .kakdela-ai-submit { grid-column: 4; }
+@container (max-width: 480px) {
+  .kakdela-speech-expanded .kakdela-ai-recorder[data-recording=true] { row-gap: var(--space-2); }
+  .kakdela-speech-expanded [data-recording=true] .kakdela-ai-recording-signal { grid-column: 1 / -1; }
+  .kakdela-speech-expanded [data-recording=true] .kakdela-ai-recording-actions > button { grid-row: 2; }
+}
+@media (prefers-reduced-motion: reduce) { .kakdela-speech-expanded * { animation: none !important; transition: none !important; } }
+
+.kakdela-speech-expanded[data-keyboard-navigation=false] button:focus-visible { outline: 0; box-shadow: none; }
+.chat-speech-surface { display: grid; min-height: 108px; }
+.chat-speech-surface > form { grid-area: 1 / 1; opacity: 0; pointer-events: none; }

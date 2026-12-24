@@ -29,6 +29,7 @@ interface AIConfigValue {
   provider?: EditorAIProvider;
   onError(error: unknown): void;
   showFloatingTrigger: boolean;
+  transcribe?: AIFeatureConfig["transcribe"];
   onComposerChange?: AIFeatureConfig["onComposerChange"];
 }
 
@@ -271,6 +272,7 @@ export function configureAI(config: AIFeatureConfig) {
       provider: config.provider,
       onError: config.onError ?? current.onError,
       onComposerChange: config.onComposerChange,
+      transcribe: config.transcribe,
       showFloatingTrigger: config.showFloatingTrigger ?? current.showFloatingTrigger,
     }));
   };

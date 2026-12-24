@@ -248,7 +248,11 @@ export const local = {
   async mutate<T = void>(workspace: string, mutation: Mutation) {
     // Moves and shared calendars can invalidate several workspaces at once.
     reading.clear();
-    const result = await invoke<T>("mutate", { workspace, mutation }).finally(() => {
+    const { summaryRun, ...save } = mutation.kind === "saveNote" ? mutation : { summaryRun: undefined };
+    const result = await invoke<T>(
+      "mutate",
+      summaryRun ? { workspace, mutation: save, summary: summaryRun } : { workspace, mutation },
+    ).finally(() => {
       writeGeneration++;
       reading.clear();
     });
@@ -339,6 +343,11 @@ export async function attachmentUrl(href: string, kind: Attachment["kind"]): Pro
 }
 
 export const aiPlatform = {
+  audioJob: (command: import("./lib/editor/kakdela-editor").AudioCommand) =>
+    invoke<import("./lib/editor/kakdela-editor").AudioJobs>("audio_job", { command }),
+  audioRecovery: (note: string) =>
+    invoke<{ asset: string; occurrence: string; status: string }[]>("audio_recovery", { note }),
+  speech: (id: string, bytes: Uint8Array) => invoke<string>("ai_speech", bytes, { headers: { "x-operation": id } }),
   prepare: () => invoke<string>("ai_prepare"),
   settings: () => invoke<AISettingsDTO>("ai_settings"),
   configure: (change: AIChange) => invoke<AISettingsDTO>("ai_configure", { change }),

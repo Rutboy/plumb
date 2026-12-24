@@ -88,13 +88,13 @@ fn request_microphone(
     });
     let (message, allow, cancel) = if russian {
         (
-            "Разрешить Plumb использовать микрофон для записи аудио?",
+            "Разрешить Plumb использовать микрофон для записи аудио и диктовки? При диктовке аудио передаётся выбранному ИИ-провайдеру.",
             "Разрешить",
             "Отмена",
         )
     } else {
         (
-            "Allow Plumb to use the microphone to record audio?",
+            "Allow Plumb to use the microphone for recording and dictation? Dictation sends audio to your selected AI provider.",
             "Allow",
             "Cancel",
         )

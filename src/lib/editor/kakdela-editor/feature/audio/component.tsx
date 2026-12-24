@@ -1,3 +1,4 @@
+import { AudioControls } from "./controls";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AudioLines, Download, Mic, MoreHorizontal, Pause, Play, Square, Trash2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -341,6 +342,10 @@ function AudioPlayer({
 }
 
 export function AudioBlock({
+  jobs,
+  occurrence,
+  ensureOccurrence,
+  replaceTranscript,
   session,
   label,
   remove,
@@ -348,6 +353,10 @@ export function AudioBlock({
   editable,
   canEdit,
 }: {
+  jobs?: import("./types").AudioHost;
+  occurrence?: string;
+  ensureOccurrence?(): string | null;
+  replaceTranscript?(text: string): boolean;
   session: AudioBlockSession;
   label: string;
   editable: boolean;
@@ -446,6 +455,18 @@ export function AudioBlock({
           chooseFile={chooseFile}
           remove={removeBlock}
           clear={clearReference}
+        />
+      )}
+      {jobs && state.phase === "ready" && state.src && ensureOccurrence && replaceTranscript && (
+        <AudioControls
+          key={state.src}
+          host={jobs}
+          src={state.src}
+          occurrence={occurrence || null}
+          ensureOccurrence={ensureOccurrence}
+          replace={replaceTranscript}
+          editable={editable}
+          canEdit={canEdit}
         />
       )}
       {state.phase === "upload-error" ? (

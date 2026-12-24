@@ -37,6 +37,7 @@ fn is_local_origin(uri: &str, development: bool) -> bool {
 
 struct AppState {
     store: OnceLock<Mutex<Store>>,
+    audio: OnceLock<std::sync::mpsc::SyncSender<()>>,
     close_guard: AtomicBool,
     dropped_files: Mutex<HashMap<String, Vec<PathBuf>>>,
 }
@@ -127,7 +128,9 @@ fn bootstrap(app: tauri::AppHandle, state: State<AppState>, language: String) ->
     if state.store.get().is_none() {
         let root = app.path().app_data_dir().map_err(|_| Error::File)?;
         let store = Store::open(root)?;
-        let _ = state.store.set(Mutex::new(store));
+        if state.store.set(Mutex::new(store)).is_ok() {
+            ai::jobs::wake(&app);
+        }
     }
     state.store()?.bootstrap(&language)
 }
@@ -172,8 +175,17 @@ fn history(
 }
 
 #[tauri::command]
-fn mutate(state: State<AppState>, workspace: String, mutation: Mutation) -> Result<Value> {
-    state.store()?.mutate(&workspace, mutation)
+fn mutate(
+    state: State<AppState>,
+    workspace: String,
+    mutation: Mutation,
+    summary: Option<String>,
+) -> Result<Value> {
+    let mut store = state.store()?;
+    match summary {
+        Some(run) => store.save_summary(&workspace, mutation, &run),
+        None => store.mutate(&workspace, mutation),
+    }
 }
 
 #[tauri::command]
@@ -444,6 +456,7 @@ pub fn run() {
             app.manage(ai::Service::new(&app.path().app_data_dir()?));
             app.manage(AppState {
                 store: OnceLock::new(),
+                audio: OnceLock::new(),
                 close_guard: AtomicBool::new(false),
                 dropped_files: Mutex::new(HashMap::new()),
             });
@@ -480,6 +493,9 @@ pub fn run() {
             _ => {}
         })
         .invoke_handler(tauri::generate_handler![
+            ai::jobs::audio_recovery,
+            ai::jobs::audio_job,
+            ai::speech::ai_speech,
             ai::ai_prepare,
             ai::ai_settings,
             ai::ai_configure,

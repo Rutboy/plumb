@@ -198,7 +198,7 @@ export const audio: DefineFeature<AudioFeatureConfig> = (editor, config) => {
         view.state.tr.setNodeMarkup(pos, undefined, {
           ...current.attrs,
           src,
-          occurrenceId: current.attrs.occurrenceId || crypto.randomUUID(),
+          occurrenceId: (current.attrs.src === src && current.attrs.occurrenceId) || crypto.randomUUID(),
         }),
       );
       const applied = getPos();
@@ -211,6 +211,25 @@ export const audio: DefineFeature<AudioFeatureConfig> = (editor, config) => {
       root.render(
         <AudioBlock
           session={session}
+          jobs={config.jobs}
+          occurrence={String(node.attrs.occurrenceId)}
+          ensureOccurrence={() => {
+            const pos = getPos();
+            if (destroyed || !view.editable || pos === undefined || view.state.doc.nodeAt(pos) !== node) return null;
+            if (node.attrs.occurrenceId) return String(node.attrs.occurrenceId);
+            const id = crypto.randomUUID();
+            view.dispatch(view.state.tr.setNodeAttribute(pos, "occurrenceId", id));
+            return view.state.doc.nodeAt(pos)?.attrs.occurrenceId === id ? id : null;
+          }}
+          replaceTranscript={(text) => {
+            const pos = getPos();
+            if (destroyed || !view.editable || pos === undefined || view.state.doc.nodeAt(pos) !== node || !text.trim())
+              return false;
+            const paragraph = view.state.schema.nodes.paragraph!.create(null, view.state.schema.text(text));
+            const tr = closeHistory(view.state.tr.replaceWith(pos, pos + node.nodeSize, paragraph));
+            view.dispatch(tr.scrollIntoView());
+            return view.state.doc.nodeAt(pos)?.eq(paragraph) ?? false;
+          }}
           label={String(node.attrs.label)}
           editable={view.editable}
           canEdit={() => view.editable}

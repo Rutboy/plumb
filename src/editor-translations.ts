@@ -1,4 +1,84 @@
 export const editorTranslations: Record<string, string> = {
+  "Сохранённые этапы будут удалены. Новая обработка может потребовать оплаты.":
+    "Saved steps will be deleted. Processing again may incur charges.",
+  Сбросить: "Reset",
+  "Сбросить задание?": "Reset job?",
+  "Начать голосовой ввод": "Start dictation",
+  "Запись началась": "Recording started",
+  "Ожидаем разрешение на микрофон": "Waiting for microphone permission",
+  "Достигнут лимит записи — 10 минут": "10-minute recording limit reached",
+  "Нет доступа к микрофону. Разрешите его использование в системных настройках.":
+    "Microphone access denied. Allow access in system settings.",
+  "Микрофон не найден. Подключите микрофон или введите промпт текстом.":
+    "No microphone found. Connect a microphone or type your instruction.",
+  "Микрофон недоступен. Возможно, его использует другое приложение.":
+    "Microphone unavailable. Another app may be using it.",
+  "Не удалось начать запись. Попробуйте ещё раз или введите промпт текстом.":
+    "Could not start recording. Try again or type your instruction.",
+  "Не удалось расшифровать запись. Попробуйте ещё раз.": "Could not transcribe the recording. Try again.",
+  "Не удалось распознать речь. Попробуйте ещё раз или запишите заново.":
+    "No speech recognized. Try again or record a new instruction.",
+  "Голосовой ввод недоступен на этом устройстве. Используйте текстовый ввод.":
+    "Dictation is unavailable on this device. Type your instruction instead.",
+  "Браузер не поддерживает формат записи. Используйте текстовый ввод.":
+    "Unsupported recording format. Type your instruction instead.",
+  "Запись слишком большая. Попробуйте записать более короткий промпт.":
+    "Recording too large. Try a shorter instruction.",
+  "Запись пуста. Попробуйте ещё раз.": "The recording is empty. Try again.",
+  "Запись прервалась. Можно расшифровать сохранённую часть или отменить запись.":
+    "Recording interrupted. Transcribe the recorded part or cancel.",
+  "Запись прервалась. Попробуйте расшифровать записанную часть.":
+    "Recording interrupted. Try transcribing the recorded part.",
+  "Запись остановлена при скрытии страницы. Можно расшифровать записанную часть.":
+    "Recording stopped when the window was hidden. You can transcribe the recorded part.",
+  "Закрыть сообщение": "Dismiss message",
+  "Отменить голосовой ввод": "Cancel dictation",
+  "Отменить расшифровку": "Cancel transcription",
+  "Голосовой ввод": "Dictation",
+  "Разрешите доступ к микрофону…": "Allow microphone access…",
+  "Расшифровываем…": "Transcribing…",
+  "Отменить запись": "Cancel recording",
+  "Отменить запись · Esc": "Cancel recording · Esc",
+  "Преобразовать в текст": "Convert to text",
+  "В текст": "To text",
+  "Расшифровать и редактировать": "Transcribe and edit",
+  "Расшифровать и отправить": "Transcribe and send",
+  Отправить: "Send",
+  "Повторить расшифровку": "Retry transcription",
+  "Подключите провайдера в настройках ИИ.": "Connect a provider in AI settings.",
+  "Не удалось прочитать аудиозапись. Проверьте формат и длительность.":
+    "Could not read the recording. Check its format and duration.",
+  "Не удалось сохранить изменения.": "Could not save your changes.",
+  "Повторить запрос?": "Retry request?",
+  "Провайдер мог списать средства. Повторный запрос может привести к новым расходам.":
+    "The provider may have charged for this request. Retrying may incur additional charges.",
+  "Не удалось добавить сводку. Текст можно скопировать.": "Could not insert the summary. You can still copy it.",
+  "Текст скопирован": "Text copied",
+  "Не удалось скопировать. Выделите текст и скопируйте его вручную.":
+    "Could not copy. Select the text and copy it manually.",
+  "Создать сводку": "Create summary",
+  "Настройки ИИ": "AI settings",
+  "Создаём сводку…": "Creating summary…",
+  "Расшифровываем аудио…": "Transcribing audio…",
+  Приостановлено: "Paused",
+  "Сохранено этапов": "Saved steps",
+  "Продолжить создание сводки": "Resume summary",
+  "Продолжить расшифровку": "Resume transcription",
+  "Скрыть расшифровку": "Hide transcript",
+  "Показать расшифровку": "Show transcript",
+  Расшифровка: "Transcript",
+  "Частичная расшифровка": "Partial transcript",
+  "Текст расшифровки": "Transcript text",
+  Скопировать: "Copy",
+  "Не удалось заменить блок. Текст можно скопировать.": "Could not replace the block. You can still copy the text.",
+  "Заменить аудио текстом": "Replace audio with text",
+  Расшифровать: "Transcribe",
+  "Сводка готова": "Summary ready",
+  "Скрыть сводку": "Hide summary",
+  "Показать сводку": "Show summary",
+  "Добавить сводку": "Insert summary",
+  "Не удалось получить сводку": "Could not retrieve the summary",
+  "Показать сводку удалённой записи": "Show summary of removed recording",
   "Вставьте ссылку": "Paste a link",
   "— проверить доступ": "— check access",
   Абзац: "Paragraph",

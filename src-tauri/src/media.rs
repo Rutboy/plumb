@@ -31,10 +31,13 @@ const TABLES: &[&str] = &[
     "meeting_notes",
     "calendar_links",
     "moved_wiki_links",
+    "audio_jobs",
+    "audio_stages",
 ];
 
 fn backup_has_table(version: i64, table: &str) -> bool {
     match table {
+        "audio_jobs" | "audio_stages" => version >= 12,
         "calendar_links" | "moved_wiki_links" => version >= 10,
         "folder_preferences" | "kanban_columns" | "card_positions" => version >= 5,
         "meeting_series" | "meeting_slots" | "meeting_notes" => version >= 8,
@@ -90,7 +93,7 @@ fn digest(mut input: File) -> Result<String> {
     Ok(result)
 }
 
-fn verify_file(path: &Path, size: u64, expected: Option<&str>) -> Result<String> {
+pub(crate) fn verify_file(path: &Path, size: u64, expected: Option<&str>) -> Result<String> {
     let file = regular_file(path)?;
     if file.metadata()?.len() != size {
         return Err(Error::Backup);
@@ -178,7 +181,7 @@ fn write_new(path: &Path, mut source: impl Read) -> io::Result<u64> {
     result
 }
 
-fn safe_filename(id: &str, filename: &str) -> Result<()> {
+pub(crate) fn safe_filename(id: &str, filename: &str) -> Result<()> {
     valid_id(id)?;
     if let Some((stem, ext)) = filename.split_once('.') {
         let alternate = stem
@@ -568,6 +571,14 @@ impl Store {
             }
             #[cfg(test)]
             crate::tests::checkpoint("restore-rows");
+            // A backup may predate a paid submission in the live library.
+            // Retire all old worker tickets and never dispatch from a backup.
+            tx.execute_batch(
+                "UPDATE audio_jobs SET run=lower(hex(randomblob(16))),
+                status=CASE WHEN status='ready' THEN 'ready' ELSE 'uncertain' END,
+                error=CASE WHEN error IN ('REVIEW','COPY_ONLY') THEN 'COPY_ONLY' WHEN status='ready' THEN 'RESTORED' ELSE error END
+                WHERE status NOT IN ('done','applied');",
+            )?;
             validate_library(&tx)?;
             copy_media(&tx, &source.join("media"), &media)?;
             sync_dir(&media)?;

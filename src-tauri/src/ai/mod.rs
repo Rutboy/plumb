@@ -1,5 +1,8 @@
 //! Native-only credentials, selection and request lifetime. No provider URLs in IPC.
+mod decode;
+pub mod jobs;
 mod response;
+pub mod speech;
 #[cfg(test)]
 mod tests;
 mod transport;
@@ -19,6 +22,8 @@ use zeroize::Zeroizing;
 #[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum Error {
+    Media,
+    Storage,
     Auth,
     PaymentRequired,
     RateLimit,
@@ -169,6 +174,7 @@ struct Active {
     cancel: oneshot::Sender<()>,
 }
 struct Connections {
+    generation: u64,
     vault: Vault,
     pending: Option<Uuid>,
     active: Option<Active>,
@@ -180,6 +186,7 @@ impl Service {
     pub fn new(root: &Path) -> Self {
         let scope = Sha256::digest(root.as_os_str().as_encoded_bytes());
         Self(Arc::new(Mutex::new(Connections {
+            generation: 0,
             vault: Vault(format!(
                 "Plumb.AI.{}",
                 Uuid::from_slice(&scope[..16]).expect("SHA256 prefix")
@@ -193,6 +200,12 @@ impl Service {
         tokio::task::spawn_blocking(move || {
             let mut state = service.0.lock().map_err(|_| Error::Credentials)?;
             let changed = change.is_some();
+            if changed {
+                state.generation = state.generation.wrapping_add(1);
+                state
+                    .vault
+                    .set("audio-version", Some(&Uuid::new_v4().to_string()))?;
+            }
             let settings = state.vault.settings(change)?;
             if changed {
                 state.pending = None;
@@ -231,9 +244,15 @@ impl Service {
         operation: Operation,
         send: impl FnMut(&str) -> Result<()>,
     ) -> Result<()> {
-        let (cancel, stop) = oneshot::channel();
+        let stop = self.begin(operation.id)?;
         let id = operation.id;
-        let service = self.clone();
+        let request = self.run_editor(operation, send);
+        let result = run_until_stopped(request, stop, Duration::from_secs(600)).await;
+        self.cancel(id);
+        result
+    }
+    fn begin(&self, id: Uuid) -> Result<oneshot::Receiver<()>> {
+        let (cancel, stop) = oneshot::channel();
         {
             let mut state = self.0.lock().map_err(|_| Error::Credentials)?;
             if state.active.is_some() {
@@ -245,10 +264,7 @@ impl Service {
             state.pending = None;
             state.active = Some(Active { id, cancel });
         }
-        let request = service.run_editor(operation, send);
-        let result = run_until_stopped(request, stop, Duration::from_secs(600)).await;
-        self.cancel(id);
-        result
+        Ok(stop)
     }
 
     async fn credential(&self, id: Uuid) -> Result<(Provider, Zeroizing<String>)> {

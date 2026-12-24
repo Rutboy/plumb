@@ -147,3 +147,8 @@
   .kakdela-ai-loading { flex-wrap: wrap; }
   .kakdela-ai-preview { order: 1; width: 100%; }
 }
+
+.kakdela-ai-prompt .kakdela-ai-mic { width: var(--control-height); height: var(--control-height); border-radius: var(--radius-lg); }
+.kakdela-ai-prompt .kakdela-ai-mic { color: var(--text-secondary); background: var(--surface); }
+.kakdela-ai-prompt .kakdela-ai-mic:hover { color: var(--text); background: var(--surface-hover); }
+.kakdela-ai-prompt .kakdela-ai-mic svg { width: 20px; height: 20px; }

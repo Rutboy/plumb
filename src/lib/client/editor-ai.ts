@@ -3,6 +3,8 @@ import { aiPlatform } from "@/platform";
 import { editorText } from "@/i18n";
 
 const errors: Record<string, string> = {
+  MEDIA: "Не удалось прочитать аудиозапись. Проверьте формат и длительность.",
+  STORAGE: "Не удалось сохранить изменения.",
   AUTH: "Проверьте API-ключ и доступ к модели у провайдера.",
   PAYMENT_REQUIRED: "Недостаточно средств у ИИ-провайдера.",
   RATE_LIMIT: "Слишком много запросов. Повторите позже.",
@@ -76,3 +78,26 @@ export const streamEditorAIOperation: EditorAIProvider = async function* (contex
     if (!done && !signal.aborted) abort();
   }
 };
+
+export async function transcribeEditorSpeech(audio: Blob, signal: AbortSignal) {
+  let id: string | undefined;
+  const cancel = () => {
+    if (id) void aiPlatform.cancel(id).catch(() => undefined);
+  };
+  try {
+    signal.throwIfAborted();
+    id = await aiPlatform.prepare();
+    signal.addEventListener("abort", cancel, { once: true });
+    if (signal.aborted) cancel();
+    signal.throwIfAborted();
+    const bytes = new Uint8Array(await audio.arrayBuffer());
+    signal.throwIfAborted();
+    return await aiPlatform.speech(id, bytes);
+  } catch (error) {
+    cancel();
+    signal.throwIfAborted();
+    throw new Error(aiMessage(error).message || editorText("Подключите провайдера в настройках ИИ."));
+  } finally {
+    signal.removeEventListener("abort", cancel);
+  }
+}

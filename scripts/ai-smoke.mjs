@@ -33,6 +33,30 @@ export async function aiSmoke(run, ipc, scratch, fixture) {
     await expect(prompt).toBeFocused();
     await page.waitForTimeout(300);
     await page.screenshot({ path: join(scratch, "ai-light.png") });
+    await expect(button(page, "Start dictation")).toBeVisible();
+    const target = { asset: randomUUID(), occurrence: randomUUID(), note: randomUUID() };
+    assert.deepEqual(await ipc(page, "audio_recovery", { note: target.note }), []);
+    assert.deepEqual(await ipc(page, "audio_job", { command: { action: "read", target, summary: false } }), {
+      transcript: null,
+      summary: null,
+    });
+    await assert.rejects(
+      ipc(page, "audio_job", { command: { action: "start", target, summary: false } }),
+      /PROVIDER_REQUIRED/,
+    );
+    if (process.env.PLUMB_TEST_RECORD === "1") {
+      await button(page, "Start dictation").click();
+      await expect(button(page, "Convert to text")).toBeVisible();
+      await page.waitForTimeout(1250);
+      await page.screenshot({ path: join(scratch, "dictation-light.png") });
+      await button(page, "Convert to text").click();
+      await expect(
+        page.getByRole("group", { name: "Dictation" }).getByText("Connect a provider in AI settings."),
+      ).toBeVisible();
+      await expect(button(page, "Retry transcription")).toBeVisible();
+      await button(page, "Cancel recording").click();
+      await expect(prompt).toBeFocused();
+    }
     await prompt.fill("Sample instruction");
     await prompt.press("Enter");
     await button(page, "Open AI settings").click();
@@ -61,6 +85,7 @@ export async function aiSmoke(run, ipc, scratch, fixture) {
       )
       .toBe(true);
     await page.screenshot({ path: join(scratch, "ai-dark.png") });
+    await expect(button(page, "Начать голосовой ввод")).toBeVisible();
     await button(page, "Улучшить текст").click();
     await button(page, "Открыть настройки ИИ").click();
     const select = page.locator("#ai-provider");
@@ -98,5 +123,89 @@ export async function aiSmoke(run, ipc, scratch, fixture) {
     }
     await configure(page, { action: "select", provider: null });
     assert.deepEqual(await settings(page), { provider: null, hasKey: false });
+  }, profile);
+}
+
+// Only run on the guarded disposable library. Seed a provider completion
+// between processes, then let the installed editor own the actual mutation.
+export async function audioSmoke(run, ipc, scratch, fixture, library, importFixture, silentWav) {
+  const { DatabaseSync } = await import("node:sqlite");
+  const marker = "Audio test " + fixture;
+  const occurrence = randomUUID();
+  const summary = "**Summary**\n\n" + "Summary " + fixture;
+  let workspace, note, asset, queued;
+  const profile = join(scratch, "audio-" + fixture);
+  await run(async (page) => {
+    assert.deepEqual(await ipc(page, "ai_settings", {}), { provider: null, hasKey: false });
+    workspace = (await ipc(page, "bootstrap", { language: "en" })).workspaces[0].id;
+    await ipc(page, "mutate", { workspace, mutation: { kind: "settings", language: "en", theme: "light" } });
+    await page.reload();
+    await page.locator(".ProseMirror").first().click();
+    await page.keyboard.insertText(marker);
+    await expect
+      .poll(async () => {
+        note = (await ipc(page, "snapshot", { workspace })).notes.find((n) => n.markdown.includes(marker));
+        return !!note;
+      })
+      .toBe(true);
+    asset = (await importFixture(page, "silence.wav", silentWav())).id;
+    queued = (await importFixture(page, "offline.wav", silentWav())).id;
+    await ipc(page, "mutate", {
+      workspace,
+      mutation: {
+        kind: "saveNote",
+        id: note.id,
+        revision: note.revision,
+        title: note.title,
+        markdown:
+          marker +
+          "\n\n[Recording](/api/audio/" +
+          asset +
+          ' "kakdela-audio:' +
+          occurrence +
+          '")\n\nTail\n\n[Offline](/api/audio/' +
+          queued +
+          ")",
+        tags: [],
+        links: [],
+      },
+    });
+  }, profile);
+  const db = new DatabaseSync(join(library, "plumb.sqlite3"));
+  try {
+    const insert = db.prepare(
+      "INSERT INTO audio_jobs(id,asset,note,occurrence,summary,provider,connection,run,status,result) VALUES(?,?,?,?,?,'OPENAI','',?,?,?)",
+    );
+    insert.run(randomUUID(), asset, note.id, occurrence, 0, randomUUID(), "done", "Synthetic transcript");
+    insert.run(randomUUID(), asset, note.id, occurrence, 1, randomUUID(), "ready", summary);
+    insert.run(randomUUID(), queued, note.id, "", 0, randomUUID(), "queued", null);
+  } finally {
+    db.close();
+  }
+  const read = async (page) => (await ipc(page, "snapshot", { workspace })).notes.find((n) => n.id === note.id);
+  await run(async (page) => {
+    await expect.poll(async () => (await read(page)).markdown).toContain(summary + "\n\nTail");
+    const readJob = () =>
+      ipc(page, "audio_job", {
+        command: { action: "read", target: { note: note.id, asset: queued, occurrence: null }, summary: false },
+      });
+    await expect.poll(async () => (await readJob()).transcript?.error).toBe("PROVIDER_REQUIRED");
+    await expect(page.getByRole("button", { name: "Resume transcription" })).toBeVisible();
+    await page.getByRole("button", { name: "Show transcript", exact: true }).click();
+    await expect(page.getByText("Synthetic transcript", { exact: true })).toBeVisible();
+    await page.screenshot({ path: join(scratch, "audio-summary.png") });
+    await ipc(page, "mutate", { workspace, mutation: { kind: "settings", language: "ru", theme: "dark" } });
+  }, profile);
+  await run(async (page) => {
+    await page.setViewportSize({ width: 680, height: 500 });
+    await page.getByRole("button", { name: "Показать расшифровку" }).click();
+    await expect(page.getByText("Synthetic transcript", { exact: true })).toBeVisible();
+    assert.equal((await read(page)).markdown.split(summary).length, 2);
+    await page
+      .getByText("Synthetic transcript", { exact: true })
+      .evaluate((node) => node.scrollIntoView({ block: "center" }));
+    await page.screenshot({ path: join(scratch, "audio-compact.png") });
+    await page.getByRole("button", { name: "Заменить аудио текстом" }).click();
+    await expect.poll(async () => (await read(page)).markdown).toContain("Synthetic transcript");
   }, profile);
 }

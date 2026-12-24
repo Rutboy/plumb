@@ -28,6 +28,92 @@
     "Zlib OR Apache-2.0 OR MIT"
   ],
   "reviewed": {
+    "cargo:symphonia@0.6.1": {
+      "expression": "MPL-2.0",
+      "scope": "Windows x64, macOS arm64, macOS x64",
+      "reason": "Unmodified MPL-2.0 files. Include license and source location https://crates.io/api/v1/crates/symphonia/0.6.1/download with installer notices."
+    },
+    "cargo:symphonia-bundle-flac@0.6.1": {
+      "expression": "MPL-2.0",
+      "scope": "Windows x64, macOS arm64, macOS x64",
+      "reason": "Unmodified MPL-2.0 files. Include license and source location https://crates.io/api/v1/crates/symphonia-bundle-flac/0.6.1/download with installer notices."
+    },
+    "cargo:symphonia-bundle-mp3@0.6.1": {
+      "expression": "MPL-2.0",
+      "scope": "Windows x64, macOS arm64, macOS x64",
+      "reason": "Unmodified MPL-2.0 files. Include license and source location https://crates.io/api/v1/crates/symphonia-bundle-mp3/0.6.1/download with installer notices."
+    },
+    "cargo:symphonia-codec-aac@0.6.1": {
+      "expression": "MPL-2.0",
+      "scope": "Windows x64, macOS arm64, macOS x64",
+      "reason": "Unmodified MPL-2.0 files. Include license and source location https://crates.io/api/v1/crates/symphonia-codec-aac/0.6.1/download with installer notices."
+    },
+    "cargo:symphonia-codec-adpcm@0.6.1": {
+      "expression": "MPL-2.0",
+      "scope": "Windows x64, macOS arm64, macOS x64",
+      "reason": "Unmodified MPL-2.0 files. Include license and source location https://crates.io/api/v1/crates/symphonia-codec-adpcm/0.6.1/download with installer notices."
+    },
+    "cargo:symphonia-codec-alac@0.6.1": {
+      "expression": "MPL-2.0",
+      "scope": "Windows x64, macOS arm64, macOS x64",
+      "reason": "Unmodified MPL-2.0 files. Include license and source location https://crates.io/api/v1/crates/symphonia-codec-alac/0.6.1/download with installer notices."
+    },
+    "cargo:symphonia-codec-pcm@0.6.1": {
+      "expression": "MPL-2.0",
+      "scope": "Windows x64, macOS arm64, macOS x64",
+      "reason": "Unmodified MPL-2.0 files. Include license and source location https://crates.io/api/v1/crates/symphonia-codec-pcm/0.6.1/download with installer notices."
+    },
+    "cargo:symphonia-codec-vorbis@0.6.1": {
+      "expression": "MPL-2.0",
+      "scope": "Windows x64, macOS arm64, macOS x64",
+      "reason": "Unmodified MPL-2.0 files. Include license and source location https://crates.io/api/v1/crates/symphonia-codec-vorbis/0.6.1/download with installer notices."
+    },
+    "cargo:symphonia-common@0.6.1": {
+      "expression": "MPL-2.0",
+      "scope": "Windows x64, macOS arm64, macOS x64",
+      "reason": "Unmodified MPL-2.0 files. Include license and source location https://crates.io/api/v1/crates/symphonia-common/0.6.1/download with installer notices."
+    },
+    "cargo:symphonia-core@0.6.1": {
+      "expression": "MPL-2.0",
+      "scope": "Windows x64, macOS arm64, macOS x64",
+      "reason": "Unmodified MPL-2.0 files. Include license and source location https://crates.io/api/v1/crates/symphonia-core/0.6.1/download with installer notices."
+    },
+    "cargo:symphonia-format-isomp4@0.6.1": {
+      "expression": "MPL-2.0",
+      "scope": "Windows x64, macOS arm64, macOS x64",
+      "reason": "Unmodified MPL-2.0 files. Include license and source location https://crates.io/api/v1/crates/symphonia-format-isomp4/0.6.1/download with installer notices."
+    },
+    "cargo:symphonia-format-mkv@0.6.1": {
+      "expression": "MPL-2.0",
+      "scope": "Windows x64, macOS arm64, macOS x64",
+      "reason": "Unmodified MPL-2.0 files. Include license and source location https://crates.io/api/v1/crates/symphonia-format-mkv/0.6.1/download with installer notices."
+    },
+    "cargo:symphonia-format-ogg@0.6.1": {
+      "expression": "MPL-2.0",
+      "scope": "Windows x64, macOS arm64, macOS x64",
+      "reason": "Unmodified MPL-2.0 files. Include license and source location https://crates.io/api/v1/crates/symphonia-format-ogg/0.6.1/download with installer notices."
+    },
+    "cargo:symphonia-format-riff@0.6.1": {
+      "expression": "MPL-2.0",
+      "scope": "Windows x64, macOS arm64, macOS x64",
+      "reason": "Unmodified MPL-2.0 files. Include license and source location https://crates.io/api/v1/crates/symphonia-format-riff/0.6.1/download with installer notices."
+    },
+    "cargo:symphonia-metadata@0.6.1": {
+      "expression": "MPL-2.0",
+      "scope": "Windows x64, macOS arm64, macOS x64",
+      "reason": "Unmodified MPL-2.0 files. Include license and source location https://crates.io/api/v1/crates/symphonia-metadata/0.6.1/download with installer notices."
+    },
+    "cargo:opus-decoder@0.1.1": {
+      "expression": "MIT OR Apache-2.0",
+      "scope": "Windows x64, macOS arm64, macOS x64",
+      "reason": "Use MIT from the source commit identified in .cargo_vcs_info.json. Crate omits root license.",
+      "materials": [
+        {
+          "file": "opus-decoder-0.1.1-MIT.txt",
+          "source": "https://github.com/TadeuszWolfGang/Rusopus/blob/82fe31d5d8e5aa6b94f1fc2e306d39c69f27e6e8/LICENSE-MIT"
+        }
+      ]
+    },
     "npm:embla-carousel@8.6.0": {
       "expression": "MIT",
       "scope": "Frontend runtime",

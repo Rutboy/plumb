@@ -22,7 +22,34 @@ export interface AudioBlockSession {
   destroy(): void;
 }
 
+export type AudioJob = {
+  id: string;
+  run: string;
+  status: "queued" | "sending" | "paused" | "uncertain" | "failed" | "done" | "ready" | "applied";
+  error?: string | null;
+  total: number;
+  completed: number;
+  result?: string | null;
+};
+export type AudioJobs = { transcript: AudioJob | null; summary: AudioJob | null };
+export type AudioTarget = { asset: string; occurrence: string | null; note: string };
+export type AudioCommand = {
+  target: AudioTarget;
+  action: "read" | "start" | "resume" | "cancel" | "claim" | "reset";
+  summary: boolean;
+  run?: string;
+  acceptRepeatSpend?: boolean;
+  proposed?: string;
+};
+export interface AudioHost {
+  noteId(): string;
+  checkConnection(): Promise<void>;
+  run(command: AudioCommand): Promise<AudioJobs>;
+  apply(target: AudioTarget, job: AudioJob, manual: boolean): Promise<"busy" | "saved" | "recover">;
+  settings(): void;
+}
 export interface AudioFeatureConfig {
+  jobs?: AudioHost;
   canCreate(): boolean;
   onEntitlementRequired(): void;
   createSession(src: string, onPersisted: (src: string) => boolean): AudioBlockSession;

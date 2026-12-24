@@ -151,6 +151,7 @@ export type Mutation =
   | { kind: "createNote"; id: string; folderId: string | null; day: string | null; area?: Area; title?: string }
   | {
       kind: "saveNote";
+      summaryRun?: string;
       taskEpoch?: number;
       checklist?: ChecklistEntry[];
       id: string;

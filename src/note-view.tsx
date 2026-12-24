@@ -2,7 +2,7 @@ import { createPortal } from "react-dom";
 import { useJournalController } from "./components/journal/shared/journal-controller";
 import { editorText } from "./i18n";
 import { AccessOffer } from "./components/ai/access-offer";
-import { aiMessage, streamEditorAIOperation } from "./lib/client/editor-ai";
+import { aiMessage, streamEditorAIOperation, transcribeEditorSpeech } from "./lib/client/editor-ai";
 import { TaskActionDialog, type TaskDialogAction } from "./components/task-action-dialog";
 import { checklist, reconcileChecklist, loadTask, mutateTask } from "./lib/client/tasks";
 import type { EditorTaskBinding, EditorTaskTarget, EditorTaskAction } from "./lib/editor/kakdela-editor";
@@ -51,6 +51,9 @@ import { availableWikiTarget, localWikiTargets, type WikiNoteTarget } from "./li
 import type { NoteFileResponse } from "./lib/note-files/contract";
 import { findWikiLinks, normalizeWikiLinkTarget } from "./lib/wiki-links";
 import type { MediaTransfer } from "./lib/editor/kakdela-editor/media-transfer";
+import { safeSummaryInsertion, findSummaryAudioBlock } from "./lib/audio/summary-markdown";
+import { aiPlatform } from "./platform";
+import { AudioRecovery } from "./audio-recovery";
 import { createLocalAudio } from "./local-audio";
 import { attachmentHref, attachmentUrl, local, type NativeFileDrop } from "./platform";
 import type { Folder, Language, Note, Reference, Version, WikiBinding } from "./model";
@@ -187,6 +190,8 @@ export function NoteView(props: Props) {
       latest.current.onError(e);
     }
   }
+  const applyingSummary = useRef(false);
+  const receipt = useRef<{ run: string; markdown: string } | null>(null);
   const [session] = useState(
     () =>
       new Autosave(
@@ -200,11 +205,14 @@ export function NoteView(props: Props) {
             restoringHistory.current === "applying" ? undefined : taskBindings.current,
           );
           const taskEpoch = taskSource.current.taskEpoch ?? 0;
+          const pending = receipt.current;
+          const summaryRun = pending?.markdown === change.markdown ? pending.run : undefined;
           const result = await local.saveNote(
             workspace,
-            { ...change, id: savedId.current, checklist: metadata, taskEpoch },
+            { ...change, summaryRun, id: savedId.current, checklist: metadata, taskEpoch },
             previousTitle,
           );
+          if (receipt.current === pending) receipt.current = null;
           const changed = JSON.stringify(metadata) !== JSON.stringify(taskSource.current.checklist ?? []);
           taskSource.current = {
             ...taskSource.current,
@@ -445,6 +453,7 @@ export function NoteView(props: Props) {
       ai: readonly
         ? undefined
         : {
+            transcribe: transcribeEditorSpeech,
             async *provider(context, signal, operation) {
               if (
                 importingDrop.current ||
@@ -498,6 +507,82 @@ export function NoteView(props: Props) {
         proxyDomURL: (url) => attachmentUrl(url, "image").catch(() => ""),
       },
       audio: {
+        jobs:
+          readonly || note.area === "templates"
+            ? undefined
+            : {
+                noteId: () => savedId.current ?? note.id,
+                settings: openAISettings,
+                async checkConnection() {
+                  const settings = await aiPlatform.settings();
+                  if (!settings.hasKey) throw Error("PROVIDER_KEY_REQUIRED");
+                },
+                async run(command) {
+                  if (command.action === "start" || command.action === "resume") {
+                    if (!(await flush()) || editor.current !== instance) throw Error("STORAGE");
+                    const { asset, occurrence } = command.target;
+                    if (
+                      occurrence &&
+                      !findSummaryAudioBlock(initialMarkdown.current, asset, occurrence, { allowNested: true })
+                    )
+                      throw Error("CHANGED");
+                    command.target.note = savedId.current ?? note.id;
+                  }
+                  return aiPlatform.audioJob(command);
+                },
+                async apply(target, job, manual) {
+                  const runtime = editorRuntime.current;
+                  const idle = () =>
+                    runtime &&
+                    runtime === editorRuntime.current &&
+                    editor.current === instance &&
+                    !instance.aiBusy() &&
+                    !instance.editor.action((ctx) => ctx.get(editorViewCtx).composing) &&
+                    !persistence.pendingNestedControl &&
+                    !restoringHistory.current &&
+                    !taskPending.current &&
+                    !importingDrop.current &&
+                    !recordings.current.size &&
+                    !transfers.current.size;
+                  if (!runtime || !idle() || applyingSummary.current) return "busy";
+                  if (!job.result || !target.occurrence || (!manual && job.error)) return "recover";
+                  applyingSummary.current = true;
+                  try {
+                    if (!(await flush())) return "recover";
+                    if (!idle()) return "busy";
+                    const { asset, occurrence } = target;
+                    const source = initialMarkdown.current;
+                    const next = safeSummaryInsertion(source, asset, occurrence, job.result);
+                    if (!next || !instance.editor.action((ctx) => ctx.get(parserCtx)(prepareMarkdownForMilkdown(next))))
+                      return "recover";
+                    const revision = persistence.localRevision;
+                    const claimed = await aiPlatform.audioJob({
+                      target,
+                      summary: true,
+                      action: "claim",
+                      run: job.run,
+                      proposed: next,
+                    });
+                    if (
+                      !claimed.summary ||
+                      claimed.summary.result !== job.result ||
+                      !idle() ||
+                      initialMarkdown.current !== source ||
+                      persistence.dirtySinceEmit ||
+                      persistence.localRevision !== revision
+                    )
+                      return "recover";
+                    applyExternalMarkdown(instance.editor, persistence, next);
+                    receipt.current = { run: claimed.summary.run, markdown: next };
+                    changeMarkdown(next);
+                    return (await session.flush()) ? "saved" : "recover";
+                  } catch {
+                    return "recover";
+                  } finally {
+                    applyingSummary.current = false;
+                  }
+                },
+              },
         canCreate: () => !readonly,
         onEntitlementRequired() {},
         createSession(src, persist) {
@@ -874,6 +959,7 @@ export function NoteView(props: Props) {
             {headerActions}
           </RegularNoteHeader>
         )}
+        {!readonly && !props.draft && <AudioRecovery note={note.id} markdown={markdown} />}
         {exportError && (
           <p className="regular-note-save-error" role="alert">
             {t("Could not export note")}

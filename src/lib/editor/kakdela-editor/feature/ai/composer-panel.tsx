@@ -1,6 +1,8 @@
 import { editorText } from "@/i18n";
 
-import { ArrowLeft, Check, ChevronDown, ChevronRight, X } from "lucide-react";
+import { SpeechRecorder } from "@/components/ai/speech/speech-recorder";
+import { useSpeechRecorder, type SpeechTranscriber } from "@/components/ai/speech/use-speech-recorder";
+import { Mic, ArrowLeft, Check, ChevronDown, ChevronRight, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { AIComposerBody, AIComposerSubmit, AIComposerTextarea } from "@/components/ai/composer";
@@ -18,6 +20,7 @@ interface Props {
   isEditorTarget(target: EventTarget | null): boolean;
   onClose(): void;
   onConfirm(instruction: string, label: string | undefined, kind: AIOperationKind): void;
+  transcribe?: SpeechTranscriber;
   initialPrompt?: string;
 }
 
@@ -29,6 +32,7 @@ export function ComposerPanel({
   isEditorTarget,
   onClose,
   onConfirm,
+  transcribe,
   initialPrompt = "",
 }: Props) {
   const [prompt, setPrompt] = useState(initialPrompt);
@@ -42,8 +46,19 @@ export function ComposerPanel({
     if (value.trim() && value.trim().length <= AI_MAX_INSTRUCTION_CHARS)
       onConfirm(value.trim(), editorText("Выполняю инструкцию"), kind);
   };
-  const showCommands = prompt.trim().length === 0;
+  const speech = useSpeechRecorder(transcribe, (text, destination) => {
+    setPrompt(text);
+    if (destination === "send") submit(text);
+  });
+  const recordingMode = speech.state.phase !== "idle";
+  const showCommands = !recordingMode && prompt.trim().length === 0;
   const tooLong = prompt.trim().length > AI_MAX_INSTRUCTION_CHARS;
+  const lastPhase = useRef(speech.state.phase);
+  useEffect(() => {
+    if (speech.state.phase === "idle" && lastPhase.current !== "idle") textarea.current?.focus({ preventScroll: true });
+    lastPhase.current = speech.state.phase;
+  }, [speech.state.phase]);
+
   // Changing a menu page must not leave focus on a removed button. Button focus
   // also avoids summoning the software keyboard just to choose a preset.
   useEffect(() => {
@@ -93,7 +108,18 @@ export function ComposerPanel({
   };
 
   return (
-    <AIComposerBody ref={composer} className="kakdela-ai-composer">
+    <AIComposerBody
+      ref={composer}
+      className="kakdela-ai-composer"
+      data-speech-phase={speech.state.phase}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && recordingMode) {
+          event.preventDefault();
+          event.stopPropagation();
+          speech.cancel();
+        }
+      }}
+    >
       <div className="kakdela-ai-context">
         <span id={scopeId} className="sr-only" aria-live="polite">
           {scopeLabel}
@@ -112,6 +138,7 @@ export function ComposerPanel({
               <Button
                 variant="ghost"
                 className="kakdela-ai-mode"
+                disabled={recordingMode}
                 aria-label={`${editorText("Режим ИИ")}: ${modeLabel}`}
               >
                 <span className="kakdela-ai-scope-label">
@@ -167,47 +194,67 @@ export function ComposerPanel({
           <X aria-hidden="true" />
         </Button>
       </div>
-      <form
-        className="kakdela-ai-prompt"
-        onSubmit={(event) => {
-          event.preventDefault();
-          submit();
-        }}
-      >
-        <AIComposerTextarea
-          ref={textarea}
-          className="kakdela-ai-prompt-input"
-          value={prompt}
-          aria-label={editorText("Инструкция для ИИ")}
-          aria-describedby={`${scopeId} ${scopeId}-status`}
-          aria-invalid={tooLong || undefined}
-          placeholder={
-            kind === "continuation"
-              ? editorText("Что написать здесь?")
-              : scope === "selection"
-                ? editorText("Что сделать с текстом?")
-                : editorText("Что сделать с заметкой?")
-          }
-          onChange={(event) => {
-            setPrompt(event.target.value);
-            if (event.target.value.length > 0) resetMenu();
+      {recordingMode ? (
+        <SpeechRecorder speech={speech} />
+      ) : (
+        <form
+          className="kakdela-ai-prompt"
+          onSubmit={(event) => {
+            event.preventDefault();
+            submit();
           }}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
-              event.preventDefault();
-              submit();
+        >
+          <AIComposerTextarea
+            ref={textarea}
+            className="kakdela-ai-prompt-input"
+            value={prompt}
+            aria-label={editorText("Инструкция для ИИ")}
+            aria-describedby={`${scopeId} ${scopeId}-status`}
+            aria-invalid={tooLong || undefined}
+            placeholder={
+              kind === "continuation"
+                ? editorText("Что написать здесь?")
+                : scope === "selection"
+                  ? editorText("Что сделать с текстом?")
+                  : editorText("Что сделать с заметкой?")
             }
-          }}
-        />
-        {prompt.trim() ? (
-          <AIComposerSubmit
-            className="kakdela-ai-submit"
-            aria-label={editorText("Отправить инструкцию")}
-            title={editorText("Отправить инструкцию · Enter")}
-            disabled={tooLong}
+            onChange={(event) => {
+              setPrompt(event.target.value);
+              if (event.target.value.length > 0) resetMenu();
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+                event.preventDefault();
+                submit();
+              }
+            }}
           />
-        ) : null}
-      </form>
+          {prompt.trim() ? (
+            <AIComposerSubmit
+              className="kakdela-ai-submit"
+              aria-label={editorText("Отправить инструкцию")}
+              title={editorText("Отправить инструкцию · Enter")}
+              disabled={tooLong}
+            />
+          ) : transcribe ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="kakdela-ai-mic"
+              aria-label={editorText("Начать голосовой ввод")}
+              title={editorText("Начать голосовой ввод")}
+              onClick={() => {
+                setPrompt("");
+                resetMenu();
+                void speech.start();
+              }}
+            >
+              <Mic aria-hidden />
+            </Button>
+          ) : null}
+        </form>
+      )}
       {showCommands && (
         <div className="kakdela-ai-commands" role="group" aria-label={editorText("Действия ИИ")}>
           {(kind === "continuation" ? generationActions : actions.slice(0, 2)).map(
@@ -303,8 +350,24 @@ export function ComposerPanel({
           )}
         </div>
       )}
-      <div id={`${scopeId}-status`} className="kakdela-ai-status" role="status" aria-live="polite" aria-atomic="true">
-        {tooLong ? editorText("Сократите инструкцию до 32 000 символов.") : null}
+      <div
+        id={`${scopeId}-status`}
+        className={recordingMode ? "sr-only" : "kakdela-ai-status"}
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+      >
+        {tooLong
+          ? editorText("Сократите инструкцию до 32 000 символов.")
+          : editorText(
+              speech.state.phase === "recording"
+                ? "Запись началась"
+                : speech.state.phase === "permission"
+                  ? "Ожидаем разрешение на микрофон"
+                  : speech.state.phase === "transcribing"
+                    ? "Расшифровываем…"
+                    : (speech.state.message ?? ""),
+            )}
       </div>
     </AIComposerBody>
   );

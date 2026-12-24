@@ -1,1 +1,1 @@
-﻿"NSMicrophoneUsageDescription" = "Record audio to attach to a note when you press Record.";
+﻿"NSMicrophoneUsageDescription" = "Record audio for a note or dictate an AI instruction. Dictation sends audio to your selected AI provider.";
