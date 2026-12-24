@@ -14,7 +14,7 @@ on:
       macos_installer_runner:
         description: Runner for the universal macOS installer
         type: choice
-        default: macos-15
+        default: macos-15-intel
         options: [macos-15, macos-15-intel, macos-26, macos-26-intel, xcode-27]
 
 permissions:
@@ -68,8 +68,8 @@ jobs:
             installer-bundles: nsis
             bundle-directory: src-tauri/target/x86_64-pc-windows-msvc/release/bundle
           - platform: macos
-            runner: xcode-27
-            target: aarch64-apple-darwin
+            runner: macos-15-intel
+            target: x86_64-apple-darwin
             installer-target: universal-apple-darwin
             installer-bundles: app,dmg
             bundle-directory: src-tauri/target/universal-apple-darwin/release/bundle
@@ -94,6 +94,22 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal --component rustfmt --component clippy
           rustup default stable
+      - name: Check native macOS build environment
+        if: runner.os == 'macOS'
+        env:
+          CI_TARGET: ${{ matrix.target }}
+        run: |
+          sw_vers
+          xcodebuild -version
+          xcrun --sdk macosx --show-sdk-version
+          rustc -vV
+          case "$(uname -m)" in
+            x86_64) host=x86_64-apple-darwin ;;
+            arm64) host=aarch64-apple-darwin ;;
+            *) exit 1 ;;
+          esac
+          test "$(rustc -vV | sed -n 's/^host: //p')" = "$host"
+          if [[ "${{ inputs.installers }}" != true ]]; then test "$CI_TARGET" = "$host"; fi
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -115,7 +131,9 @@ jobs:
           TAURI_TARGET: ${{ matrix.target }}
       - name: Add Rust targets for universal macOS packaging
         if: inputs.installers && runner.os == 'macOS'
-        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          rustup target list --installed
       - name: Build installers
         if: inputs.installers
         run: npm run build:desktop -- --config .github/tauri-ci.json --target "$TAURI_TARGET" --bundles "$TAURI_BUNDLES" -- --locked

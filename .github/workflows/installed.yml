@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: ${{ fromJSON(inputs.suite == 'memory' && '["soak","control"]' || inputs.suite == 'upgrades' && '["0.2.7","0.2.5","0.2.3"]' || '["clean","standard","scale","workspace","backups","crash","timing"]') }}
+        scenario: ${{ fromJSON(inputs.suite == 'memory' && '["soak","control"]' || inputs.suite == 'upgrades' && '["0.2.8","0.2.7","0.2.5","0.2.3"]' || '["clean","standard","scale","workspace","backups","crash","timing"]') }}
     runs-on: ${{ matrix.scenario == 'clean' && 'windows-2025' || 'windows-2022' }}
     timeout-minutes: ${{ matrix.scenario == 'soak' && 155 || 45 }}
     steps:
@@ -35,13 +35,13 @@ jobs:
         with:
           run-id: ${{ inputs.run_id }}
           target: windows-x64
-      - if: matrix.scenario == '0.2.5' || matrix.scenario == '0.2.3'
+      - if: inputs.suite == 'upgrades' && matrix.scenario != '0.2.7'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: ${{ matrix.scenario == '0.2.5' && '2a315920e2ecc94f4f13d808a7c9d29b2e4f914e' || '88014b7b242bbeaff5a727c8ad9b8facdd9b7b65' }}
+          ref: ${{ matrix.scenario == '0.2.8' && 'd150433903e210c546ef208b5e0a88f0eac97bdc' || matrix.scenario == '0.2.5' && '2a315920e2ecc94f4f13d808a7c9d29b2e4f914e' || '88014b7b242bbeaff5a727c8ad9b8facdd9b7b65' }}
           path: previous
-      - if: matrix.scenario == '0.2.5' || matrix.scenario == '0.2.3'
+      - if: inputs.suite == 'upgrades' && matrix.scenario != '0.2.7'
         working-directory: previous
         shell: bash
         run: |
@@ -74,7 +74,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: [macos-15, macos-15-intel]
-        mode: ${{ fromJSON(inputs.suite == 'upgrades' && '["upgrade-0.2.7","upgrade-0.2.5"]' || '["first","library"]') }}
+        mode: ${{ fromJSON(inputs.suite == 'upgrades' && '["upgrade-0.2.8","upgrade-0.2.7","upgrade-0.2.5"]' || '["first","library"]') }}
         edit: [bold]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
@@ -89,13 +89,13 @@ jobs:
         with:
           run-id: ${{ inputs.run_id }}
           target: macos
-      - if: matrix.mode == 'upgrade-0.2.5'
+      - if: inputs.suite == 'upgrades' && matrix.mode != 'upgrade-0.2.7'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: 2a315920e2ecc94f4f13d808a7c9d29b2e4f914e
+          ref: ${{ matrix.mode == 'upgrade-0.2.8' && 'd150433903e210c546ef208b5e0a88f0eac97bdc' || '2a315920e2ecc94f4f13d808a7c9d29b2e4f914e' }}
           path: previous
-      - if: matrix.mode == 'upgrade-0.2.5'
+      - if: inputs.suite == 'upgrades' && matrix.mode != 'upgrade-0.2.7'
         working-directory: previous
         shell: bash
         run: |

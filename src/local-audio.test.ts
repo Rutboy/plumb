@@ -59,6 +59,27 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
+it("allows retry after microphone denial without attaching an empty recording", async () => {
+  const persist = vi.fn(() => true);
+  const session = createLocalAudio("", persist, "en", vi.fn());
+  try {
+    getUserMedia.mockRejectedValueOnce(new DOMException("Permission denied", "NotAllowedError"));
+    await session.record();
+    expect(session.getSnapshot()).toMatchObject({ phase: "empty", error: "Could not record audio" });
+    expect(activeRecorder).toBeUndefined();
+    expect(local.putFile).not.toHaveBeenCalled();
+    expect(persist).not.toHaveBeenCalled();
+    await session.record();
+    expect(session.getSnapshot()).toMatchObject({ phase: "recording", error: undefined });
+    session.finish();
+    await Promise.resolve();
+    expect(persist).toHaveBeenCalledExactlyOnceWith(href);
+    expect(session.getSnapshot()).toMatchObject({ phase: "ready", src: href });
+  } finally {
+    session.destroy();
+  }
+});
+
 it("keeps a recording until explicit consent and scopes that consent to a single retry", async () => {
   const session = createLocalAudio("", () => true, "en", vi.fn());
   const retry = vi.fn(() => expect(session.confirmDiscard?.(vi.fn())).toBe(true));
