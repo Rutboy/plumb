@@ -7,7 +7,7 @@
 | Requirement | Evidence or open item |
 | --- | --- |
 | OSI-approved license and public source | Plumb is AGPL-3.0-only. The repository publishes the build scripts, lockfiles, third-party notices, and matching source ZIP. Keep the desktop app under its current license. [OSI license entry](https://opensource.org/license/agpl-v3) · [Plumb source](https://github.com/Rutboy/plumb) |
-| Released in the format to be signed and documented | The 0.2.7 public prerelease ships a per-user Windows x64 NSIS EXE. The README and release describe the application. Ask the Foundation to confirm that the published prerelease satisfies its release requirement. [v0.2.7](https://github.com/Rutboy/plumb/releases/tag/v0.2.7) |
+| Released in the format to be signed and documented | The 0.2.9 public prerelease ships a per-user Windows x64 NSIS EXE. The README and release describe the application. Ask the Foundation to confirm that the published prerelease satisfies its release requirement. [v0.2.9](https://github.com/Rutboy/plumb/releases/tag/v0.2.9) |
 | Active maintenance and verifiable reputation | The public history shows recent maintenance and dependency updates. The Foundation makes its own reputation and project-control assessment. [Commit history](https://github.com/Rutboy/plumb/commits/main/) |
 | Installer and upstream components | The released EXE includes the Microsoft-signed Evergreen WebView2 **Standalone** installer for offline use. The project would request signing of its own binaries and the outer NSIS EXE. Ask the Foundation to confirm that this unchanged vendor payload is permitted under its System Libraries rule and whether it needs any evidence of redistribution terms. [Foundation terms](https://signpath.org/terms) · [Microsoft WebView2](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) |
 | Security and verifiable origin | Installer CI uses GitHub-hosted runners, pinned action commits, checked-in build definitions, lockfiles, Gitleaks and license checks. The public ruleset blocks deletion and force pushes to main. Before enabling signing, confirm review controls for changes to source, dependencies and workflows, and enforce trusted-repository and reviewed-ref restrictions on the SignPath side. [CI](https://github.com/Rutboy/plumb/actions/workflows/ci.yml) · [GitHub integration](https://docs.signpath.io/trusted-build-systems/github) |
@@ -16,19 +16,19 @@
 
 If a future optional commercial synchronization service is proposed, review the scope with the Foundation before distributing an integrated signed build. Keep the current desktop licensing and local workflows as the baseline for this application.
 
-## Application text
+## Application text for a future submission
 
 **Project name** — Plumb
 
 **Source repository** — https://github.com/Rutboy/plumb
 
-**Published Windows release and download page** — https://github.com/Rutboy/plumb/releases/tag/v0.2.7
+**Published Windows release and download page** — https://github.com/Rutboy/plumb/releases/tag/v0.2.9
 
 **License** — GNU Affero General Public License v3.0 only (AGPL-3.0-only)
 
 **Description and signing request**
 
-> Plumb is a free, open-source desktop workspace for Markdown notes, a daily journal, tasks and meetings. It stores a user's notes and attachments locally, supports backups and works offline without an account. GitHub Releases is our official distribution channel. The published 0.2.7 alpha provides a Windows x64 per-user NSIS installer and includes the corresponding public source archive and SHA-256 checksums.
+> Plumb is a free, open-source desktop workspace for Markdown notes, a daily journal, tasks and meetings. It stores a user's notes and attachments locally, supports backups and works offline without an account. GitHub Releases is our official distribution channel. The published 0.2.9 alpha provides a Windows x64 per-user NSIS installer and includes the corresponding public source archive and SHA-256 checksums.
 >
 > We are applying for the SignPath Foundation's open-source Windows signing service. We want to sign the Plumb executable before packaging and then sign the final NSIS installer with Authenticode and a trusted timestamp. GitHub Actions builds Plumb on GitHub-hosted runners from version-controlled source and lockfiles. The installer workflow checks bundled license notices, scans for development markers and records the commit and checksums for installed testing. We intend to use SignPath's trusted GitHub integration and required human approval for release signing.
 >

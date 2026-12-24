@@ -17,29 +17,40 @@ Plumb is a free, open-source desktop workspace for notes, tasks, meetings, and p
 
 ## Download and install · Скачать и установить
 
-The current published alpha is [Plumb v0.2.7](https://github.com/Rutboy/plumb/releases/tag/v0.2.7). GitHub Releases is the official download channel. Use the versioned release page for this prerelease.
+[Plumb 0.2.9 — Alpha](https://github.com/Rutboy/plumb/releases/tag/v0.2.9) is a prerelease. Download it from GitHub Releases using the links below.
 
-Текущая опубликованная альфа — [Plumb v0.2.7](https://github.com/Rutboy/plumb/releases/tag/v0.2.7). Скачивайте её со страницы этой версии в GitHub Releases.
+[Plumb 0.2.9 — Alpha](https://github.com/Rutboy/plumb/releases/tag/v0.2.9) — предварительная версия. Ссылки ниже ведут на файлы этой версии в GitHub Releases.
 
-| Platform · Платформа | v0.2.7 downloads · Файлы |
+| Platform · Платформа | v0.2.9 downloads · Файлы |
 | --- | --- |
-| Windows x64 | [NSIS installer · Установщик](https://github.com/Rutboy/plumb/releases/download/v0.2.7/Plumb_0.2.7_x64-setup.exe) |
-| macOS 13+ · Apple Silicon (arm64) / Intel (x86_64) | [Universal DMG](https://github.com/Rutboy/plumb/releases/download/v0.2.7/Plumb_0.2.7_universal.dmg) · [Universal APP ZIP](https://github.com/Rutboy/plumb/releases/download/v0.2.7/Plumb-universal.app.zip) |
-| SHA-256 | [SHA256SUMS](https://github.com/Rutboy/plumb/releases/download/v0.2.7/SHA256SUMS) |
+| Windows x64 | [NSIS installer · Установщик](https://github.com/Rutboy/plumb/releases/download/v0.2.9/Plumb_0.2.9_x64-setup.exe) |
+| macOS 13+ · Apple Silicon (arm64) / Intel (x86_64) | [Universal DMG](https://github.com/Rutboy/plumb/releases/download/v0.2.9/Plumb_0.2.9_universal.dmg) · [Universal APP ZIP](https://github.com/Rutboy/plumb/releases/download/v0.2.9/Plumb-universal.app.zip) |
+| Source · Исходный код | [plumb-source.zip](https://github.com/Rutboy/plumb/releases/download/v0.2.9/plumb-source.zip) |
+| SHA-256 | [SHA256SUMS](https://github.com/Rutboy/plumb/releases/download/v0.2.9/SHA256SUMS) |
 
 **English**
 
-- **Windows.** The 0.2.7 installer is unsigned and includes the offline WebView2 installer. Check its SHA-256 with `Get-FileHash .\Plumb_0.2.7_x64-setup.exe`, then run it and open Plumb from Start. If SmartScreen shows an unrecognized-app warning and you trust the official download, choose **More info → Run anyway** if available. To uninstall, use **Settings → Apps → Installed apps → Plumb**.
+Before upgrading, create a full backup in **Settings → Storage → Create backup**. Compare your download’s SHA-256 with the matching line in **SHA256SUMS**. Stop if it differs.
+
+- **Windows x64.** In PowerShell, run `Get-FileHash .\Plumb_0.2.9_x64-setup.exe`. The installer is unsigned and includes the offline WebView2 installer. Run the verified EXE and open Plumb from Start. SmartScreen may warn about an unrecognized app. To uninstall, use **Settings → Apps → Installed apps → Plumb**.
 - Windows WebView2 includes Microsoft Defender SmartScreen and sends diagnostic and security data to Microsoft as described in its privacy documentation. [WebView2 privacy](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/data-privacy)
-- **macOS.** The 0.2.7 APP lacks a complete bundle signature and Apple notarization. Gatekeeper can block launch. The next candidate is configured for ad-hoc signing and awaits browser and Finder acceptance. For a verified candidate, compare the DMG hash with `shasum -a 256 <downloaded-file>`, open it in Finder, drag Plumb to **Applications** and try opening it there. For an unidentified-developer warning, use **System Settings → Privacy & Security → Open Anyway** if macOS offers it and you trust the download. Stop if the hash differs or macOS reports damage or malware. [Apple's instructions](https://support.apple.com/en-us/102445)
-- Create a full backup in **Settings → Storage → Create backup** before updating. See the [alpha notes](docs/alpha-notes.md) and [release validation](docs/release-validation.md).
+- **macOS 13+.** Run `shasum -a 256 Plumb_0.2.9_universal.dmg` or `shasum -a 256 Plumb-universal.app.zip`. Open the DMG or extract the ZIP, drag Plumb to **Applications** and open it there. Both packages contain the same universal app for Apple Silicon and Intel.
+- **First launch on macOS.** Plumb has an ad-hoc signature, no Developer ID signature and no Apple notarization. If Gatekeeper cannot verify the developer and you trust the verified download, use **System Settings → Privacy & Security → Open Anyway** if offered. Stop if macOS reports damage or malware. [Apple’s instructions](https://support.apple.com/en-us/102445)
+- **Recording on macOS.** Choose **Record** and allow microphone access when prompted. You can change this later in **System Settings → Privacy & Security → Microphone**.
+
+See [known limitations](docs/alpha-notes.md#known-limitations) and [release validation](docs/release-validation.md).
 
 **Русский**
 
-- **Windows.** Установщик 0.2.7 без цифровой подписи включает офлайн-установщик WebView2. Сравните SHA-256 файла командой `Get-FileHash .\Plumb_0.2.7_x64-setup.exe`, запустите установщик и откройте Plumb из меню «Пуск». Если SmartScreen предупреждает о неизвестном приложении, вы доверяете официальной загрузке и кнопка доступна, выберите **Подробнее → Выполнить в любом случае**. Для удаления откройте **Параметры → Приложения → Установленные приложения → Plumb**.
+Перед обновлением сделайте полную резервную копию в разделе **Настройки → Хранилище → Создать резервную копию**. Сравните SHA-256 скачанного файла с соответствующей строкой в **SHA256SUMS**. При несовпадении не запускайте файл.
+
+- **Windows x64.** Выполните в PowerShell `Get-FileHash .\Plumb_0.2.9_x64-setup.exe`. Установщик без цифровой подписи включает офлайн-установщик WebView2. Запустите проверенный EXE и откройте Plumb из меню «Пуск». SmartScreen может предупредить о неизвестном приложении. Для удаления откройте **Параметры → Приложения → Установленные приложения → Plumb**.
 - WebView2 в Windows включает Microsoft Defender SmartScreen и отправляет Microsoft диагностические данные и сведения для проверок безопасности в соответствии с документацией Microsoft. [Конфиденциальность WebView2](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/data-privacy)
-- **macOS.** У APP из 0.2.7 отсутствуют полноценная подпись бандла и нотаризация Apple. Gatekeeper может заблокировать запуск. Для следующего кандидата настроена ad-hoc подпись, приёмка скачивания в браузере и запуска из Finder ожидается. Для проверенного кандидата сравните хеш DMG с помощью `shasum -a 256 <скачанный-файл>`, откройте DMG в Finder, перетащите Plumb в «Программы» и попробуйте запустить. При предупреждении о неподтверждённом разработчике, если вы доверяете загрузке и macOS предлагает эту возможность, выберите **Системные настройки → Конфиденциальность и безопасность → Всё равно открыть**. При несовпадении хеша или сообщении о повреждении либо вредоносном ПО остановитесь. [Инструкция Apple](https://support.apple.com/ru-ru/102445)
-- Перед обновлением сделайте полную резервную копию в **Настройки → Хранилище → Создать резервную копию**.
+- **macOS 13+.** Выполните `shasum -a 256 Plumb_0.2.9_universal.dmg` или `shasum -a 256 Plumb-universal.app.zip`. Откройте DMG или распакуйте ZIP, перенесите Plumb в «Программы» и запустите оттуда. Оба пакета содержат одно и то же универсальное приложение для Apple Silicon и Intel.
+- **Первый запуск на macOS.** У Plumb есть ad-hoc подпись. Подписи Developer ID и нотаризации Apple нет. Если Gatekeeper не может проверить разработчика, вы доверяете источнику и хеш совпал, выберите **Системные настройки → Конфиденциальность и безопасность → Всё равно открыть**, если кнопка доступна. При сообщении о повреждении или вредоносном ПО остановитесь. [Инструкция Apple](https://support.apple.com/ru-ru/102445)
+- **Запись на macOS.** Нажмите «Записать» и разрешите доступ к микрофону по запросу. Изменить разрешение можно в разделе **Системные настройки → Конфиденциальность и безопасность → Микрофон**.
+
+См. [известные ограничения](docs/alpha-notes.md#known-limitations) и [результаты проверок](docs/release-validation.md) на английском языке.
 
 ## First use and backups
 

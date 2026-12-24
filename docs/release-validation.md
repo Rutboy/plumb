@@ -1,16 +1,39 @@
 # Plumb 0.2.9 · release validation
 
-**0.2.9 is pending acceptance and publication approval.** This patch adds the macOS audio-input entitlement to the ad-hoc signature. During 0.2.8 acceptance, macOS denied microphone access before prompting because the signed bundle lacked the entitlement. Repeat acceptance on the final 0.2.9 packages.
+[Plumb 0.2.9 — Alpha](https://github.com/Rutboy/plumb/releases/tag/v0.2.9) was published as a prerelease on 24 December 2026. The product owner reported no issues during a manual macOS check and approved publication. No specific architecture, package or scenario is inferred from that report. See the [alpha notes](alpha-notes.md) for known limitations.
 
-The [published 0.2.7 prerelease](https://github.com/Rutboy/plumb/releases/tag/v0.2.7) remains available. The [alpha notes](alpha-notes.md) describe its features and limitations.
+## Release identity
 
-## Candidate identity
+Tag `v0.2.9` points to [`b41db1928332bfe5e6b39c82aa2308630ce776f1`](https://github.com/Rutboy/plumb/commit/b41db1928332bfe5e6b39c82aa2308630ce776f1) on `main`. Both packages came from [CI run 51527132135](https://github.com/Rutboy/plumb/actions/runs/51527132135). The macOS job ran on retry after the first attempt failed to acquire a runner.
 
-Use [CI](https://github.com/Rutboy/plumb/actions/workflows/ci.yml) on `main` with installers enabled. Run the [installed acceptance and upgrades suites](https://github.com/Rutboy/plumb/actions/workflows/installed.yml) and [offline checks](https://github.com/Rutboy/plumb/actions/workflows/offline.yml) with that build run ID on the same commit.
+| CI archive | Attempt | SHA-256 |
+| --- | --- | --- |
+| [Windows x64 · 17744554638](https://github.com/Rutboy/plumb/actions/runs/51527132135/artifacts/17744554638) | 1 | `dff5ba4997f75202aab73a37e5c8b6e6903bf51c86fedbb8b0aa509162946259` |
+| [macOS · 17747290216](https://github.com/Rutboy/plumb/actions/runs/51527132135/artifacts/17747290216) | 2 | `f3afe9a25e6f9ec2c6bf33fc61353e0b0e7c3f23b53d0a3fb99fec8560319730` |
 
-Record the full SHA, build run and attempt, both artifact IDs and archive digests, the four file hashes, signing status, acceptance job links and platform details. Keep one copy of the identical source ZIP and its full SHA in the ZIP comment. Recheck the archive against Git. When combining files for release, list their final asset filenames in one `SHA256SUMS` and compare every digest with the verified CI output. A rebuild, rerun or signature change requires fresh evidence for the resulting bytes.
+Both CI archives contained identical source ZIPs. The ZIP comment matched the full commit SHA and all 614 files matched the Git tree. The project version, Windows installer and macOS app reported 0.2.9. The published [SHA256SUMS](https://github.com/Rutboy/plumb/releases/download/v0.2.9/SHA256SUMS) combines both CI manifests using the release filenames. All five public downloads were fetched without authentication and verified against the files prepared from CI.
 
-### Historical evidence
+| Release asset | SHA-256 |
+| --- | --- |
+| `Plumb_0.2.9_x64-setup.exe` | `7a4ad7d57ef325a8b66e8fab0dc2d6db6f92a85a098f6aeea123484f987ef5cc` |
+| `Plumb_0.2.9_universal.dmg` | `1e977bc4e9cb484d0513176e1f684cca7d7fe48c1609a4b3e3fbfc219bb9ce6c` |
+| `Plumb-universal.app.zip` | `ea0af3989adcf0dd2a4875ac3c6f191c62f80a019d804a4b8539cadf5c666879` |
+| `plumb-source.zip` | `11c6223d6f485faf882a4e2195707e81b4c6556033d46d8b12b9023e9bf28a5a` |
+| `SHA256SUMS` | `f95665c29796d9e3ab938ad470cc046ea1b814ab01a8bae7949a4fbeb143e4ad` |
+
+## Automated acceptance
+
+All 25 jobs passed on the final packages across Windows x64, Apple Silicon and Intel Macs.
+
+- [Installed acceptance](https://github.com/Rutboy/plumb/actions/runs/51533837987) passed 11/11, including first launch and library checks on both Mac architectures.
+- [Upgrades](https://github.com/Rutboy/plumb/actions/runs/51533843962) passed 10/10, including upgrades from the published 0.2.7 and the unpublished 0.2.8 baseline.
+- [Offline checks](https://github.com/Rutboy/plumb/actions/runs/51533841086) passed 4/4, covering Windows workspaces and backups and reopening notes on both Mac architectures.
+
+The [macOS packaging job](https://github.com/Rutboy/plumb/actions/runs/51527132135/job/159253391135) verified the ad-hoc signature and signed audio-input entitlement on both architectures in the DMG and APP ZIP. This fixes the incomplete bundle signature in 0.2.7 and restores microphone permission requests after the 0.2.8 regression. CI does not establish physical microphone behavior or the Finder outcome for browser downloads.
+
+For future builds, follow the [installed acceptance procedure](build.md#installed-acceptance) on the same commit. A rebuild, rerun or signature change requires fresh evidence for the resulting bytes. CI artifact links expire.
+
+## Historical evidence
 
 - 0.2.5 [source](https://github.com/Rutboy/plumb/commit/2a315920e2ecc94f4f13d808a7c9d29b2e4f914e), [last QA revision](https://github.com/Rutboy/plumb/commit/8b9aa512d065cf88ad1f26aae771418ecec747bc), [Windows](https://github.com/Rutboy/plumb/actions/runs/50866296218/artifacts/17466603969), [macOS](https://github.com/Rutboy/plumb/actions/runs/50866296218/artifacts/17466692957) and [installed tests](https://github.com/Rutboy/plumb/actions/runs/50869651901). Withdrawn after the confirmation defect.
 - 0.2.6 [final report](acceptance-0.2.6.md) preserved from [96c6b66](https://github.com/Rutboy/plumb/commit/96c6b66ecf93de3fd9f5fa786097c7efa919bc5c). Its branch names are historical. See the [original change notes](https://github.com/Rutboy/plumb/blob/e868f930fe242feeca6760aab71dab4f8c21d25c/docs/alpha-notes.md). Only [build 50878644461](https://github.com/Rutboy/plumb/actions/runs/50878644461) received that installed acceptance. [Build 50907711006](https://github.com/Rutboy/plumb/actions/runs/50907711006) was for comparison only. Artifact downloads expire.
@@ -20,7 +43,9 @@ Record the full SHA, build run and attempt, both artifact IDs and archive digest
 
 ## macOS browser and Finder acceptance
 
-Run on clean Apple Silicon and Intel profiles, including macOS 13 at the support floor. Use the exact final DMG as a direct download from a draft GitHub Release accessible to the owner. Record the GitHub URL, OS version, architecture, browser, hash, and result of each step. Keep Gatekeeper enabled.
+The following checklists are for repeat testing. They do not document individual results from the owner’s manual check.
+
+Run on clean Apple Silicon and Intel profiles, including macOS 13 at the support floor. Use the exact final DMG from the [published release](https://github.com/Rutboy/plumb/releases/tag/v0.2.9) or the corresponding draft when testing a future candidate. Record the GitHub URL, OS version, architecture, browser, hash, and result of each step. Keep Gatekeeper enabled.
 
 1. Download the DMG in the browser. Compare its SHA-256 with CI and read its quarantine attribute with `xattr -p com.apple.quarantine "Plumb_0.2.9_universal.dmg"` from the download directory. Confirm the attribute exists before opening.
 2. Open the DMG in Finder, drag Plumb to **Applications**, eject the image and double-click the installed APP. Record the warning text and whether **System Settings → Privacy & Security → Open Anyway** is offered. If appropriate for a verified download, use it and confirm that the main window opens. Record a failure if the app still cannot open. [Apple Support](https://support.apple.com/en-us/102445)
@@ -38,7 +63,7 @@ Use synthetic libraries on clean machines. Record the OS, architecture, hash, ou
 - [ ] Download the final EXE from GitHub in a browser with SmartScreen and Defender enabled. Check the SHA-256 and record the prompt and outcome. Run the graphical NSIS offline on Windows x64 as a standard user, launch twice, upgrade from 0.2.7, uninstall preserving data, and reinstall. Use a fresh image already missing WebView2 for the offline runtime test.
 - [ ] Check Windows DPI at 100%, 125% and 150%, moving between monitors, Explorer drag and drop and a lower-memory PC (8 GB). Watch WebView2 private memory over a long session.
 - [ ] On each desktop, deny and grant microphone access, record, pause, play through real speakers and reopen. After a failed save, cancel both replacement paths, retry the original, then repeat and accept a replacement. Check cancellation of discard and restore. Verify corrupt backups leave live notes intact before a valid retry.
-- [ ] After Windows trusted signing is available, check the exact signed files per the [SignPath validation plan](signpath.md#after-approval). Obtain separate owner approval before public publication.
+- [ ] After Windows trusted signing is available, check the exact signed files per the [SignPath validation plan](signpath.md#after-approval). Obtain separate owner approval before publishing any newly signed build.
 
 ## Signing modes
 
