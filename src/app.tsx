@@ -13,7 +13,7 @@ import {
   type AppView,
 } from "./lib/app-view";
 import { parseSpaceId, type SpaceSummary } from "./lib/space";
-import { Toaster } from "sonner";
+import { Toaster } from "./components/ui/sonner";
 import { noteProjections } from "./autosave";
 import { MeetingsSessionProvider } from "./components/meetings/meetings-session";
 import { MeetingsPage } from "./components/meetings/meetings-page";

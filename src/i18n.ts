@@ -3,6 +3,12 @@ import type { Language } from "./model";
 import { editorTranslations } from "./editor-translations";
 
 const ru = {
+  Breadcrumb: "Путь к заметке",
+  Pagination: "Страницы",
+  "Previous page": "Предыдущая страница",
+  "Next page": "Следующая страница",
+  "Previous slide": "Предыдущий слайд",
+  "Next slide": "Следующий слайд",
   Workspace: "Рабочее пространство",
   Workspaces: "Рабочие пространства",
   "New workspace": "Новое пространство",

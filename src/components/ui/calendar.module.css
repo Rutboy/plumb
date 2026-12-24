@@ -1,0 +1,43 @@
+/* The product imports DayPicker's unlayered CSS. Retheme this calendar
+   without affecting the journal and task date pickers that share it. */
+.calendar:global(.rdp-root) {
+  --rdp-accent-color: var(--primary);
+  --rdp-accent-background-color: var(--accent);
+  --rdp-day-height: var(--cell-size);
+  --rdp-day-width: var(--cell-size);
+  --rdp-day_button-height: var(--cell-size);
+  --rdp-day_button-width: var(--cell-size);
+  --rdp-day_button-border-radius: var(--cell-radius);
+  --rdp-day_button-border: 0;
+  --rdp-selected-border: 0;
+  --rdp-nav_button-height: var(--cell-size);
+  --rdp-nav_button-width: var(--cell-size);
+  --rdp-nav-height: var(--cell-size);
+  --rdp-range_start-color: var(--primary-foreground);
+  --rdp-range_end-color: var(--primary-foreground);
+}
+
+.calendar :global(.rdp-chevron) {
+  fill: none;
+}
+
+.calendar :global(.rdp-selected) {
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+.calendar :global(.rdp-day_button)[data-selected-single="true"] {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.calendar :global(.rdp-day_button):not(:disabled):hover {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+.calendar :global(.rdp-day_button)[data-selected-single="true"]:hover,
+.calendar :global(.rdp-day_button):is([data-range-start="true"], [data-range-end="true"]):hover {
+  background: var(--primary-hover);
+  color: var(--primary-foreground);
+}

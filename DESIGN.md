@@ -15,6 +15,8 @@ load Inter from [local files](public/fonts/) and define focus treatment.
 [UI primitives](src/components/ui/) own interactive states and sizing.
 [Migration](docs/migration.md#design-system-parity) records the source revision
 and desktop adaptations.
+[Component inventory](docs/ui-component-inventory.md) covers the shared library
+and its product boundaries.
 
 ## Colors and themes
 

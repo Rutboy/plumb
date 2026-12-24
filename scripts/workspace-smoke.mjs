@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { unlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { expect } from "@playwright/test";
 
 // Reference fixtures and interactions from e2e/visual/ui.spec.ts, sidebar,
@@ -162,8 +163,11 @@ export async function workspaceSmoke(page, ipc, scratch) {
     await expect(title).toHaveValue(new RegExp(meetingTitle));
     const work = "Подготовить первый экран";
     await typeTask(work);
+    await shot("note-editor");
     await button("Действия задачи", editor).click();
+    await shot("task-context-menu");
     await menu("Запланировать").click();
+    await shot("task-dialog");
     await button("Завтра", schedule).click();
     await button("Запланировать", schedule).click();
     await expect(schedule).toBeHidden();
@@ -1083,6 +1087,24 @@ export async function workspaceSmoke(page, ipc, scratch) {
     await expect(languages).toBeHidden();
     await expect(language).toBeFocused();
     await expect(page.getByRole("dialog", { name: "Настройки" })).toBeVisible();
+
+    // The desktop harness has verified this is the disposable library. Hold a
+    // second connection's write lock to exercise a real SQLite settings failure.
+    const library = dirname(await ipc(page, "media_root", {}));
+    const lock = new DatabaseSync(join(library, "plumb.sqlite3"), { timeout: 1000 });
+    try {
+      lock.exec("BEGIN IMMEDIATE");
+      await language.click();
+      await languages.getByRole("option", { name: "English", exact: true }).click();
+      await expect(page.locator(".notice")).toContainText("Не удалось открыть локальное хранилище", { timeout: 15000 });
+      await expect(page.locator("html")).toHaveAttribute("lang", "ru");
+      await expect(language).toHaveText("Русский");
+      await expect(language).toBeFocused();
+    } finally {
+      if (lock.isTransaction) lock.exec("ROLLBACK");
+      lock.close();
+    }
+
     await language.click();
     await languages.getByRole("option", { name: "English", exact: true }).click();
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
@@ -1090,11 +1112,41 @@ export async function workspaceSmoke(page, ipc, scratch) {
     await expect(englishLanguage).toHaveText("English");
     await expect(englishLanguage).toBeFocused();
     await shot("settings-english");
+    await englishLanguage.press("Space");
+    const english = languages.getByRole("option", { name: "English", exact: true });
+    await expect(english).toBeFocused();
+    await expect(english.locator("svg")).toBeVisible();
+    await page.keyboard.press("ArrowDown");
+    await expect(russian).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("html")).toHaveAttribute("lang", "ru");
+    await expect(language).toBeFocused();
+    await button("Закрыть", page.getByRole("dialog", { name: "Настройки" })).click();
+
+    const draftDuringLanguageChange = "Дополнение перед сменой языка";
+    await rich.focus();
+    await page.keyboard.press("Control+End");
+    await page.keyboard.press("Enter");
+    await page.keyboard.insertText(draftDuringLanguageChange);
+    await section("Настройки");
+    await language.press("Enter");
+    await expect(russian).toBeFocused();
+    await page.keyboard.press("ArrowUp");
+    await expect(english).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(englishLanguage).toBeFocused();
+    await expect(page.locator("html")).toHaveClass(/dark/);
+    await expect(dateSwitch).not.toBeChecked();
     await button("Close", page.getByRole("dialog", { name: "Settings" })).click();
+    await expect(rich).toContainText(draftDuringLanguageChange);
+    await expect
+      .poll(async () => (await read()).notes.find((n) => n.day === date)?.markdown)
+      .toContain(draftDuringLanguageChange);
     await button("Hide sidebar").click();
     await expect(sidebar).toBeHidden();
     await shot("english");
-    return lastDraft;
+    return draftDuringLanguageChange;
   }
 }
 

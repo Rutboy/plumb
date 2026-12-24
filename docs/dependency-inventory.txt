@@ -1,4 +1,4 @@
-# package-lock.json SHA-256 3dcb802dc6292dca767827a79cae24f7c8f8977d2b3629529409a4c57ce77f0b
+# package-lock.json SHA-256 59e066ba4de837c04a0926751b683435fca035b6728cabd69818e1adf26491e1
 # Package | Declared license | Scope | Source | npm lockfile location
 @adobe/css-tools@4.5.0 | MIT | Development | https://registry.npmjs.org/@adobe/css-tools/-/css-tools-4.5.0.tgz | node_modules/@adobe/css-tools
 @babel/code-frame@7.29.20 | MIT | Development | https://registry.npmjs.org/@babel/code-frame/-/code-frame-7.29.20.tgz | node_modules/@babel/code-frame
@@ -144,6 +144,7 @@
 @radix-ui/react-use-size@1.1.8 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-use-size/-/react-use-size-1.1.8.tgz | node_modules/@radix-ui/react-use-size
 @radix-ui/react-visually-hidden@1.2.17 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-visually-hidden/-/react-visually-hidden-1.2.17.tgz | node_modules/@radix-ui/react-visually-hidden
 @radix-ui/utils@0.0.6 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/utils/-/utils-0.0.6.tgz | node_modules/@radix-ui/utils
+@reduxjs/toolkit@2.17.0 | MIT | Frontend runtime | https://registry.npmjs.org/@reduxjs/toolkit/-/toolkit-2.17.0.tgz | node_modules/@reduxjs/toolkit
 @rolldown/binding-android-arm-eabi@1.5.1 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-android-arm-eabi/-/binding-android-arm-eabi-1.5.1.tgz | node_modules/@rolldown/binding-android-arm-eabi
 @rolldown/binding-android-arm64@1.5.1 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-android-arm64/-/binding-android-arm64-1.5.1.tgz | node_modules/@rolldown/binding-android-arm64
 @rolldown/binding-darwin-arm64@1.5.1 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-darwin-arm64/-/binding-darwin-arm64-1.5.1.tgz | node_modules/@rolldown/binding-darwin-arm64
@@ -161,6 +162,8 @@
 @rolldown/binding-win32-arm64-msvc@1.5.1 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-win32-arm64-msvc/-/binding-win32-arm64-msvc-1.5.1.tgz | node_modules/@rolldown/binding-win32-arm64-msvc
 @rolldown/binding-win32-x64-msvc@1.5.1 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-win32-x64-msvc/-/binding-win32-x64-msvc-1.5.1.tgz | node_modules/@rolldown/binding-win32-x64-msvc
 @rolldown/pluginutils@1.1.2 | MIT | Development | https://registry.npmjs.org/@rolldown/pluginutils/-/pluginutils-1.1.2.tgz | node_modules/@rolldown/pluginutils
+@standard-schema/spec@1.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/@standard-schema/spec/-/spec-1.1.0.tgz | node_modules/@standard-schema/spec
+@standard-schema/utils@0.3.0 | MIT | Frontend runtime | https://registry.npmjs.org/@standard-schema/utils/-/utils-0.3.0.tgz | node_modules/@standard-schema/utils
 @tailwindcss/node@4.3.5 | MIT | Development | https://registry.npmjs.org/@tailwindcss/node/-/node-4.3.5.tgz | node_modules/@tailwindcss/node
 @tailwindcss/oxide-android-arm64@4.3.5 | MIT | Development | https://registry.npmjs.org/@tailwindcss/oxide-android-arm64/-/oxide-android-arm64-4.3.5.tgz | node_modules/@tailwindcss/oxide-android-arm64
 @tailwindcss/oxide-darwin-arm64@4.3.5 | MIT | Development | https://registry.npmjs.org/@tailwindcss/oxide-darwin-arm64/-/oxide-darwin-arm64-4.3.5.tgz | node_modules/@tailwindcss/oxide-darwin-arm64
@@ -195,6 +198,15 @@
 @tybys/wasm-util@0.10.3 | MIT | Development | node_modules/@tailwindcss/oxide-wasm32-wasi/node_modules/@tybys/wasm-util
 @types/aria-query@5.0.4 | MIT | Development | https://registry.npmjs.org/@types/aria-query/-/aria-query-5.0.4.tgz | node_modules/@types/aria-query
 @types/chai@5.2.3 | MIT | Development | https://registry.npmjs.org/@types/chai/-/chai-5.2.3.tgz | node_modules/@types/chai
+@types/d3-array@3.2.2 | MIT | Development | https://registry.npmjs.org/@types/d3-array/-/d3-array-3.2.2.tgz | node_modules/@types/d3-array
+@types/d3-color@3.1.3 | MIT | Development | https://registry.npmjs.org/@types/d3-color/-/d3-color-3.1.3.tgz | node_modules/@types/d3-color
+@types/d3-ease@3.0.2 | MIT | Development | https://registry.npmjs.org/@types/d3-ease/-/d3-ease-3.0.2.tgz | node_modules/@types/d3-ease
+@types/d3-interpolate@3.0.4 | MIT | Development | https://registry.npmjs.org/@types/d3-interpolate/-/d3-interpolate-3.0.4.tgz | node_modules/@types/d3-interpolate
+@types/d3-path@3.1.1 | MIT | Development | https://registry.npmjs.org/@types/d3-path/-/d3-path-3.1.1.tgz | node_modules/@types/d3-path
+@types/d3-scale@4.0.9 | MIT | Development | https://registry.npmjs.org/@types/d3-scale/-/d3-scale-4.0.9.tgz | node_modules/@types/d3-scale
+@types/d3-shape@3.2.0 | MIT | Development | https://registry.npmjs.org/@types/d3-shape/-/d3-shape-3.2.0.tgz | node_modules/@types/d3-shape
+@types/d3-time@3.0.4 | MIT | Development | https://registry.npmjs.org/@types/d3-time/-/d3-time-3.0.4.tgz | node_modules/@types/d3-time
+@types/d3-timer@3.0.2 | MIT | Development | https://registry.npmjs.org/@types/d3-timer/-/d3-timer-3.0.2.tgz | node_modules/@types/d3-timer
 @types/debug@4.1.13 | MIT | Development | https://registry.npmjs.org/@types/debug/-/debug-4.1.13.tgz | node_modules/@types/debug
 @types/deep-eql@4.0.2 | MIT | Development | https://registry.npmjs.org/@types/deep-eql/-/deep-eql-4.0.2.tgz | node_modules/@types/deep-eql
 @types/estree-jsx@1.0.5 | MIT | Development | https://registry.npmjs.org/@types/estree-jsx/-/estree-jsx-1.0.5.tgz | node_modules/@types/estree-jsx
@@ -268,9 +280,21 @@ crelt@1.0.7 | MIT | Frontend runtime | https://registry.npmjs.org/crelt/-/crelt-
 cropperjs@2.3.1 | MIT | Frontend runtime | https://registry.npmjs.org/cropperjs/-/cropperjs-2.3.1.tgz | node_modules/cropperjs
 css.escape@1.5.1 | MIT | Development | https://registry.npmjs.org/css.escape/-/css.escape-1.5.1.tgz | node_modules/css.escape
 csstype@3.2.4 | MIT | Frontend runtime | https://registry.npmjs.org/csstype/-/csstype-3.2.4.tgz | node_modules/csstype
+d3-array@3.2.5 | ISC | Frontend runtime | https://registry.npmjs.org/d3-array/-/d3-array-3.2.5.tgz | node_modules/d3-array
+d3-color@3.1.1 | ISC | Frontend runtime | https://registry.npmjs.org/d3-color/-/d3-color-3.1.1.tgz | node_modules/d3-color
+d3-ease@3.0.2 | BSD-3-Clause | Frontend runtime | https://registry.npmjs.org/d3-ease/-/d3-ease-3.0.2.tgz | node_modules/d3-ease
+d3-format@3.1.3 | ISC | Frontend runtime | https://registry.npmjs.org/d3-format/-/d3-format-3.1.3.tgz | node_modules/d3-format
+d3-interpolate@3.0.2 | ISC | Frontend runtime | https://registry.npmjs.org/d3-interpolate/-/d3-interpolate-3.0.2.tgz | node_modules/d3-interpolate
+d3-path@3.1.1 | ISC | Frontend runtime | https://registry.npmjs.org/d3-path/-/d3-path-3.1.1.tgz | node_modules/d3-path
+d3-scale@4.0.3 | ISC | Frontend runtime | https://registry.npmjs.org/d3-scale/-/d3-scale-4.0.3.tgz | node_modules/d3-scale
+d3-shape@3.2.1 | ISC | Frontend runtime | https://registry.npmjs.org/d3-shape/-/d3-shape-3.2.1.tgz | node_modules/d3-shape
+d3-time-format@4.1.1 | ISC | Frontend runtime | https://registry.npmjs.org/d3-time-format/-/d3-time-format-4.1.1.tgz | node_modules/d3-time-format
+d3-time@3.1.1 | ISC | Frontend runtime | https://registry.npmjs.org/d3-time/-/d3-time-3.1.1.tgz | node_modules/d3-time
+d3-timer@3.0.2 | ISC | Frontend runtime | https://registry.npmjs.org/d3-timer/-/d3-timer-3.0.2.tgz | node_modules/d3-timer
 data-urls@8.0.0 | MIT | Development | https://registry.npmjs.org/data-urls/-/data-urls-8.0.0.tgz | node_modules/data-urls
 date-fns@4.4.0 | MIT | Frontend runtime | https://registry.npmjs.org/date-fns/-/date-fns-4.4.0.tgz | node_modules/date-fns
 debug@4.4.3 | MIT | Frontend runtime | https://registry.npmjs.org/debug/-/debug-4.4.3.tgz | node_modules/debug
+decimal.js-light@2.5.1 | MIT | Frontend runtime | https://registry.npmjs.org/decimal.js-light/-/decimal.js-light-2.5.1.tgz | node_modules/decimal.js-light
 decimal.js@10.6.0 | MIT | Development | https://registry.npmjs.org/decimal.js/-/decimal.js-10.6.0.tgz | node_modules/decimal.js
 decode-named-character-reference@1.3.0 | MIT | Frontend runtime | https://registry.npmjs.org/decode-named-character-reference/-/decode-named-character-reference-1.3.0.tgz | node_modules/decode-named-character-reference
 dequal@2.0.3 | MIT | Frontend runtime | https://registry.npmjs.org/dequal/-/dequal-2.0.3.tgz | node_modules/dequal
@@ -280,16 +304,21 @@ devlop@1.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/devlop/-/devl
 dom-accessibility-api@0.5.16 | MIT | Development | https://registry.npmjs.org/dom-accessibility-api/-/dom-accessibility-api-0.5.16.tgz | node_modules/dom-accessibility-api
 dom-accessibility-api@0.6.3 | MIT | Development | https://registry.npmjs.org/dom-accessibility-api/-/dom-accessibility-api-0.6.3.tgz | node_modules/@testing-library/jest-dom/node_modules/dom-accessibility-api
 dompurify@3.5.1 | (MPL-2.0 OR Apache-2.0) | Frontend runtime | https://registry.npmjs.org/dompurify/-/dompurify-3.5.1.tgz | node_modules/dompurify
+embla-carousel-react@8.6.0 | MIT | Frontend runtime | https://registry.npmjs.org/embla-carousel-react/-/embla-carousel-react-8.6.0.tgz | node_modules/embla-carousel-react
+embla-carousel-reactive-utils@8.6.0 | MIT | Frontend runtime | https://registry.npmjs.org/embla-carousel-reactive-utils/-/embla-carousel-reactive-utils-8.6.0.tgz | node_modules/embla-carousel-reactive-utils
+embla-carousel@8.6.0 | MIT | Frontend runtime | https://registry.npmjs.org/embla-carousel/-/embla-carousel-8.6.0.tgz | node_modules/embla-carousel
 enhanced-resolve@5.27.3 | MIT | Development | https://registry.npmjs.org/enhanced-resolve/-/enhanced-resolve-5.27.3.tgz | node_modules/enhanced-resolve
 entities@7.0.1 | BSD-2-Clause | Frontend runtime | https://registry.npmjs.org/entities/-/entities-7.0.1.tgz | node_modules/@vue/compiler-core/node_modules/entities
 entities@9.0.0 | BSD-2-Clause | Development | https://registry.npmjs.org/entities/-/entities-9.0.0.tgz | node_modules/entities
 es-module-lexer@2.3.2 | MIT | Development | https://registry.npmjs.org/es-module-lexer/-/es-module-lexer-2.3.2.tgz | node_modules/es-module-lexer
+es-toolkit@1.54.0 | MIT | Frontend runtime | https://registry.npmjs.org/es-toolkit/-/es-toolkit-1.54.0.tgz | node_modules/es-toolkit
 escape-string-regexp@5.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/escape-string-regexp/-/escape-string-regexp-5.0.0.tgz | node_modules/escape-string-regexp
 estree-util-is-identifier-name@3.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/estree-util-is-identifier-name/-/estree-util-is-identifier-name-3.0.0.tgz | node_modules/estree-util-is-identifier-name
 estree-util-visit@2.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/estree-util-visit/-/estree-util-visit-2.0.0.tgz | node_modules/estree-util-visit
 estree-walker@2.0.2 | MIT | Frontend runtime | https://registry.npmjs.org/estree-walker/-/estree-walker-2.0.2.tgz | node_modules/@vue/compiler-core/node_modules/estree-walker
 estree-walker@2.0.2 | MIT | Frontend runtime | https://registry.npmjs.org/estree-walker/-/estree-walker-2.0.2.tgz | node_modules/@vue/compiler-sfc/node_modules/estree-walker
 estree-walker@3.0.3 | MIT | Development | https://registry.npmjs.org/estree-walker/-/estree-walker-3.0.3.tgz | node_modules/estree-walker
+eventemitter3@5.0.4 | MIT | Frontend runtime | https://registry.npmjs.org/eventemitter3/-/eventemitter3-5.0.4.tgz | node_modules/eventemitter3
 expect-type@1.4.0 | Apache-2.0 | Development | https://registry.npmjs.org/expect-type/-/expect-type-1.4.0.tgz | node_modules/expect-type
 extend@3.0.2 | MIT | Frontend runtime | https://registry.npmjs.org/extend/-/extend-3.0.2.tgz | node_modules/extend
 fdir@6.5.0 | MIT | Development | https://registry.npmjs.org/fdir/-/fdir-6.5.0.tgz | node_modules/fdir
@@ -302,8 +331,10 @@ hast-util-whitespace@3.0.0 | MIT | Frontend runtime | https://registry.npmjs.org
 html-encoding-sniffer@7.0.0 | MIT | Development | https://registry.npmjs.org/html-encoding-sniffer/-/html-encoding-sniffer-7.0.0.tgz | node_modules/html-encoding-sniffer
 html-url-attributes@3.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/html-url-attributes/-/html-url-attributes-3.0.1.tgz | node_modules/html-url-attributes
 ical.js@2.2.1 | MPL-2.0 | Frontend runtime | https://registry.npmjs.org/ical.js/-/ical.js-2.2.1.tgz | node_modules/ical.js
+immer@11.2.26 | MIT | Frontend runtime | https://registry.npmjs.org/immer/-/immer-11.2.26.tgz | node_modules/immer
 indent-string@4.0.0 | MIT | Development | https://registry.npmjs.org/indent-string/-/indent-string-4.0.0.tgz | node_modules/indent-string
 inline-style-parser@0.2.9 | MIT | Frontend runtime | https://registry.npmjs.org/inline-style-parser/-/inline-style-parser-0.2.9.tgz | node_modules/inline-style-parser
+internmap@2.0.3 | ISC | Frontend runtime | https://registry.npmjs.org/internmap/-/internmap-2.0.3.tgz | node_modules/internmap
 is-alphabetical@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/is-alphabetical/-/is-alphabetical-2.0.1.tgz | node_modules/is-alphabetical
 is-alphanumerical@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/is-alphanumerical/-/is-alphanumerical-2.0.1.tgz | node_modules/is-alphanumerical
 is-decimal@2.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/is-decimal/-/is-decimal-2.0.1.tgz | node_modules/is-decimal
@@ -428,13 +459,18 @@ punycode@2.3.1 | MIT | Development | https://registry.npmjs.org/punycode/-/punyc
 radix-ui@1.9.1 | MIT | Frontend runtime | https://registry.npmjs.org/radix-ui/-/radix-ui-1.9.1.tgz | node_modules/radix-ui
 react-day-picker@10.0.3 | MIT | Frontend runtime | https://registry.npmjs.org/react-day-picker/-/react-day-picker-10.0.3.tgz | node_modules/react-day-picker
 react-dom@19.3.1 | MIT | Frontend runtime | https://registry.npmjs.org/react-dom/-/react-dom-19.3.1.tgz | node_modules/react-dom
-react-is@17.0.2 | MIT | Development | https://registry.npmjs.org/react-is/-/react-is-17.0.2.tgz | node_modules/react-is
+react-is@17.0.2 | MIT | Frontend runtime | https://registry.npmjs.org/react-is/-/react-is-17.0.2.tgz | node_modules/react-is
 react-markdown@10.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/react-markdown/-/react-markdown-10.1.0.tgz | node_modules/react-markdown
+react-redux@9.3.2 | MIT | Frontend runtime | https://registry.npmjs.org/react-redux/-/react-redux-9.3.2.tgz | node_modules/react-redux
 react-remove-scroll-bar@2.3.9 | MIT | Frontend runtime | https://registry.npmjs.org/react-remove-scroll-bar/-/react-remove-scroll-bar-2.3.9.tgz | node_modules/react-remove-scroll-bar
 react-remove-scroll@2.7.2 | MIT | Frontend runtime | https://registry.npmjs.org/react-remove-scroll/-/react-remove-scroll-2.7.2.tgz | node_modules/react-remove-scroll
+react-resizable-panels@4.14.1 | MIT | Frontend runtime | https://registry.npmjs.org/react-resizable-panels/-/react-resizable-panels-4.14.1.tgz | node_modules/react-resizable-panels
 react-style-singleton@2.2.3 | MIT | Frontend runtime | https://registry.npmjs.org/react-style-singleton/-/react-style-singleton-2.2.3.tgz | node_modules/react-style-singleton
 react@19.3.1 | MIT | Frontend runtime | https://registry.npmjs.org/react/-/react-19.3.1.tgz | node_modules/react
+recharts@3.10.1 | MIT | Frontend runtime | https://registry.npmjs.org/recharts/-/recharts-3.10.1.tgz | node_modules/recharts
 redent@3.0.0 | MIT | Development | https://registry.npmjs.org/redent/-/redent-3.0.0.tgz | node_modules/redent
+redux-thunk@3.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/redux-thunk/-/redux-thunk-3.1.0.tgz | node_modules/redux-thunk
+redux@5.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/redux/-/redux-5.0.1.tgz | node_modules/redux
 remark-gfm@4.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/remark-gfm/-/remark-gfm-4.0.1.tgz | node_modules/remark-gfm
 remark-inline-links@7.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/remark-inline-links/-/remark-inline-links-7.0.0.tgz | node_modules/remark-inline-links
 remark-mdx@3.1.1 | MIT | Frontend runtime | https://registry.npmjs.org/remark-mdx/-/remark-mdx-3.1.1.tgz | node_modules/remark-mdx
@@ -442,7 +478,9 @@ remark-parse@11.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/remark
 remark-rehype@11.1.2 | MIT | Frontend runtime | https://registry.npmjs.org/remark-rehype/-/remark-rehype-11.1.2.tgz | node_modules/remark-rehype
 remark-stringify@11.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/remark-stringify/-/remark-stringify-11.0.0.tgz | node_modules/remark-stringify
 remark@15.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/remark/-/remark-15.0.1.tgz | node_modules/remark
+reselect@5.2.0 | MIT | Frontend runtime | https://registry.npmjs.org/reselect/-/reselect-5.2.0.tgz | node_modules/recharts/node_modules/reselect
 reselect@5.3.0 | MIT | Frontend runtime | https://registry.npmjs.org/reselect/-/reselect-5.3.0.tgz | node_modules/reselect
+reselect@5.4.0 | MIT | Frontend runtime | https://registry.npmjs.org/reselect/-/reselect-5.4.0.tgz | node_modules/@reduxjs/toolkit/node_modules/reselect
 rolldown@1.5.1 | MIT | Development | https://registry.npmjs.org/rolldown/-/rolldown-1.5.1.tgz | node_modules/rolldown
 rope-sequence@1.3.4 | MIT | Frontend runtime | https://registry.npmjs.org/rope-sequence/-/rope-sequence-1.3.4.tgz | node_modules/rope-sequence
 saxes@6.0.0 | ISC | Development | https://registry.npmjs.org/saxes/-/saxes-6.0.0.tgz | node_modules/saxes
@@ -461,6 +499,7 @@ tapable@2.3.6 | MIT | Development | https://registry.npmjs.org/tapable/-/tapable
 temporal-polyfill@1.0.9 | MIT | Frontend runtime | https://registry.npmjs.org/temporal-polyfill/-/temporal-polyfill-1.0.9.tgz | node_modules/temporal-polyfill
 temporal-spec@1.0.1 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/temporal-spec/-/temporal-spec-1.0.1.tgz | node_modules/temporal-spec
 temporal-utils@1.0.5 | MIT | Frontend runtime | https://registry.npmjs.org/temporal-utils/-/temporal-utils-1.0.5.tgz | node_modules/temporal-utils
+tiny-invariant@1.3.3 | MIT | Frontend runtime | https://registry.npmjs.org/tiny-invariant/-/tiny-invariant-1.3.3.tgz | node_modules/tiny-invariant
 tinybench@6.2.5 | MIT | Development | https://registry.npmjs.org/tinybench/-/tinybench-6.2.5.tgz | node_modules/tinybench
 tinyexec@1.6.0 | MIT | Development | https://registry.npmjs.org/tinyexec/-/tinyexec-1.6.0.tgz | node_modules/tinyexec
 tinyglobby@0.2.17 | MIT | Development | https://registry.npmjs.org/tinyglobby/-/tinyglobby-0.2.17.tgz | node_modules/tinyglobby
@@ -485,8 +524,10 @@ unist-util-visit@5.2.0 | MIT | Frontend runtime | https://registry.npmjs.org/uni
 use-callback-ref@1.3.3 | MIT | Frontend runtime | https://registry.npmjs.org/use-callback-ref/-/use-callback-ref-1.3.3.tgz | node_modules/use-callback-ref
 use-sidecar@1.1.3 | MIT | Frontend runtime | https://registry.npmjs.org/use-sidecar/-/use-sidecar-1.1.3.tgz | node_modules/use-sidecar
 use-sync-external-store@1.7.0 | MIT | Frontend runtime | https://registry.npmjs.org/use-sync-external-store/-/use-sync-external-store-1.7.0.tgz | node_modules/use-sync-external-store
+vaul@1.1.2 | MIT | Frontend runtime | https://registry.npmjs.org/vaul/-/vaul-1.1.2.tgz | node_modules/vaul
 vfile-message@4.0.4 | MIT | Frontend runtime | https://registry.npmjs.org/vfile-message/-/vfile-message-4.0.4.tgz | node_modules/vfile-message
 vfile@6.0.3 | MIT | Frontend runtime | https://registry.npmjs.org/vfile/-/vfile-6.0.3.tgz | node_modules/vfile
+victory-vendor@37.4.1 | MIT AND ISC AND BSD-3-Clause | Frontend runtime | https://registry.npmjs.org/victory-vendor/-/victory-vendor-37.4.1.tgz | node_modules/victory-vendor
 vite@8.4.4 | MIT | Frontend build output | https://registry.npmjs.org/vite/-/vite-8.4.4.tgz | node_modules/vite
 vitest@5.1.2 | MIT | Development | https://registry.npmjs.org/vitest/-/vitest-5.1.2.tgz | node_modules/vitest
 vue@3.5.48 | MIT | Frontend runtime | https://registry.npmjs.org/vue/-/vue-3.5.48.tgz | node_modules/vue

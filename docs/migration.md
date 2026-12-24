@@ -7,6 +7,8 @@ Source reviewed at `3352679a0c42151764ebebb6d788dff994d4bc78` (3.1.1). KakDela u
 The design-system review used the source revision above and Plumb 0.2.9 at
 `9375297d079909046abc0e1ed40af3014469d3da`. Both working trees were clean.
 The [Plumb design contract](../DESIGN.md) describes the resulting implementation.
+The [component inventory](ui-component-inventory.md) records the follow-up audit
+from Plumb 0.2.10 at `16de6c7532650a8217aa60838201a1c285c99e52`.
 
 | КакДела source | Plumb destination | Port and desktop adaptation |
 | --- | --- | --- |

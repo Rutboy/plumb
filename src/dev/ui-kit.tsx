@@ -9,6 +9,7 @@ import {
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
+  AlertDialogMedia,
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
@@ -63,6 +64,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Toggle } from "@/components/ui/toggle";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { applyJournalTheme, type ResolvedJournalTheme } from "@/lib/client/journal-theme";
+import { CollectionExamples, NavigationExamples, SurfaceExamples } from "./ui-kit-library";
+import { CompositionExamples } from "./ui-kit-compositions";
 
 const colors = [
   "background",
@@ -295,6 +298,9 @@ export function UiKit() {
             </AlertDialogTrigger>
             <AlertDialogContent>
               <AlertDialogHeader>
+                <AlertDialogMedia>
+                  <FileText aria-hidden="true" />
+                </AlertDialogMedia>
                 <AlertDialogTitle>Delete the example note?</AlertDialogTitle>
                 <AlertDialogDescription>This action only affects the preview.</AlertDialogDescription>
               </AlertDialogHeader>
@@ -325,6 +331,18 @@ export function UiKit() {
         </Accordion>
       </Section>
 
+      <Section title="Cards, forms and status" id="ui-surfaces">
+        <SurfaceExamples />
+      </Section>
+      <Section title="Navigation controls" id="ui-navigation">
+        <NavigationExamples />
+      </Section>
+      <Section title="Collections and panels" id="ui-collections">
+        <CollectionExamples theme={theme} />
+      </Section>
+      <Section title="Control compositions" id="ui-compositions">
+        <CompositionExamples />
+      </Section>
       <Section title="Typography, icons and colors" id="kit-foundations">
         <div className="grid gap-2">
           <p className="ui-page-title">Page title</p>

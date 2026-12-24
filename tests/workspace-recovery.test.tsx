@@ -136,6 +136,29 @@ it("keeps the active language and draft when the editor cannot flush before chan
   expect(document.documentElement).toHaveAttribute("lang", "ru");
 });
 
+it("reports a rejected settings write and keeps the previous language until a retry succeeds", async () => {
+  const { snapshot, workspace } = setup();
+  vi.spyOn(local, "snapshot").mockResolvedValue(snapshot("Original"));
+  const mutate = vi.spyOn(local, "mutate").mockRejectedValueOnce("database").mockResolvedValue(undefined);
+  render(<App />);
+  await screen.findByText("Original");
+  fireEvent.click(screen.getByText("Settings"));
+  const changeLanguage = screen.getByText("Use Russian");
+
+  await act(async () => fireEvent.click(changeLanguage));
+  expect(screen.getByRole("status")).toHaveTextContent("Could not access local storage");
+  expect(document.documentElement).toHaveAttribute("lang", "en");
+  expect(document.documentElement).toHaveAttribute("data-journal-theme", "light");
+  expect(screen.getByText("Original")).toBeVisible();
+
+  await act(async () => fireEvent.click(changeLanguage));
+  expect(mutate.mock.calls).toEqual([
+    [workspace, { kind: "settings", language: "ru", theme: "light" }],
+    [workspace, { kind: "settings", language: "ru", theme: "light" }],
+  ]);
+  expect(document.documentElement).toHaveAttribute("lang", "ru");
+});
+
 it("blocks backup and restore on failed writes and waits for the last edit", async () => {
   const { snapshot } = setup();
   vi.spyOn(local, "snapshot").mockResolvedValue(snapshot("Original"));
