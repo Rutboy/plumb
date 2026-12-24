@@ -1,5 +1,6 @@
 import { taskSummary } from "./lib/tasks/summary";
-import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import type { AIChange, AISettingsDTO } from "./lib/ai/types";
+import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { noteProjections, wikiBindingsEqual } from "./autosave";
 import { renamedWikiTarget, rewriteWikiTitle, wikiRenameSource } from "./lib/connections-rename";
@@ -336,3 +337,15 @@ export async function attachmentUrl(href: string, kind: Attachment["kind"]): Pro
   if (attachment.kind !== kind) return "";
   return convertFileSrc(`${root}/${attachment.filename}`);
 }
+
+export const aiPlatform = {
+  prepare: () => invoke<string>("ai_prepare"),
+  settings: () => invoke<AISettingsDTO>("ai_settings"),
+  configure: (change: AIChange) => invoke<AISettingsDTO>("ai_configure", { change }),
+  editorText(operation: { id: string; instruction: string; text: string }, onDelta: (value: string | null) => void) {
+    const events = new Channel<string | null>();
+    events.onmessage = onDelta;
+    return invoke<void>("ai_editor_text", { operation, events });
+  },
+  cancel: (id: string) => invoke<void>("ai_cancel", { id }),
+};

@@ -32,7 +32,7 @@ const taskOptionsByView = new WeakMap<EditorView, EditorTaskOptions>();
 export const pendingTaskMoveIds = (view: EditorView) => taskOptionsByView.get(view)?.getPendingMoveIds?.();
 type CutReceipt = { slice: Slice; ids: string[]; text: string; html: string };
 
-function tasksIn(doc: ProseMirrorNode) {
+export function tasksIn(doc: ProseMirrorNode) {
   const tasks: Array<{ node: ProseMirrorNode; pos: number; ordinal: number }> = [];
   doc.descendants((node, pos) => {
     if (node.type.name === "list_item" && typeof node.attrs.checked === "boolean") {

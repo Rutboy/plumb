@@ -4,6 +4,7 @@ import { Dialog } from "./components/ui/dialog";
 import { Item, ItemActions, ItemContent, ItemTitle } from "./components/ui/item";
 import { Label } from "./components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./components/ui/select";
+import { AiSection } from "./components/settings/ai-section";
 import { SettingsShell } from "./components/settings/settings-shell";
 import { GeneralSectionView } from "./components/settings/general-section";
 import { MeetingFolderSettings } from "./components/meeting-folder-settings";
@@ -15,6 +16,7 @@ import { readAutoDateLinksPreference, writeAutoDateLinksPreference } from "./lib
 import type { Settings } from "./model";
 
 export function SettingsDialog({
+  initialAI,
   settings,
   t,
   onChange,
@@ -22,6 +24,7 @@ export function SettingsDialog({
   onRestore,
   onClose,
 }: {
+  initialAI?: boolean;
   settings: Settings;
   t: Translate;
   onChange(patch: Partial<Settings>): void;
@@ -54,7 +57,21 @@ export function SettingsDialog({
         if (!open) onClose();
       }}
     >
-      <SettingsShell closingDisabled={false}>
+      <SettingsShell
+        initialSection={initialAI ? "ai" : undefined}
+        closingDisabled={false}
+        onCloseAutoFocus={
+          initialAI
+            ? (event) => {
+                const prompt = document.querySelector<HTMLTextAreaElement>(".kakdela-ai-prompt-input");
+                if (prompt) {
+                  event.preventDefault();
+                  prompt.focus({ preventScroll: true });
+                }
+              }
+            : undefined
+        }
+      >
         {(section) => (
           <>
             {section === "general" && (
@@ -95,6 +112,7 @@ export function SettingsDialog({
                 </Item>
               </>
             )}
+            {section === "ai" && <AiSection />}
             <MeetingFolderSettings spaceId={ws} visible={section === "calendar"} services={services} />
             {section === "storage" && (
               <div className="grid gap-3">

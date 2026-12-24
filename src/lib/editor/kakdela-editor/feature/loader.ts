@@ -1,5 +1,6 @@
 import type { Editor } from "@milkdown/kit/core";
 
+import { ai } from "./ai";
 import { audio } from "./audio";
 import { installNoteFiles } from "./note-file";
 import { blockEdit } from "./block-edit";
@@ -15,6 +16,8 @@ import { topBar } from "./top-bar";
 
 export function loadFeature<T extends KakDelaFeature>(feature: T, editor: Editor, config?: KakDelaFeatureConfig[T]) {
   switch (feature) {
+    case KakDelaFeature.AI:
+      return ai(editor, config as KakDelaFeatureConfig[KakDelaFeature.AI]);
     case KakDelaFeature.Audio:
       return audio(editor, config as KakDelaFeatureConfig[KakDelaFeature.Audio]);
     case KakDelaFeature.NoteFile:

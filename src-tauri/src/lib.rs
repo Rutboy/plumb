@@ -1,3 +1,4 @@
+mod ai;
 #[cfg(windows)]
 mod file_drop;
 mod media;
@@ -440,6 +441,7 @@ pub fn run() {
                 .build(),
         )
         .setup(|app| {
+            app.manage(ai::Service::new(&app.path().app_data_dir()?));
             app.manage(AppState {
                 store: OnceLock::new(),
                 close_guard: AtomicBool::new(false),
@@ -478,6 +480,11 @@ pub fn run() {
             _ => {}
         })
         .invoke_handler(tauri::generate_handler![
+            ai::ai_prepare,
+            ai::ai_settings,
+            ai::ai_configure,
+            ai::ai_editor_text,
+            ai::ai_cancel,
             bootstrap,
             snapshot,
             search,

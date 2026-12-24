@@ -48,6 +48,8 @@ import {
   runBlockTransform,
   type BlockTransformType,
 } from "../../commands/block";
+import { Sparkles } from "lucide-react";
+import { getAIComposerAPI } from "../ai/composer";
 import { getKakDelaFeatures } from "../../core/slice";
 import { KakDelaFeature } from "../../feature";
 import { GroupBuilder } from "../../utils/group-builder";
@@ -165,6 +167,16 @@ function headingSelector(config?: TopBarFeatureConfig): TopBarItem {
 export function getGroups(config?: TopBarFeatureConfig, ctx?: Ctx, onBlockMenuOpenChange?: (open: boolean) => void) {
   const features = ctx && getKakDelaFeatures(ctx).get();
   const builder = new GroupBuilder<TopBarItem>();
+  if (features?.includes(KakDelaFeature.AI)) {
+    builder.addGroup("ai", editorText("ИИ")).addItem("ai", {
+      icon: config?.aiIcon ?? Sparkles,
+      label: editorText("ИИ"),
+      active: () => false,
+      onRun: (ctx) => {
+        getAIComposerAPI(ctx).show();
+      },
+    });
+  }
   builder
     .addGroup("history", editorText("История редактирования"))
     .addItem("undo", {

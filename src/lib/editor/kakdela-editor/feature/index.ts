@@ -1,3 +1,4 @@
+import type { AIFeatureConfig } from "./ai";
 import type { BlockEditFeatureConfig } from "./block-edit";
 import type { AudioFeatureConfig } from "./audio/types";
 import type { NoteFileConfig } from "./note-file";
@@ -12,6 +13,7 @@ import type { TopBarFeatureConfig } from "./top-bar";
 
 /** UI features owned by KakDela Editor. Milkdown remains the engine. */
 export enum KakDelaFeature {
+  AI = "ai",
   Audio = "audio",
   NoteFile = "note-file",
   ListItem = "list-item",
@@ -26,6 +28,7 @@ export enum KakDelaFeature {
 }
 
 export interface KakDelaFeatureConfig {
+  [KakDelaFeature.AI]?: AIFeatureConfig;
   [KakDelaFeature.Audio]?: AudioFeatureConfig;
   [KakDelaFeature.NoteFile]?: NoteFileConfig;
   [KakDelaFeature.Cursor]?: CursorFeatureConfig;

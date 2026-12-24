@@ -3,6 +3,11 @@ fn main() {
     println!("cargo:rerun-if-changed=icons");
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[
+            "ai_settings",
+            "ai_configure",
+            "ai_prepare",
+            "ai_editor_text",
+            "ai_cancel",
             "bootstrap",
             "snapshot",
             "search",

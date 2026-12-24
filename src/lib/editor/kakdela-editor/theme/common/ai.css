@@ -1,0 +1,149 @@
+/* One editor-owned bottom surface, outside transformed mobile ancestors. */
+.kakdela-ai-layer {
+  position: fixed;
+  z-index: 40;
+  height: 0;
+  pointer-events: none;
+  font-family: var(--font-sans);
+  color: var(--text);
+  --kakdela-ai-bottom-gap: max(12px, env(safe-area-inset-bottom));
+}
+.kakdela-ai-layer .kakdela-ai-floating-trigger {
+  position: absolute;
+  right: 0;
+  bottom: calc(var(--kakdela-ai-bottom-gap) + var(--space-5));
+  display: grid;
+  place-items: center;
+  width: var(--control-height);
+  height: var(--control-height);
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--background);
+  color: var(--brand);
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--text) 8%, transparent);
+  transition-property: color, background-color, border-color, box-shadow, opacity;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.kakdela-ai-layer .kakdela-ai-floating-trigger:hover { background: var(--surface-hover); }
+.kakdela-ai-layer .kakdela-ai-floating-trigger:active { background: var(--surface-active); }
+.kakdela-ai-layer .kakdela-ai-floating-trigger[hidden] { display: none; }
+.kakdela-ai-layer .kakdela-ai-floating-trigger svg { width: 20px; height: 20px; color: var(--brand); }
+
+.kakdela-ai-surface {
+  position: absolute;
+  bottom: var(--kakdela-ai-bottom-gap);
+  width: 100%;
+  pointer-events: auto;
+  animation: kakdela-ai-arrive 160ms ease-out;
+}
+.kakdela-ai-surface[data-show='false'] { display: none; }
+.kakdela-ai-context { display: flex; align-items: center; justify-content: space-between; min-height: var(--control-height); gap: 8px; }
+.kakdela-ai-context > .kakdela-ai-scope-label { padding-left: 8px; }
+.kakdela-ai-scope-label { font-size: 12px; line-height: 20px; color: var(--text-secondary); }
+.kakdela-ai-context .kakdela-ai-mode { height: var(--control-height); min-width: 0; padding: 0 8px; gap: 4px; color: var(--text-secondary); font-weight: 400; }
+.kakdela-ai-context .kakdela-ai-mode:disabled { opacity: 1; }
+.kakdela-ai-context .kakdela-ai-mode:disabled > svg { visibility: hidden; }
+.kakdela-ai-context .kakdela-ai-close { width: var(--control-height); height: var(--control-height); color: var(--text-secondary); }
+
+.kakdela-ai-prompt { display: flex; align-items: flex-end; gap: 8px; padding: 8px; }
+.kakdela-ai-prompt .kakdela-ai-prompt-input {
+  flex: 1;
+  width: 0;
+  max-height: min(160px, calc(var(--kakdela-ai-viewport-height, 100dvh) * .28));
+}
+
+.kakdela-ai-commands { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; padding: 0 4px; }
+.kakdela-ai-commands .kakdela-ai-command {
+  min-height: var(--control-height);
+  padding: 0 8px;
+  gap: 4px;
+  border: 0;
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.kakdela-ai-commands .kakdela-ai-command:hover { color: var(--text); background: var(--surface-hover); }
+.kakdela-ai-commands .kakdela-ai-command[aria-expanded='true'] { color: var(--text); background: var(--surface-active); }
+
+.kakdela-ai-status { padding: 4px 8px; font-size: 12px; color: var(--text-secondary); overflow-wrap: anywhere; }
+.kakdela-ai-status:empty { display: none; }
+
+.kakdela-ai-submenu { max-width: calc(100vw - 24px); width: 260px; max-height: var(--radix-popover-content-available-height); overflow-y: auto; font-family: var(--font-sans); }
+.kakdela-ai-submenu-options { display: flex; flex-direction: column; max-height: min(264px, var(--radix-popover-content-available-height)); overflow-y: auto; overscroll-behavior: contain; }
+.kakdela-ai-submenu-options button { justify-content: space-between; flex-shrink: 0; min-height: var(--control-height); }
+.kakdela-ai-submenu-back { justify-content: flex-start; }
+.kakdela-ai-submenu-empty { padding: 8px; color: var(--text-secondary); font-size: 13px; }
+.kakdela-ai-mode-menu .kakdela-ai-submenu-options button { height: auto; min-height: 60px; text-align: left; padding: 8px; }
+.kakdela-ai-mode-menu small { display: block; font-size: 12px; font-weight: 400; color: var(--text-secondary); }
+.kakdela-ai-mode-menu [aria-pressed='true'] { background: var(--surface); }
+
+/* Decorations are presentation only: no schema marks or serialized metadata. */
+.kakdela-editor .ProseMirror .kakdela-ai-scope-cursor { border-left: 2px solid var(--brand); pointer-events: none; }
+.kakdela-editor .ProseMirror .kakdela-ai-scope-selection {
+  background: color-mix(in srgb, var(--brand) 16%, transparent);
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--brand) 35%, transparent);
+  border-radius: 2px;
+}
+.kakdela-ai-scroll-space { height: 240px; pointer-events: none; }
+.kakdela-ai-loading { display: flex; min-height: 80px; align-items: center; justify-content: space-between; gap: 12px; padding: 16px; font-size: 14px; }
+.kakdela-ai-loading[hidden] { display: none; }
+.kakdela-ai-loading [role='status'] { display: flex; align-items: center; gap: 8px; color: var(--text-secondary); }
+.kakdela-ai-loading [role='status']::before { content: ''; width: 12px; height: 12px; border: 2px solid var(--border); border-top-color: var(--text-secondary); border-radius: 50%; animation: kakdela-ai-spin 1.2s linear infinite; }
+.kakdela-ai-loading button { min-height: var(--control-height); padding: 0 12px; border-radius: var(--radius-lg); }
+.kakdela-ai-layer .milkdown-ai-diff-actions { display: flex; min-height: 80px; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 4px; padding: 12px; }
+.kakdela-ai-layer .milkdown-ai-diff-actions[data-show='false'] { display: none; }
+.kakdela-ai-layer .milkdown-ai-diff-actions-btn { min-height: var(--control-height); gap: 4px; padding: 8px 12px; border: 0; border-radius: var(--radius-lg); font-size: 13px; line-height: 1; }
+.kakdela-ai-layer .milkdown-ai-diff-actions-btn-retry { margin-right: auto; }
+.kakdela-ai-layer .milkdown-ai-diff-actions-icon { display: inline-flex; flex: 0 0 auto; }
+.kakdela-ai-layer .milkdown-ai-diff-actions-btn-accept { color: var(--primary-foreground); background: var(--brand); }
+.kakdela-ai-layer .milkdown-ai-diff-actions-btn-accept:hover { background: var(--brand-hover); }
+.kakdela-ai-layer button:focus-visible { outline: 1px solid var(--border-strong); outline-offset: 2px; }
+
+@media (max-width: 768px), (any-pointer: coarse) {
+  .kakdela-ai-context .kakdela-ai-close { width: var(--control-height); height: var(--control-height); }
+  .kakdela-ai-context .kakdela-ai-mode,
+  .kakdela-ai-commands .kakdela-ai-command,
+  .kakdela-ai-submenu-options button,
+  .kakdela-ai-submenu-back { min-height: var(--control-height); }
+  .kakdela-ai-submenu input { font-size: 16px; }
+
+}
+@keyframes kakdela-ai-arrive { from { opacity: 0; } to { opacity: 1; } }
+@keyframes kakdela-ai-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .kakdela-ai-surface, .kakdela-ai-layer *, .kakdela-ai-layer *::before, .kakdela-ai-submenu { animation: none; transition: none; }
+}
+
+.kakdela-editor-ai-error {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+  padding: var(--space-3);
+  color: var(--danger);
+  border: 1px solid color-mix(in srgb, var(--danger) 28%, var(--border));
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--danger) 5%, var(--background));
+  font-size: 13px;
+  line-height: 1.4;
+}
+.kakdela-editor-ai-error > span { min-width: 0; flex: 1; }
+.kakdela-editor-ai-error button { min-height: var(--control-height); flex: 0 0 auto; padding: 4px 8px; color: inherit; border-radius: var(--radius-sm); cursor: pointer; font-weight: 600; }
+.kakdela-editor-ai-error button:hover { background: color-mix(in srgb, var(--danger) 10%, transparent); }
+.kakdela-editor-ai-error button:focus-visible { outline: 1px solid var(--border-strong); outline-offset: 1px; }
+@media (any-pointer: coarse) {
+  .kakdela-editor-ai-error button { min-height: var(--control-height); }
+}
+
+.kakdela-ai-preview { min-width: 0; max-height: 24dvh; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.kakdela-ai-preview:empty { display: none; }
+.kakdela-ai-loading > :is(button,[role=status]) { flex-shrink: 0; }
+.kakdela-ai-surface { max-height: calc(100dvh - 32px); overflow-y: auto; }
+@media (max-width: 767px) {
+  .kakdela-ai-loading { flex-wrap: wrap; }
+  .kakdela-ai-preview { order: 1; width: 100%; }
+}

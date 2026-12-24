@@ -66,7 +66,7 @@ export function App() {
   const route = view.kind === "day" ? "journal" : view.kind === "regular-notes" ? "notes" : view.kind;
   const [dayDraftVersion, setDayDraftVersion] = useState(0);
 
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState<boolean | "ai">(false);
   const [journalMeeting, setJournalMeeting] = useState<{
     calendarId: string;
     mode: MeetingDialogMode;
@@ -634,6 +634,7 @@ export function App() {
     report,
     reload,
     openSettings: () => setSettingsOpen(true),
+    openAISettings: () => setSettingsOpen("ai"),
   });
   actions.current = {
     error: report,
@@ -692,6 +693,7 @@ export function App() {
           </DesktopJournal>
           {settingsOpen && (
             <SettingsDialog
+              initialAI={settingsOpen === "ai"}
               settings={bootstrap.settings}
               t={t}
               onChange={(patch) => void applySettings(patch)}

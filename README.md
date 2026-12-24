@@ -5,6 +5,7 @@ Plumb is a free, open-source desktop workspace for notes, tasks, meetings, and p
 ## What you can do
 
 - Write Markdown notes or keep a daily journal with a rich editor, wiki links, tags, and attachments.
+- Optionally connect OpenAI or OpenRouter in **Settings → AI** to edit a selection or the current note. Submitting sends that text to the provider and can incur charges. Review changes before accepting them.
 - Organize your library with workspaces, folders, templates, search, and smart filters. Recover earlier versions of notes or restore items from the trash.
 - Switch a folder between list and Kanban views. Each card opens its original note.
 - Schedule and repeat Markdown checklist items. Move journal tasks between days with their nested content.

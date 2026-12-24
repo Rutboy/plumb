@@ -39,7 +39,7 @@ function markSpans(doc: Node, markName: string): Span[] {
   return spans;
 }
 
-function occurrences(doc: Node): Occurrence[] {
+export function occurrences(doc: Node): Occurrence[] {
   const result: Occurrence[] = [];
   let wikiOrdinal = 0;
   for (const span of markSpans(doc, "wiki_link")) {

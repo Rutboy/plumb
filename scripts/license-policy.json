@@ -283,8 +283,24 @@
     },
     "cargo:rustix@1.1.6": {
       "expression": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
-      "scope": "Build, test or other target",
-      "reason": "This version is outside the desktop runtime graph. Its upstream permissive Apache-2.0 terms with the LLVM exception, or a separately offered permissive alternative, are acceptable for source builds and tests."
+      "scope": "macOS arm64, macOS x64",
+      "use": "MIT",
+      "reason": "The published COPYRIGHT and LICENSE-MIT offer MIT for rustix. Preserve the packaged notices for the macOS native TLS dependency tree."
+    },
+    "cargo:tiktoken-rs@0.12.1": {
+      "expression": "MIT",
+      "scope": "Windows x64, macOS arm64, macOS x64",
+      "reason": "The published crate declares MIT and vendors OpenAI tiktoken code and encoding data. Include both upstream MIT notices.",
+      "materials": [
+        {
+          "file": "tiktoken-rs-0.12.1-LICENSE.txt",
+          "source": "https://github.com/zurawiki/tiktoken-rs/blob/72a5a800651a1cea1ad609292446ba02c80e3bcd/LICENSE"
+        },
+        {
+          "file": "tiktoken-LICENSE.txt",
+          "source": "https://github.com/openai/tiktoken/blob/79dc2c0533685b893616c78160b5d9e40876e724/LICENSE"
+        }
+      ]
     },
     "cargo:selectors@0.41.0": {
       "expression": "MPL-2.0",

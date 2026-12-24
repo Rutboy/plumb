@@ -21,7 +21,10 @@ import type { KeymapRef } from "../../utils/keyboard-shortcut";
 import { markerSchema, toggleMarkerCommand } from "../../marker";
 import { editorKeymap } from "../../commands/shortcuts";
 
-import { boldIcon, codeIcon, markerIcon, italicIcon, linkIcon, strikethroughIcon } from "../../icons";
+import { getKakDelaFeatures } from "../../core/slice";
+import { KakDelaFeature } from "../index";
+import { getAIComposerAPI } from "../ai/composer";
+import { aiIcon, boldIcon, codeIcon, markerIcon, italicIcon, linkIcon, strikethroughIcon } from "../../icons";
 import { GroupBuilder } from "../../utils/group-builder";
 import { keymapRef, resolveKeymapShortcut } from "../../utils/keyboard-shortcut";
 import { toggleLinkCommand } from "../link-tooltip/state";
@@ -139,6 +142,17 @@ export function getGroups(config?: ToolbarFeatureConfig, ctx?: Ctx) {
       commands.call(toggleLinkCommand.key);
     },
   });
+
+  if (ctx && getKakDelaFeatures(ctx).get().includes(KakDelaFeature.AI)) {
+    functionGroup.addItem("ai", {
+      icon: config?.aiIcon ?? aiIcon,
+      label: config?.aiLabel ?? "Ask AI",
+      active: () => false,
+      onRun: (ctx) => {
+        getAIComposerAPI(ctx).show();
+      },
+    });
+  }
 
   config?.buildToolbar?.(groupBuilder);
 

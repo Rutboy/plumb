@@ -33,6 +33,7 @@ type Host = {
   data: Snapshot;
   router: { push(path: string): void; replace(path: string): void };
   openSettings(): void;
+  openAISettings(): void;
   canLeave(): Promise<boolean>;
   report(e: unknown): void;
   reload(): Promise<void>;

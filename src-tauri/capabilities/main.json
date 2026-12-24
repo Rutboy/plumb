@@ -5,6 +5,11 @@
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
+    "allow-ai-settings",
+    "allow-ai-configure",
+    "allow-ai-prepare",
+    "allow-ai-editor-text",
+    "allow-ai-cancel",
     "allow-bootstrap",
     "allow-snapshot",
     "allow-search",

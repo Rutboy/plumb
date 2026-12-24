@@ -13,6 +13,12 @@ export const SETTINGS_SECTIONS = [
     },
   },
   {
+    id: "ai",
+    get title() {
+      return editorText("ИИ");
+    },
+  },
+  {
     id: "storage",
     get title() {
       return editorText("Хранилище");

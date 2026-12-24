@@ -1,0 +1,43 @@
+.kakdela-editor .milkdown {
+  --kakdela-diff-added: var(--success);
+  --kakdela-diff-removed: var(--danger);
+}
+.kakdela-editor .milkdown .milkdown-diff-removed {
+  color: color-mix(in srgb, var(--kakdela-diff-removed), var(--text) 25%);
+  background: color-mix(in srgb, var(--kakdela-diff-removed) 12%, transparent);
+  text-decoration: line-through;
+}
+.kakdela-editor .milkdown .milkdown-diff-added {
+  padding-inline: 2px;
+  color: color-mix(in srgb, var(--kakdela-diff-added), var(--text) 30%);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--kakdela-diff-added) 13%, transparent);
+}
+.kakdela-editor .milkdown .milkdown-diff-removed-block {
+  opacity: .55;
+  border-radius: var(--radius-sm);
+  outline: 2px dashed var(--kakdela-diff-removed) !important;
+  outline-offset: 2px;
+  background: color-mix(in srgb, var(--kakdela-diff-removed) 9%, transparent);
+}
+.kakdela-editor .milkdown .milkdown-diff-added-block {
+  display: block;
+  margin-block: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--kakdela-diff-added);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--kakdela-diff-added) 10%, transparent);
+}
+.kakdela-editor .milkdown .milkdown-diff-controls,
+.kakdela-editor .milkdown .milkdown-diff-controls-block { display: inline-flex; gap: 4px; margin: 4px; vertical-align: middle; }
+.kakdela-editor .milkdown .milkdown-diff-controls button,
+.kakdela-editor .milkdown .milkdown-diff-controls-block button {
+  min-height: var(--control-height);
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  font: 500 12px/1 var(--font-sans);
+}
+.kakdela-editor .milkdown .milkdown-diff-accept { color: var(--kakdela-diff-added); background: color-mix(in srgb, var(--kakdela-diff-added) 10%, var(--background)); }
+.kakdela-editor .milkdown .milkdown-diff-reject { color: var(--kakdela-diff-removed); background: color-mix(in srgb, var(--kakdela-diff-removed) 9%, var(--background)); }

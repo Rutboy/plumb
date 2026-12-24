@@ -1,5 +1,7 @@
 @import './common/prosemirror.css';
 @import './common/reset.css';
+@import './common/ai.css';
+@import './common/diff.css';
 @import './common/block-edit.css';
 @import './common/cursor.css';
 @import './common/connections.css';

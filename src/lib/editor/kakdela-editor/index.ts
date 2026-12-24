@@ -1,3 +1,4 @@
+export type { AIFeatureConfig, EditorAIProvider, AIPromptContext } from "./feature/ai";
 export { KakDelaEditor } from "./editor";
 export type { EditorPresentationControl } from "./presentation";
 export type { MarkdownCommandControl } from "./commands/markdown";

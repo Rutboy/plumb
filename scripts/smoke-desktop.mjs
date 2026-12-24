@@ -19,12 +19,12 @@ assert(
   "Set PLUMB_TEST_INSTALL to the installed Windows plumb.exe",
 );
 assert(process.env.APPDATA, "APPDATA is required for the disposable-profile check");
-if (process.argv.includes("--storage") || process.argv.includes("--storage-window")) {
-  assert(process.env.PLUMB_TEST_LIBRARY, "Crash tests require an explicit disposable PLUMB_TEST_LIBRARY");
+if (process.argv.includes("--storage") || process.argv.includes("--storage-window") || process.argv.includes("--ai")) {
+  assert(process.env.PLUMB_TEST_LIBRARY, "Crash and AI tests require an explicit disposable PLUMB_TEST_LIBRARY");
   assert.notEqual(
     resolve(process.env.PLUMB_TEST_LIBRARY).toLowerCase(),
     join(process.env.APPDATA, "app.plumb.desktop").toLowerCase(),
-    "Crash tests cannot target the standard Plumb directory",
+    "Crash and AI tests cannot target the standard Plumb directory",
   );
 }
 const scratch = resolve(".tooling", "desktop-smoke");
@@ -260,7 +260,13 @@ async function checkGrip(page, pid) {
   await checkFileDrop(page, ipc, scratch, workspace, fixture);
 }
 
-if (process.argv.includes("--ci-scale")) {
+if (process.argv.includes("--ai")) {
+  const { aiSmoke } = await import("./ai-smoke.mjs");
+  await aiSmoke(run, ipc, scratch, fixture);
+  assert.deepEqual(network, []);
+  assert.deepEqual(failures, []);
+  console.log("Windows AI smoke passed");
+} else if (process.argv.includes("--ci-scale")) {
   for (scale of [1, 1.25, 1.5]) {
     await run(async (page) => {
       const state = await page.evaluate(() => [

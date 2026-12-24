@@ -5,6 +5,9 @@ flowchart LR
   React["React / TypeScript"] --> Editor["Crepe-derived Milkdown editor"]
   React --> Adapter["Typed platform adapter"]
   Adapter --> IPC["Tauri IPC"]
+  IPC --> AI["Native AI service"]
+  AI --> Vault["OS credential store"]
+  AI --> Provider["Selected HTTPS provider"]
   IPC --> Store["Rust store"]
   IPC --> Native["Native dialogs, window and browser"]
   Store --> SQLite["SQLite"]
@@ -42,3 +45,20 @@ FullCalendar renders locally packaged views. The build applies the reviewed sizi
 - The runtime uses bundled Inter, source-local icons and packaged editor styles. Application startup does not require network, account, API credentials or updater checks.
 
 The first bootstrap opens the Rust store. Open failures reach the translated Retry screen. The store serializes writes. The frontend autosave queue advances its revision after a committed save or matching read-back. Navigation, backup, restore and window close wait for the queue and recheck editor input that arrived during a write. Pending transfers can block these actions. A temporary WebView buffer permits explicit text recovery after interruption. SQLite remains authoritative. See [storage](storage.md#commits-and-interruption) for limits.
+
+## Optional editor AI
+
+The editable note editor owns the prompt, scope, commands and diff. Opening a menu, typing a draft, selecting a provider, storing a key and returning from settings send no note content. Only a preset, submit or explicit retry resolves the selection to Markdown. Without a text selection the request contains the current note body. Continuation adds a unique cursor marker to that copy. Neither the title, other notes, attachment bytes nor private task and link identifiers are loaded as extra context. Markdown itself can contain sensitive data, links and attachment references.
+
+`src/platform.ts` exposes five main-window commands. `ai_settings` and `ai_configure` return only the selection and key presence. `ai_prepare` reserves a single-use native UUID before the larger `ai_editor_text` payload. `ai_cancel` retires pending or running work. A configuration mutation revokes outstanding work. The native service captures one provider and checks the same selection and credential before each submission. The renderer cannot choose a URL, request headers, model, tools or system prompt. The WebView CSP and general network permissions are unchanged.
+
+| Editor profile | HTTPS POST | Parameters | Successful stream |
+| --- | --- | --- | --- |
+| OpenAI | `api.openai.com/v1/responses` | `gpt-6-luna`, reasoning pro/low, store false, max_output_tokens | Text deltas followed by a completed response |
+| OpenRouter | `openrouter.ai/api/v1/chat/completions` | `openai/gpt-6-luna-pro`, reasoning low, allow_fallbacks false, max_completion_tokens | Content deltas and [DONE] |
+
+The profiles follow [OpenAI Luna](https://developers.openai.com/api/docs/models/gpt-6-luna), [reasoning modes](https://developers.openai.com/api/docs/guides/reasoning), [OpenRouter Luna Pro](https://openrouter.ai/openai/gpt-6-luna-pro) and [routing controls](https://openrouter.ai/docs/guides/routing/provider-selection). Availability for a specific account requires an authorized live check. The shared service owns cancellation and credentials. Only the editor transport is implemented. Future operations need their own request and completion rules.
+
+Rust uses native TLS with no redirects, proxy discovery, automatic client retries or alternate model. The total deadline is 600 seconds with a 15-second connect timeout. At most three attempts are allowed for connection establishment failure or explicit HTTP 429 rate limiting, with exponential delay, jitter and bounded numeric Retry-After. A quota error, ambiguous post-submission failure, interrupted stream, timeout after submission or incomplete terminal result never restarts generation. Cancellation stops local delivery and cannot undo provider charges.
+
+The instruction limit is 32,000 UTF-16 units. The encoded user message is bounded at 8 MiB. An offline o200k_base estimate includes JSON, system prompt and framing with bounded runs and boundary slack. A 400,000-token budget reserves 256 tokens and allows 1,024 to 128,000 output tokens. Error bodies are limited to 64 KiB, JSON responses and single SSE events to 1 MiB and accumulated visible output to 4 MiB. Only visible deltas and a terminal marker cross the ordered IPC channel. Failure returns an allowlisted code. Raw responses, keys and note text are excluded from application diagnostics.

@@ -1,3 +1,8 @@
+import { createPortal } from "react-dom";
+import { useJournalController } from "./components/journal/shared/journal-controller";
+import { editorText } from "./i18n";
+import { AccessOffer } from "./components/ai/access-offer";
+import { aiMessage, streamEditorAIOperation } from "./lib/client/editor-ai";
 import { TaskActionDialog, type TaskDialogAction } from "./components/task-action-dialog";
 import { checklist, reconcileChecklist, loadTask, mutateTask } from "./lib/client/tasks";
 import type { EditorTaskBinding, EditorTaskTarget, EditorTaskAction } from "./lib/editor/kakdela-editor";
@@ -106,6 +111,13 @@ export function NoteView(props: Props) {
   const [storageStatus, setStorageStatus] = useState<SaveStatus>("saved");
   const [editorDirty, setEditorDirty] = useState(false);
   const [generation, setGeneration] = useState(0);
+  const journal = useJournalController();
+  const [aiSurface, setAISurface] = useState<HTMLElement | null>(null);
+  const [aiError, setAIError] = useState<ReturnType<typeof aiMessage>>();
+  const openAISettings = () => {
+    setAIError(undefined);
+    journal.openAISettings();
+  };
   const [editorState, setEditorState] = useState<"loading" | "ready" | "error">("loading");
   const [historyId, setHistoryId] = useState<string>();
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -134,6 +146,7 @@ export function NoteView(props: Props) {
     const previous = availableTargetsRef.current;
     availableTargetsRef.current = availableTargets;
     if (wikiBindings.current.some(({ targetId }) => previous.has(targetId) !== availableTargets.has(targetId))) {
+      editor.current?.retireAI();
       editor.current?.connectionControl.refreshBindings();
     }
   }, [availableTargets]);
@@ -146,6 +159,7 @@ export function NoteView(props: Props) {
   const [taskBusy, setTaskBusy] = useState(false);
   const performAction: typeof mutateTask = async (task, action, requestId) => {
     if (taskPending.current) throw Error("conflict");
+    editor.current?.retireAI();
     taskPending.current = true;
     setTaskBusy(true);
     try {
@@ -267,6 +281,7 @@ export function NoteView(props: Props) {
       const next = newerInput
         ? rewriteWikiTitle(initialMarkdown.current, wikiBindings.current, savedId.current ?? note.id, wikiTarget)
         : markdown;
+      instance.retireAI();
       applyExternalMarkdown(instance.editor, persistence, next);
       instance.connectionControl.refreshBindings();
       if (newerInput) changeMarkdown(next);
@@ -427,6 +442,27 @@ export function NoteView(props: Props) {
       experience,
       placeholder: t(note.day ? "How are you today?" : "Note text…"),
       viewOnly: readonly,
+      ai: readonly
+        ? undefined
+        : {
+            async *provider(context, signal, operation) {
+              if (
+                importingDrop.current ||
+                recordings.current.size ||
+                transfers.current.size ||
+                persistence.pendingNestedControl ||
+                restoringHistory.current ||
+                taskPending.current
+              )
+                throw new Error("BUSY");
+              yield* streamEditorAIOperation(context, signal, operation);
+            },
+            onError: (error) => setAIError(aiMessage(error)),
+            onComposerChange(surface) {
+              setAISurface(surface);
+              if (!surface) setAIError(undefined);
+            },
+          },
       configure(ctx) {
         configureReliableImageClipboardSchema(ctx);
         configureReliableImageBlockSchema(ctx);
@@ -572,6 +608,7 @@ export function NoteView(props: Props) {
       instance,
       dispose() {
         active = false;
+        instance.abortAI();
         dispose.forEach((item) => {
           item.cancel();
           transfers.current.delete(item);
@@ -639,6 +676,7 @@ export function NoteView(props: Props) {
       props.onError("busy_media");
       return;
     }
+    current.retireAI();
     importingDrop.current = true;
     try {
       trackNativeDrop(view, targets);
@@ -667,6 +705,7 @@ export function NoteView(props: Props) {
 
       // Restoring a title can also produce a wiki rename receipt. Keep the
       // previous editor intact until the archived Markdown and bindings commit together.
+      current?.instance.retireAI();
       restoringHistory.current = "applying";
       session.change({ title: version.title, markdown: version.markdown, wikiBindings: version.wikiBindings ?? [] });
       if (!(await session.flush())) {
@@ -793,6 +832,26 @@ export function NoteView(props: Props) {
 
   return (
     <>
+      {aiSurface &&
+        aiError &&
+        createPortal(
+          aiError.code ? (
+            <AccessOffer code={aiError.code} onOpenSettings={openAISettings} onDismiss={() => setAIError(undefined)} />
+          ) : (
+            <div className="kakdela-editor-ai-error" role="alert">
+              <span>{aiError.message}</span>
+              {aiError.settings && (
+                <Button variant="link" onClick={openAISettings}>
+                  {editorText("Открыть настройки ИИ")}
+                </Button>
+              )}
+              <Button variant="ghost" onClick={() => setAIError(undefined)}>
+                {editorText("Закрыть")}
+              </Button>
+            </div>
+          ),
+          aiSurface,
+        )}
       <article className="document day-editor" inert={taskBusy}>
         {note.day ? (
           <NoteHeader kind="journal">

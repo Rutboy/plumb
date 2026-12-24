@@ -2,7 +2,8 @@
 
 import { editorText } from "@/i18n";
 import { shift } from "@floating-ui/dom";
-import { editorViewCtx } from "@milkdown/kit/core";
+import { abortAIRequestForContext, retireAI } from "./feature/ai/commands";
+import { EditorStatus, editorViewCtx } from "@milkdown/kit/core";
 import { captureEditorPresentation } from "./presentation";
 import { createMarkdownCommands } from "./commands/markdown";
 import { editorKeymap, createEditorKeymap } from "./commands/shortcuts";
@@ -82,6 +83,7 @@ export interface KakDelaEditorConfig {
   initialValue?: DefaultValue;
   placeholder?: string;
   experience?: KakDelaEditorExperience;
+  ai?: import("./feature/ai").AIFeatureConfig;
   preset?: KakDelaEditorPreset;
   images?: KakDelaEditorImageOptions;
   extensions?: MilkdownPlugin[];
@@ -117,6 +119,7 @@ export class KakDelaEditor {
     transformPastedHTML,
     handlePaste,
     mediaBackground,
+    ai,
     audio,
     noteFiles,
     tasks,
@@ -132,6 +135,7 @@ export class KakDelaEditor {
       KakDelaFeature.Cursor,
       KakDelaFeature.ListItem,
       ...(!viewOnly ? [KakDelaFeature.LinkTooltip] : []),
+      ...(!viewOnly && preset === "notes" && ai ? [KakDelaFeature.AI] : []),
       ...(preset === "notes" && audio ? [KakDelaFeature.Audio] : []),
       ...(preset === "notes" && noteFiles && !viewOnly ? [KakDelaFeature.NoteFile] : []),
       ...(images?.enabled ? [KakDelaFeature.ImageBlock] : []),
@@ -147,6 +151,9 @@ export class KakDelaEditor {
       switch (feature) {
         case KakDelaFeature.ListItem:
           loadFeature(feature, editor, { tasks });
+          break;
+        case KakDelaFeature.AI:
+          if (ai) loadFeature(feature, editor, { ...ai, showFloatingTrigger: experience === "desktop" });
           break;
         case KakDelaFeature.Audio:
           loadFeature(feature, editor, audio);
@@ -195,6 +202,7 @@ export class KakDelaEditor {
           break;
         case KakDelaFeature.Toolbar:
           loadFeature(feature, editor, {
+            aiLabel: editorText("ИИ"),
             boldLabel: editorText("Жирный"),
             italicLabel: editorText("Курсив"),
             strikethroughLabel: editorText("Зачёркнутый"),
@@ -386,7 +394,17 @@ export class KakDelaEditor {
   capturePresentation = () => this.editor.action((ctx) => captureEditorPresentation(ctx.get(editorViewCtx).dom));
 
   create = () => this.#builder.create();
-  destroy = () => this.#builder.destroy();
+  retireAI = () => {
+    if (this.editor.status === EditorStatus.Created) this.editor.action(retireAI);
+  };
+  abortAI = () => {
+    if (this.editor.status === EditorStatus.Created)
+      this.editor.action((ctx) => abortAIRequestForContext(ctx.get(editorViewCtx)));
+  };
+  destroy = () => {
+    this.abortAI();
+    return this.#builder.destroy();
+  };
   getMarkdown = () => this.#builder.getMarkdown();
   setReadonly = (value: boolean) => this.#builder.setReadonly(value);
 }

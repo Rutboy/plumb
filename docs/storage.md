@@ -58,3 +58,11 @@ Before publishing a backup or committing replacement rows, Plumb checks UTF-8 te
 Allow space for the database copy, transaction and incoming files. An interruption can leave private partial files and unreferenced media. Plumb does not automatically reclaim media, including files used only by history or trash.
 
 Storage inherits the operating system account’s filesystem permissions. Its SQLite file, attachments and backups are readable as local files by that account.
+
+## AI connections and note revisions
+
+AI starts disconnected. Rust uses the native Windows Credential Manager or macOS Keychain through `keyring`. The service name includes a digest of the resolved app data path. The selection and the two independent credentials have separate entries. These are per OS user and app data location, shared across workspaces. Moving to a different directory uses a different namespace. A disabled selection leaves both keys intact. Delete removes only the selected entry. A failed vault access blocks AI without blocking the library. There is no plaintext fallback. Saving a key does not test it.
+
+Only the newly entered password passes from the form to native code. The form clears it after a successful write. Stored secrets are never read back into the WebView, SQLite, the draft buffer or Plumb backups. Restoring a library in place leaves the device connection unchanged. OS account access, credential synchronization, process memory and OS crash dumps remain subject to system policy. Removing a local entry does not revoke a key at its issuer.
+
+Streaming and diff review use transient plugin state. The live document stays at the source until an explicit acceptance. Selection edits before submission use transaction mapping. The final candidate is parsed separately. The editor restores task IDs and wiki targets by ordered occurrence and rejects changes that would alter protected tasks, media or links. A conflicting source invalidates acceptance. External replacement retires the active operation. Navigation and editor teardown abort delivery. Accepted edits and undo flow through the normal Markdown listener, recovery buffer, checklist reconciliation, revision and task epoch checks, history and SQLite transaction. No schema or backup format change is required.

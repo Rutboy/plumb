@@ -52,7 +52,8 @@ lockfiles and notices.
 | Settings | Adapt display preferences | Local language and theme without a restart |
 | Network services | Exclude auth, billing, ads, analytics, public pages, sharing and memberships | First launch directly into the workspace |
 | Workers | Exclude import queues, calendar sync, AI jobs, S3 repair/GC, policy and payment workers | Synchronous local transactions, retryable file operations and bounded ICS expansion |
-| Later | AI providers, transcription, calendar integrations, sync and collaboration | Deferred |
+| AI | Port the text editor and external connections | OpenAI and OpenRouter through the local native boundary |
+| Later | Chat, memory, web search, transcription, calendar integrations, sync and collaboration | Deferred |
 | Tests | Reuse pure editor/Markdown/task tests and add local scenarios | Keep cloud API, entitlement, server integration and provider tests with KakDela |
 | Licenses | Preserve upstream notices and review dependency metadata | Plumb source uses [AGPL-3.0-only](../LICENSE). The [third-party notices](../THIRD_PARTY_NOTICES.md) document upstream material. |
 
@@ -93,3 +94,14 @@ For paths in the first column with a **src prefix** destination, prepend `src/` 
 The reference contracts in `docs/spaces.md`, `docs/note-connections.md` and `docs/meetings.md` also apply to local workspaces. KakDela’s `components/meetings/calendar-fields.tsx` supplies the multi-select in the creation, settings and file import dialogs. `components/meetings/event-detail.tsx` and `meeting-note-picker.tsx` supply the materials selector. Plumb keeps each component under `src/components/meetings/`. `src-tauri/migrations/010_workspace_links.sql`, `src-tauri/src/store/meetings.rs` and `src-tauri/src/store/tree.rs` handle calendar visibility and the identity of moved notes locally. No account or participant permissions are needed.
 
 The former navigation, calendar grid and separate task board are removed. This includes `src/{journal-navigation,note-list-actions,calendar,calendar-form,task-board}.tsx`, `src/task-dates.ts`, `src/{meetings,tasks}.css` and the matching inline views in `src/app.tsx`. The native API no longer creates independent board tasks. Legacy table contents are retained only for data preservation.
+
+## Editor AI and connections
+
+The source is KakDela 3.1.1 at `3352679a0c42151764ebebb6d788dff994d4bc78`. Plumb started at 0.2.10, `b28bc27fe907cde5eb1a45dc6dbc5c8ee0290188`. Both checkouts matched remote HEAD and were clean. See [architecture](architecture.md#optional-editor-ai) and [storage](storage.md#ai-connections-and-note-revisions).
+
+| KakDela source | Plumb destination | Adaptation |
+| --- | --- | --- |
+| `lib/editor/kakdela-editor/feature/ai/{actions,commands,composer,composer-panel,composer-state,context,diff-actions,index,types}`, editor feature loader, toolbar, top bar, AI icon, `theme/common/{ai,diff}.css` | Same paths under `src/`, plus `feature/ai/preview.ts` | Original presets, position marker, scope mapping, composer and review actions. Plumb localizes labels and omits the recorder. Milkdown 7.26.1 streaming flushes would change the live document and task bindings. Reuse its reducer and commands, display the latest 2,000 characters separately and parse the full candidate on completion. Protect local identities and reject unsafe edits. |
+| `components/ai/{composer.tsx,access-offer.tsx,access-offer.module.css}`, `components/settings/ai-section.tsx`, settings controller, `components/markdown-editor.tsx` | Components under `src/`, `src/{note-view,app,settings-dialog}.tsx` | The grouped connection UI uses the local dialog, a transient password field and the OS vault. An access error restores the prompt in the same editor. Explicit retry is required. No account, offers, search, memory or chat settings. |
+| `lib/client/editor-ai.ts`, `lib/ai/{types,credentials,access,errors,token-budget,provider-registry,system-prompt}.ts`, `app/api/ai/text/route.ts` | `src/lib/{client/editor-ai,ai/types}.ts`, `src/platform.ts`, `src-tauri/src/ai/{mod,transport,response}.rs`, `prompt.txt` | Replace Next.js, Prisma and private NDJSON with typed IPC and native HTTPS. Keep the editor prompt with the Plumb product name and separate response formats. The native tokenizer bounds long runs in bytes. Retry only proven pre-admission failures. No Polza, server sessions, billing, workers or DNS routing. |
+| Editor `ai.test.ts`, `composer-panel.test.tsx`, shared composer and AI settings tests, provider registry and budget tests | Corresponding frontend tests under `src/`, `src/lib/client/editor-ai.test.ts`, `src-tauri/src/ai/tests.rs`, `scripts/ai-smoke.mjs` | Replace speech assertions with absence, check the separate stream preview and unchanged source, then verify acceptance, undo, identities, interruption, credential isolation and terminal events. Local service tests replace web authorization, entitlements and provider accounting tests. |
