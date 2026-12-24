@@ -1,34 +1,7 @@
-﻿import { X, type LucideIcon } from "lucide-react";
-import { useEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { X } from "lucide-react";
+import { useEffect, useRef, type ReactNode } from "react";
+import { Button } from "./components/ui/button";
 import type { Translate } from "./i18n";
-
-export function Control({
-  icon: Icon,
-  label,
-  compact,
-  tone,
-  className = "",
-  children,
-  ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & {
-  icon?: LucideIcon;
-  label?: string;
-  compact?: boolean;
-  tone?: "primary" | "outline" | "danger";
-}) {
-  return (
-    <button
-      type="button"
-      className={["control", compact ? "icon" : "", tone ?? "", className].join(" ")}
-      aria-label={compact ? label : undefined}
-      title={compact ? label : undefined}
-      {...props}
-    >
-      {Icon && <Icon aria-hidden size={16} />}
-      {compact ? children : (children ?? label)}
-    </button>
-  );
-}
 
 export function Modal({
   title,
@@ -63,7 +36,9 @@ export function Modal({
     >
       <header>
         <h2>{title}</h2>
-        <Control icon={X} compact label={t("Close")} onClick={close} />
+        <Button type="button" variant="ghost" size="icon" aria-label={t("Close")} onClick={close}>
+          <X aria-hidden="true" />
+        </Button>
       </header>
       {children}
     </dialog>

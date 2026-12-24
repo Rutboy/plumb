@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { App } from "@/app";
 import { local } from "@/platform";
 import { localDateToDateKey } from "@/lib/date";
-import type { Note, Snapshot } from "@/model";
+import type { Note, Settings, Snapshot } from "@/model";
 
 const flush = vi.fn<() => Promise<boolean>>();
 vi.mock("@/note-view", () => ({
@@ -29,13 +29,24 @@ vi.mock("@/components/journal/desktop/desktop-journal-shell", async () => {
   };
 });
 vi.mock("@/settings-dialog", () => ({
-  SettingsDialog: ({ onRestore, onBackup }: { onRestore(): void; onBackup(): void }) => (
+  SettingsDialog: ({
+    onRestore,
+    onBackup,
+    onChange,
+  }: {
+    onRestore(): void;
+    onBackup(): void;
+    onChange(patch: Partial<Settings>): void;
+  }) => (
     <>
       <button type="button" onClick={onBackup}>
         Backup
       </button>
       <button type="button" onClick={onRestore}>
         Restore
+      </button>
+      <button type="button" onClick={() => onChange({ language: "ru" })}>
+        Use Russian
       </button>
     </>
   ),
@@ -102,6 +113,27 @@ it("keeps the existing library when restore is cancelled", async () => {
   expect(local.restore).not.toHaveBeenCalled();
   expect(flush).not.toHaveBeenCalled();
   expect(screen.getByText("Original")).toBeVisible();
+});
+
+it("keeps the active language and draft when the editor cannot flush before changing settings", async () => {
+  const { snapshot, workspace } = setup();
+  vi.spyOn(local, "snapshot").mockResolvedValue(snapshot("Original"));
+  const mutate = vi.spyOn(local, "mutate").mockResolvedValue(undefined);
+  render(<App />);
+  await screen.findByText("Original");
+  fireEvent.click(screen.getByText("Settings"));
+  const changeLanguage = screen.getByText("Use Russian");
+
+  flush.mockResolvedValueOnce(false);
+  await act(async () => fireEvent.click(changeLanguage));
+  expect(flush).toHaveBeenCalledTimes(1);
+  expect(mutate).not.toHaveBeenCalled();
+  expect(document.documentElement).toHaveAttribute("lang", "en");
+  expect(screen.getByText("Original")).toBeVisible();
+
+  await act(async () => fireEvent.click(changeLanguage));
+  expect(mutate).toHaveBeenCalledWith(workspace, { kind: "settings", language: "ru", theme: "light" });
+  expect(document.documentElement).toHaveAttribute("lang", "ru");
 });
 
 it("blocks backup and restore on failed writes and waits for the last edit", async () => {

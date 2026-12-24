@@ -8,7 +8,7 @@ import { Check, CircleAlert, LoaderCircle, Lock } from "lucide-react";
 import { toast } from "sonner";
 import { recoveryWriter } from "./recovery";
 import { Autosave, wikiBindingsEqual, type SaveStatus } from "./autosave";
-import { Control, dateFormat, Modal } from "./components";
+import { dateFormat, Modal } from "./components";
 import { localizedError, tFor } from "./i18n";
 import { normalizePastedHtml } from "./components/clipboard-normalization";
 import type { MarkdownEditorRuntime } from "./components/markdown-editor";
@@ -851,7 +851,9 @@ export function NoteView(props: Props) {
               <p className="plumb-note-error" role="alert">
                 {t("Could not load note editor")}
               </p>
-              <Control label={t("Retry")} onClick={() => setGeneration((value) => value + 1)} />
+              <Button variant="ghost" className="mt-2" onClick={() => setGeneration((value) => value + 1)}>
+                {t("Retry")}
+              </Button>
             </div>
           )}
           <NoteContentEditor

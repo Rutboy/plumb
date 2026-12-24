@@ -80,26 +80,30 @@ export function NoteConnectionsDialog({
             )}
             {page.map((entry) => (
               <div key={entry.id} className="space-y-2">
-                <button
+                <Button
                   type="button"
+                  variant="link"
                   onClick={() => navigate(() => onOpen(entry.id))}
-                  className="inline-flex min-h-control items-center gap-2 text-sm font-medium underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+                  className="h-auto min-w-0 justify-start px-0 text-left whitespace-normal"
                 >
                   {entry.title}
                   <ArrowUpRight size={16} aria-hidden="true" />
-                </button>
+                </Button>
                 <ul className="space-y-2">
                   {entry.references.map((reference) => (
                     <li key={reference.ordinal}>
-                      <button
+                      <Button
                         type="button"
+                        variant="ghost"
                         onClick={() => navigate(() => onOpen(entry.id, reference.ordinal))}
-                        className="block min-h-control w-full rounded-md p-2 text-left text-sm leading-relaxed hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+                        className="h-auto w-full justify-start p-2 text-left leading-relaxed font-normal whitespace-normal"
                       >
-                        {reference.before}
-                        <mark className="bg-accent text-accent-foreground">{reference.label}</mark>
-                        {reference.after}
-                      </button>
+                        <span className="min-w-0 [overflow-wrap:anywhere]">
+                          {reference.before}
+                          <mark className="bg-accent text-accent-foreground">{reference.label}</mark>
+                          {reference.after}
+                        </span>
+                      </Button>
                     </li>
                   ))}
                 </ul>
@@ -118,13 +122,14 @@ export function NoteConnectionsDialog({
                 {outgoing.map((item) => (
                   <li key={item.ordinal}>
                     {item.follow ? (
-                      <button
+                      <Button
                         type="button"
+                        variant="link"
                         onClick={() => navigate(item.follow!)}
-                        className="inline-block min-h-control py-3 text-sm underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
+                        className="h-auto min-w-0 justify-start px-0 text-left whitespace-normal underline"
                       >
                         {item.label}
-                      </button>
+                      </Button>
                     ) : (
                       <span className="inline-block py-2 text-sm text-muted-foreground">
                         {t("{link} — unresolved link").replace("{link}", () => item.label)}

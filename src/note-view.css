@@ -89,20 +89,6 @@
 .editor-loading [data-slot="skeleton"]:nth-child(3) { width: 48%; animation-delay: .24s; }
 .image-upload-feedback { margin: calc(-1 * var(--space-4)) 0 var(--space-5); color: var(--text-secondary); font-size: var(--ui-body-size); line-height: 1.5; }
 .image-upload-feedback-error { color: var(--danger); }
-/* Application aliases and type roles required by the original attachment cards. */
-.kakdela-editor :is(.editor-note-file, .kakdela-audio) {
-  --foreground: var(--text);
-  --muted-foreground: var(--text-secondary);
-  --destructive: var(--danger);
-  --destructive-action-foreground: color-mix(in srgb, var(--danger) 70%, var(--text));
-  --primary: var(--brand);
-  --primary-hover: var(--brand-hover);
-  --primary-pressed: var(--brand-hover);
-  --focus-outline: var(--text-secondary);
-  --ring: var(--text-secondary);
-  --ui-body-size: 14px;
-  --ui-meta-size: 12px;
-}
 .kakdela-editor .editor-note-file .ui-body { font-size: var(--ui-body-size); line-height: 1.5; }
 .kakdela-editor .editor-note-file .ui-label { font-size: var(--ui-body-size); font-weight: 500; line-height: 1.5; }
 .kakdela-editor .editor-note-file .ui-meta { color: var(--text-secondary); font-size: var(--ui-meta-size); line-height: 1.5; }
@@ -110,12 +96,10 @@
   outline: 1px solid var(--focus-outline, var(--text-tertiary));
   outline-offset: 2px;
 }
-.plumb-note-editor-error .control { margin-top: var(--space-2); }
 .plumb-note-connections { display: grid; gap: var(--space-2); }
 .plumb-note-error { color: var(--danger); }
 .plumb-note-connections h3 { margin: var(--space-3) 0 0; font-size: 14px; }
 .plumb-note-connections p { margin: 0; overflow-wrap: anywhere; }
-.plumb-note-connections .control { justify-self: start; }
 .note-history-preview .kakdela-editor .milkdown .ProseMirror { padding: 0; min-height: 0; }
 @media (max-width: 760px) {
   .document.day-editor { width: min(var(--content-width), calc(100% - 2 * var(--space-6))); }

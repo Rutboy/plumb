@@ -1,6 +1,9 @@
 import { useMemo, useState } from "react";
 import { Button } from "./components/ui/button";
 import { Dialog } from "./components/ui/dialog";
+import { Item, ItemActions, ItemContent, ItemTitle } from "./components/ui/item";
+import { Label } from "./components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./components/ui/select";
 import { SettingsShell } from "./components/settings/settings-shell";
 import { GeneralSectionView } from "./components/settings/general-section";
 import { MeetingFolderSettings } from "./components/meeting-folder-settings";
@@ -65,18 +68,31 @@ export function SettingsDialog({
                     writeAutoDateLinksPreference(enabled);
                   }}
                 />
-                <label className="flex items-center justify-between gap-3 text-sm">
-                  {t("Language")}
-                  <select
-                    className="field"
-                    aria-label={t("Language")}
+                <Item className="min-h-control px-0 py-3">
+                  <ItemContent>
+                    <ItemTitle>
+                      <Label htmlFor="settings-language">{t("Language")}</Label>
+                    </ItemTitle>
+                  </ItemContent>
+                  <Select
                     value={settings.language}
-                    onChange={(event) => onChange({ language: event.target.value as Settings["language"] })}
+                    onValueChange={(language: Settings["language"]) => onChange({ language })}
                   >
-                    <option value="en">English</option>
-                    <option value="ru">Русский</option>
-                  </select>
-                </label>
+                    <ItemActions>
+                      <SelectTrigger id="settings-language">
+                        <SelectValue />
+                      </SelectTrigger>
+                    </ItemActions>
+                    <SelectContent position="popper" align="end">
+                      <SelectItem value="en">
+                        <span lang="en">English</span>
+                      </SelectItem>
+                      <SelectItem value="ru">
+                        <span lang="ru">Русский</span>
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </Item>
               </>
             )}
             <MeetingFolderSettings spaceId={ws} visible={section === "calendar"} services={services} />

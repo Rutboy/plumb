@@ -37,6 +37,11 @@ in adapters and verify platform behavior on the target OS before claiming suppor
 
 ## Working in the repository
 
+- Before changing the interface, read [DESIGN.md](DESIGN.md) and the affected
+  component contracts. Apply **Existing UI First**. Find the shared component
+  and existing product composition, use their defined variants, and extend the
+  design system only for a justified shared need. Check changes in the dev UI
+  kit and affected product flows.
 - Record the starting HEAD, version and working tree. Preserve existing work and
   inspect relevant code, tests and contracts before editing. Search for reusable
   components, variants and helpers first. Choose the smallest complete change.

@@ -2,6 +2,24 @@
 
 Source reviewed at `3352679a0c42151764ebebb6d788dff994d4bc78` (3.1.1). KakDela uses a Next.js App Router frontend and API, React, Tailwind and shadcn components, a product-owned Crepe-derived Markdown editor, Prisma/PostgreSQL projections and canonical note storage backed by object storage. The existing Android wrapper hosts the web app. Product write paths include sessions, editing leases, entitlement checks, HTTP retries and background repair.
 
+## Design system parity
+
+The design-system review used the source revision above and Plumb 0.2.9 at
+`9375297d079909046abc0e1ed40af3014469d3da`. Both working trees were clean.
+The [Plumb design contract](../DESIGN.md) describes the resulting implementation.
+
+| КакДела source | Plumb destination | Port and desktop adaptation |
+| --- | --- | --- |
+| `DESIGN.md`, `docs/ui.md`, `app/globals.css`, `app/application.css` | `DESIGN.md`, `src/tokens.css`, `src/styles.css`, `src/shell.css` | Retained the existing light/dark palette, offline Inter, 4 px grid and control heights. Applied product aliases, focus, radius and type roles at the app root so they reach portals. The application owns the entire WebView. |
+| `components/ui/` | `src/components/ui/` | Reused the existing Button, Input, Textarea, Select, Combobox, menu, Dialog, Popover, Tooltip, Switch, Checkbox, RadioGroup and related primitives. Retained desktop interaction fixes and localized labels. Ported Tabs, Accordion and the AlertDialog trigger. Accordion disclosure uses the existing Radix behavior with immediate layout. |
+| Settings item composition and shared Select | `src/settings-dialog.tsx` | Uses the same Item row as neighboring settings and Radix Select with a portaled, trigger-anchored list. Local settings use the existing guard and SQLite-backed adapter. |
+| `app/dev/ui-kit/` | `src/dev/ui-kit.tsx`, `src/main.tsx` | The catalogue renders shared primitives and sample data through a Vite development-only import. Theme changes apply to the same document root as the product. |
+| `test/ui-controls.test.ts`, `test/ui-spacing.test.ts`, `test/ui-visual-language.test.ts` | `tests/ui-contract.test.ts`, `scripts/workspace-smoke.mjs` | Applied the static assertions to Plumb’s source tree and existing Vitest tooling. The Windows WebView2 smoke exercises the language menu inside Settings and reopens the same isolated library. |
+
+Application design retains the existing Plumb shell, calendar identities, editor
+geometry and brand. Source code and assets are covered by the existing
+[KakDela and upstream notices](../THIRD_PARTY_NOTICES.md).
+
 ## Direct source port
 
 Start from the KakDela source that owns the requested flow. Port its components,

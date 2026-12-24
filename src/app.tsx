@@ -23,8 +23,8 @@ import { eventsOnDay } from "./lib/meetings/materialize";
 
 import { Button } from "./components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogFooter } from "./components/ui/dialog";
+import { Textarea } from "./components/ui/textarea";
 import { readRecovery, forgetRecovery } from "./recovery";
-import { Control } from "./components";
 import { localizedError, setLanguage, tFor } from "./i18n";
 import { JournalMeetings } from "./journal-meetings";
 
@@ -33,6 +33,7 @@ import { resolveInternalNoteLink } from "./lib/internal-note-links";
 
 import { attachmentId, installExplorerDrop, local, systemLanguage, uuid, type NativeFileDrop } from "./platform";
 import { SettingsDialog } from "./settings-dialog";
+import { applyJournalTheme } from "./lib/client/journal-theme";
 import { confirmAction } from "./confirm-action";
 import { TasksPage } from "./components/tasks-page";
 import { JournalLinkedTasks } from "./components/journal-linked-tasks";
@@ -210,8 +211,7 @@ export function App() {
     function sync() {
       const dark = preference === "dark" || (preference === "system" && query.matches);
       const theme = dark ? "dark" : "light";
-      document.documentElement.dataset.journalTheme = theme;
-      document.documentElement.classList.toggle("dark", dark);
+      applyJournalTheme(theme);
       // Sonner's system mode leaves a media listener behind on each remount.
       // The app already owns this subscription across workspace switches.
       setResolvedTheme(theme);
@@ -671,7 +671,9 @@ export function App() {
         {Boolean(failure) && (
           <>
             <p role="alert">{localizedError(failure, t)}</p>
-            <Control label={t("Retry")} onClick={() => void initialize()} />
+            <Button variant="ghost" onClick={() => void initialize()}>
+              {t("Retry")}
+            </Button>
           </>
         )}
       </div>
@@ -717,8 +719,7 @@ export function App() {
                 <DialogDescription>
                   {t("Plumb found an unconfirmed edit. Save the text as a separate note or discard it.")}
                 </DialogDescription>
-                <textarea
-                  className="field"
+                <Textarea
                   rows={6}
                   readOnly
                   aria-label={t("Unsaved text")}
@@ -753,7 +754,9 @@ export function App() {
           {notice && (
             <div className="notice" role="status">
               {notice}
-              <Control compact icon={X} label={t("Close")} onClick={() => setNotice("")} />
+              <Button variant="ghost" size="icon-compact" aria-label={t("Close")} onClick={() => setNotice("")}>
+                <X aria-hidden="true" />
+              </Button>
             </div>
           )}
           <Toaster
