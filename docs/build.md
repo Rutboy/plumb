@@ -46,11 +46,13 @@ file and test data outside source control. When a regular Plumb instance is open
 
 ## GitHub Actions
 
-CI checks agent instructions, TypeScript, lint, formatting, tests and the frontend build on Linux. It reuses that frontend output for the Windows x64 and macOS Apple Silicon desktop builds. Both desktop jobs run Clippy and Rust tests. The Windows job also checks Rust formatting. Separate Linux jobs check [dependency licenses](dependency-licenses.md) and scan for secrets.
+CI checks agent instructions, TypeScript, lint, formatting, tests and the frontend build on Linux. It reuses that frontend output for Windows x64 and Intel macOS (`macos-15-intel`, `x86_64-apple-darwin`). Both desktop jobs run native Clippy and Rust tests before compilation. The Windows job also checks Rust formatting. Separate Linux jobs check [dependency licenses](dependency-licenses.md) and scan for secrets.
 
 To create installers for a commit on `main`, select **Run workflow** and enable **Build unsigned Windows and ad-hoc-signed universal macOS installers**. CI checks the Windows EXE for the offline WebView2 payload and verifies the macOS APP in the build output, mounted DMG and extracted ZIP. It checks the bundled licenses and executable markers before hashing. Download the EXE, universal DMG or zipped APP and the matching source archive from the run's artifacts. [CI workflow](https://github.com/Rutboy/plumb/actions/workflows/ci.yml) · [Release validation](release-validation.md)
 
-If GitHub cancels the macOS installer job before assigning an Apple Silicon runner, select `macos-15-intel` under **Runner for the universal macOS installer** in a new dispatch. CI verifies that the bundled executable contains both Apple Silicon and Intel slices on either runner.
+The installer dispatch defaults to `macos-15-intel`, which completed the [0.2.8 universal build on retry](https://github.com/Rutboy/plumb/actions/runs/51358482657/job/158685393760). CI logs Xcode and SDK versions, checks the Rust host against the machine, then adds both Rust targets for universal packaging. The Cargo cache shares only registry indexes and downloads, never compiled output. Installed tests still run separately on `macos-15` (Apple Silicon) and `macos-15-intel`.
+
+If a job has no runner, no steps and a hosted runner acquisition error in the annotations, use **Re-run failed jobs** on the same SHA. If the frontend artifact has expired, rerun the full CI. For persistent allocation failures on an installer run, start a new dispatch with another standard image under **Runner for the universal macOS installer**. Keep the two native installed test matrices and both universal slices. A manual build cannot satisfy a failed PR or push check. Report persistent failures to GitHub Support with job IDs, labels, UTC times and annotations.
 
 Each installer artifact includes `SHA256SUMS`. After extraction, run `sha256sum -c SHA256SUMS` in Git Bash or `shasum -a 256 -c SHA256SUMS` on macOS. Check the source ZIP comment against the run's full commit ID. Use a single run for both platforms. CI checks the application ID and scans packaged executables for known development markers. Rust binaries can embed local build paths. Inspect the final payload before distribution and do not distribute local test builds.
 
@@ -59,7 +61,7 @@ Each installer artifact includes `SHA256SUMS`. After extraction, run `sha256sum 
 On `main`, run **Installed Plumb acceptance** or **Installed offline checks** manually with the numeric `run_id` of a successful installer dispatch on the same commit. The [candidate check](../.github/actions/candidate/action.yml) verifies the workflow, event, repository, branch, SHA, source ZIP comment, exact installer list and digests. Download and retain the complete set and run evidence before the seven-day installer retention expires. If unavailable, create a fresh build and repeat acceptance for its hashes.
 
 - **acceptance** runs Windows clean install, standard user, scaling, workspace, backup, crash and timing scenarios plus first launch and populated libraries on both Mac architectures. The Mac first-launch job records a Gatekeeper assessment of a separate copy with a synthetic quarantine attribute. Complete the [browser and Finder checklist](release-validation.md#macos-browser-and-finder-acceptance) on the same packages.
-- **upgrades** downloads and verifies the published 0.2.7 EXE and DMG on Windows and both Mac architectures. It also rebuilds pinned Windows 0.2.3 and 0.2.5 and macOS 0.2.5 migration fixtures. The rebuilt fixtures have their own hashes.
+- **upgrades** downloads and verifies the published 0.2.7 EXE and DMG on Windows and both Mac architectures. It also rebuilds pinned 0.2.8 and 0.2.5 fixtures on both platforms and 0.2.3 on Windows. The 0.2.8 baseline uses the unpublished draft's source at `d150433`. Rebuilt fixtures have their own hashes.
 - **memory** runs the separate Windows control and two-hour soak. **Installed offline checks** temporarily blocks guest networking during test phases and checks connectivity after restoration.
 
 Use only the named GitHub-hosted disposable runners. The installed workflows use the ordinary application profile and can change the guest account, clock zone, firewall, network and desktop. Never run their helpers on a development machine or simulate the runner environment. The local smoke commands below are separate. Test absence of WebView2 on a clean image that already lacks the runtime.
@@ -85,7 +87,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin
 npm run build:desktop -- --target universal-apple-darwin --bundles app,dmg -- --locked
 ```
 
-Tauri uses the macOS overlay's `signingIdentity: "-"` to ad-hoc sign the complete APP before bundling the DMG. This uses the native toolchain with zero signing credentials. The minimum macOS version is 13.0. The output is under `src-tauri/target/universal-apple-darwin/release/bundle/`.
+Tauri uses the macOS overlay's `signingIdentity: "-"` to ad-hoc sign the complete APP before bundling the DMG. The same overlay includes the audio-input entitlement so macOS can prompt for microphone permission when the user requests recording. This uses the native toolchain with zero signing credentials. The minimum macOS version is 13.0. The output is under `src-tauri/target/universal-apple-darwin/release/bundle/`.
 
 ```sh
 bundle=src-tauri/target/universal-apple-darwin/release/bundle
@@ -93,7 +95,7 @@ bash scripts/verify-macos-app.sh "$bundle/macos/Plumb.app"
 ditto -c -k --sequesterRsrc --keepParent "$bundle/macos/Plumb.app" Plumb-universal.app.zip
 ```
 
-Verify the APP again after opening the DMG and extracting the ZIP. A successful strict signature check establishes bundle integrity. Gatekeeper may still reject an ad-hoc app without Developer ID and Apple notarization. See the [Tauri signing guide](https://v2.tauri.app/distribute/sign/macos/#ad-hoc-signing) and the [browser and Finder checklist](release-validation.md#macos-browser-and-finder-acceptance).
+Verify the APP again after opening the DMG and extracting the ZIP. The verifier checks bundle integrity and the signed audio-input entitlement on both architectures. Gatekeeper may still reject an ad-hoc app without Developer ID and Apple notarization. See the [Tauri signing guide](https://v2.tauri.app/distribute/sign/macos/#ad-hoc-signing) and the [browser and Finder checklist](release-validation.md#macos-browser-and-finder-acceptance).
 
 ## Installed-product checks
 
