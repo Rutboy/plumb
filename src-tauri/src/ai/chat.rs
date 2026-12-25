@@ -1,0 +1,448 @@
+//! Durable personal conversations. The renderer observes SQLite, never owns the request.
+mod provider;
+#[cfg(test)]
+mod tests;
+mod web;
+
+use super::{jobs::Profile, main_window, Error, Provider, Result, Service};
+use crate::AppState;
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::time::Duration;
+use tauri::{AppHandle, Manager, WebviewWindow};
+use uuid::Uuid;
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum Command {
+    Prepare,
+    Preference,
+    Progress {
+        id: Uuid,
+    },
+    Lookup {
+        run: Uuid,
+    },
+    History {
+        query: String,
+        offset: usize,
+    },
+    Read {
+        id: Option<Uuid>,
+        before: Option<i64>,
+    },
+    Draft {
+        id: Option<Uuid>,
+        text: String,
+    },
+    Web {
+        enabled: bool,
+    },
+    Rename {
+        id: Uuid,
+        title: String,
+    },
+    Delete {
+        id: Uuid,
+    },
+    Stop {
+        run: Uuid,
+    },
+    Send {
+        id: Option<Uuid>,
+        run: Uuid,
+        after: Option<Uuid>,
+        text: String,
+        retry: bool,
+        web: bool,
+    },
+}
+
+fn checked(s: &str, limit: usize) -> Result<()> {
+    if s.contains('\0') || s.encode_utf16().count() > limit {
+        Err(Error::InvalidRequest)
+    } else {
+        Ok(())
+    }
+}
+
+fn title(text: &str) -> String {
+    let compact = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut left = 200;
+    compact
+        .chars()
+        .take_while(|c| {
+            left -= c.len_utf16() as i32;
+            left >= 0
+        })
+        .collect()
+}
+
+fn enabled(db: &Connection) -> Result<bool> {
+    Ok(db.query_row("SELECT web FROM chat_settings", [], |r| r.get(0))?)
+}
+
+fn rows(db: &Connection, id: &str, before: i64) -> Result<Vec<Value>> {
+    page(db, id, before, 21)
+}
+
+fn page(db: &Connection, id: &str, before: i64, limit: i64) -> Result<Vec<Value>> {
+    let mut stmt = db.prepare(
+        "SELECT t.id,t.prompt,r.id,r.answer_id,r.answer,r.status,r.error,r.sources,r.rowid,r.web
+        FROM chat_turns t JOIN chat_runs r ON r.turn=t.id
+        WHERE t.conversation=? AND r.rowid<? ORDER BY r.rowid DESC LIMIT ?",
+    )?;
+    let records=stmt.query_map(params![id,before,limit],|r|{
+        let sources=web::verified_sources(&r.get::<_,String>(7)?);
+        Ok(json!({"turn":r.get::<_,String>(0)?,"text":r.get::<_,String>(1)?,"run":r.get::<_,String>(2)?,
+          "answerId":r.get::<_,String>(3)?,"answer":r.get::<_,String>(4)?,"status":r.get::<_,String>(5)?,
+          "error":r.get::<_,Option<String>>(6)?,"sources":sources,"cursor":r.get::<_,i64>(8)?,"web":r.get::<_,bool>(9)?}))
+    })?;
+    Ok(records.collect::<rusqlite::Result<_>>()?)
+}
+
+fn active(db: &Connection, run: &str) -> Result<()> {
+    if db
+        .prepare(
+            "SELECT 1 FROM chat_runs WHERE id=? AND status IN ('pending','searching','streaming')",
+        )?
+        .exists([run])?
+    {
+        Ok(())
+    } else {
+        Err(Error::Cancelled)
+    }
+}
+
+fn finish(db: &Connection, run: &str, status: &str, error: Option<Error>) -> Result<()> {
+    let tx = db.unchecked_transaction()?;
+    active(&tx, run)?;
+    let code = json!(error);
+    tx.execute(
+        "UPDATE chat_runs SET status=?,error=? WHERE id=?",
+        params![status, code.as_str(), run],
+    )?;
+    tx.execute(
+        "UPDATE chat_receipts SET outcome='unknown' WHERE run=? AND outcome='submitted'",
+        [run],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+fn change(db: &Connection, cmd: Command) -> Result<Value> {
+    match cmd {
+        Command::Preference => return Ok(json!(enabled(db)?)),
+        Command::History { query, offset } => {
+            checked(&query, 1000)?;
+            let norm = |s: &str| s.trim().to_lowercase();
+            let needle = norm(&query);
+            let mut stmt = db.prepare(
+                "SELECT id,title,updated FROM chat_conversations ORDER BY updated DESC,id DESC",
+            )?;
+            let mut list = Vec::new();
+            let mut rows = stmt.query([])?;
+            let mut skip = offset;
+            while let Some(row) = rows.next()? {
+                let title: String = row.get(1)?;
+                if !norm(&title).contains(&needle) {
+                    continue;
+                }
+                if skip > 0 {
+                    skip -= 1;
+                    continue;
+                }
+                list.push(json!({"id":row.get::<_,String>(0)?,"title":title,"updatedAt":row.get::<_,String>(2)?}));
+                if list.len() > 30 {
+                    break;
+                }
+            }
+            return Ok(json!(list));
+        }
+        Command::Progress { id } => {
+            return page(db, &id.to_string(), i64::MAX, 1)?
+                .pop()
+                .ok_or(Error::Changed);
+        }
+        Command::Read { id, before } => {
+            let mut result = json!({"web":enabled(db)?,"rows":[],"draft":"","title":""});
+            if let Some(id) = id {
+                let id = id.to_string();
+                let (title, draft): (String, String) = db
+                    .query_row(
+                        "SELECT title,draft FROM chat_conversations WHERE id=?",
+                        [&id],
+                        |r| Ok((r.get(0)?, r.get(1)?)),
+                    )
+                    .optional()?
+                    .ok_or(Error::Changed)?;
+                result["title"] = json!(title);
+                result["draft"] = json!(draft);
+                result["rows"] = json!(rows(db, &id, before.unwrap_or(i64::MAX))?);
+            } else {
+                result["draft"] =
+                    json!(db.query_row("SELECT draft FROM chat_settings", [], |r| r
+                        .get::<_, String>(0))?);
+            }
+            return Ok(result);
+        }
+        Command::Draft { id, text } => {
+            checked(&text, 750_000)?;
+            if let Some(id) = id {
+                if db.execute(
+                    "UPDATE chat_conversations SET draft=? WHERE id=?",
+                    params![text, id.to_string()],
+                )? != 1
+                {
+                    return Err(Error::Changed);
+                }
+            } else {
+                db.execute("UPDATE chat_settings SET draft=?", [text])?;
+            }
+        }
+        Command::Web { enabled } => {
+            let tx = db.unchecked_transaction()?;
+            tx.execute("UPDATE chat_settings SET web=?", [enabled])?;
+            if !enabled {
+                tx.execute("UPDATE chat_receipts SET outcome='unknown' WHERE outcome='submitted' AND run IN (SELECT id FROM chat_runs WHERE web=1)",[])?;
+                tx.execute("UPDATE chat_runs SET status='stopped' WHERE web=1 AND status IN ('pending','streaming','searching')",[])?;
+            }
+            tx.commit()?;
+        }
+        Command::Rename { id, title } => {
+            checked(title.trim(), 200)?;
+            if title.trim().is_empty()||db.execute("UPDATE chat_conversations SET title=?,updated=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?",params![title.trim(),id.to_string()])?!=1{return Err(Error::Changed)}
+        }
+        Command::Delete { id } => {
+            db.execute(
+                "DELETE FROM chat_conversations WHERE id=?",
+                [id.to_string()],
+            )?;
+        }
+        Command::Stop { run } => finish(db, &run.to_string(), "stopped", None)?,
+        Command::Lookup { run } => return Ok(json!(replay(db, &run.to_string())?)),
+        Command::Prepare | Command::Send { .. } => return Err(Error::InvalidRequest),
+    }
+    Ok(Value::Null)
+}
+
+fn replay(db: &Connection, run: &str) -> Result<Option<String>> {
+    Ok(db
+        .query_row(
+            "SELECT conversation FROM chat_runs r JOIN chat_turns t ON t.id=r.turn WHERE r.id=?",
+            [run],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+fn admit(db: &Connection, cmd: Command, provider: Provider) -> Result<String> {
+    let Command::Send {
+        id,
+        run,
+        after,
+        text,
+        retry,
+        web,
+    } = cmd
+    else {
+        return Err(Error::InvalidRequest);
+    };
+    let conversation = id.unwrap_or(run).to_string();
+    let run = run.to_string();
+    let tx = db.unchecked_transaction()?;
+    if web != enabled(&tx)? {
+        return Err(Error::Changed);
+    }
+    checked(&text, 100000)?;
+    if text.trim().is_empty() {
+        return Err(Error::InvalidRequest);
+    }
+
+    let now: String = tx.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |r| {
+        r.get(0)
+    })?;
+    if id.is_none() {
+        if retry || after.is_some() {
+            return Err(Error::Changed);
+        }
+        tx.execute(
+            "INSERT INTO chat_conversations(id,title,updated) VALUES(?,?,?)",
+            params![conversation, title(&text), now],
+        )?;
+        tx.execute("UPDATE chat_settings SET draft='' WHERE draft=?", [&text])?;
+    }
+    let previous = page(&tx, &conversation, i64::MAX, 1)?.into_iter().next();
+    let last = previous.as_ref().unwrap_or(&Value::Null);
+    if last["run"].as_str() != after.map(|s| s.to_string()).as_deref() {
+        return Err(Error::Changed);
+    }
+    if matches!(
+        last["status"].as_str(),
+        Some("pending" | "streaming" | "searching")
+    ) {
+        return Err(Error::Busy);
+    }
+    let turn = if retry {
+        if last["text"] != text
+            || !matches!(
+                last["status"].as_str(),
+                Some("stopped" | "interrupted" | "failed")
+            )
+        {
+            return Err(Error::Changed);
+        }
+        last["turn"].as_str().ok_or(Error::Changed)?.to_owned()
+    } else {
+        let seq: i64 = tx.query_row(
+            "SELECT count(*)+1 FROM chat_turns WHERE conversation=?",
+            [&conversation],
+            |r| r.get(0),
+        )?;
+        if seq > 101 {
+            return Err(Error::ContextLimit);
+        }
+        let turn = Uuid::new_v4().to_string();
+        tx.execute(
+            "INSERT INTO chat_turns(id,conversation,seq,prompt) VALUES(?,?,?,?)",
+            params![turn, conversation, seq, text],
+        )?;
+        tx.execute(
+            "UPDATE chat_conversations SET draft='' WHERE id=? AND draft=?",
+            params![conversation, text],
+        )?;
+        turn
+    };
+    tx.execute(
+        "UPDATE chat_conversations SET updated=? WHERE id=?",
+        params![now, conversation],
+    )?;
+    tx.execute(
+        "INSERT INTO chat_runs(id,turn,answer_id,provider,web,status) VALUES(?,?,?,?,?,'pending')",
+        params![
+            run,
+            turn,
+            Uuid::new_v4().to_string(),
+            provider.account(),
+            web
+        ],
+    )?;
+    tx.commit()?;
+    Ok(conversation)
+}
+
+struct Run<'a> {
+    store: &'a std::sync::Mutex<crate::store::Store>,
+    service: &'a Service,
+    #[cfg(test)]
+    mock: Option<std::net::SocketAddr>,
+    id: String,
+    generation: u64,
+    profile: Profile,
+}
+
+impl Run<'_> {
+    fn with_db<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        let store = self.store.lock().map_err(|_| Error::Storage)?;
+        f(&store.db)
+    }
+
+    // Configuration changes and publications have one linearization point.
+    fn guarded<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        let service = self.service;
+        let state = service.0.lock().map_err(|_| Error::Credentials)?;
+        if state.generation != self.generation {
+            return Err(Error::Changed);
+        }
+        self.with_db(|db| {
+            active(db, &self.id)?;
+            f(db)
+        })
+    }
+
+    async fn execute(self) {
+        let execution = provider::execute(&self);
+        let monitor = async {
+            loop {
+                tokio::time::sleep(Duration::from_millis(150)).await;
+                self.guarded(|_| Ok(()))?;
+            }
+        };
+        let result = tokio::select! { result=execution=>result,result=monitor=>result };
+        if let Err(e) = result {
+            let _ = self.with_db(|db| finish(db, &self.id, "failed", Some(e)));
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn chat(app: AppHandle, window: WebviewWindow, command: Value) -> Result<Value> {
+    main_window(&window)?;
+    let cmd: Command = serde_json::from_value(command).map_err(|_| Error::InvalidRequest)?;
+    tokio::task::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let service = app.state::<Service>();
+        if matches!(cmd, Command::Prepare) {
+            let ticket = Uuid::new_v4();
+            service
+                .0
+                .lock()
+                .map_err(|_| Error::Credentials)?
+                .chat_ticket = Some(ticket);
+            return Ok(json!(ticket));
+        }
+        // A timeout may race a delayed IPC command. Lookup either observes the
+        // committed run or retires its unconsumed ticket before reporting absence.
+        if let Command::Lookup { run } = &cmd {
+            let mut connection = service.0.lock().map_err(|_| Error::Credentials)?;
+            if connection.chat_ticket == Some(*run) {
+                connection.chat_ticket = None;
+            }
+            return change(&state.store().map_err(|_| Error::Storage)?.db, cmd);
+        }
+        let Command::Send { run, .. } = &cmd else {
+            return change(&state.store().map_err(|_| Error::Storage)?.db, cmd);
+        };
+        let id = run.to_string();
+        if let Some(conversation) = replay(&state.store().map_err(|_| Error::Storage)?.db, &id)? {
+            return Ok(json!(conversation));
+        }
+        let profile = service.profile()?;
+        let (conversation, generation) = {
+            let mut connection = service.0.lock().map_err(|_| Error::Credentials)?;
+            let store = state.store().map_err(|_| Error::Storage)?;
+            if let Some(conversation) = replay(&store.db, &id)? {
+                return Ok(json!(conversation));
+            }
+            if connection.chat_ticket != Some(*run) {
+                return Err(Error::Changed);
+            }
+            connection.chat_ticket = None;
+            (
+                admit(&store.db, cmd, profile.provider)?,
+                connection.generation,
+            )
+        };
+        tauri::async_runtime::spawn(async move {
+            let state = app.state::<AppState>();
+            let service = app.state::<Service>();
+            if let Some(store) = state.store.get() {
+                Run {
+                    store,
+                    service: &service,
+                    id,
+                    generation,
+                    profile,
+                    #[cfg(test)]
+                    mock: None,
+                }
+                .execute()
+                .await;
+            }
+        });
+        Ok(json!(conversation))
+    })
+    .await
+    .map_err(|_| Error::Storage)?
+}

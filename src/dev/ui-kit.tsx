@@ -13,6 +13,8 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import { Bubble, BubbleContent } from "@/components/ui/bubble";
+import { Message, MessageContent, MessageFooter } from "@/components/ui/message";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -120,6 +122,21 @@ export function UiKit() {
         </RadioGroup>
       </header>
 
+      <Section title="Chat messages" id="kit-chat">
+        <Message align="end">
+          <MessageContent>
+            <Bubble variant="muted" align="end">
+              <BubbleContent>When does the workshop start?</BubbleContent>
+            </Bubble>
+          </MessageContent>
+        </Message>
+        <Message align="start">
+          <MessageContent>
+            <p>The workshop starts at 10 am.</p>
+            <MessageFooter className="text-muted-foreground">Sample reply</MessageFooter>
+          </MessageContent>
+        </Message>
+      </Section>
       <Section title="Controls and states" id="kit-controls">
         <div className="flex flex-wrap items-center gap-2">
           <Button>

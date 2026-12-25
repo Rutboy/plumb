@@ -195,3 +195,7 @@ The retention control replays 250 shorter cycles with the debugger detached. Ins
 ### Editor AI smoke on Windows
 
 Use the disposable WebView2 executable and library procedure above with a **separate, empty app directory override** and matching `PLUMB_TEST_LIBRARY`. Run `npm run test:desktop -- --ai`. The test checks the media root, disconnected editor, settings return, two languages, both themes, compact layout, synthetic OS credentials and restart. It issues no generation with a stored key and removes test credentials on success. A failed run may leave entries under the test directory’s credential namespace. Use that isolated build’s settings to remove them. Rust transport tests use a loopback fixture. Live generation requires separate approval for keys and spending.
+
+### Chat smoke on Windows
+
+Build with a unique Tauri identifier and absolute disposable data override as in the installed checks. Set `PLUMB_TEST_INSTALL` and `PLUMB_TEST_LIBRARY` to that executable and library. Run `npm run test:desktop -- --chat` with `PLUMB_TEST_RECORD=1` for synthetic microphone input. The harness verifies the native media root and disconnected provider before seeding completed and interrupted responses between processes. It exercises sidebar search, editing and deletion, draft persistence, sources, selection and note creation, both languages, both themes and compact layout. Provider tests run against loopback fixtures with `npm run rust:test -- ai::chat`. No provider key or live inference is needed.

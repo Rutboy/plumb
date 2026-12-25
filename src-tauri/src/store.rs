@@ -6,6 +6,10 @@ use uuid::Uuid;
 
 pub(crate) mod meetings;
 pub(crate) mod tree;
+pub(crate) const INTERRUPT_CHAT: &str = "
+    UPDATE chat_runs SET status='interrupted' WHERE status IN ('pending','streaming','searching');
+    UPDATE chat_receipts SET outcome='unknown' WHERE outcome='submitted';";
+
 pub const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/001_initial.sql"),
     include_str!("../migrations/002_event_time.sql"),
@@ -19,6 +23,7 @@ pub const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/010_workspace_links.sql"),
     include_str!("../migrations/011_attachment_integrity.sql"),
     include_str!("../migrations/012_audio_jobs.sql"),
+    include_str!("../migrations/013_chat.sql"),
 ];
 const HISTORY_PAGE_SIZE: usize = 50;
 
@@ -88,6 +93,7 @@ impl Store {
             validate_workspaces(&db).map_err(|_| Error::Database)?;
         }
         migrate(&mut db)?;
+        db.execute_batch(INTERRUPT_CHAT)?;
         if !exists(&db, "SELECT EXISTS(SELECT 1 FROM settings WHERE id=1)", [])? {
             return Err(Error::Database);
         }
@@ -822,6 +828,39 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
             tx.execute(
                 "INSERT INTO notes(id,workspace_id,folder_id,day,area,title) VALUES (?1,?2,?3,?4,?5,?6)",
                 params![id, workspace, folder_id, day, area, title],
+            )?;
+            return Ok(json!(id));
+        }
+        Mutation::SaveChatNote { id, answer, folder_id, title, markdown, tags, links } => {
+            valid_id(&answer)?;
+            valid_id(&id)?;
+            if markdown.encode_utf16().count() > 100_000 || markdown.contains('\0')
+                || markdown.trim().is_empty() || title.trim().is_empty()
+            {
+                return Err(Error::Invalid);
+            }
+            let digest = crate::ai::jobs::digest(json!([workspace, answer, folder_id, title, markdown]).to_string());
+            let prior: Option<String> = tx.query_row(
+                "SELECT digest FROM chat_saves WHERE operation=?", [&id], |r| r.get(0),
+            ).optional()?;
+            if let Some(previous) = prior {
+                return if previous == digest { Ok(json!(id)) } else { Err(Error::Conflict) };
+            }
+            if !exists(tx, "SELECT EXISTS(SELECT 1 FROM chat_runs WHERE answer_id=? AND answer<>'')", [&answer])?
+                || tree::area(tx, workspace, folder_id.as_deref(), None)? != "notes"
+            {
+                return Err(Error::Invalid);
+            }
+            apply(tx, workspace, Mutation::CreateNote {
+                id: id.clone(), folder_id, area: None, day: None, title: Some(title.clone()),
+            })?;
+            apply(tx, workspace, Mutation::SaveNote {
+                id: id.clone(), title, markdown, revision: 0, links, tags, task_epoch: None,
+                checklist: None, wiki_bindings: None, wiki_rename: None,
+            })?;
+            tx.execute(
+                "INSERT INTO chat_saves(operation,answer,digest) VALUES(?,?,?)",
+                params![id, answer, digest],
             )?;
             return Ok(json!(id));
         }

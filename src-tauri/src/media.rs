@@ -33,10 +33,18 @@ const TABLES: &[&str] = &[
     "moved_wiki_links",
     "audio_jobs",
     "audio_stages",
+    "chat_settings",
+    "chat_conversations",
+    "chat_turns",
+    "chat_runs",
+    "chat_receipts",
+    "chat_saves",
 ];
 
 fn backup_has_table(version: i64, table: &str) -> bool {
     match table {
+        "chat_settings" | "chat_conversations" | "chat_turns" | "chat_runs" | "chat_receipts"
+        | "chat_saves" => version >= 13,
         "audio_jobs" | "audio_stages" => version >= 12,
         "calendar_links" | "moved_wiki_links" => version >= 10,
         "folder_preferences" | "kanban_columns" | "card_positions" => version >= 5,
@@ -517,6 +525,9 @@ impl Store {
                 tx.execute_batch(&format!(
                     "CREATE TEMP TABLE restore_{table} AS SELECT * FROM restored.{table} ORDER BY rowid;"
                 ))?;
+                if version == 12 && *table == "audio_jobs" {
+                    tx.execute_batch("ALTER TABLE temp.restore_audio_jobs ADD COLUMN superseded INTEGER NOT NULL DEFAULT 0;")?;
+                }
                 if version < 11 && *table == "attachments" {
                     tx.execute_batch(
                         "ALTER TABLE temp.restore_attachments ADD COLUMN sha256 TEXT;",
@@ -579,6 +590,10 @@ impl Store {
                 error=CASE WHEN error IN ('REVIEW','COPY_ONLY') THEN 'COPY_ONLY' WHEN status='ready' THEN 'RESTORED' ELSE error END
                 WHERE status NOT IN ('done','applied');",
             )?;
+            if version < 13 {
+                tx.execute("INSERT INTO chat_settings(id) VALUES(1)", [])?;
+            }
+            tx.execute_batch(crate::store::INTERRUPT_CHAT)?;
             validate_library(&tx)?;
             copy_media(&tx, &source.join("media"), &media)?;
             sync_dir(&media)?;
@@ -652,7 +667,10 @@ fn validate_payloads(db: &Connection) -> Result<()> {
     let mut ids = db.prepare(
         "SELECT id FROM notes UNION ALL SELECT id FROM folders
          UNION ALL SELECT id FROM calendars UNION ALL SELECT id FROM events
-         UNION ALL SELECT id FROM meeting_series UNION ALL SELECT id FROM kanban_columns",
+         UNION ALL SELECT id FROM meeting_series UNION ALL SELECT id FROM kanban_columns
+         UNION ALL SELECT id FROM chat_conversations UNION ALL SELECT id FROM chat_turns
+         UNION ALL SELECT id FROM chat_runs UNION ALL SELECT answer_id FROM chat_runs
+         UNION ALL SELECT operation FROM chat_saves",
     )?;
     for id in ids.query_map([], |row| row.get::<_, String>(0))? {
         valid_id(&id?)?;
@@ -678,6 +696,7 @@ fn validate_payloads(db: &Connection) -> Result<()> {
 
 fn validate_library(tx: &rusqlite::Transaction<'_>) -> Result<()> {
     let invalid = "SELECT 1 WHERE NOT EXISTS(SELECT 1 FROM settings WHERE id=1)
+        OR NOT EXISTS(SELECT 1 FROM chat_settings WHERE id=1)
         OR NOT EXISTS(SELECT 1 FROM workspaces)
         OR EXISTS(SELECT 1 FROM notes WHERE revision<0 OR task_epoch<0)
         OR EXISTS(SELECT 1 FROM note_versions v JOIN notes n ON n.id=v.note_id WHERE v.revision<0 OR v.revision>=n.revision)";

@@ -56,6 +56,8 @@ export const editorTranslations: Record<string, string> = {
   "Текст скопирован": "Text copied",
   "Не удалось скопировать. Выделите текст и скопируйте его вручную.":
     "Could not copy. Select the text and copy it manually.",
+  "Создать новую сводку": "Create new summary",
+  "Предыдущая сводка": "Previous summary",
   "Создать сводку": "Create summary",
   "Настройки ИИ": "AI settings",
   "Создаём сводку…": "Creating summary…",

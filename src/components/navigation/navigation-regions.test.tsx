@@ -7,8 +7,8 @@ import { NavigationContextHeader, navigationSections } from "./navigation-region
 
 afterEach(cleanup);
 it("uses the same navigation order with or without Meetings", () => {
-  expect(navigationSections(true).map((section) => section.label)).toEqual(["Заметки", "Встречи", "Задачи"]);
-  expect(navigationSections(false).map((section) => section.label)).toEqual(["Заметки", "Задачи"]);
+  expect(navigationSections(true).map((section) => section.label)).toEqual(["Заметки", "Встречи", "Чат", "Задачи"]);
+  expect(navigationSections(false).map((section) => section.label)).toEqual(["Заметки", "Чат", "Задачи"]);
 });
 it("keeps the same Space, search and panel actions for a controlled context", () => {
   const search = vi.fn(),

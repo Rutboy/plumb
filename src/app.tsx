@@ -1,5 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
+import { ChatSession } from "./components/chat/chat-session";
+import { ChatPage } from "./components/chat/chat-page";
 import { JournalNavigationProvider } from "./components/navigation/journal-navigation-state";
 import { JournalControllerProvider, useLibraryController } from "./components/journal/shared/journal-controller";
 import { DesktopJournal } from "./components/journal/desktop/desktop-journal-shell";
@@ -309,8 +311,9 @@ export function App() {
   async function navigate(href: string, ordinal?: number) {
     const epoch = ++navigationEpoch.current;
     const next = appViewFromPathname(href.split("?")[0]);
-    if (!next || next.kind === "chat") return report("broken_link");
-    const id = next.spaceId ?? workspace;
+    if (!next) return report("broken_link");
+    const target = next.kind === "chat" ? new URLSearchParams(href.split("?")[1]).get("spaceId") : null;
+    const id = next.spaceId ?? (target && bootstrap?.workspaces.some((w) => w.id === target) ? target : workspace);
     if (!(await canLeave()) || epoch !== navigationEpoch.current) return;
     let current = data;
     if (id !== workspace) {
@@ -683,91 +686,94 @@ export function App() {
   return (
     <JournalControllerProvider value={controller}>
       <JournalNavigationProvider>
-        <MeetingsSessionProvider>
-          <DesktopJournal>
-            {activeNote &&
-              !activeNote.deletedAt &&
-              renderNote(activeNote.id, undefined, activeNote.id === focusTitle, () => focusAfterCreate(""))}
-            {view.kind === "tasks" && <TasksPage key={workspace + ":" + view.filter} filter={view.filter} />}
-            {view.kind === "meetings" && <MeetingsPage />}
-          </DesktopJournal>
-          {settingsOpen && (
-            <SettingsDialog
-              initialAI={settingsOpen === "ai"}
-              settings={bootstrap.settings}
-              t={t}
-              onChange={(patch) => void applySettings(patch)}
-              onClose={() => {
-                if (!libraryBusy.current) setSettingsOpen(false);
-              }}
-              onRestore={() => void libraryOperation(true)}
-              onBackup={() => void libraryOperation(false)}
+        <ChatSession guard={guard}>
+          <MeetingsSessionProvider>
+            <DesktopJournal>
+              {activeNote &&
+                !activeNote.deletedAt &&
+                renderNote(activeNote.id, undefined, activeNote.id === focusTitle, () => focusAfterCreate(""))}
+              {view.kind === "chat" && <ChatPage key={view.conversationId ?? "home"} />}
+              {view.kind === "tasks" && <TasksPage key={workspace + ":" + view.filter} filter={view.filter} />}
+              {view.kind === "meetings" && <MeetingsPage />}
+            </DesktopJournal>
+            {settingsOpen && (
+              <SettingsDialog
+                initialAI={settingsOpen === "ai"}
+                settings={bootstrap.settings}
+                t={t}
+                onChange={(patch) => void applySettings(patch)}
+                onClose={() => {
+                  if (!libraryBusy.current) setSettingsOpen(false);
+                }}
+                onRestore={() => void libraryOperation(true)}
+                onBackup={() => void libraryOperation(false)}
+              />
+            )}
+            {route === "journal" && journalMeeting && (
+              <MeetingDialog
+                key={journalMeeting.event?.id ?? "create"}
+                calendarId={journalMeeting.calendarId}
+                date={day}
+                mode={journalMeeting.mode}
+                meeting={journalMeeting.event}
+                onClose={() => setJournalMeeting(undefined)}
+              />
+            )}
+            {recovery && (
+              <Dialog open>
+                <DialogContent showCloseButton={false}>
+                  <DialogTitle>{t("Unsaved text")}</DialogTitle>
+                  <DialogDescription>
+                    {t("Plumb found an unconfirmed edit. Save the text as a separate note or discard it.")}
+                  </DialogDescription>
+                  <Textarea
+                    rows={6}
+                    readOnly
+                    aria-label={t("Unsaved text")}
+                    value={[recovery.title, recovery.markdown].join("\n")}
+                  />
+                  {recoveryError && <p role="alert">{t("Could not save your changes")}</p>}
+                  <DialogFooter>
+                    <Button
+                      variant="outline"
+                      onClick={async () => {
+                        if (
+                          libraryBusy.current ||
+                          !(await confirmAction(
+                            t("Discard unsaved text?"),
+                            t("Discard"),
+                            t("You cannot undo this action."),
+                          ))
+                        )
+                          return;
+                        if (libraryBusy.current || !ownsWorkspace()) return;
+                        forgetRecovery(workspace, recovery.copyId);
+                        setRecovery(undefined);
+                      }}
+                    >
+                      {t("Discard")}
+                    </Button>
+                    <Button onClick={() => void recoverCopy()}>{t("Save a copy")}</Button>
+                  </DialogFooter>
+                </DialogContent>
+              </Dialog>
+            )}
+            {notice && (
+              <div className="notice" role="status">
+                {notice}
+                <Button variant="ghost" size="icon-compact" aria-label={t("Close")} onClick={() => setNotice("")}>
+                  <X aria-hidden="true" />
+                </Button>
+              </div>
+            )}
+            <Toaster
+              theme={resolvedTheme}
+              position="bottom-right"
+              containerAriaLabel={t("Notifications")}
+              toastOptions={{ closeButtonAriaLabel: t("Close") }}
             />
-          )}
-          {route === "journal" && journalMeeting && (
-            <MeetingDialog
-              key={journalMeeting.event?.id ?? "create"}
-              calendarId={journalMeeting.calendarId}
-              date={day}
-              mode={journalMeeting.mode}
-              meeting={journalMeeting.event}
-              onClose={() => setJournalMeeting(undefined)}
-            />
-          )}
-          {recovery && (
-            <Dialog open>
-              <DialogContent showCloseButton={false}>
-                <DialogTitle>{t("Unsaved text")}</DialogTitle>
-                <DialogDescription>
-                  {t("Plumb found an unconfirmed edit. Save the text as a separate note or discard it.")}
-                </DialogDescription>
-                <Textarea
-                  rows={6}
-                  readOnly
-                  aria-label={t("Unsaved text")}
-                  value={[recovery.title, recovery.markdown].join("\n")}
-                />
-                {recoveryError && <p role="alert">{t("Could not save your changes")}</p>}
-                <DialogFooter>
-                  <Button
-                    variant="outline"
-                    onClick={async () => {
-                      if (
-                        libraryBusy.current ||
-                        !(await confirmAction(
-                          t("Discard unsaved text?"),
-                          t("Discard"),
-                          t("You cannot undo this action."),
-                        ))
-                      )
-                        return;
-                      if (libraryBusy.current || !ownsWorkspace()) return;
-                      forgetRecovery(workspace, recovery.copyId);
-                      setRecovery(undefined);
-                    }}
-                  >
-                    {t("Discard")}
-                  </Button>
-                  <Button onClick={() => void recoverCopy()}>{t("Save a copy")}</Button>
-                </DialogFooter>
-              </DialogContent>
-            </Dialog>
-          )}
-          {notice && (
-            <div className="notice" role="status">
-              {notice}
-              <Button variant="ghost" size="icon-compact" aria-label={t("Close")} onClick={() => setNotice("")}>
-                <X aria-hidden="true" />
-              </Button>
-            </div>
-          )}
-          <Toaster
-            theme={resolvedTheme}
-            position="bottom-right"
-            containerAriaLabel={t("Notifications")}
-            toastOptions={{ closeButtonAriaLabel: t("Close") }}
-          />
-        </MeetingsSessionProvider>
+          </MeetingsSessionProvider>
+        </ChatSession>
       </JournalNavigationProvider>
     </JournalControllerProvider>
   );

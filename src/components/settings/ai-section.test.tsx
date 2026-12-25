@@ -4,13 +4,16 @@ import { aiPlatform } from "@/platform";
 import { setLanguage } from "@/i18n";
 import { AiSection } from "./ai-section";
 
-vi.mock("@/platform", () => ({ aiPlatform: { settings: vi.fn(), configure: vi.fn() } }));
+vi.mock("@/platform", () => ({
+  chatRequest: async () => false,
+  aiPlatform: { settings: vi.fn(), configure: vi.fn() },
+}));
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
 });
 
-it("defaults to no provider without chat controls", async () => {
+it("defaults to no provider and disabled web search", async () => {
   setLanguage("ru");
   vi.mocked(aiPlatform.settings).mockResolvedValue({ provider: null, hasKey: false });
   render(<AiSection />);
@@ -18,7 +21,7 @@ it("defaults to no provider without chat controls", async () => {
   expect(select).toHaveTextContent("Не выбрано");
   expect(screen.getByRole("group", { name: "Подключение ИИ" })).toContainElement(select);
   expect(screen.queryByLabelText("API-ключ")).toBeNull();
-  expect(screen.queryByRole("switch")).toBeNull();
+  expect(screen.getByRole("switch", { name: "Поиск в интернете" })).not.toBeChecked();
 });
 it("keeps a failed replacement private and clears it only on successful save", async () => {
   setLanguage("en");

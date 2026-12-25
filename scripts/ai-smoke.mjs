@@ -193,6 +193,7 @@ export async function audioSmoke(run, ipc, scratch, fixture, library, importFixt
     await expect(page.getByRole("button", { name: "Resume transcription" })).toBeVisible();
     await page.getByRole("button", { name: "Show transcript", exact: true }).click();
     await expect(page.getByText("Synthetic transcript", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Create new summary" })).toBeVisible();
     await page.screenshot({ path: join(scratch, "audio-summary.png") });
     await ipc(page, "mutate", { workspace, mutation: { kind: "settings", language: "ru", theme: "dark" } });
   }, profile);

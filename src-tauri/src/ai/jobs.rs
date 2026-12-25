@@ -51,13 +51,13 @@ pub struct Command {
     proposed: Option<String>,
 }
 
-struct Profile {
-    provider: Provider,
-    version: String,
-    key: Zeroizing<String>,
+pub(super) struct Profile {
+    pub(super) provider: Provider,
+    pub(super) version: String,
+    pub(super) key: Zeroizing<String>,
 }
 impl Service {
-    fn profile(&self) -> Result<Profile> {
+    pub(super) fn profile(&self) -> Result<Profile> {
         let state = self.0.lock().map_err(|_| Error::Credentials)?;
         let vault = &state.vault;
         let provider = vault.selected()?.ok_or(Error::ProviderRequired)?;
@@ -182,7 +182,7 @@ pub(crate) fn matches_insertion(
 fn state(db: &Connection, t: &Target, summary: bool) -> Result<Option<Value>> {
     let sql = "SELECT id,run,status,error,total,result,
                 (SELECT count(*) FROM audio_stages WHERE job=j.id)
-               FROM audio_jobs j WHERE asset=? AND summary=?
+               FROM audio_jobs j WHERE superseded=0 AND asset=? AND summary=?
                AND (summary=0 OR (note=? AND occurrence=?))";
     let args = params![
         t.asset.to_string(),
@@ -287,7 +287,20 @@ fn change(db: &Connection, cmd: &Command, p: Option<&Profile>) -> Result<Value> 
                     break;
                 }
                 let current = state(&tx, t, summary)?;
-                if let Some(job) = current {
+                // Only an explicit start against the exact completed ticket
+                // can replace it. Replaying a start cannot purchase another run.
+                if summary && matches!(cmd.action, Action::Start) && cmd.run.is_some() {
+                    if tx.execute(
+                        "UPDATE audio_jobs SET superseded=1,
+                        error=CASE WHEN status='ready' THEN 'COPY_ONLY' ELSE error END
+                        WHERE asset=? AND note=? AND occurrence=? AND run=? AND summary=1
+                        AND superseded=0 AND status IN ('applied','ready')",
+                        params![asset, note, occ, cmd.run],
+                    )? != 1
+                    {
+                        return Err(Error::Changed);
+                    }
+                } else if let Some(job) = current {
                     if matches!(
                         job["status"].as_str(),
                         Some("uncertain" | "failed" | "paused")
@@ -322,7 +335,13 @@ fn change(db: &Connection, cmd: &Command, p: Option<&Profile>) -> Result<Value> 
             }
         }
     }
-    let result = json!({"transcript":state(&tx,t,false)?,"summary":state(&tx,t,true)?});
+    let mut result = json!({"transcript":state(&tx,t,false)?,"summary":state(&tx,t,true)?});
+    // A previous summary can be the only copy when insertion was unsafe.
+    let prior=tx.prepare("SELECT result FROM audio_jobs WHERE superseded=1 AND note=? AND asset=? AND occurrence=? ORDER BY rowid DESC")?
+        .query_map(params![note,asset,occ],|row|row.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    if !prior.is_empty() {
+        result["previous"] = json!(prior);
+    }
     tx.commit()?;
     Ok(result)
 }
@@ -749,7 +768,7 @@ fn split(text: &str) -> Vec<&str> {
     chunks
 }
 
-fn digest(input: impl AsRef<[u8]>) -> String {
+pub(crate) fn digest(input: impl AsRef<[u8]>) -> String {
     use std::fmt::Write;
     Sha256::digest(input)
         .iter()
@@ -768,7 +787,7 @@ pub fn audio_recovery(
     main_window(&window)?;
     let store = state.store().map_err(|_| DB)?;
     let mut stmt = store.db.prepare(
-        "SELECT asset,occurrence,status FROM audio_jobs WHERE note=? AND summary=1 AND status IN ('queued','sending','ready')",
+        "SELECT asset,occurrence,status FROM audio_jobs WHERE note=? AND summary=1 AND superseded=0 AND status IN ('queued','sending','ready')",
     )?;
     let rows = stmt.query_map([note.to_string()], |r| {
         Ok(json!({

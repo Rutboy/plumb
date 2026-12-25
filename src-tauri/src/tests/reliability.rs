@@ -792,6 +792,45 @@ fn restores_every_user_table_and_attachment_without_merging() {
             [&job, &"0".repeat(64)],
         )
         .unwrap();
+    let conversation = id();
+    let turn = id();
+    let run = id();
+    let answer = id();
+    store
+        .db
+        .execute(
+            "INSERT INTO chat_conversations VALUES(?,'Topic','2026-01-01','Draft')",
+            [&conversation],
+        )
+        .unwrap();
+    store
+        .db
+        .execute(
+            "INSERT INTO chat_turns VALUES(?,?,1,'Question')",
+            [&turn, &conversation],
+        )
+        .unwrap();
+    store
+        .db
+        .execute(
+            "INSERT INTO chat_runs VALUES(?,?,?,'OPENAI',0,'completed',NULL,'Answer','[]')",
+            [&run, &turn, &answer],
+        )
+        .unwrap();
+    store
+        .db
+        .execute(
+            "INSERT INTO chat_receipts VALUES(?,'answer','completed')",
+            [&run],
+        )
+        .unwrap();
+    store
+        .db
+        .execute(
+            "INSERT INTO chat_saves VALUES(?,?,?)",
+            [&note, &answer, &"0".repeat(64)],
+        )
+        .unwrap();
     let backup = store.backup(dir.path()).unwrap();
     let mut live = Store::open(dir.path().join("live")).unwrap();
     let old_ws = workspace(&mut live);
@@ -825,7 +864,7 @@ fn restores_every_user_table_and_attachment_without_merging() {
             .unwrap();
         let tables=live.db.prepare("SELECT name FROM pragma_table_list WHERE schema='expected' AND type='table' AND strict=1").unwrap()
             .query_map([],|row|row.get::<_,String>(0)).unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap();
-        assert_eq!(tables.len(), 21);
+        assert_eq!(tables.len(), 27);
         for table in tables {
             let comparison = format!(
                 "SELECT EXISTS(SELECT 1 FROM expected.{table})

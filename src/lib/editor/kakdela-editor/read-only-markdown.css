@@ -1,0 +1,22 @@
+/* The canonical editor owns Markdown typography; UI Kit owns inline controls. */
+@import "./theme/common/reset.css" layer(components);
+@import "./theme/common/list-item.css" layer(components);
+@import "./theme/common/table.css" layer(components);
+@import "./theme/frame/style.css" layer(components);
+@import "./theme/kakdela.css" layer(components);
+
+.kakdela-readonly-markdown { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.kakdela-editor.kakdela-readonly-markdown .milkdown .ProseMirror { min-height: 0; padding: 0; }
+.kakdela-readonly-markdown .milkdown .ProseMirror > :first-child { margin-top: 0; }
+.kakdela-readonly-markdown .milkdown .ProseMirror > :last-child { margin-bottom: 0; }
+.kakdela-readonly-markdown .ProseMirror :is(ul, ol) { list-style: none; }
+/* Editor NodeView class collides with Tailwind's display:list-item utility. */
+.kakdela-readonly-markdown .milkdown-list-item-block > .list-item { display: flex; }
+.kakdela-readonly-markdown .milkdown .ProseMirror .milkdown-table-block .table-wrapper { padding-inline: 0; padding-block: var(--space-5); }
+/* Editable screens also load the canonical reset without a layer. Restore the
+   shared primitives' utility layer inside this read-only presentation only. */
+.kakdela-readonly-markdown .milkdown .ProseMirror :is([data-slot=badge], [data-slot=button], [data-slot=checkbox], [data-slot=tooltip-trigger]) { all: revert-layer; }
+.kakdela-readonly-markdown .ProseMirror :is(pre, .table-wrapper):focus-visible { outline: 1px solid var(--text-secondary); outline-offset: -1px; border-radius: var(--radius-sm); }
+.kakdela-readonly-streaming .kakdela-readonly-word[data-reveal] { animation: kakdela-readonly-word-in var(--note-chrome-motion) both; }
+@keyframes kakdela-readonly-word-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .kakdela-readonly-streaming .kakdela-readonly-word[data-reveal] { animation: none; } }

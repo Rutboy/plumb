@@ -148,6 +148,16 @@ export type Mutation =
   | { kind: "linkMeetingNote"; id: string; noteId: string; title?: string }
   | ({ kind: "settings" } & Settings)
   | ({ kind: "folder"; board?: boolean } & Pick<Folder, "id" | "parentId" | "name" | "filter">)
+  | {
+      kind: "saveChatNote";
+      id: string;
+      answer: string;
+      folderId: string | null;
+      title: string;
+      markdown: string;
+      tags: string[];
+      links: string[];
+    }
   | { kind: "createNote"; id: string; folderId: string | null; day: string | null; area?: Area; title?: string }
   | {
       kind: "saveNote";

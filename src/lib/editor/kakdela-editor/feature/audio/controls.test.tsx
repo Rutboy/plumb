@@ -63,3 +63,16 @@ it("makes a single automatic application attempt and retries insertion without s
   expect(apply.mock.calls.map((c) => c[2])).toEqual([false, true]);
   expect(run.mock.calls.every(([c]) => c.action === "read")).toBe(true);
 });
+
+it.each(["ready", "applied"] as const)("only an explicit new summary starts after %s", async (status) => {
+  const { run } = mount({ transcript: job, summary: { ...job, status, run: "completed-ticket", result: "old" } });
+  const button = await screen.findByRole("button", { name: "Create new summary" });
+  expect(run.mock.calls.every(([cmd]) => cmd.action === "read")).toBe(true);
+  fireEvent.click(button);
+  fireEvent.click(button);
+  await waitFor(() =>
+    expect(run.mock.calls.filter(([cmd]) => cmd.action === "start")).toEqual([
+      [expect.objectContaining({ run: "completed-ticket", summary: true })],
+    ]),
+  );
+});

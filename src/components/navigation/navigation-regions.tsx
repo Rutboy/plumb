@@ -2,7 +2,7 @@ import { SheetContent } from "@/components/ui/sheet";
 
 import { editorText } from "@/i18n";
 import type { ComponentProps, ReactElement, ReactNode, Ref } from "react";
-import { CalendarDays, FileText, Layers2, ListTodo, PanelLeft, Search, X } from "lucide-react";
+import { CalendarDays, MessageSquare, FileText, Layers2, ListTodo, PanelLeft, Search, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { NavigationTooltipButton } from "./tooltip-button";
 import styles from "./navigation.module.css";
@@ -21,6 +21,13 @@ const sections = [
       return editorText("Встречи");
     },
     icon: CalendarDays,
+  },
+  {
+    id: "chat",
+    get label() {
+      return editorText("Чат");
+    },
+    icon: MessageSquare,
   },
   {
     id: "tasks",

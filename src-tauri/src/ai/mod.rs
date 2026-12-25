@@ -1,4 +1,5 @@
 //! Native-only credentials, selection and request lifetime. No provider URLs in IPC.
+pub mod chat;
 mod decode;
 pub mod jobs;
 mod response;
@@ -22,6 +23,8 @@ use zeroize::Zeroizing;
 #[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum Error {
+    WebUnavailable,
+    WebLimit,
     Media,
     Storage,
     Auth,
@@ -177,6 +180,7 @@ struct Connections {
     generation: u64,
     vault: Vault,
     pending: Option<Uuid>,
+    chat_ticket: Option<Uuid>,
     active: Option<Active>,
 }
 #[derive(Clone)]
@@ -192,6 +196,7 @@ impl Service {
                 Uuid::from_slice(&scope[..16]).expect("SHA256 prefix")
             )),
             pending: None,
+            chat_ticket: None,
             active: None,
         })))
     }
@@ -208,6 +213,7 @@ impl Service {
             }
             let settings = state.vault.settings(change)?;
             if changed {
+                state.chat_ticket = None;
                 state.pending = None;
                 state.active.take();
             }

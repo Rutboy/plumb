@@ -215,6 +215,21 @@ fn hierarchical_summary_reuses_checkpoints_and_commits_once_at_new_position() {
     assert_eq!(next_from(&locked.db, "applied"), 1);
     assert_eq!(locked.note_export(&ws, &id).unwrap().1, after);
     assert!(next(&locked).unwrap().is_none());
+    cmd.action = Action::Start;
+    cmd.run = None;
+    change(&locked.db, &cmd, Some(&profile())).unwrap();
+    assert!(next(&locked).unwrap().is_none());
+    cmd.run = Some(ticket.to_owned());
+    let again = change(&locked.db, &cmd, Some(&profile())).unwrap();
+    assert_ne!(again["summary"]["id"], claim["summary"]["id"]);
+    assert_eq!(again["transcript"], claim["transcript"]);
+    assert_eq!(
+        change(&locked.db, &cmd, Some(&profile())),
+        Err(Error::Changed)
+    );
+    assert_eq!(next_from(&locked.db, "queued"), 1);
+    assert_eq!(next_from(&locked.db, "applied"), 1);
+    assert!(next(&locked).unwrap().unwrap().summary);
 }
 
 #[test]
@@ -380,4 +395,42 @@ fn edit_after_unconfirmed_insertion_fences_another_claim() {
         "COPY_ONLY"
     );
     assert_eq!(change(&locked.db, &cmd, None), Err(Error::Changed));
+}
+
+#[test]
+fn repeating_a_ready_summary_keeps_the_old_copy_after_reset_and_reopen() {
+    let (dir, store, mut cmd, _) = fixture(1, true);
+    let stt = worker(&store);
+    stt.process(|_| {
+        stt.dispatch()?;
+        Ok("transcript".into())
+    })
+    .unwrap();
+    let first = worker(&store);
+    first
+        .process(|_| {
+            first.dispatch()?;
+            Ok("**Summary**\n\nOriginal".into())
+        })
+        .unwrap();
+    cmd.run = Some(first.job.run);
+    let store = store.into_inner().unwrap();
+    let p = profile();
+    let rerun = change(&store.db, &cmd, Some(&p)).unwrap();
+    assert_eq!(rerun["previous"][0], "**Summary**\n\nOriginal");
+    assert_eq!(rerun["transcript"]["result"], "transcript");
+    assert_eq!(change(&store.db, &cmd, Some(&p)), Err(Error::Changed));
+    cmd.action = Action::Cancel;
+    cmd.run = Some(rerun["summary"]["run"].as_str().unwrap().to_string());
+    let cancelled = change(&store.db, &cmd, None).unwrap();
+    cmd.action = Action::Reset;
+    cmd.run = Some(cancelled["summary"]["run"].as_str().unwrap().to_string());
+    change(&store.db, &cmd, None).unwrap();
+    drop(store);
+    let store = Store::open(dir.path().join("live")).unwrap();
+    cmd.action = Action::Read;
+    let read = change(&store.db, &cmd, None).unwrap();
+    assert!(read["summary"].is_null());
+    assert_eq!(read["previous"], rerun["previous"]);
+    assert!(next(&store).unwrap().is_none());
 }

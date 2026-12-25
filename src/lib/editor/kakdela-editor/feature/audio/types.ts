@@ -31,7 +31,7 @@ export type AudioJob = {
   completed: number;
   result?: string | null;
 };
-export type AudioJobs = { transcript: AudioJob | null; summary: AudioJob | null };
+export type AudioJobs = { previous?: string[]; transcript: AudioJob | null; summary: AudioJob | null };
 export type AudioTarget = { asset: string; occurrence: string | null; note: string };
 export type AudioCommand = {
   target: AudioTarget;

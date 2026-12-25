@@ -1,0 +1,34 @@
+.hiddenActions { visibility: hidden; }
+.composerArea { position: relative; }
+.selectionDock { position: absolute; inset: auto var(--space-8) 100%; z-index: 20; padding-bottom: var(--space-2); pointer-events: none; }
+.selectionDockColumn { display: flex; justify-content: flex-end; width: 100%; max-width: var(--content-width); margin-inline: auto; }
+.selectedActions { pointer-events: auto; display: flex; padding: var(--space-1); color: var(--foreground); background: var(--popover); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); }
+.successToast { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); width: 100%; padding: var(--space-4); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--popover); color: var(--popover-foreground); transform: translate(var(--toast-x, 0px), var(--toast-y, 0px)); transition: transform 160ms cubic-bezier(.16, 1, .3, 1), opacity 160ms ease-out; touch-action: none; user-select: none; }
+.successToast[data-dragging=true] { transition: none; }
+.successToast[data-leaving=true] { opacity: 0; pointer-events: none; }
+.successCheck { width: 24px; height: 24px; margin-inline-end: var(--space-2); color: var(--primary); flex-shrink: 0; }
+.successText { display: grid; min-width: 0; gap: var(--space-1); }
+.toastItem:global([data-sonner-toast][data-styled=false]) { width: 100%; left: 0; right: 0; }
+.toastItem > :global([data-content]) { width: 100%; }
+:global([data-sonner-toaster][data-y-position=top]):has(.successToast) { width: min(480px, calc(100vw - 32px)); top: max(var(--offset-top, 16px), calc(env(safe-area-inset-top) + var(--space-3))); }
+.toastItem:global([data-sonner-toast]) { transition-duration: 200ms; transition-timing-function: cubic-bezier(.16, 1, .3, 1); }
+.dialog { max-width: 480px; display: flex; flex-direction: column; overflow: hidden; }
+.form { min-height: 0; display: flex; flex-direction: column; gap: var(--space-4); }
+.fields { min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: var(--space-4); padding: var(--space-1); margin: calc(-1 * var(--space-1)); }
+.footer { flex-shrink: 0; }
+.menu { max-width: min(440px, calc(100vw - 48px)); }
+.middleName { display: inline-flex; flex: 1; min-width: 0; width: 100%; overflow: hidden; white-space: nowrap; text-align: left; }
+.namePrefix { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nameSuffix { flex: 0 0 auto; white-space: nowrap; }
+.folderPopover { width: var(--radix-popover-trigger-width); max-width: calc(100vw - 32px); padding: 0; gap: 0; overflow: hidden; }
+.folderParent { display: flex; min-width: 0; color: color-mix(in srgb, var(--text-secondary) 90%, var(--foreground) 10%); }
+.folderPopover :global([data-slot=command-list]) { max-height: min(320px, calc(var(--radix-popover-content-available-height) - var(--control-height) - 16px)); }
+.codeHeader { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-1) var(--space-2) var(--space-1) var(--space-4); background: var(--surface); border-bottom: 1px solid var(--border); color: var(--foreground); user-select: none; }
+.codeHeader :global(.chat-code-actions) { padding: 0; }
+@media (max-width: 767px) {
+  .selectionDock { inset-inline: var(--space-3); }
+  .dialog { max-height: calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dialog *, .successToast, .toastItem:global([data-sonner-toast]) { transition: none; animation: none; scroll-behavior: auto; }
+}

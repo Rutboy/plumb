@@ -23,6 +23,7 @@ if (
   process.argv.includes("--storage") ||
   process.argv.includes("--storage-window") ||
   process.argv.includes("--ai") ||
+  process.argv.includes("--chat") ||
   process.argv.includes("--audio-ai")
 ) {
   assert(process.env.PLUMB_TEST_LIBRARY, "Crash and AI tests require an explicit disposable PLUMB_TEST_LIBRARY");
@@ -265,7 +266,13 @@ async function checkGrip(page, pid) {
   await checkFileDrop(page, ipc, scratch, workspace, fixture);
 }
 
-if (process.argv.includes("--audio-ai")) {
+if (process.argv.includes("--chat")) {
+  const { chatSmoke } = await import("./chat-smoke.mjs");
+  await chatSmoke(run, ipc, scratch, fixture, library);
+  assert.deepEqual(network, []);
+  assert.deepEqual(failures, []);
+  console.log("Windows Chat smoke passed");
+} else if (process.argv.includes("--audio-ai")) {
   const { audioSmoke } = await import("./ai-smoke.mjs");
   await audioSmoke(run, ipc, scratch, fixture, library, importFixture, silentWav);
   assert.deepEqual(network, []);

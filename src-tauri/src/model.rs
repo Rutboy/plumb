@@ -156,6 +156,15 @@ pub enum Mutation {
         area: Option<String>,
         title: Option<String>,
     },
+    SaveChatNote {
+        id: String,
+        answer: String,
+        folder_id: Option<String>,
+        title: String,
+        markdown: String,
+        tags: Vec<String>,
+        links: Vec<String>,
+    },
     RecoverDraft {
         id: String,
         title: String,

@@ -493,6 +493,7 @@ pub fn run() {
             _ => {}
         })
         .invoke_handler(tauri::generate_handler![
+            ai::chat::chat,
             ai::jobs::audio_recovery,
             ai::jobs::audio_job,
             ai::speech::ai_speech,

@@ -34,7 +34,7 @@ export function MobileNavigation() {
   const section = navigation.mobileSection ?? navigation.section;
   const footer = (
     <div className={styles.mobileFooterGroup}>
-      <NavigationFooter columns={4}>
+      <NavigationFooter columns={5}>
         {navigationSections(true).map(({ id, label, icon: Icon }) => (
           <NavigationButton
             key={id}

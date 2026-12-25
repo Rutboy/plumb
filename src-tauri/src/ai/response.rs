@@ -74,7 +74,7 @@ pub(super) async fn http_error(response: Response, status: u16) -> Error {
     )
 }
 
-fn check_response(value: &Value) -> Result<()> {
+pub(super) fn check_response(value: &Value) -> Result<()> {
     if !value["error"].is_null() {
         return Err(normalize(0, value));
     }
@@ -87,7 +87,7 @@ fn check_response(value: &Value) -> Result<()> {
     Ok(())
 }
 
-fn output(value: &Value) -> Result<String> {
+pub(super) fn output(value: &Value) -> Result<String> {
     check_response(value)?;
     let mut text = String::new();
     for item in value["output"].as_array().ok_or(INVALID)? {

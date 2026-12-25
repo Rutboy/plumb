@@ -1,3 +1,4 @@
+import { useIsMobile } from "@/hooks/use-mobile";
 import { MobileNavigation } from "@/components/journal/mobile/mobile-navigation";
 
 import { editorText } from "@/i18n";
@@ -14,6 +15,7 @@ import { useLayoutEffect, useRef } from "react";
 export function DesktopJournal({ children }: { children: React.ReactNode }) {
   const controller = useJournalController();
   const { view } = controller;
+  const mobile = useIsMobile();
   const pathname = usePathname();
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
@@ -24,7 +26,13 @@ export function DesktopJournal({ children }: { children: React.ReactNode }) {
   return (
     <main className="journal-layout journal-layout-desktop journal-navigation-layout" data-journal-experience="desktop">
       <DesktopNavigation />
-      <div ref={scrollContainerRef} className="journal-content ym-hide-content" data-editor-scroll-container="true">
+      <div
+        ref={scrollContainerRef}
+        className="journal-content ym-hide-content"
+        data-editor-scroll-container="true"
+        data-chat={view.kind === "chat" || undefined}
+        data-chat-layout={view.kind === "chat" && mobile ? "mobile" : undefined}
+      >
         <MobileNavigation />
         {children}
         {view.kind === "week" && (

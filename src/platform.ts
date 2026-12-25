@@ -265,6 +265,7 @@ export const local = {
         window.dispatchEvent(new Event("pending-notes-changed"));
         break;
       case "recoverDraft":
+      case "saveChatNote":
       case "createNote":
       case "trashNote":
       case "restoreNote":
@@ -342,6 +343,29 @@ export async function attachmentUrl(href: string, kind: Attachment["kind"]): Pro
   return convertFileSrc(`${root}/${attachment.filename}`);
 }
 
+export async function saveChatNote(workspace: string, mutation: Extract<Mutation, { kind: "saveChatNote" }>) {
+  try {
+    await withReceiptTimeout(local.mutate(workspace, mutation));
+  } catch (error) {
+    if (error === "invalid" || error === "conflict") throw error;
+    const state = await withReceiptTimeout(invoke<Snapshot>("snapshot", { workspace }));
+    const saved = state.notes.find((n) => n.id === mutation.id && !n.deletedAt);
+    if (
+      !saved ||
+      saved.title !== mutation.title ||
+      saved.markdown !== mutation.markdown ||
+      saved.folderId !== mutation.folderId
+    )
+      throw error;
+  }
+}
+
+export function chatRequest<C extends import("./lib/client/ai-chat").ChatCommand>(command: C) {
+  const result = invoke<import("./lib/client/ai-chat").ChatResult<C>>("chat", { command });
+  return command.kind === "send" || command.kind === "prepare" || command.kind === "lookup"
+    ? withReceiptTimeout(result)
+    : result;
+}
 export const aiPlatform = {
   audioJob: (command: import("./lib/editor/kakdela-editor").AudioCommand) =>
     invoke<import("./lib/editor/kakdela-editor").AudioJobs>("audio_job", { command }),

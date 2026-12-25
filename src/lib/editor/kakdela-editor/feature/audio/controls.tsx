@@ -147,17 +147,17 @@ export function AudioControls({ host, src, occurrence, ensureOccurrence, replace
   };
   const progress = waiting || active(transcript) ? transcript : summary;
   const running = active(progress);
-  const summaryButton = editable && !summary && !problem && !running && (
+  const summaryButton = editable && (!summary || !!summary.result) && !problem && !running && (
     <Button
       type="button"
       variant="ghost"
       size="compact"
       className="kakdela-audio-summary"
       disabled={busy}
-      onClick={() => void run("start", true)}
+      onClick={() => void run("start", true, summary ?? undefined)}
     >
       <Sparkles aria-hidden />
-      {t("Создать сводку")}
+      {summary ? t("Создать новую сводку") : t("Создать сводку")}
     </Button>
   );
   return (
@@ -299,6 +299,24 @@ export function AudioControls({ host, src, occurrence, ensureOccurrence, replace
           </div>
         )
       )}
+      {jobs?.previous?.map((result, index) => (
+        <Collapsible key={index}>
+          <CollapsibleTrigger asChild>
+            <Button type="button" variant="ghost" size="compact">
+              {t("Предыдущая сводка")} {index + 1}
+            </Button>
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <div className="kakdela-audio-transcript-text whitespace-pre-wrap" tabIndex={0}>
+              {result}
+            </div>
+            <Button type="button" variant="ghost" size="compact" onClick={() => void copy(result)}>
+              <Copy aria-hidden />
+              {t("Скопировать")}
+            </Button>
+          </CollapsibleContent>
+        </Collapsible>
+      ))}
       {summary?.result && (
         <Collapsible open={show} onOpenChange={setShow}>
           <div className="kakdela-audio-actions">

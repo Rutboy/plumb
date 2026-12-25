@@ -5,7 +5,7 @@ Reference: KakDela `3352679a0c42151764ebebb6d788dff994d4bc78`. Plumb baseline:
 clean at the start of the audit. The current KakDela directory has 62 component
 modules, one companion stylesheet and six test files. The Plumb library had
 31 component modules and the time-picker stylesheet at baseline. It now has
-56 component modules.
+58 component modules including the Chat port.
 
 Names below map `components/ui/<name>.tsx` to `src/components/ui/<name>.tsx`.
 Correspondence is based on the source contracts and documented desktop
@@ -19,14 +19,13 @@ adaptations. [DESIGN.md](../DESIGN.md) defines Plumb's tokens and densities.
 | Added with spacing or accessibility adjustments | `attachment`, `breadcrumb`, `calendar`, `field`, `menubar`, `navigation-menu`, `pagination` | Standardized outer gaps on the existing grid. Attachment status uses the local reduced-motion-aware animation. Breadcrumb and Pagination default names use Plumb's locale. The standalone Calendar scopes DayPicker's selection, accent and geometry to its own root. Product calendars retain the journal's custom date, event and task semantics. |
 | Added with local frontend engines | `carousel`, `chart`, `drawer`, `resizable` | Uses the same pinned Embla, Recharts, Vaul and Resizable Panels versions as the reference. Carousel uses Plumb compact controls, localized action labels and arrows for its orientation. Chart assigns configured colors through custom properties and maps theme selectors to those properties. Resizable is a general split-pane primitive. The board keeps its persisted peek geometry. |
 | Added with app integration | `sonner` | The shared Toaster receives Plumb's resolved theme and the app's existing accessible labels and options. Next.js theme context is unnecessary in the desktop frontend. |
+| Added for Chat | `bubble`, `message` | User bubble, reply, footer and alignment. The unused custom tinted colors were omitted. |
 
 ## Excluded modules
 
 | Module | Reason |
 | --- | --- |
-| `bubble` | The source presents assistant and user turns for the chat experience. Plumb has no conversation surface. |
-| `message` | The source owns chat-turn roles, message metadata and streaming actions. Plumb renders notes and editor blocks through its existing document components. |
-| `message-scroller` | The upstream scroller owns transcript anchoring and streaming auto-follow behavior. Those semantics do not match document or workspace scrolling. |
+| `message-scroller` | The upstream wrapper requires `@shadcn/react`. Chat uses a native scroll viewport, preserves the first visible message on prepend and follows replies within 72 px of the end. |
 | `questionnaire` | The source primitive supports multi-step chat prompts and their answer state. Plumb forms use Field and the existing Dialog flow. |
 | `input-otp` | Plumb has a local account-free workflow and no verification-code screen. |
 | `sidebar` | The registry sidebar would create a second collapse and focus model alongside Plumb's journal and desktop navigation, including its compact sheet and saved panel state. |

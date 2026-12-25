@@ -20,7 +20,7 @@ import { useNoteListSource } from "@/hooks/use-note-list-source";
 import { SpaceSettingsDialog } from "@/components/space-settings-dialog";
 import type { SpaceSummary } from "@/lib/space";
 
-export type NavigationSection = "notes" | "tasks" | "meetings";
+export type NavigationSection = "notes" | "tasks" | "meetings" | "chat";
 const preferenceEvent = "navigation-pin-changed";
 const subscribe = (notify: () => void) => {
   window.addEventListener("storage", notify);
@@ -37,7 +37,13 @@ function useNavigationState() {
   const router = useRouter();
   const source = useNoteListSource();
   const section: NavigationSection =
-    controller.view.kind === "meetings" ? "meetings" : controller.view.kind === "tasks" ? "tasks" : "notes";
+    controller.view.kind === "chat"
+      ? "chat"
+      : controller.view.kind === "meetings"
+        ? "meetings"
+        : controller.view.kind === "tasks"
+          ? "tasks"
+          : "notes";
   const taskFilter = controller.view.kind === "tasks" ? controller.view.filter : undefined;
   const preferenceKey = `kakdela:navigation:${controller.account.accountId}:pinned`;
   const storedPinned = useSyncExternalStore(
@@ -59,6 +65,14 @@ function useNavigationState() {
   const [mobileSection, setMobileSection] = useState<NavigationSection | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [settingsTarget, openSpaceSettings] = useState<SpaceSummary | null>(null);
+  const lastChat = useRef("/chat");
+  useEffect(() => {
+    function deleted(event: Event) {
+      if (lastChat.current === "/chat/" + (event as CustomEvent<string>).detail) lastChat.current = "/chat";
+    }
+    window.addEventListener("chat-deleted", deleted);
+    return () => window.removeEventListener("chat-deleted", deleted);
+  }, []);
   const lastNotes = useRef<{ spaceId: string; path: string } | null>(null);
   const lastTasksFilter = useRef<TaskView>("all");
   const pendingNavigation = useRef<{ kind: "section" | "day"; from: string } | null>(null);
@@ -66,6 +80,7 @@ function useNavigationState() {
     pendingNavigation.current = null;
   }, [controller.viewPath, controller.activeSpace.id]);
   useEffect(() => {
+    if (section === "chat") lastChat.current = controller.viewPath.split("?")[0]!;
     if (section === "notes")
       lastNotes.current = { spaceId: controller.activeSpace.id, path: source || controller.viewPath };
     if (taskFilter) lastTasksFilter.current = taskFilter;
@@ -119,16 +134,18 @@ function useNavigationState() {
     if (!mobile && next === section) keepCurrentRoute("section");
     if (next !== section) {
       const path =
-        next === "meetings"
-          ? meetingsPath(
-              controller.activeSpace,
-              controller.view.kind === "day" ? controller.view.date : localDateToDateKey(new Date()),
-            )
-          : next === "tasks"
-            ? tasksPath(controller.activeSpace, lastTasksFilter.current)
-            : lastNotes.current?.spaceId === controller.activeSpace.id
-              ? lastNotes.current.path
-              : dayPath(controller.activeSpace, localDateToDateKey(new Date()));
+        next === "chat"
+          ? lastChat.current + "?spaceId=" + controller.activeSpace.id
+          : next === "meetings"
+            ? meetingsPath(
+                controller.activeSpace,
+                controller.view.kind === "day" ? controller.view.date : localDateToDateKey(new Date()),
+              )
+            : next === "tasks"
+              ? tasksPath(controller.activeSpace, lastTasksFilter.current)
+              : lastNotes.current?.spaceId === controller.activeSpace.id
+                ? lastNotes.current.path
+                : dayPath(controller.activeSpace, localDateToDateKey(new Date()));
       if (!navigate(path, mobile ? undefined : "section")) return false;
     }
     setPeek(!pinned && next !== "tasks" ? next : null);

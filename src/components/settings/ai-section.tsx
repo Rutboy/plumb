@@ -3,7 +3,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useEffect, useState } from "react";
-import { aiPlatform } from "@/platform";
+import { Switch } from "@/components/ui/switch";
+import { aiPlatform, chatRequest } from "@/platform";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { aiProviderIds, type AIProviderId, type AISettingsDTO, type AIChange } from "@/lib/ai/types";
 import { KeyRound, LoaderCircle } from "lucide-react";
@@ -11,11 +12,38 @@ import { KeyRound, LoaderCircle } from "lucide-react";
 import styles from "./settings.module.css";
 
 export function AiSection() {
+  const [attempt, setAttempt] = useState(0);
   const [settings, setSettings] = useState<AISettingsDTO>();
+  const [web, setWeb] = useState<boolean>();
+  useEffect(() => {
+    let live = true;
+    chatRequest({ kind: "preference" })
+      .then((page) => {
+        if (live) setWeb(page);
+      })
+      .catch(() => {
+        if (live) setAIState("error");
+      });
+    return () => {
+      live = false;
+    };
+  }, [attempt]);
+  async function updateWeb(enabled: boolean) {
+    setAIState("saving");
+    setAIOperation(undefined);
+    try {
+      await chatRequest({ kind: "web", enabled });
+      setWeb(enabled);
+      setAIState("saved");
+      window.dispatchEvent(new Event("chat-web"));
+    } catch {
+      setAIState("error");
+    }
+  }
   const [aiKey, setAIKey] = useState("");
   const [aiOperation, setAIOperation] = useState<AIChange["action"]>();
   const [aiState, setAIState] = useState<"idle" | "saving" | "saved" | "error">("idle");
-  const [attempt, setAttempt] = useState(0);
+
   useEffect(() => {
     let live = true;
     aiPlatform
@@ -155,6 +183,21 @@ export function AiSection() {
         </form>
       )}
 
+      <div className="flex items-center justify-between gap-4">
+        <div className="grid min-w-0 gap-2">
+          <Label htmlFor="ai-web-search">{editorText("Поиск в интернете")}</Label>
+          <p id="ai-web-search-description" className="text-sm leading-normal text-muted-foreground">
+            {editorText("Находит информацию в интернете. Может увеличить стоимость ответа.")}
+          </p>
+        </div>
+        <Switch
+          id="ai-web-search"
+          checked={web ?? false}
+          disabled={web === undefined || aiState === "saving"}
+          aria-describedby="ai-web-search-description"
+          onCheckedChange={(value) => void updateWeb(value)}
+        />
+      </div>
       {aiState === "error" && (
         <p className="text-sm text-destructive" role="alert">
           {aiOperation === "save"
