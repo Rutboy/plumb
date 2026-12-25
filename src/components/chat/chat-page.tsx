@@ -24,6 +24,29 @@ function ChatConversation({ id }: { id: string }) {
   const prepend = useRef<{ height: number; top: number; first: string } | null>(null);
   const last = chat.messages.at(-1);
   useLayoutEffect(() => {
+    const saved = chat.returnPosition.current;
+    if (!saved || saved.conversationId !== id || chat.loading || chat.olderLoading) return;
+    if (!chat.messages.some((r) => r.run === saved.run) && chat.before) {
+      void chat.olderMessages();
+      return;
+    }
+    stick.current = false;
+    // On the first render after navigation the controller still exposes
+    // the previous page. Wait for the loaded message and its own DOM.
+    const frameId = requestAnimationFrame(() => {
+      const row = chat.messages.find((r) => r.run === saved.run);
+      const el = viewport.current;
+      if (!el || !row || chat.returnPosition.current !== saved) return;
+      const opener = el.querySelector<HTMLElement>(
+        '[data-message-id="' + row.answerId + '"] [data-chat-citation="' + saved.citation + '"]',
+      );
+      el.scrollTop = saved.top;
+      opener?.focus({ preventScroll: true });
+      chat.returnPosition.current = null;
+    });
+    return () => cancelAnimationFrame(frameId);
+  }, [chat, id]);
+  useLayoutEffect(() => {
     const el = viewport.current;
     if (!el) return;
     const saved = prepend.current;

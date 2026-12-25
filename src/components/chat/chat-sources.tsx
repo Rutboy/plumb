@@ -7,17 +7,65 @@ import { Dialog, DialogContent, DialogTrigger, DialogHeader, DialogTitle } from 
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { verifiedWebUrl } from "@/lib/ai/chat/web-url";
 import type { ChatRun, ChatCitationDTO } from "@/lib/client/ai-chat";
+import { chatNoteMarkdown } from "@/lib/ai/chat/note-markdown";
+import type { Root, RootContent } from "mdast";
 import type { Components } from "react-markdown";
 
 export function citations(row: ChatRun): ChatCitationDTO[] {
-  return row.sources
-    .map((s, i) => ({ ...s, kind: "web-page" as const, id: "c" + (i + 1), inline: true }))
-    .filter((s) => verifiedWebUrl(s.url));
+  if (!row.sources.length) return [];
+  const links = new Set<string>();
+  const references = new Set<string>();
+  const definitions = new Map<string, string>();
+  function visit(node: Root | RootContent) {
+    if (node.type === "link") links.add(node.url);
+    if (node.type === "linkReference") references.add(node.identifier);
+    if (node.type === "definition" && !definitions.has(node.identifier)) definitions.set(node.identifier, node.url);
+    if ("children" in node) for (const child of node.children) visit(child as RootContent);
+  }
+  visit(chatNoteMarkdown.parse(row.answer) as Root);
+  for (const key of references) {
+    const url = definitions.get(key);
+    if (url) links.add(url);
+  }
+  return row.sources.flatMap<ChatCitationDTO>((s, index) => {
+    const id = "c" + (index + 1);
+    if (!links.has("#citation-" + id) && (!s.url || !links.has(s.url))) return [];
+    if ("kind" in s)
+      return [
+        {
+          ...s,
+          run: row.run,
+          index,
+          id,
+          inline: true,
+          title: s.kind === "aggregate" ? t("Подсчёт") : s.title || t("Рабочие данные"),
+        },
+      ];
+    return verifiedWebUrl(s.url) ? [{ ...s, kind: "web-page", id, inline: true }] : [];
+  });
 }
-export function answerComponents(sources: ChatCitationDTO[], restricted: boolean): Components {
+type Open = (source: ChatCitationDTO) => void;
+function LocalCitation({ source, open }: { source: ChatCitationDTO; open?: Open }) {
+  if (source.kind === "aggregate" || source.kind === "space")
+    return <span className="chat-citation">{source.title}</span>;
+  return (
+    <Button
+      type="button"
+      className="chat-citation max-w-full truncate"
+      data-chat-citation={source.id}
+      variant="link"
+      size="compact"
+      onClick={() => open?.(source)}
+    >
+      {source.title}
+    </Button>
+  );
+}
+export function answerComponents(sources: ChatCitationDTO[], restricted: boolean, open?: Open): Components {
   return {
     a: ({ href, children }) => {
       const citation = sources.find((s) => href === "#citation-" + s.id);
+      if (citation && citation.kind !== "web-page") return <LocalCitation source={citation} open={open} />;
       const url = verifiedWebUrl(citation?.url ?? href);
       if (!url || (restricted && !sources.some((s) => s.url === url)))
         return href?.startsWith("#citation-") ||
@@ -38,7 +86,7 @@ export function answerComponents(sources: ChatCitationDTO[], restricted: boolean
     },
   };
 }
-export function ChatSourcesDialog({ sources }: { sources: ChatCitationDTO[] }) {
+export function ChatSourcesDialog({ sources, open }: { sources: ChatCitationDTO[]; open?: Open }) {
   const [query, setQuery] = useState("");
   const list = useRef<HTMLDivElement>(null);
   const visible = sources.filter((s) => (s.title + " " + s.url).toLowerCase().includes(query.toLowerCase()));
@@ -75,22 +123,28 @@ export function ChatSourcesDialog({ sources }: { sources: ChatCitationDTO[] }) {
         )}
         <ScrollArea className="chat-source-scroll min-h-0">
           <div ref={list} role="region" tabIndex={0} aria-label={t("Список источников")}>
-            {visible.map((source) => (
-              <Button
-                asChild
-                key={source.id}
-                variant="ghost"
-                className="h-auto min-h-control w-full justify-start whitespace-normal py-2"
-              >
-                <a href={source.url} rel="noreferrer noopener">
-                  <span className="grid min-w-0 flex-1 gap-1 text-left">
-                    <span className="break-words">{source.title}</span>
-                    <span className="ui-meta truncate text-muted-foreground">{source.url}</span>
-                  </span>
-                  <ExternalLink aria-hidden />
-                </a>
-              </Button>
-            ))}
+            {visible.map((source) =>
+              source.kind !== "web-page" ? (
+                <div key={source.id}>
+                  <LocalCitation source={source} open={open} />
+                </div>
+              ) : (
+                <Button
+                  asChild
+                  key={source.id}
+                  variant="ghost"
+                  className="h-auto min-h-control w-full justify-start whitespace-normal py-2"
+                >
+                  <a href={source.url} rel="noreferrer noopener">
+                    <span className="grid min-w-0 flex-1 gap-1 text-left">
+                      <span className="break-words">{source.title}</span>
+                      <span className="ui-meta truncate text-muted-foreground">{source.url}</span>
+                    </span>
+                    <ExternalLink aria-hidden />
+                  </a>
+                </Button>
+              ),
+            )}
             {!visible.length && <p role="status">{t("Источники не найдены.")}</p>}
           </div>
         </ScrollArea>

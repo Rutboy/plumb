@@ -1,0 +1,1006 @@
+//! Scoped local reads. No network, UI or conversation dependencies.
+use super::{array, valid_day, valid_id, Error, Result};
+use rusqlite::{params, Connection, OptionalExtension};
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, HashSet};
+
+pub struct Scope {
+    pub spaces: Vec<String>,
+    pub today: String,
+    pub zone: String,
+}
+
+pub const READS: &[(&str,&str,&str)] = &[
+ ("search_notes","Find ranked Markdown excerpts, not a census. Use short distinctive RU/EN stems. Follow with read_note_content.","query spaceId folderId meetingId"),
+ ("find_entities","Discover by title or structure. Ask which one for ambiguous matches.","entity query spaceId folderId columnId noteId day tag"),
+ ("read_note_content","Canonical Markdown by noteId or spaceId + day. limit 1..3 chunks. Exact UTF16 offsets.","noteId spaceId day heading"),
+ ("browse_structure","Spaces, folders and boards with their columns. For cards use find_entities by folderId.","spaceId folderId query"),
+ ("get_entity_context","Resolve a note or folder by entityId.","entityId spaceId"),
+ ("get_entity_connections","Wiki targets, backlinks and linked meetings of a note.","noteId spaceId"),
+ ("find_tasks","Verified checkboxes. OPEN includes scheduled. Filter by source for project work.","query spaceId folderId columnId noteId day status planning from to source recurrence meetingId meetingIds noteIds"),
+ ("get_task_context","One bound checkbox by taskId, including source and occurrence.","taskId spaceId"),
+ ("find_meetings","Calendar occurrences. Use from/to local dates, inclusive, up to 62 days.","query spaceId meetingId calendarId from to noteId recurrence"),
+ ("get_meeting_context","Meeting, details and linked note IDs by meetingId.","meetingId spaceId"),
+ ("aggregate_entities","Use for totals. entity required. Count all filtered records BEFORE pagination. Group cards by column with folderId.","entity groupBy spaceId folderId columnId noteId day status planning source recurrence calendarId from to meetingId meetingIds noteIds query"),
+ ("query_work_context","Join via meetingId, folderId or noteId. For a union use meetingIds or noteIds (up to 12) instead of a single ID. MEETING_CONTENT reads linked notes. Other operations return bound tasks.","operation query spaceId meetingId meetingIds folderId columnId noteId noteIds status from to"),
+];
+fn choices(field: &str) -> &'static [&'static str] {
+    match field {
+        "entity" => &[
+            "note", "journal", "task", "meeting", "folder", "board", "card",
+        ],
+        "operation" => &[
+            "MEETINGS_TASKS",
+            "MEETING_CONTENT",
+            "BOARD_TASKS",
+            "LINKED_TASKS",
+            "SOURCES_TASKS",
+        ],
+        "status" => &["ALL", "OPEN", "DONE", "CANCELED", "SCHEDULED", "OVERDUE"],
+        "planning" => &[
+            "ANY", "ON", "RANGE", "UNDATED", "TODAY", "UPCOMING", "OVERDUE",
+        ],
+        "source" => &["ANY", "NOTE", "JOURNAL"],
+        "recurrence" => &["ANY", "RECURRING", "NON_RECURRING"],
+        "groupBy" => &[
+            "space",
+            "status",
+            "plannedDate",
+            "sourceType",
+            "folder",
+            "column",
+            "hasNote",
+            "period",
+            "recurring",
+        ],
+        _ => &[],
+    }
+}
+pub fn schemas() -> Vec<Value> {
+    let mut schemas = Vec::new();
+    for &(name, description, fields) in READS {
+        let limit = if name == "read_note_content" { 3 } else { 20 };
+        let mut properties = json!({
+            "limit":{"type":["integer","null"],"minimum":1,"maximum":limit},
+            "cursor":{"type":["integer","null"],"minimum":0}
+        });
+        for key in fields.split_whitespace() {
+            let mut field = match key {
+                "meetingIds" | "noteIds" => {
+                    json!({"type":["array","null"],"items":{"type":"string"},"minItems":1,"maxItems":12})
+                }
+                _ => json!({"type":["string","null"]}),
+            };
+            if !choices(key).is_empty() {
+                let mut values = json!(choices(key));
+                values.as_array_mut().unwrap().push(Value::Null);
+                field["enum"] = values;
+            }
+            properties[key] = field;
+        }
+        let required = properties.as_object().unwrap().keys().collect::<Vec<_>>();
+        schemas.push(json!({
+            "type":"function", "name":name, "description":description, "strict":true,
+            "parameters":{"type":"object","properties":properties,"required":required,"additionalProperties":false}
+        }));
+    }
+    schemas
+}
+
+#[derive(Clone, Debug)]
+pub struct Query {
+    pub name: String,
+    pub args: Value,
+    pub kind: String,
+    pub spaces: Vec<String>,
+    pub today: String,
+    pub interval: Option<Value>,
+    limit: usize,
+    skip: usize,
+}
+fn string<'a>(v: &'a Value, k: &str) -> &'a str {
+    v[k].as_str().unwrap_or("")
+}
+impl Query {
+    pub fn parse(db: &Connection, s: &Scope, name: &str, a: Value) -> Result<Self> {
+        let fields = READS.iter().find(|t| t.0 == name).ok_or(Error::Invalid)?.2;
+        for (k, v) in a.as_object().ok_or(Error::Invalid)? {
+            if matches!(k.as_str(), "cursor" | "limit") {
+                if !v.is_null() && v.as_u64().is_none_or(|n| n > 100000) {
+                    return Err(Error::Invalid);
+                }
+                continue;
+            }
+            if !fields.split_whitespace().any(|f| f == k) {
+                return Err(Error::Invalid);
+            }
+            if v.is_null() {
+                continue;
+            }
+            if matches!(k.as_str(), "meetingIds" | "noteIds") {
+                let ids = v
+                    .as_array()
+                    .filter(|v| (1..=12).contains(&v.len()))
+                    .ok_or(Error::Invalid)?;
+                for id in ids {
+                    valid_id(id.as_str().ok_or(Error::Invalid)?)?;
+                }
+                if !a[k.trim_end_matches('s')].is_null() {
+                    return Err(Error::Invalid);
+                }
+                continue;
+            }
+            let t = v
+                .as_str()
+                .filter(|v| !v.trim().is_empty() && v.len() <= 512 && !v.contains('\0'))
+                .ok_or(Error::Invalid)?;
+            if k.ends_with("Id") {
+                valid_id(t)?
+            }
+            if matches!(k.as_str(), "day" | "from" | "to") {
+                valid_day(db, t)?
+            }
+            if !choices(k).is_empty() && !choices(k).contains(&t) {
+                return Err(Error::Invalid);
+            }
+        }
+        let id = string(&a, "spaceId");
+        let spaces = s
+            .spaces
+            .iter()
+            .filter(|w| id.is_empty() || *w == id)
+            .cloned()
+            .collect::<Vec<_>>();
+        if spaces.is_empty() {
+            return Err(Error::Missing);
+        }
+        let op = string(&a, "operation");
+        let required = match name {
+            "search_notes" => "query",
+            "get_entity_context" => "entityId",
+            "get_task_context" => "taskId",
+            "get_meeting_context" => "meetingId",
+            "aggregate_entities" => "entity",
+            "read_note_content" if !a["day"].is_null() && !id.is_empty() => "day",
+            "read_note_content" | "get_entity_connections" => "noteId",
+            "query_work_context" => match op {
+                "MEETINGS_TASKS" | "MEETING_CONTENT" if a["meetingIds"].is_array() => "meetingIds",
+                "MEETINGS_TASKS" | "MEETING_CONTENT" => "meetingId",
+                "SOURCES_TASKS" if a["noteIds"].is_array() => "noteIds",
+                "BOARD_TASKS" => "folderId",
+                "LINKED_TASKS" | "SOURCES_TASKS" => "noteId",
+                _ => return Err(Error::Invalid),
+            },
+            _ => "",
+        };
+        if !required.is_empty() && a[required].is_null() {
+            return Err(Error::Invalid);
+        }
+        let kind = match name {
+            "find_tasks" | "get_task_context" => "task",
+            "find_meetings" | "get_meeting_context" => "meeting",
+            "query_work_context" if op != "MEETING_CONTENT" => "task",
+            "browse_structure" => "structure",
+            "get_entity_connections" => "connections",
+            "get_entity_context" => "context",
+            _ => a["entity"].as_str().unwrap_or("document"),
+        }
+        .to_owned();
+        if (a["noteIds"].is_array() || a["meetingIds"].is_array())
+            && !matches!(
+                kind.as_str(),
+                "document" | "card" | "note" | "journal" | "task"
+            )
+        {
+            return Err(Error::Invalid);
+        }
+        if kind == "task" {
+            let planning = string(&a, "planning");
+            let status = string(&a, "status");
+            if matches!(
+                (status, planning),
+                ("DONE" | "CANCELED", "OVERDUE" | "UPCOMING")
+                    | ("SCHEDULED" | "OVERDUE", "UNDATED")
+                    | ("OVERDUE", "TODAY" | "UPCOMING")
+            ) || (a["source"] == "NOTE" && !a["day"].is_null())
+                || (planning == "ON" && !a["to"].is_null())
+                || (planning == "RANGE" && a["from"].is_null() && a["to"].is_null())
+            {
+                return Err(Error::Invalid);
+            }
+        }
+        let allowed = match kind.as_str() {
+            "task" => "status plannedDate sourceType recurring folder column",
+            "meeting" => "hasNote period recurring",
+            "note" | "card" => "folder column",
+            "journal" => "period",
+            _ => "",
+        };
+        if let Some(g) = a["groupBy"].as_str() {
+            if g != "space" && !allowed.split_whitespace().any(|f| f == g) {
+                return Err(Error::Invalid);
+            }
+        }
+        for key in [
+            "status",
+            "planning",
+            "source",
+            "recurrence",
+            "calendarId",
+            "from",
+            "to",
+            "meetingId",
+            "folderId",
+            "columnId",
+            "noteId",
+            "day",
+            "tag",
+        ] {
+            if a[key].is_null() {
+                continue;
+            }
+            let ok = match key {
+                "status" | "planning" | "source" => kind == "task",
+                "recurrence" | "from" | "to" => matches!(kind.as_str(), "task" | "meeting"),
+                "calendarId" => kind == "meeting",
+                "folderId" => kind != "meeting" && kind != "journal",
+                "columnId" => matches!(kind.as_str(), "card" | "note" | "document" | "task"),
+                "noteId" => !matches!(kind.as_str(), "folder" | "board"),
+                "day" | "tag" => !matches!(kind.as_str(), "folder" | "board" | "meeting"),
+                _ => true,
+            };
+            if !ok {
+                return Err(Error::Invalid);
+            }
+        }
+        if kind == "meeting"
+            && (a["from"].is_null() != a["to"].is_null()
+                || !db.query_row(
+                    "SELECT coalesce(julianday(?)-julianday(?)<62,1)",
+                    params![a["to"].as_str(), a["from"].as_str()],
+                    |r| r.get::<_, bool>(0),
+                )?)
+        {
+            return Err(Error::Invalid);
+        }
+        if !a["meetingId"].is_null() && matches!(kind.as_str(), "folder" | "board") {
+            return Err(Error::Invalid);
+        }
+        if !a["from"].is_null() && !a["to"].is_null() && string(&a, "from") > string(&a, "to") {
+            return Err(Error::Invalid);
+        }
+        if a["planning"] == "ON" && a["from"].is_null() {
+            return Err(Error::Invalid);
+        }
+        let max = if name == "read_note_content" { 3 } else { 20 };
+        let limit = a["limit"].as_u64().unwrap_or(max.min(10)) as usize;
+        let skip = a["cursor"].as_u64().unwrap_or(0) as usize;
+        if limit == 0 || limit > max as usize {
+            return Err(Error::Invalid);
+        }
+        Ok(Self {
+            name: name.into(),
+            args: a,
+            kind,
+            spaces,
+            today: s.today.clone(),
+            interval: None,
+            limit,
+            skip,
+        })
+    }
+
+    pub fn run(&self, db: &Connection) -> Result<Value> {
+        let mut out = Rows::default();
+        let spaces = json!(self.spaces).to_string();
+        let a = &self.args;
+        // A missing narrow filter is unavailable, never evidence of a zero count.
+        if db.query_row(
+            "SELECT count(*) FROM workspaces WHERE id IN (SELECT value FROM json_each(?))",
+            [&spaces],
+            |r| r.get::<_, i64>(0),
+        )? != self.spaces.len() as i64
+        {
+            return Err(Error::Missing);
+        }
+        let folders=array(db,"SELECT json_object('kind',iif(p.view_mode='BOARD','board','folder'),'id',f.id,'spaceId',f.workspace_id,'title',f.name,'parentId',f.parent_id,
+ 'columns',json((SELECT json_group_array(json_object('id',id,'name',name) ORDER BY position,id) FROM kanban_columns WHERE folder_id=f.id)))
+ FROM folders f LEFT JOIN folder_preferences p ON p.folder_id=f.id WHERE f.workspace_id IN (SELECT value FROM json_each(?)) AND f.area='notes' ORDER BY f.id LIMIT 5001",[&spaces])?;
+        if folders.len() > 5000 {
+            return Err(Error::TooLarge);
+        }
+        let mut cols = BTreeMap::new();
+        for f in &folders {
+            if !matches_filter(a, "folderId", &f["id"]) {
+                continue;
+            }
+            if f["kind"] == "board" {
+                for c in f["columns"].as_array().into_iter().flatten() {
+                    cols.insert(string(c, "id").to_owned(), c["name"].clone());
+                }
+            }
+            if (self.kind == "structure"
+                || f["kind"] == self.kind
+                || (self.kind == "context" && a["entityId"] == f["id"]))
+                && self.matches(string(f, "title"))
+            {
+                out.add(f.clone());
+            }
+        }
+        if self.kind == "structure" {
+            for w in array(db,"SELECT json_object('kind','space','id',id,'spaceId',id,'title',name) FROM workspaces WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id",[&spaces])?{
+ if a["folderId"].is_null() && self.matches(string(&w,"title")){out.add(w)}
+ }
+        }
+        if !a["folderId"].is_null() && !folders.iter().any(|f| f["id"] == a["folderId"]) {
+            return Err(Error::Missing);
+        }
+        if let Some(c) = a["columnId"].as_str() {
+            if !cols.contains_key(c) {
+                return Err(Error::Missing);
+            }
+        }
+        if (self.kind == "card" || a["operation"] == "BOARD_TASKS")
+            && a["folderId"].is_string()
+            && !folders
+                .iter()
+                .any(|f| f["id"] == a["folderId"] && f["kind"] == "board")
+        {
+            return Err(Error::Missing);
+        }
+        if self.kind == "meeting" || self.kind == "connections" {
+            self.meetings(db, &spaces, &mut out)?;
+        }
+        if !matches!(
+            self.kind.as_str(),
+            "structure" | "folder" | "board" | "meeting"
+        ) {
+            self.notes(db, &spaces, &folders, &mut out)?;
+        }
+        if matches!(
+            self.name.as_str(),
+            "get_task_context" | "get_entity_context" | "get_meeting_context"
+        ) && out.items.is_empty()
+        {
+            return Err(Error::Missing);
+        }
+        out.page(self, cols)
+    }
+
+    fn matches(&self, label: &str) -> bool {
+        label
+            .to_lowercase()
+            .contains(&string(&self.args, "query").trim().to_lowercase())
+    }
+    pub fn series_stamp(&self, db: &Connection) -> Result<String> {
+        // Expansion covers one snapshot. A newly added or changed series can
+        // affect a previous empty range even before its next slot exists.
+        let raw:String=db.query_row("SELECT json_group_array(json_array(id,calendar_id,revision,until_date) ORDER BY id)
+            FROM meeting_series WHERE calendar_id IN (
+                SELECT calendar_id FROM calendar_spaces WHERE workspace_id IN (SELECT value FROM json_each(?1)))
+            AND (?2 IS NULL OR calendar_id=?2)",
+            params![json!(self.spaces).to_string(),self.args["calendarId"].as_str()],|r|r.get(0))?;
+        Ok(crate::ai::jobs::digest(raw))
+    }
+    fn meetings(&self, db: &Connection, spaces: &str, out: &mut Rows) -> Result<()> {
+        let a = &self.args;
+        if let Some(id) = a["calendarId"].as_str() {
+            if !db.prepare("SELECT 1 FROM calendar_spaces WHERE calendar_id=? AND workspace_id IN (SELECT value FROM json_each(?))")?.exists(params![id,spaces])?{return Err(Error::Missing)}
+        }
+        if let Some(id) = a["noteId"].as_str() {
+            if !db.prepare("SELECT 1 FROM notes WHERE id=? AND workspace_id IN (SELECT value FROM json_each(?)) AND deleted_at IS NULL AND area='notes'")?.exists(params![id,spaces])?{return Err(Error::Missing)}
+        }
+        let interval = self.interval.as_ref().unwrap_or(&Value::Null);
+        if !a["from"].is_null() && interval["seriesStamp"] != self.series_stamp(db)? {
+            return Err(Error::Conflict);
+        }
+        let mut stmt=db.prepare("WITH visible AS (SELECT calendar_id,min(workspace_id) ws FROM calendar_spaces WHERE workspace_id IN (SELECT value FROM json_each(?1)) GROUP BY calendar_id)
+ SELECT json_object('kind','meeting','spaceId',v.ws,'id',e.id,'title',e.title,'start',e.start,'end',e.end,'timeZone',e.time_zone,'calendarId',e.calendar_id,'allDay',e.all_day,
+ 'seriesId',s.series_id,'slot',s.slot,'utcStart',strftime('%Y-%m-%dT%H:%M:%fZ',e.start),'description',substr(e.description,1,2000),'location',substr(e.location,1,300),
+ 'notes',json((SELECT json_group_array(n.id ORDER BY n.id) FROM meeting_notes m JOIN notes n ON n.id=m.note_id
+ JOIN calendar_spaces cs ON cs.workspace_id=n.workspace_id AND cs.calendar_id=e.calendar_id
+ WHERE m.event_id=e.id AND n.workspace_id IN (SELECT value FROM json_each(?1)) AND n.deleted_at IS NULL AND n.area='notes')))
+ FROM events e JOIN visible v ON e.calendar_id=v.calendar_id LEFT JOIN meeting_slots s ON s.event_id=e.id
+ WHERE (?2 IS NULL OR e.id=?2) AND (?3 IS NULL OR e.calendar_id=?3)
+ AND (?4 IS NULL OR CASE WHEN e.all_day THEN e.end>?4 ELSE julianday(e.end)>julianday(?6) OR julianday(e.start)>=julianday(?6) END)
+ AND (?5 IS NULL OR CASE WHEN e.all_day THEN e.start<=?5 ELSE julianday(e.start)<julianday(?7) END)
+ ORDER BY e.start,e.id LIMIT 10001")?;
+        let mut rows = stmt.query(params![
+            spaces,
+            a["meetingId"].as_str(),
+            a["calendarId"].as_str(),
+            a["from"].as_str(),
+            a["to"].as_str(),
+            interval["timeMin"].as_str(),
+            interval["timeMax"].as_str()
+        ])?;
+        if self.kind == "meeting" && a["meetingId"].is_null() && self.interval.is_none() {
+            out.partial=db.prepare("SELECT 1 FROM meeting_series WHERE calendar_id IN (SELECT calendar_id FROM calendar_spaces WHERE workspace_id IN (SELECT value FROM json_each(?)))")?.exists([spaces])?;
+        }
+        let mut count = 0;
+        let mut found = false;
+        while let Some(row) = rows.next()? {
+            count += 1;
+            if count > 10000 {
+                out.partial = true;
+                break;
+            }
+            let mut m: Value =
+                serde_json::from_str(&row.get::<_, String>(0)?).map_err(|_| Error::Invalid)?;
+            found = true;
+            let ids = m["notes"].as_array().ok_or(Error::Invalid)?;
+            if !a["noteId"].is_null() && !ids.contains(&a["noteId"]) {
+                continue;
+            }
+            if m["allDay"] == 0 {
+                let stamp = string(&m, "utcStart");
+                if let Some(offset) = interval["midnights"]
+                    .as_array()
+                    .and_then(|dates| dates.iter().rev().find(|d| string(d, "utc") <= stamp))
+                {
+                    m["localDate"] = offset["date"].clone();
+                } else if a["groupBy"] == "period" {
+                    out.partial = true
+                }
+            }
+            if self.matches(string(&m, "title")) && recurrence(a, !m["seriesId"].is_null()) {
+                out.add(m)
+            }
+        }
+        if !a["meetingId"].is_null() && !found {
+            return Err(Error::Missing);
+        }
+        Ok(())
+    }
+
+    fn notes(
+        &self,
+        db: &Connection,
+        spaces: &str,
+        folders: &[Value],
+        out: &mut Rows,
+    ) -> Result<()> {
+        let a = &self.args;
+        let search = self.name == "search_notes";
+        let read = self.name == "read_note_content" || a["operation"] == "MEETING_CONTENT";
+        let linked = self.kind == "connections" || a["operation"] == "LINKED_TASKS";
+        let task = self.kind == "task";
+        let terms = string(a, "query")
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|s| !s.is_empty())
+            .take(16)
+            .map(|s| s.to_lowercase())
+            .collect::<Vec<_>>();
+        if search && terms.is_empty() {
+            return Err(Error::Invalid);
+        }
+        let fts = terms
+            .iter()
+            .map(|s| format!("\"{s}\"*"))
+            .collect::<Vec<_>>()
+            .join(" OR ");
+        let note = if self.kind == "context" {
+            a["entityId"].as_str()
+        } else {
+            a["noteId"].as_str()
+        };
+        if let Some(id) = note {
+            if self.kind!="context" && !db.prepare("SELECT 1 FROM notes WHERE id=? AND workspace_id IN (SELECT value FROM json_each(?)) AND deleted_at IS NULL AND area='notes'")?.exists(params![id,spaces])?{return Err(Error::Missing)}
+        }
+        // Meeting identity is checked independently of task scheduling dates.
+        let meeting_ids = a["meetingIds"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .chain(a["meetingId"].as_str().map(|_| &a["meetingId"]))
+            .collect::<Vec<_>>();
+        for meeting in &meeting_ids {
+            if !db
+                .prepare_cached(
+                    "SELECT 1 FROM events e JOIN calendar_spaces c ON c.calendar_id=e.calendar_id
+                WHERE e.id=? AND c.workspace_id IN (SELECT value FROM json_each(?))",
+                )?
+                .exists(params![meeting.as_str(), spaces])?
+            {
+                return Err(Error::Missing);
+            }
+        }
+        let note_ids = a["noteIds"].as_array();
+        for id in note_ids.into_iter().flatten() {
+            if !db.prepare_cached("SELECT 1 FROM notes WHERE id=? AND workspace_id IN (SELECT value FROM json_each(?)) AND deleted_at IS NULL AND area='notes'")?.exists(params![id.as_str(),spaces])?{return Err(Error::Missing)}
+        }
+        let join = if search {
+            "JOIN note_search ON note_search.id=n.id AND note_search MATCH ?2"
+        } else {
+            ""
+        };
+        let rank = if search {
+            "bm25(note_search,0,5,1),"
+        } else {
+            ""
+        };
+        let sql=format!("SELECT n.id,n.workspace_id,n.title,n.day,n.folder_id,n.revision,n.task_epoch,p.column_id,
+ (SELECT json_group_array(m.event_id ORDER BY m.event_id) FROM meeting_notes m JOIN events e ON e.id=m.event_id JOIN calendar_spaces cs ON cs.calendar_id=e.calendar_id AND cs.workspace_id=n.workspace_id WHERE m.note_id=n.id),
+ CASE WHEN ?9 THEN n.markdown END, CASE WHEN ?10 THEN n.checklist END
+ FROM notes n {join} LEFT JOIN card_positions p ON p.note_id=n.id AND p.folder_id=n.folder_id
+ WHERE n.workspace_id IN (SELECT value FROM json_each(?1)) AND n.deleted_at IS NULL AND n.area='notes'
+ AND (?3 IS NULL OR n.folder_id=?3) AND (?4 IS NULL OR n.day=?4)
+ AND (?5 IS NULL OR n.id=?5 AND NOT ?6 OR ?6 AND n.id<>?5 AND EXISTS(
+ SELECT 1 FROM notes src,json_each(src.wiki_bindings) b WHERE src.workspace_id=n.workspace_id AND src.deleted_at IS NULL AND src.area='notes'
+ AND src.id IN(n.id,?5) AND json_extract(b.value,'$.targetId')=iif(src.id=n.id,?5,n.id)))
+ AND (?7 IS NULL OR p.column_id=?7)
+ AND (?8 IS NULL OR EXISTS(SELECT 1 FROM references_index WHERE note_id=n.id AND kind='tag' AND value=?8))
+ AND (?12 IS NULL OR n.id IN (SELECT value FROM json_each(?12)))
+ AND (NOT ?10 OR n.checklist!='[]' OR instr(n.markdown,'[')>0)
+ ORDER BY {rank} n.id LIMIT ?11");
+        let mut stmt = db.prepare(&sql)?;
+        let cap = if search { 128 } else { 20000 };
+        let mut rows = stmt.query(params![
+            spaces,
+            fts,
+            a["folderId"].as_str(),
+            a["day"].as_str(),
+            note,
+            linked,
+            a["columnId"].as_str(),
+            a["tag"].as_str(),
+            search || read || task,
+            task,
+            cap + 1,
+            note_ids.map(|v| json!(v).to_string())
+        ])?;
+        let mut scanned = 0;
+        let mut bytes = 0;
+        let boards = folders
+            .iter()
+            .filter(|f| f["kind"] == "board")
+            .map(|f| string(f, "id"))
+            .collect::<HashSet<_>>();
+        let mut ranked = Vec::new();
+        let mut seen = HashSet::new();
+        let mut duplicates = HashSet::new();
+        while let Some(row) = rows.next()? {
+            scanned += 1;
+            if scanned > cap {
+                out.partial = true;
+                break;
+            }
+            let day: Option<String> = row.get(3)?;
+            let folder: Option<String> = row.get(4)?;
+            let board = folder.as_deref().is_some_and(|id| boards.contains(id));
+            if (self.kind == "note" && day.is_some())
+                || (self.kind == "journal" && day.is_none())
+                || ((self.kind == "card" || a["operation"] == "BOARD_TASKS") && !board)
+            {
+                continue;
+            }
+            let meetings: Value =
+                serde_json::from_str(&row.get::<_, String>(8)?).map_err(|_| Error::Invalid)?;
+            if !meeting_ids.is_empty()
+                && !meetings
+                    .as_array()
+                    .is_some_and(|ids| meeting_ids.iter().any(|id| ids.contains(id)))
+            {
+                continue;
+            }
+            let id: String = row.get(0)?;
+            let title: String = row.get(2)?;
+            let mut item = json!({"id":id,"kind":if day.is_some(){"journal"}else{"note"},"title":day.as_ref().unwrap_or(&title),"spaceId":row.get::<_,String>(1)?,"day":day,"folderId":folder,"columnId":row.get::<_,Option<String>>(7)?,"meetingIds":meetings,"revision":row.get::<_,i64>(5)?,"epoch":row.get::<_,i64>(6)?});
+            if !task && !search && !self.matches(string(&item, "title")) {
+                continue;
+            }
+            if !search && !read && !task {
+                out.add(item);
+                continue;
+            }
+            let md: String = row.get(9)?;
+            bytes += md.len();
+            if bytes > 16_000_000 {
+                out.partial = true;
+                break;
+            }
+            if task {
+                let meta: Vec<Value> =
+                    serde_json::from_str(&row.get::<_, String>(10)?).map_err(|_| Error::Invalid)?;
+                let tasks = markers(&md);
+                if tasks.len() != meta.len() {
+                    out.partial = true;
+                    continue;
+                }
+                for (t, b) in tasks.iter().zip(meta) {
+                    if !b["id"].as_str().is_some_and(|id| valid_id(id).is_ok()) {
+                        out.partial = true;
+                        continue;
+                    }
+                    if !seen.insert(b["id"].clone()) {
+                        duplicates.insert(b["id"].clone());
+                        out.partial = true;
+                        continue;
+                    }
+                    if !self.matches(t.text) || !matches_filter(a, "taskId", &b["id"]) {
+                        continue;
+                    }
+                    let date = day.as_deref().or(b["plannedDate"].as_str());
+                    let status = t.status();
+                    let overdue = status == "OPEN" && date.is_some_and(|d| d < self.today.as_str());
+                    if !task_filter(
+                        a,
+                        status,
+                        overdue,
+                        date,
+                        day.is_some(),
+                        !b["recurrence"].is_null(),
+                        &self.today,
+                    ) {
+                        continue;
+                    }
+                    let mut record = item.clone();
+                    record["kind"] = json!("task");
+                    record["id"] = b["id"].clone();
+                    record["noteId"] = json!(id);
+                    record["text"] = json!(t.text.chars().take(1000).collect::<String>());
+                    record["status"] = json!(status);
+                    record["effectiveDate"] = json!(date);
+                    record["overdue"] = json!(overdue);
+                    record["occurrenceDate"] = b["occurrenceDate"].clone();
+                    record["recurrence"] = b["recurrence"].clone();
+                    out.add(record);
+                }
+            } else {
+                let mut chunks = chunks(&md);
+                if chunks.is_empty() {
+                    chunks.push((0, "", ""))
+                }
+                for (start, heading, text) in chunks {
+                    if let Some(h) = a["heading"].as_str() {
+                        if !heading.to_lowercase().contains(&h.to_lowercase()) {
+                            continue;
+                        }
+                    }
+                    let hay = format!("{heading}\n{text}").to_lowercase();
+                    let score = terms.iter().filter(|t| hay.contains(*t)).count();
+                    if search
+                        && score == 0
+                        && (start != 0 || !terms.iter().any(|t| title.to_lowercase().contains(t)))
+                    {
+                        continue;
+                    }
+                    item["heading"] = json!(heading);
+                    item["start"] = json!(start);
+                    item["text"] = json!(text);
+                    ranked.push((score, item.clone()));
+                    if ranked.len() >= 4096 {
+                        out.partial = true;
+                        break;
+                    }
+                }
+                if ranked.len() >= 4096 {
+                    break;
+                }
+            }
+        }
+        if !duplicates.is_empty() {
+            out.items.retain(|v| !duplicates.contains(&v["id"]))
+        }
+        ranked.sort_by_key(|r| std::cmp::Reverse(r.0));
+        for (_, v) in ranked {
+            out.add(v)
+        }
+        Ok(())
+    }
+}
+
+fn matches_filter(a: &Value, key: &str, v: &Value) -> bool {
+    a[key].is_null() || a[key] == *v
+}
+fn recurrence(a: &Value, rec: bool) -> bool {
+    match string(a, "recurrence") {
+        "RECURRING" => rec,
+        "NON_RECURRING" => !rec,
+        _ => true,
+    }
+}
+fn task_filter(
+    a: &Value,
+    status: &str,
+    overdue: bool,
+    date: Option<&str>,
+    journal: bool,
+    rec: bool,
+    today: &str,
+) -> bool {
+    if !recurrence(a, rec)
+        || matches!(
+            (string(a, "source"), journal),
+            ("NOTE", true) | ("JOURNAL", false)
+        )
+    {
+        return false;
+    }
+    if a["from"]
+        .as_str()
+        .is_some_and(|from| date.is_none_or(|d| d < from))
+        || a["to"]
+            .as_str()
+            .is_some_and(|to| date.is_none_or(|d| d > to))
+    {
+        return false;
+    }
+    let state =
+        match a["status"]
+            .as_str()
+            .unwrap_or(if a["taskId"].is_null() { "OPEN" } else { "ALL" })
+        {
+            "ALL" => true,
+            "OVERDUE" => overdue,
+            "SCHEDULED" => status == "OPEN" && date.is_some(),
+            v => v == status,
+        };
+    state
+        && match string(a, "planning") {
+            "OVERDUE" => overdue,
+            "UNDATED" => date.is_none(),
+            "TODAY" => date == Some(today),
+            "ON" => date == a["from"].as_str(),
+            "UPCOMING" => status == "OPEN" && date.is_some_and(|d| d >= today),
+            _ => true,
+        }
+}
+
+pub struct Marker<'a> {
+    pub text: &'a str,
+    pub at: usize,
+    pub end: usize,
+    pub start: usize,
+    pub marker: u8,
+}
+impl Marker<'_> {
+    pub fn status(&self) -> &'static str {
+        match self.marker {
+            b'x' | b'X' => "DONE",
+            b'-' => "CANCELED",
+            _ => "OPEN",
+        }
+    }
+}
+pub fn markers(md: &str) -> Vec<Marker<'_>> {
+    use pulldown_cmark::{Event, Parser, Tag};
+    Parser::new(md)
+        .into_offset_iter()
+        .filter_map(|(event, span)| {
+            if !matches!(event, Event::Start(Tag::Item)) {
+                return None;
+            }
+            let block = &md[span.clone()];
+            let first = block.lines().next()?;
+            let prefix = first.find('[')?;
+            let head = first[..prefix].trim_end();
+            if head.len() >= prefix
+                || !(matches!(head, "-" | "+" | "*")
+                    || (head.ends_with(['.', ')'])
+                        && head[..head.len() - 1].parse::<u32>().is_ok()))
+            {
+                return None;
+            }
+            let tail = &first[prefix..];
+            let marker = *tail.as_bytes().get(1)?;
+            if !matches!(marker, b' ' | b'\t' | b'-' | b'x' | b'X')
+                || tail.as_bytes().get(2) != Some(&b']')
+                || tail
+                    .as_bytes()
+                    .get(3)
+                    .is_some_and(|c| !c.is_ascii_whitespace())
+            {
+                return None;
+            }
+            Some(Marker {
+                text: tail[3..].trim(),
+                at: span.start + prefix + 1,
+                start: span.start,
+                end: span.end,
+                marker,
+            })
+        })
+        .collect()
+}
+
+// Heading and paragraph boundaries, UTF-16 offsets for the editor.
+fn chunks(md: &str) -> Vec<(usize, &str, &str)> {
+    let mut out = vec![];
+    let mut heading = "";
+    let mut start = 0;
+    let mut utf = 0;
+    let mut length = 0;
+    let mut fence = None;
+    for (i, c) in md.char_indices() {
+        let mut split = false;
+        let mut next = None;
+        if i == 0 || md.as_bytes()[i - 1] == b'\n' {
+            let line = md[i..].lines().next().unwrap_or("");
+            let marker = line.get(..3).filter(|v| matches!(*v, "~~~" | "```"));
+            if fence.is_none() {
+                if line.starts_with('#') && line.trim_start_matches('#').starts_with(' ') {
+                    split = true;
+                    next = Some(line.trim_start_matches('#').trim());
+                }
+                split |= length > 1200 && line.trim().is_empty();
+            }
+            if marker.is_some() {
+                if marker == fence {
+                    fence = None
+                } else if fence.is_none() {
+                    fence = marker
+                }
+            }
+        }
+        if i > start && (split || length + c.len_utf16() > 2400) {
+            out.push((utf, heading, &md[start..i]));
+            utf += length;
+            length = 0;
+            start = i;
+        }
+        if let Some(h) = next {
+            heading = &h[..h.floor_char_boundary(320)]
+        }
+        length += c.len_utf16();
+    }
+    if start < md.len() {
+        out.push((utf, heading, &md[start..]))
+    }
+    out
+}
+
+#[derive(Default)]
+struct Rows {
+    items: Vec<Value>,
+    partial: bool,
+}
+impl Rows {
+    fn add(&mut self, v: Value) {
+        if self.items.len() < 30000 {
+            self.items.push(v)
+        } else {
+            self.partial = true
+        }
+    }
+    fn page(self, q: &Query, cols: BTreeMap<String, Value>) -> Result<Value> {
+        let agg = q.name == "aggregate_entities";
+        let search = q.name == "search_notes";
+        let mut items = self.items;
+        let count = items.len();
+        let accuracy = if self.partial {
+            "PARTIAL"
+        } else if search {
+            "MATCHES_ONLY"
+        } else {
+            "EXACT"
+        };
+        if agg {
+            let mut groups = BTreeMap::new();
+            let by = string(&q.args, "groupBy");
+            if by == "column" {
+                for id in cols.keys() {
+                    if matches_filter(&q.args, "columnId", &json!(id)) {
+                        groups.insert(id.clone(), 0);
+                    }
+                }
+            }
+            for r in &items {
+                let key = match by {
+                    "space" => string(r, "spaceId"),
+                    "folder" => string(r, "folderId"),
+                    "status" => string(r, "status"),
+                    "plannedDate" => string(r, "effectiveDate"),
+                    "column" => string(r, "columnId"),
+                    "hasNote" => {
+                        if r["notes"].as_array().is_some_and(Vec::is_empty) {
+                            "no"
+                        } else {
+                            "yes"
+                        }
+                    }
+                    "recurring" => {
+                        if r["seriesId"].is_null() && r["recurrence"].is_null() {
+                            "no"
+                        } else {
+                            "yes"
+                        }
+                    }
+                    "sourceType" => {
+                        if r["day"].is_null() {
+                            "NOTE"
+                        } else {
+                            "JOURNAL"
+                        }
+                    }
+                    "period" => r["day"]
+                        .as_str()
+                        .or_else(|| r["localDate"].as_str())
+                        .or_else(|| r["start"].as_str()?.get(..10))
+                        .unwrap_or(""),
+                    _ => "total",
+                };
+                *groups.entry(key.to_owned()).or_default() += 1;
+            }
+            items = vec![
+                json!({"kind":"aggregate","count":if self.partial{None}else{Some(count)},"accuracy":accuracy,"selection":q.args}),
+            ];
+            if !by.is_empty() {
+                items.extend(groups.into_iter().map(|(key,value)|json!({"kind":"aggregate","group":key,"label":cols.get(&key),"count":if self.partial{None}else{Some(value)},"accuracy":accuracy,"selection":q.args})));
+            }
+        }
+        let mut names = BTreeMap::new();
+        let ambiguous = items.iter().any(|r| {
+            let title =
+                string(r, if r["kind"] == "task" { "text" } else { "title" }).to_lowercase();
+            !title.is_empty()
+                && names
+                    .insert(title, &r["id"])
+                    .is_some_and(|id| id != &r["id"])
+        });
+        let total = items.len();
+        let mut page = vec![];
+        let mut size = 0;
+        for v in items.into_iter().skip(q.skip).take(q.limit) {
+            size += v.to_string().len();
+            if size > 22000 {
+                if page.is_empty() {
+                    return Err(Error::TooLarge);
+                }
+                break;
+            }
+            page.push(v)
+        }
+        let next = q.skip + page.len();
+
+        Ok(
+            json!({"accuracy":accuracy,"items":page,"nextCursor":(next<total).then_some(next),"complete":!self.partial&&!search&&q.skip==0&&next==total,"ambiguousTitles":ambiguous}),
+        )
+    }
+}
+
+pub fn resolve(db: &Connection, s: &Value) -> Result<Value> {
+    let id = string(s, "id");
+    let space = string(s, "spaceId");
+    valid_id(id)?;
+    valid_id(space)?;
+    // A task can move between journal days. Follow the binding only if it
+    // still names exactly one real checkbox inside the original workspace.
+    let kind = string(s, "kind");
+    if kind == "task" {
+        let mut stmt=db.prepare("SELECT n.id,n.day,n.markdown,json_array_length(n.checklist)
+           FROM notes n, json_each(n.checklist) b
+           WHERE b.value->>'id'=?1 AND n.workspace_id=?2 AND n.deleted_at IS NULL AND n.area='notes' LIMIT 2")?;
+        let mut rows = stmt.query(params![id, space])?;
+        let row = rows.next()?.ok_or(Error::Missing)?;
+        let md: String = row.get(2)?;
+        if markers(&md).len() as i64 != row.get::<_, i64>(3)? {
+            return Err(Error::Missing);
+        }
+        let target = json!({"note":row.get::<_,String>(0)?,"day":row.get::<_,Option<String>>(1)?,"task":id,"spaceId":space});
+        if rows.next()?.is_some() {
+            return Err(Error::Missing);
+        }
+        return Ok(target);
+    }
+    let sql = match kind {
+        "folder" => "SELECT json_object('folder',id) FROM folders WHERE id=?1 AND workspace_id=?2 AND area='notes'",
+        "board" => "SELECT json_object('folder',id) FROM folders f JOIN folder_preferences p ON p.folder_id=f.id
+                    WHERE id=?1 AND workspace_id=?2 AND area='notes' AND p.view_mode='BOARD'",
+        "meeting" => "SELECT json_object('meeting',e.id,'start',e.start,'allDay',e.all_day)
+                      FROM events e JOIN calendar_spaces cs ON e.calendar_id=cs.calendar_id WHERE e.id=?1 AND cs.workspace_id=?2",
+        "note" | "journal" => "SELECT json_object('note',id,'day',day) FROM notes
+                               WHERE id=?1 AND workspace_id=?2 AND deleted_at IS NULL AND area='notes'",
+        _ => return Err(Error::Missing)
+    };
+    let raw: String = db
+        .query_row(sql, params![id, space], |r| r.get(0))
+        .optional()?
+        .ok_or(Error::Missing)?;
+    let mut dest: Value = serde_json::from_str(&raw).map_err(|_| Error::Invalid)?;
+    if (kind == "journal") != dest["day"].is_string() {
+        return Err(Error::Missing);
+    }
+    dest["spaceId"] = json!(space);
+    Ok(dest)
+}

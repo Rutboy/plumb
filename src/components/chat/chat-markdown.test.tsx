@@ -1,5 +1,6 @@
 import { prepareChatNoteMarkdown } from "@/lib/ai/chat/note-markdown";
-import { answerComponents } from "./chat-sources";
+import type { ChatRun } from "@/lib/client/ai-chat";
+import { citations, answerComponents } from "./chat-sources";
 import { setLanguage } from "@/i18n";
 setLanguage("ru");
 import { cleanup, render, screen } from "@testing-library/react";
@@ -87,4 +88,18 @@ it("permits confirmed web citations only in the reply and exported note", () => 
   const note = prepareChatNoteMarkdown(text, sources, true, true);
   expect(note).toContain("https://example.org/");
   expect(note).not.toMatch(/other\.org|127\.0\.0\.1|file:|#citation/);
+});
+it("retains the original citation ordinal, ignores code and unused evidence and exports local labels only", () => {
+  const source = { url: "https://example.org/", title: "Unused", accessedAt: "2026-03-20T00:00:00.000Z" };
+  const row = {
+    run: "run",
+    answer: "`[sample](#citation-c1)` [minutes][m]\n\n[m]: #citation-c2",
+    sources: [source, { kind: "journal", title: "2026-03-20", spaceId: "private", id: "private-note" }],
+  } as ChatRun;
+  const used = citations(row);
+  expect(used).toHaveLength(1);
+  expect(used[0]).toMatchObject({ kind: "journal", index: 1, id: "c2" });
+  const exported = prepareChatNoteMarkdown("[minutes](#citation-c2)", used, true, true);
+  expect(exported).toContain("2026-03-20");
+  expect(exported).not.toMatch(/Unused|private|citation/);
 });

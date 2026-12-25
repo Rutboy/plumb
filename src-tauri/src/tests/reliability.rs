@@ -126,6 +126,19 @@ fn historical(root: &Path, version: usize) -> (String, String, String) {
             _=>{}
         }
     }
+    if version >= 11 {
+        db.execute(
+            "UPDATE attachments SET sha256=?",
+            [crate::ai::jobs::digest(b"abcdef")],
+        )
+        .unwrap();
+        drop(db);
+        fs::write(
+            root.join("plumb.sha256"),
+            crate::ai::jobs::digest(fs::read(root.join("plumb.sqlite3")).unwrap()),
+        )
+        .unwrap();
+    }
     (ws, note, file)
 }
 
@@ -157,7 +170,7 @@ fn verify(store: &Store) {
 
 #[test]
 fn upgrade_and_restore_every_real_schema() {
-    for version in 1..=10 {
+    for version in 1..=MIGRATIONS.len() {
         let dir = tempdir().unwrap();
         let root = dir.path().join("old");
         let (ws, note, file) = historical(&root, version);
@@ -831,6 +844,20 @@ fn restores_every_user_table_and_attachment_without_merging() {
             [&note, &answer, &"0".repeat(64)],
         )
         .unwrap();
+    store
+        .db
+        .execute("INSERT INTO chat_policy VALUES(?,'ASK',1)", [&conversation])
+        .unwrap();
+    store
+        .db
+        .execute("INSERT INTO chat_authority VALUES(?,'ASK',1)", [&run])
+        .unwrap();
+    store.db.execute("INSERT INTO chat_actions(id,run,revision,plan,status,expires) VALUES(?,?,?,'{}','REJECTED',0)",[&id(),&run,&"0".repeat(64)]).unwrap();
+    store
+        .db
+        .execute("INSERT INTO chat_scope VALUES(?,?,1)", [&conversation, &ws])
+        .unwrap();
+    store.db.execute("INSERT INTO chat_context(run,revision,spaces,today,zone) VALUES(?,1,json_array(?),'2026-03-01','UTC')",[&run,&ws]).unwrap();
     let backup = store.backup(dir.path()).unwrap();
     let mut live = Store::open(dir.path().join("live")).unwrap();
     let old_ws = workspace(&mut live);
@@ -864,7 +891,7 @@ fn restores_every_user_table_and_attachment_without_merging() {
             .unwrap();
         let tables=live.db.prepare("SELECT name FROM pragma_table_list WHERE schema='expected' AND type='table' AND strict=1").unwrap()
             .query_map([],|row|row.get::<_,String>(0)).unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap();
-        assert_eq!(tables.len(), 27);
+        assert_eq!(tables.len(), 32);
         for table in tables {
             let comparison = format!(
                 "SELECT EXISTS(SELECT 1 FROM expected.{table})

@@ -29,7 +29,7 @@ function overlapping<T extends EventRecord>(events: T[], from: string, to: strin
   });
 }
 
-export function expandMeetings(data: Snapshot, date: DateKey, end: DateKey, zone: string) {
+export function expandMeetings(data: Pick<Snapshot, "series" | "slots">, date: DateKey, end: DateKey, zone: string) {
   const rows: Occurrence[] = [];
   const series = data.series ?? [];
   if (!series.length) return rows;

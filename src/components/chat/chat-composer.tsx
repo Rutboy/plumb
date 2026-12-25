@@ -1,5 +1,13 @@
+import { ApprovalPolicySelect } from "./actions/approval-policy";
 import { useLayoutEffect } from "react";
-import { Globe2, Mic } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Check, ChevronDown, Layers, Globe2, Mic } from "lucide-react";
 import { AIComposerBody, AIComposerSubmit, AIComposerSurface, AIComposerTextarea } from "@/components/ai/composer";
 import { AccessOffer } from "@/components/ai/access-offer";
 import { SpeechRecorder } from "@/components/ai/speech/speech-recorder";
@@ -15,7 +23,13 @@ export function ChatComposer({ chat }: { chat: ChatController }) {
   const microphone = !chat.busy && !chat.active && chat.draft.length === 0;
   const stopping = !!chat.active;
   const tooLong = chat.draft.length > CHAT_MAX_MESSAGE_CHARS;
+  const all = chat.scope === "ALL_SPACES";
+  const space = chat.spaces.find((s) => s.id === chat.scope);
+  const label = all ? t("Все пространства") : (space?.name ?? t("Пространство недоступно"));
+  const labelPoints = Array.from(label),
+    longLabel = labelPoints.length > 24;
   const blocked = chat.loading || chat.busy || chat.mutationPending;
+  const unavailable = !all && !space;
   useLayoutEffect(() => {
     if (!chat.loading) input.current?.focus({ preventScroll: true });
   }, [input, chat.loading]);
@@ -39,7 +53,7 @@ export function ChatComposer({ chat }: { chat: ChatController }) {
           inert={voice.active || undefined}
           onSubmit={(event) => {
             event.preventDefault();
-            if (!voice.active && !blocked && !tooLong) void chat.send();
+            if (!voice.active && !unavailable && !blocked && !tooLong) void chat.send();
           }}
           aria-label={t("Новое сообщение")}
         >
@@ -55,11 +69,56 @@ export function ChatComposer({ chat }: { chat: ChatController }) {
               onKeyDown={(event) => {
                 if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && !stopping) {
                   event.preventDefault();
-                  if (!voice.active && !blocked && !tooLong) void chat.send();
+                  if (!voice.active && !unavailable && !blocked && !tooLong) void chat.send();
                 }
               }}
             />
-            <div className="chat-composer-toolbar">
+            <div className="chat-composer-toolbar" data-extra-controls>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="chat-scope-trigger"
+                    disabled={blocked || stopping}
+                    aria-label={t("Контекст") + " · " + label}
+                  >
+                    {all ? <Globe2 aria-hidden="true" /> : <Layers aria-hidden="true" />}
+                    <span className="chat-scope-label" aria-hidden="true">
+                      <span className="chat-scope-prefix">
+                        {longLabel ? labelPoints.slice(0, -12).join("") : label}
+                      </span>
+                      {longLabel && <span className="chat-scope-suffix">{labelPoints.slice(-12).join("")}</span>}
+                    </span>
+                    <ChevronDown aria-hidden="true" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="w-72" aria-label={t("Пространство контекста")}>
+                  {chat.spaces.map((space) => (
+                    <DropdownMenuItem
+                      key={space.id}
+                      onSelect={() => void chat.contextChange(space.id)}
+                      aria-label={space.name}
+                    >
+                      <Layers aria-hidden="true" />
+                      <span className="min-w-0 flex-1 break-words">{space.name}</span>
+                      {chat.scope === space.id && <Check aria-hidden="true" />}
+                    </DropdownMenuItem>
+                  ))}
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={() => void chat.contextChange("ALL_SPACES")}>
+                    <Globe2 aria-hidden="true" />
+                    <span className="flex-1">{t("Все пространства")}</span>
+                    {all && <Check aria-hidden="true" />}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <ApprovalPolicySelect
+                value={chat.mode === "AUTO" ? "auto" : "ask"}
+                onChange={(next) => void chat.policyChange(next === "auto" ? "AUTO" : "ASK")}
+                disabled={blocked}
+              />
+
               <Button
                 type="button"
                 variant={chat.web ? "secondary" : "ghost"}
@@ -72,7 +131,7 @@ export function ChatComposer({ chat }: { chat: ChatController }) {
                 onClick={() => void chat.toggleWeb()}
               >
                 <Globe2 aria-hidden />
-                {t("Поиск в интернете")}
+                <span className="sr-only">{t("Поиск в интернете")}</span>
               </Button>
               {microphone ? (
                 <AIComposerSubmit
@@ -92,7 +151,7 @@ export function ChatComposer({ chat }: { chat: ChatController }) {
                   data-composer-submit
                   className="[&_svg]:size-4"
                   variant={stopping ? "secondary" : "default"}
-                  disabled={!stopping && (blocked || tooLong || !chat.draft.trim())}
+                  disabled={!stopping && (unavailable || blocked || tooLong || !chat.draft.trim())}
                   onPointerDown={(event) => {
                     if (document.activeElement === input.current) event.preventDefault();
                   }}
@@ -103,6 +162,17 @@ export function ChatComposer({ chat }: { chat: ChatController }) {
           </AIComposerBody>
         </form>
       </AIComposerSurface>
+      {!chat.loading && !all && !space ? (
+        <p role="status" className="ui-meta">
+          {t("Пространство недоступно")}
+        </p>
+      ) : (
+        chat.contextNotice && (
+          <p role="status" className="ui-meta">
+            {t("История сохранена. Новый контекст применяется со следующего сообщения.")}
+          </p>
+        )
+      )}
       {voice.speech.state.phase === "idle" && voice.speech.state.message && (
         <p role="status" className="chat-error">
           {t(voice.speech.state.message)}

@@ -52,6 +52,8 @@ export function prepareChatNoteMarkdown(
       if (node.type === "image" || node.type === "imageReference")
         return node.alt ? [{ type: "text", value: node.alt }] : [];
       if (node.type === "link" && /^#citation-/i.test(node.url)) {
+        const local = citations.find((c) => c.kind !== "web-page" && "#citation-" + c.id === node.url);
+        if (local) return [{ type: "text", value: local.title }];
         const citation = web.find((citation) => `#citation-${citation.id}` === node.url);
         if (!citation?.url) return [];
         if (citation.kind === "web-page" && citation.inline !== true) return clean(node.children);

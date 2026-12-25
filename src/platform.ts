@@ -1,5 +1,6 @@
 import { taskSummary } from "./lib/tasks/summary";
 import type { AIChange, AISettingsDTO } from "./lib/ai/types";
+import { beginCommit, endCommit } from "./lib/client/chat-fence";
 import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { noteProjections, wikiBindingsEqual } from "./autosave";
@@ -361,7 +362,30 @@ export async function saveChatNote(workspace: string, mutation: Extract<Mutation
 }
 
 export function chatRequest<C extends import("./lib/client/ai-chat").ChatCommand>(command: C) {
-  const result = invoke<import("./lib/client/ai-chat").ChatResult<C>>("chat", { command });
+  const events = command.kind === "send" ? new Channel<import("./lib/client/chat-projection").Projection>() : undefined;
+  if (events)
+    events.onmessage = async (request) => {
+      if (request.kind === "done") {
+        if (request.run && command.kind === "send" && request.run === command.run) {
+          writeGeneration++;
+          reading.clear();
+          window.dispatchEvent(new CustomEvent("chat-commit", { detail: request.run }));
+          endCommit(request.run);
+        }
+        return;
+      }
+      const value =
+        request.kind === "commit"
+          ? beginCommit(request.run)
+          : await import("./lib/client/chat-projection").then((m) => m.project(request)).catch(() => null);
+      await invoke("chat", { command: { kind: "projection", ticket: request.ticket, value } }).catch(() => {});
+    };
+  const result = invoke<import("./lib/client/ai-chat").ChatResult<C>>("chat", { command, events });
+  if (command.kind === "action")
+    return result.finally(() => {
+      writeGeneration++;
+      reading.clear();
+    });
   return command.kind === "send" || command.kind === "prepare" || command.kind === "lookup"
     ? withReceiptTimeout(result)
     : result;

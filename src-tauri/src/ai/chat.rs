@@ -1,11 +1,13 @@
 //! Durable personal conversations. The renderer observes SQLite, never owns the request.
+mod actions;
+mod context;
 mod provider;
 #[cfg(test)]
 mod tests;
 mod web;
 
 use super::{jobs::Profile, main_window, Error, Provider, Result, Service};
-use crate::AppState;
+use crate::{store::work, AppState};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -17,6 +19,29 @@ use uuid::Uuid;
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Command {
     Prepare,
+    Policy {
+        id: Uuid,
+        mode: actions::Policy,
+        epoch: i64,
+    },
+    Action {
+        id: Uuid,
+        revision: String,
+        command: actions::Operation,
+    },
+    Projection {
+        ticket: Uuid,
+        value: Value,
+    },
+    Source {
+        run: Uuid,
+        index: usize,
+    },
+    Scope {
+        id: Uuid,
+        scope: String,
+        revision: i64,
+    },
     Preference,
     Progress {
         id: Uuid,
@@ -55,6 +80,12 @@ pub enum Command {
         after: Option<Uuid>,
         text: String,
         retry: bool,
+        scope: String,
+        revision: i64,
+        zone: String,
+        today: String,
+        mode: actions::Policy,
+        epoch: i64,
         web: bool,
     },
 }
@@ -89,17 +120,26 @@ fn rows(db: &Connection, id: &str, before: i64) -> Result<Vec<Value>> {
 
 fn page(db: &Connection, id: &str, before: i64, limit: i64) -> Result<Vec<Value>> {
     let mut stmt = db.prepare(
-        "SELECT t.id,t.prompt,r.id,r.answer_id,r.answer,r.status,r.error,r.sources,r.rowid,r.web
+        "SELECT t.id,t.prompt,r.id,r.answer_id,r.answer,r.status,r.error,r.sources,r.rowid,r.web,(SELECT activity FROM chat_context WHERE run=r.id)
         FROM chat_turns t JOIN chat_runs r ON r.turn=t.id
         WHERE t.conversation=? AND r.rowid<? ORDER BY r.rowid DESC LIMIT ?",
     )?;
     let records=stmt.query_map(params![id,before,limit],|r|{
-        let sources=web::verified_sources(&r.get::<_,String>(7)?);
+        let (answer,sources)=web::stored(&r.get::<_,String>(4)?,&r.get::<_,String>(7)?);
         Ok(json!({"turn":r.get::<_,String>(0)?,"text":r.get::<_,String>(1)?,"run":r.get::<_,String>(2)?,
-          "answerId":r.get::<_,String>(3)?,"answer":r.get::<_,String>(4)?,"status":r.get::<_,String>(5)?,
+          "answerId":r.get::<_,String>(3)?,"answer":answer,"activity":r.get::<_,Option<String>>(10)?,"status":r.get::<_,String>(5)?,
           "error":r.get::<_,Option<String>>(6)?,"sources":sources,"cursor":r.get::<_,i64>(8)?,"web":r.get::<_,bool>(9)?}))
     })?;
-    Ok(records.collect::<rusqlite::Result<_>>()?)
+    let mut list = records.collect::<rusqlite::Result<Vec<Value>>>()?;
+    for row in &mut list {
+        if row["status"] == "completed" {
+            row["actions"] = json!(actions::list(
+                db,
+                row["run"].as_str().ok_or(Error::Storage)?
+            )?)
+        }
+    }
+    Ok(list)
 }
 
 fn active(db: &Connection, run: &str) -> Result<()> {
@@ -133,6 +173,36 @@ fn finish(db: &Connection, run: &str, status: &str, error: Option<Error>) -> Res
 
 fn change(db: &Connection, cmd: Command) -> Result<Value> {
     match cmd {
+        Command::Action {
+            id,
+            revision,
+            command,
+        } => return actions::command(db, id, &revision, command),
+        Command::Policy { id, mode, epoch } => {
+            let tx = db.unchecked_transaction()?;
+            actions::set(&tx, &id.to_string(), mode, epoch, None)?;
+            tx.commit()?;
+        }
+        Command::Projection { .. } => return Err(Error::InvalidRequest),
+        Command::Scope {
+            id,
+            scope,
+            revision,
+        } => {
+            let tx = db.unchecked_transaction()?;
+            context::select(&tx, &id.to_string(), &scope, revision, true)?;
+            tx.commit()?;
+        }
+        Command::Source { run, index } => {
+            let (answer, raw): (String, String) = db.query_row(
+                "SELECT answer,sources FROM chat_runs WHERE id=? AND status='completed'",
+                [run.to_string()],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
+            let (_, sources) = web::stored(&answer, &raw);
+            return crate::store::work::resolve(db, sources.get(index).ok_or(Error::Changed)?)
+                .map_err(|_| Error::Changed);
+        }
         Command::Preference => return Ok(json!(enabled(db)?)),
         Command::History { query, offset } => {
             checked(&query, 1000)?;
@@ -177,6 +247,13 @@ fn change(db: &Connection, cmd: Command) -> Result<Value> {
                     )
                     .optional()?
                     .ok_or(Error::Changed)?;
+                if let Some((scope, revision)) = context::current(db, &id)? {
+                    result["scope"] = json!(scope);
+                    result["revision"] = json!(revision);
+                }
+                let (mode, epoch) = actions::policy(db, &id)?;
+                result["mode"] = json!(mode);
+                result["epoch"] = json!(epoch);
                 result["title"] = json!(title);
                 result["draft"] = json!(draft);
                 result["rows"] = json!(rows(db, &id, before.unwrap_or(i64::MAX))?);
@@ -244,6 +321,12 @@ fn admit(db: &Connection, cmd: Command, provider: Provider) -> Result<String> {
         after,
         text,
         retry,
+        scope,
+        revision,
+        zone,
+        today,
+        mode,
+        epoch,
         web,
     } = cmd
     else {
@@ -328,6 +411,9 @@ fn admit(db: &Connection, cmd: Command, provider: Provider) -> Result<String> {
             web
         ],
     )?;
+    let rev = context::select(&tx, &conversation, &scope, revision, false)?;
+    actions::set(&tx, &conversation, mode, epoch, Some(&run))?;
+    context::freeze(&tx, &run, &scope, rev, &zone, &today)?;
     tx.commit()?;
     Ok(conversation)
 }
@@ -339,6 +425,7 @@ struct Run<'a> {
     mock: Option<std::net::SocketAddr>,
     id: String,
     generation: u64,
+    events: Option<tauri::ipc::Channel<Value>>,
     profile: Profile,
 }
 
@@ -362,7 +449,11 @@ impl Run<'_> {
     }
 
     async fn execute(self) {
-        let execution = provider::execute(&self);
+        let execution = async {
+            tokio::time::timeout(Duration::from_secs(120), provider::execute(&self))
+                .await
+                .map_err(|_| Error::Timeout)?
+        };
         let monitor = async {
             loop {
                 tokio::time::sleep(Duration::from_millis(150)).await;
@@ -370,6 +461,9 @@ impl Run<'_> {
             }
         };
         let result = tokio::select! { result=execution=>result,result=monitor=>result };
+        if let Some(channel) = &self.events {
+            let _ = channel.send(json!({"kind":"done","run":self.id}));
+        }
         if let Err(e) = result {
             let _ = self.with_db(|db| finish(db, &self.id, "failed", Some(e)));
         }
@@ -377,12 +471,29 @@ impl Run<'_> {
 }
 
 #[tauri::command]
-pub async fn chat(app: AppHandle, window: WebviewWindow, command: Value) -> Result<Value> {
+pub async fn chat(
+    app: AppHandle,
+    window: WebviewWindow,
+    command: Value,
+    events: Option<tauri::ipc::JavaScriptChannelId>,
+) -> Result<Value> {
     main_window(&window)?;
+    let events = events.map(|v| v.channel_on(window.as_ref().clone()));
     let cmd: Command = serde_json::from_value(command).map_err(|_| Error::InvalidRequest)?;
     tokio::task::spawn_blocking(move || {
         let state = app.state::<AppState>();
         let service = app.state::<Service>();
+        if let Command::Projection { ticket, value } = cmd {
+            let reply = service
+                .0
+                .lock()
+                .map_err(|_| Error::Credentials)?
+                .projections
+                .remove(&ticket)
+                .ok_or(Error::Changed)?;
+            reply.send(value).map_err(|_| Error::Changed)?;
+            return Ok(Value::Null);
+        }
         if matches!(cmd, Command::Prepare) {
             let ticket = Uuid::new_v4();
             service
@@ -433,6 +544,7 @@ pub async fn chat(app: AppHandle, window: WebviewWindow, command: Value) -> Resu
                     service: &service,
                     id,
                     generation,
+                    events,
                     profile,
                     #[cfg(test)]
                     mock: None,

@@ -79,3 +79,14 @@
   .chat-page :not([data-slot=message-scroller-viewport]) { animation: none; }
   .chat-to-bottom { transition: none; }
 }
+
+.chat-composer-toolbar > [data-composer-extra] { min-width: 0; }
+@media (max-width: 767px) {
+  .chat-composer-toolbar[data-extra-controls] .chat-scope-label { display: none; }
+}
+.chat-scope-trigger { min-width: 0; max-width: calc(100% - 52px); color: var(--text-secondary); }
+.chat-scope-label { display: inline-flex; min-width: 0; max-width: 24ch; }
+.chat-scope-prefix { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-scope-suffix { flex: 0 0 auto; overflow: visible; white-space: nowrap; }
+.chat-scope-trigger > svg { flex-shrink: 0; }
+.chat-composer-toolbar [data-web-search-enabled] { margin-left:auto; }

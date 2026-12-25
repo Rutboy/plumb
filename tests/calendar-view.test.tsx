@@ -9,6 +9,7 @@ vi.mock("@/components/journal/shared/journal-controller", () => ({
   useJournalController: () => ({
     account: { accountId: "test" },
     activeSpace: { id: "local" },
+    viewPath: "/spaces/local/meetings/2026-12-01?meeting=a",
     view: { kind: "meetings", date: "2026-12-01" },
     data: { calendars: [{ id: "cal", name: "Local" }], events: fixture.events },
   }),
@@ -39,6 +40,7 @@ it("keeps navigation and the agenda in the selected calendar period", () => {
   ];
   const { result } = renderHook(useMeetingsSession, { wrapper: MeetingsSessionProvider });
   try {
+    expect(result.current.selectedId).toBe("a");
     for (const mode of ["dayGridMonth", "timeGridWeek", "timeGridDay", "listWeek"] as const) {
       act(() => result.current.setView(mode));
       expect(result.current.view).toBe(mode);

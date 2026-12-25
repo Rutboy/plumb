@@ -4,8 +4,10 @@ use serde_json::{json, Value};
 use std::{collections::HashSet, fs, path::PathBuf, time::Duration};
 use uuid::Uuid;
 
+pub(crate) mod actions;
 pub(crate) mod meetings;
 pub(crate) mod tree;
+pub(crate) mod work;
 pub(crate) const INTERRUPT_CHAT: &str = "
     UPDATE chat_runs SET status='interrupted' WHERE status IN ('pending','streaming','searching');
     UPDATE chat_receipts SET outcome='unknown' WHERE outcome='submitted';";
@@ -24,6 +26,8 @@ pub const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/011_attachment_integrity.sql"),
     include_str!("../migrations/012_audio_jobs.sql"),
     include_str!("../migrations/013_chat.sql"),
+    include_str!("../migrations/014_chat_context.sql"),
+    include_str!("../migrations/015_chat_actions.sql"),
 ];
 const HISTORY_PAGE_SIZE: usize = 50;
 
@@ -159,10 +163,7 @@ impl Store {
         let calendars=array(&self.db,"SELECT json_object('id',id,'name',name,'color',color,'description',description,
           'spaceIds',json((SELECT json_group_array(s.workspace_id ORDER BY w.rowid) FROM calendar_spaces s JOIN workspaces w ON w.id=s.workspace_id WHERE s.calendar_id=c.id)))
           FROM calendars c WHERE id IN (SELECT calendar_id FROM calendar_spaces WHERE workspace_id=?1) ORDER BY rowid",p)?;
-        let series=array(&self.db,"SELECT json_object('id',id,'calendarId',calendar_id,'revision',revision,'untilDate',until_date,'definition',json(definition))
-          FROM meeting_series WHERE calendar_id IN (SELECT calendar_id FROM calendar_spaces WHERE workspace_id=?1)",p)?;
-        let slots=array(&self.db,"SELECT json_object('seriesId',s.series_id,'slot',s.slot,'eventId',s.event_id)
-          FROM meeting_slots s JOIN meeting_series r ON r.id=s.series_id JOIN calendar_spaces c ON c.calendar_id=r.calendar_id WHERE c.workspace_id=?1",p)?;
+        let (series, slots) = meetings::schedule(&self.db, workspace)?;
         let meeting_notes = array(
             &self.db,
             "SELECT json_object('eventId',m.event_id,'noteId',m.note_id)

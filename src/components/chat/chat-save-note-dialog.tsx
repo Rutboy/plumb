@@ -14,7 +14,7 @@ import { CreatedToast } from "./created-note-toast";
 import styles from "./save-note.module.css";
 
 export type Snapshot = { row: ChatRun; selection?: string; opener: HTMLElement };
-function paths(folders: Folder[]) {
+export function paths(folders: Folder[]) {
   const map = new Map(folders.filter((f) => !f.filter && f.area !== "archive").map((f) => [f.id, f]));
   return Array.from(map.values(), (folder) => {
     const path = [folder.name];

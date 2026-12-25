@@ -2,9 +2,16 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObje
 import { useJournalController } from "@/components/journal/shared/journal-controller";
 import { useJournalNavigation } from "@/components/navigation/journal-navigation-state";
 import { editorText as t } from "@/i18n";
+import { localDateToDateKey } from "@/lib/date";
 import { chatRequest } from "@/platform";
 import { CHAT_MAX_MESSAGE_CHARS, isActive, type ChatConversationDTO, type ChatRun } from "@/lib/client/ai-chat";
 import { aiMessage } from "@/lib/client/editor-ai";
+import type { ChatCitationDTO } from "@/lib/client/ai-chat";
+import { dayPath, regularNotePath, meetingsPath, folderPath } from "@/lib/app-view";
+import { meetingWallTime } from "@/lib/meetings/time";
+import { toast } from "sonner";
+import { committing } from "@/lib/client/chat-fence";
+import type { Policy, ChatAction } from "@/lib/client/ai-chat";
 import { confirmAction } from "@/confirm-action";
 
 export function failure(code: unknown) {
@@ -31,11 +38,20 @@ export function failure(code: unknown) {
 
 export type Guard = RefObject<(() => Promise<boolean>) | undefined>;
 export function useChatController(guard: Guard) {
-  const { view, activeSpace, router, openAISettings } = useJournalController();
+  const { view, activeSpace, router, openAISettings, spaces = [], reload } = useJournalController();
   const nav = useJournalNavigation();
   const inChat = view.kind === "chat";
   const conversationId = inChat ? view.conversationId : undefined;
   const spaceId = activeSpace.id;
+  const [mode, setMode] = useState<Policy>("ASK");
+  const [policyEpoch, setPolicyEpoch] = useState(0);
+  const [scopeValue, setScope] = useState<string>();
+  const [revision, setRevision] = useState(0);
+  const [contextNotice, setContextNotice] = useState(false);
+  const scope = scopeValue ?? spaceId;
+  useEffect(() => {
+    if (!conversationId) setScope(undefined);
+  }, [spaceId, conversationId]);
   const route = (id?: string) => "/chat" + (id ? "/" + id : "") + "?spaceId=" + spaceId;
   const [historyQuery, setHistoryQuery] = useState("");
   const [conversations, setConversations] = useState<ChatConversationDTO[]>([]);
@@ -92,6 +108,7 @@ export function useChatController(guard: Guard) {
   const poll = useRef(0);
   const writing = useRef(Promise.resolve(true));
   const lock = useRef(false);
+  const sourceNotice = useRef<string | number | undefined>(undefined);
   const pendingReceipt = useRef<string | null>(null);
   const latest = useRef("");
   function setDraft(text: string) {
@@ -115,7 +132,7 @@ export function useChatController(guard: Guard) {
       pending = writing.current;
       if (!(await pending) && pending === writing.current) return false;
     } while (pending !== writing.current);
-    return !lock.current;
+    return !lock.current && !committing();
   }, []);
   const refresh = useCallback(
     async (initial = false) => {
@@ -124,6 +141,12 @@ export function useChatController(guard: Guard) {
         const page = await chatRequest({ kind: "read", id: conversationId });
         if (token !== poll.current) return;
         setWeb(page.web);
+        if (conversationId || initial) {
+          setScope(page.scope);
+          setRevision(page.revision ?? 0);
+          setMode(page.mode ?? "ASK");
+          setPolicyEpoch(page.epoch ?? 0);
+        }
         setHeading(page.title);
         if (initial) {
           latest.current = page.draft;
@@ -142,6 +165,10 @@ export function useChatController(guard: Guard) {
   );
   useLayoutEffect(() => {
     if (!inChat) return;
+    if (sourceNotice.current !== undefined) {
+      toast.dismiss(sourceNotice.current);
+      sourceNotice.current = undefined;
+    }
     writing.current = Promise.resolve(true);
     pendingReceipt.current = null;
     const token = ++epoch.current;
@@ -151,6 +178,7 @@ export function useChatController(guard: Guard) {
     setLoading(true);
     setMessages([]);
     setHeading("");
+    setContextNotice(false);
     setText("");
     setBefore(undefined);
     void refresh(true);
@@ -177,6 +205,7 @@ export function useChatController(guard: Guard) {
         if (
           row.run === active?.run &&
           row.status === active.status &&
+          row.activity === active.activity &&
           row.answer === active.answer &&
           row.sources.length === active.sources.length
         ) {
@@ -235,6 +264,53 @@ export function useChatController(guard: Guard) {
       setMutationPending(false);
     }
   }
+  useEffect(() => {
+    function committed() {
+      if (inChat) void reload().catch(() => setError("STORAGE"));
+    }
+    window.addEventListener("chat-commit", committed);
+    return () => window.removeEventListener("chat-commit", committed);
+  }, [inChat, reload]);
+  async function policyChange(next: Policy) {
+    if (mutationPending || busy || next === mode) return;
+    if (!conversationId) {
+      setMode(next);
+      return;
+    }
+    const token = epoch.current;
+    setMutationPending(true);
+    try {
+      await chatRequest({ kind: "policy", id: conversationId, mode: next, epoch: policyEpoch });
+      if (token === epoch.current) await refresh();
+    } catch (e) {
+      if (token === epoch.current) setError(e);
+    } finally {
+      setMutationPending(false);
+    }
+  }
+  function updateActions(run: string, actions: ChatAction[]) {
+    setMessages((old) => old.map((r) => (r.run === run ? { ...r, actions } : r)));
+  }
+  async function contextChange(value: string) {
+    if (active || busy || mutationPending || value === scope) return;
+    if (!conversationId) {
+      setScope(value);
+      return;
+    }
+    const token = epoch.current;
+    setMutationPending(true);
+    try {
+      await chatRequest({ kind: "scope", id: conversationId, scope: value, revision });
+      if (epoch.current === token) {
+        await refresh();
+        setContextNotice(true);
+      }
+    } catch (e) {
+      if (epoch.current === token) setError(e);
+    } finally {
+      setMutationPending(false);
+    }
+  }
   async function toggleWeb() {
     if (mutationPending || busy) return;
     setMutationPending(true);
@@ -284,6 +360,12 @@ export function useChatController(guard: Guard) {
           text,
           after: messages.at(-1)?.run,
           web,
+          scope,
+          revision,
+          mode,
+          epoch: policyEpoch,
+          today: localDateToDateKey(new Date()),
+          zone: calendarZone(spaces[0]?.id),
           retry,
         });
       } catch (e) {
@@ -310,6 +392,47 @@ export function useChatController(guard: Guard) {
     }
     if (accepted && !conversationId && token === epoch.current) router.replace(route(accepted));
   }
+  const openSource = useCallback(
+    async (source: ChatCitationDTO) => {
+      if (source.kind === "web-page" || !conversationId) return;
+      const token = epoch.current;
+      try {
+        const target = await chatRequest({ kind: "source", run: source.run, index: source.index });
+        if (token !== epoch.current) return;
+        const space = { id: target.spaceId };
+        const path = target.folder
+          ? folderPath(space, target.folder)
+          : target.meeting && target.start
+            ? meetingsPath(
+                space,
+                target.allDay
+                  ? target.start
+                  : meetingWallTime(new Date(target.start), calendarZone(spaces[0]?.id)).date,
+              ) +
+              "?meeting=" +
+              target.meeting
+            : target.day
+              ? dayPath(space, target.day)
+              : regularNotePath(space, target.note!);
+        const el = document.querySelector<HTMLElement>(".chat-messages");
+        returnPosition.current = { conversationId, run: source.run, top: el?.scrollTop ?? 0, citation: source.id };
+        router.push(path + (target.task ? "?task=" + encodeURIComponent(target.task) : ""));
+        // Each visit needs a fresh identity. A prior notice can still be
+        // animating out when the next citation is opened.
+        sourceNotice.current = toast(t("Рабочие данные"), {
+          duration: Infinity,
+          action: {
+            label: t("Вернуться в диалог"),
+            onClick: () => router.push("/chat/" + conversationId + "?spaceId=" + spaceId),
+          },
+        });
+      } catch {
+        toast.error(t("Источник недоступен"));
+      }
+    },
+    [conversationId, router, spaceId, spaces],
+  );
+  const returnPosition = useRef<{ conversationId: string; run: string; top: number; citation: string } | null>(null);
   async function stop() {
     if (!active) return;
     try {
@@ -320,7 +443,16 @@ export function useChatController(guard: Guard) {
     await refresh();
   }
   return {
+    mode,
+    policyChange,
+    updateActions,
+    openSource,
+    returnPosition,
     spaceId,
+    spaces,
+    scope,
+    contextChange,
+    contextNotice,
     conversationId,
     heading,
     route,
@@ -395,3 +527,11 @@ export function useChatController(guard: Guard) {
   };
 }
 export type ChatController = ReturnType<typeof useChatController>;
+
+export function calendarZone(library?: string) {
+  try {
+    const zone = localStorage.getItem("kakdela:meetings:" + library + ":zone");
+    if (zone) return new Intl.DateTimeFormat("en", { timeZone: zone }).resolvedOptions().timeZone;
+  } catch {}
+  return Intl.DateTimeFormat().resolvedOptions().timeZone;
+}

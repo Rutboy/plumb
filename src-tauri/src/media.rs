@@ -39,10 +39,17 @@ const TABLES: &[&str] = &[
     "chat_runs",
     "chat_receipts",
     "chat_saves",
+    "chat_scope",
+    "chat_context",
+    "chat_policy",
+    "chat_authority",
+    "chat_actions",
 ];
 
 fn backup_has_table(version: i64, table: &str) -> bool {
     match table {
+        "chat_policy" | "chat_authority" | "chat_actions" => version >= 15,
+        "chat_scope" | "chat_context" => version >= 14,
         "chat_settings" | "chat_conversations" | "chat_turns" | "chat_runs" | "chat_receipts"
         | "chat_saves" => version >= 13,
         "audio_jobs" | "audio_stages" => version >= 12,

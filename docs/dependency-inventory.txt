@@ -1,4 +1,4 @@
-# package-lock.json SHA-256 fc268750d90f1f3038eabf405fea2b87460201ecf8464be37a22343bb85283c0
+# package-lock.json SHA-256 d594bc3f0a9b189b7def08bf98f4eb3dce7b66b2a2be23b669761f599eb2a26a
 # Package | Declared license | Scope | Source | npm lockfile location
 @adobe/css-tools@4.5.0 | MIT | Development | https://registry.npmjs.org/@adobe/css-tools/-/css-tools-4.5.0.tgz | node_modules/@adobe/css-tools
 @babel/code-frame@7.29.20 | MIT | Development | https://registry.npmjs.org/@babel/code-frame/-/code-frame-7.29.20.tgz | node_modules/@babel/code-frame
@@ -542,7 +542,7 @@ xmlchars@2.2.0 | MIT | Development | https://registry.npmjs.org/xmlchars/-/xmlch
 zod@4.6.7 | MIT | Frontend runtime | https://registry.npmjs.org/zod/-/zod-4.6.7.tgz | node_modules/zod
 zwitch@2.0.4 | MIT | Frontend runtime | https://registry.npmjs.org/zwitch/-/zwitch-2.0.4.tgz | node_modules/zwitch
 
-# src-tauri/Cargo.lock SHA-256 46fc0735506cf52684f5bd66703988e46b9c0c7622ce3828ffc97ab850e23833
+# src-tauri/Cargo.lock SHA-256 3a787a2a0f6f7e7baa6acfcb6e05d8ea2afd41dc517175f594e0fd0b6c13287f
 # Package | Declared license | Scope | Source | npm lockfile location
 adler2@2.0.1 | 0BSD OR MIT OR Apache-2.0 | macOS arm64, macOS x64 | https://crates.io/api/v1/crates/adler2/2.0.1/download
 aho-corasick@1.1.5 | Unlicense OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/aho-corasick/1.1.5/download

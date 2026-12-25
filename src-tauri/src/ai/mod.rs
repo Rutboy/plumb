@@ -181,6 +181,7 @@ struct Connections {
     vault: Vault,
     pending: Option<Uuid>,
     chat_ticket: Option<Uuid>,
+    projections: std::collections::HashMap<Uuid, oneshot::Sender<serde_json::Value>>,
     active: Option<Active>,
 }
 #[derive(Clone)]
@@ -197,6 +198,7 @@ impl Service {
             )),
             pending: None,
             chat_ticket: None,
+            projections: Default::default(),
             active: None,
         })))
     }

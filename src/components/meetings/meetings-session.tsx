@@ -114,6 +114,12 @@ function useSession() {
   });
   const [query, setQuery] = useState("");
   const [selectedId, selectId] = useState<string | null>(null);
+  useEffect(() => {
+    if (active && journal.viewPath) {
+      const id = new URLSearchParams(journal.viewPath.split("?")[1]).get("meeting");
+      if (id) selectId(id);
+    }
+  }, [active, journal.viewPath]);
   const [seed, setSeed] = useState<MeetingSeed | null>(null);
   const [calendarDialog, setCalendarDialog] = useState<LocalCalendar | "new" | null>(null);
   useEffect(() => {

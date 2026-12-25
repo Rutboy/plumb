@@ -1,4 +1,6 @@
+import { ChatActionFeedback } from "./actions/chat-actions";
 import { FilePlus2, RotateCcw } from "lucide-react";
+import { useChatSession } from "./chat-session";
 import { useMemo } from "react";
 import { editorText as t, getLanguage } from "@/i18n";
 import { Button } from "@/components/ui/button";
@@ -12,6 +14,25 @@ import { ChatSourcesDialog, answerComponents, citations } from "./chat-sources";
 import { failure } from "./use-chat-controller";
 import styles from "./save-note.module.css";
 
+function activity(name: string) {
+  switch (name) {
+    case "find_meetings":
+    case "get_meeting_context":
+      return t("Проверяю встречи");
+    case "find_tasks":
+    case "get_task_context":
+      return t("Проверяю задачи");
+    case "search_notes":
+    case "read_note_content":
+      return t("Читаю записи");
+    case "prepare_actions":
+      return t("Готовлю изменения");
+    case "review":
+      return t("Сверяю ответ с источниками");
+    default:
+      return t("Проверяю рабочие данные");
+  }
+}
 export function ChatMessage({
   row,
   user = false,
@@ -27,6 +48,7 @@ export function ChatMessage({
   onRetry?: () => void;
   settings(): void;
 }) {
+  const { openSource } = useChatSession();
   const text = user ? row.text : row.answer;
   const sources = useMemo(() => (user ? [] : citations(row)), [row, user]);
   const streaming = !user && isActive(row);
@@ -35,8 +57,10 @@ export function ChatMessage({
   const language = getLanguage();
   // Draft keystrokes and progress in the last turn must not reparse the entire conversation.
   const content = useMemo(
-    () => <ChatMarkdown text={text} streaming={streaming} components={answerComponents(sources, restricted)} />,
-    [text, streaming, sources, restricted, language],
+    () => (
+      <ChatMarkdown text={text} streaming={streaming} components={answerComponents(sources, restricted, openSource)} />
+    ),
+    [text, streaming, sources, restricted, language, openSource],
   );
   return (
     <article
@@ -47,6 +71,8 @@ export function ChatMessage({
         <MessageContent className={user ? "gap-2" : "gap-1"}>
           {streaming && row.status === "searching" ? (
             <ChatActivity kind="search" />
+          ) : streaming && row.activity && !hasText ? (
+            <ChatActivity kind="search" label={activity(row.activity)} />
           ) : hasText ? (
             user ? (
               <Bubble variant="muted" align="end" className="chat-user-bubble">
@@ -85,6 +111,7 @@ export function ChatMessage({
                 )}
             </div>
           )}
+          {!user && row.actions?.length ? <ChatActionFeedback row={row} /> : null}
           {(hasText || sources.length > 0) && (
             <MessageFooter
               className={"chat-message-actions px-0 " + (selectionActive ? styles.hiddenActions : "")}
@@ -98,7 +125,7 @@ export function ChatMessage({
                   label={user ? t("Копировать вопрос") : t("Копировать ответ")}
                 />
               )}
-              {sources.length > 0 && <ChatSourcesDialog sources={sources} />}
+              {sources.length > 0 && <ChatSourcesDialog sources={sources} open={openSource} />}
               {hasText && onSave && (
                 <Button
                   variant="ghost"

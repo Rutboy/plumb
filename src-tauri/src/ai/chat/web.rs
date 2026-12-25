@@ -106,7 +106,7 @@ fn add(sources: &mut Vec<Value>, source: &Value, date: &str) {
         if label.is_some() {
             item["title"] = json!(title)
         }
-    } else if sources.len() < 32 {
+    } else if sources.len() < 80 {
         sources.push(json!({"title":title,"url":url,"accessedAt":date}));
     }
 }
@@ -116,24 +116,51 @@ pub(super) fn verified_sources(raw: &str) -> Vec<Value> {
     for s in serde_json::from_str::<Vec<Value>>(raw)
         .unwrap_or_default()
         .iter()
-        .take(32)
+        .take(80)
     {
+        if matches!(
+            s["kind"].as_str(),
+            Some(
+                "note"
+                    | "journal"
+                    | "folder"
+                    | "task"
+                    | "board"
+                    | "meeting"
+                    | "space"
+                    | "aggregate"
+            )
+        ) {
+            sources.push(json!({"kind":s["kind"],"id":s["id"],"spaceId":s["spaceId"],"title":s["title"],"revision":s["revision"],"start":s["start"]}));
+            continue;
+        }
         if let Some(date) = s["accessedAt"].as_str().filter(|s| {
             s.len() == 24
                 && s.bytes()
                     .all(|b| b.is_ascii_digit() || b"-:.TZ".contains(&b))
         }) {
-            add(&mut sources, s, date);
+            let mut item = vec![];
+            add(&mut item, s, date);
+            sources.push(item.pop().unwrap_or(Value::Null));
+        } else {
+            sources.push(Value::Null)
         }
     }
     sources
 }
 
 pub(super) fn history(db: &Connection, id: &str) -> Result<Vec<Value>> {
-    let mut stmt=db.prepare("SELECT sources FROM chat_runs r JOIN chat_turns t ON t.id=r.turn WHERE conversation=? AND status='completed' AND sources<>'[]' ORDER BY seq DESC")?;
+    let mut stmt=db.prepare("SELECT sources,answer FROM chat_runs r JOIN chat_turns t ON t.id=r.turn WHERE conversation=? AND status='completed' AND sources<>'[]' ORDER BY seq DESC")?;
     let mut sources = vec![];
-    for raw in stmt.query_map([id], |r| r.get::<_, String>(0))? {
-        for source in verified_sources(&raw?) {
+    for row in stmt.query_map([id], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+    })? {
+        let (raw, answer) = row?;
+        for source in stored(&answer, &raw)
+            .1
+            .into_iter()
+            .filter(|s| s["url"].is_string())
+        {
             if sources.iter().all(|v: &Value| v["url"] != source["url"]) {
                 sources.push(source);
                 if json!(sources).to_string().len() > 24000 {
@@ -305,39 +332,61 @@ pub(super) fn remap(markdown: &str, original: &[Value], history: &[Value]) -> St
             return Some(url.to_owned());
         }
         let source = original.get(alias(url)?)?;
+        if !source["url"].is_string() {
+            return None;
+        }
         let i = history.iter().position(|v| v["url"] == source["url"])?;
         Some(format!("#citation-c{}", i + 17))
     })
 }
 
-pub(super) fn validate_links(
-    markdown: &str,
-    sources: &mut Vec<Value>,
+// Resolve against the original indices before compacting. Process old v13
+// catalogues at read time too, without rewriting the user's saved transcript.
+pub(super) fn cited(
+    text: &str,
+    fresh: &[Value],
     history: &[Value],
+    local: &[Value],
     restricted: bool,
-) -> String {
-    let fresh = sources.len();
-    rewrite_links(markdown, |url| {
-        let old = if url.starts_with("#citation-") {
-            let index = alias(url)?;
-            if index < fresh {
-                return Some(url.to_owned());
+    stored: bool,
+) -> (String, Vec<Value>) {
+    let mut used = Vec::new();
+    let answer = rewrite_links(text, |href| {
+        let src = if href.starts_with("#citation-") {
+            let n = alias(href)?;
+            if stored {
+                fresh.get(n).filter(|s| !s.is_null())?
+            } else {
+                match n {
+                    0..=15 => fresh.get(n)?,
+                    16..=31 => history.get(n - 16)?,
+                    _ => local.get(n - 32)?,
+                }
             }
-            history.get(index.checked_sub(16)?)?
         } else {
-            let verified = verified_url(url)?;
-            if !restricted || sources.iter().any(|v| v["url"] == verified) {
-                return Some(url.to_owned());
-            }
-            history.iter().find(|v| v["url"] == verified)?
+            let url = verified_url(href)?;
+            let Some(source) = fresh.iter().chain(history).find(|s| s["url"] == url) else {
+                return (!restricted).then(|| href.to_owned());
+            };
+            source
         };
-        let idx = sources
-            .iter()
-            .position(|s| s["url"] == old["url"])
-            .unwrap_or_else(|| {
-                sources.push(old.clone());
-                sources.len() - 1
-            });
-        Some(format!("#citation-c{}", idx + 1))
+        let i = used.iter().position(|v| v == src).unwrap_or_else(|| {
+            used.push(src.clone());
+            used.len() - 1
+        });
+        Some(format!("#citation-c{}", i + 1))
+    });
+    (answer, used)
+}
+pub(super) fn stored(text: &str, raw: &str) -> (String, Vec<Value>) {
+    let sources = verified_sources(raw);
+    if sources.is_empty() {
+        return (text.into(), vec![]);
+    }
+    cited(text, &sources, &[], &[], false, true)
+}
+pub(super) fn without_citations(text: &str) -> String {
+    rewrite_links(text, |href| {
+        (!href.starts_with("#citation-")).then(|| href.to_owned())
     })
 }

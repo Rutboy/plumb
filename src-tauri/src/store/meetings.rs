@@ -109,7 +109,7 @@ pub(super) fn delete_series(tx: &Transaction, ws: &str, event: &str) -> Result<(
     changed(tx.execute("DELETE FROM meeting_series WHERE id=?1", [series])?)
 }
 
-pub(super) fn materialize(tx: &Transaction, ws: &str, rows: Vec<Occurrence>) -> Result<()> {
+pub(crate) fn materialize(tx: &Transaction, ws: &str, rows: Vec<Occurrence>) -> Result<()> {
     if rows.len() > 5000 {
         return Err(Error::TooLarge);
     }
@@ -197,4 +197,17 @@ pub(super) fn set_spaces(
         }
     }
     Ok(())
+}
+
+pub(crate) fn schedule(
+    db: &rusqlite::Connection,
+    workspace: &str,
+) -> Result<(Vec<Value>, Vec<Value>)> {
+    let p = [workspace];
+    let series=super::array(db,"SELECT json_object('id',id,'calendarId',calendar_id,'revision',revision,'untilDate',until_date,'definition',json(definition))
+          FROM meeting_series WHERE calendar_id IN (SELECT calendar_id FROM calendar_spaces WHERE workspace_id=?1)",p)?;
+    let slots=super::array(db,"SELECT json_object('seriesId',s.series_id,'slot',s.slot,'eventId',s.event_id)
+          FROM meeting_slots s JOIN meeting_series r ON r.id=s.series_id JOIN calendar_spaces c ON c.calendar_id=r.calendar_id WHERE c.workspace_id=?1",p)?;
+
+    Ok((series, slots))
 }
