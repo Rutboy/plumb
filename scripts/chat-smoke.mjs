@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { writeFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
@@ -29,6 +30,10 @@ export async function chatSmoke(run, ipc, scratch, fixture, library) {
     await ipc(page, "mutate", { workspace, mutation: { kind: "settings", language: "en", theme: "light" } });
     await chat(page, { kind: "web", enabled: false });
     await chat(page, { kind: "draft", text: "" });
+    // The smoke harness has already verified the dedicated library marker.
+    for (const file of (await chat(page, { kind: "read" })).documents) {
+      await chat(page, { kind: "files", action: { operation: "remove", file: file.id } });
+    }
     await page.reload();
     await button(page, "Chat").click();
     await expect(page.locator(".chat-page textarea")).toBeFocused();
@@ -43,6 +48,47 @@ export async function chatSmoke(run, ipc, scratch, fixture, library) {
     }
     await button(page, "Web search").click();
     await expect(button(page, "Web search")).toHaveAttribute("aria-pressed", "true");
+    const file = join(scratch, "Prices-" + fixture + ".csv");
+    const clip = join(scratch, "Meeting-" + fixture + ".wav");
+    const wav = Buffer.alloc(44 + 16000);
+    wav.write("RIFF");
+    wav.writeUInt32LE(wav.length - 8, 4);
+    wav.write("WAVEfmt ", 8);
+    wav.writeUInt32LE(16, 16);
+    wav.writeUInt16LE(1, 20);
+    wav.writeUInt16LE(1, 22);
+    wav.writeUInt32LE(8000, 24);
+    wav.writeUInt32LE(16000, 28);
+    wav.writeUInt16LE(2, 32);
+    wav.writeUInt16LE(16, 34);
+    wav.write("data", 36);
+    wav.writeUInt32LE(16000, 40);
+    writeFileSync(file, "Item,Price\nOrbit,42", { flag: "wx" });
+    writeFileSync(clip, wav, { flag: "wx" });
+    const session = await page.context().newCDPSession(page);
+    try {
+      const box = await page.locator(".chat-page textarea").boundingBox();
+      for (const type of ["dragEnter", "dragOver", "drop"]) {
+        await session.send("Input.dispatchDragEvent", {
+          type,
+          x: box.x + 16,
+          y: box.y + 10,
+          data: { items: [], files: [file, clip], dragOperationsMask: 1 },
+        });
+      }
+      await expect(page.locator('[data-chat-files] [data-slot="attachment"][data-state="done"]')).toHaveCount(2, {
+        timeout: 15000,
+      });
+      await expect(page.locator("[data-composer-submit]")).toBeEnabled();
+      await page.screenshot({ path: join(scratch, "chat-mixed.png") });
+      await page.locator(".chat-page textarea").press("Enter");
+      await expect(page.locator("[data-ai-access-offer]")).toBeVisible();
+      await expect(page.locator(".chat-page textarea")).toHaveValue("");
+    } finally {
+      await session.detach();
+      unlinkSync(file);
+      unlinkSync(clip);
+    }
     await page.locator(".chat-page textarea").fill(draft);
     await page.keyboard.press("Enter");
     await expect(page.locator("[data-ai-access-offer]")).toBeVisible();
@@ -171,6 +217,30 @@ export async function chatSmoke(run, ipc, scratch, fixture, library) {
     await button(page, "Chat").click();
     await expect(page.locator(".chat-page textarea")).toHaveValue(draft);
     await expect(button(page, "Web search")).toHaveAttribute("aria-pressed", "true");
+    const attached = page.locator('[data-chat-files] [data-document-action="open"]');
+    await expect(attached).toHaveCount(2);
+    await ipc(page, "mutate", { workspace, mutation: { kind: "settings", language: "ru", theme: "dark" } });
+    await page.reload();
+    await button(page, "Чат").click();
+    await page.setViewportSize({ width: 680, height: 500 });
+    await expect(attached).toHaveCount(2);
+    await expect(button(page, "Добавить файл")).toBeInViewport();
+    await expect(page.locator("[data-composer-submit]")).toBeInViewport();
+    await page.screenshot({ path: join(scratch, "chat-mixed-compact.png") });
+    await ipc(page, "mutate", { workspace, mutation: { kind: "settings", language: "en", theme: "light" } });
+    await page.setViewportSize({ width: 1180, height: 780 });
+    await page.reload();
+    await button(page, "Chat").click();
+    await attached.first().focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("dialog")).toContainText("Prices-");
+    await page.keyboard.press("Escape");
+    await expect(attached.first()).toBeFocused();
+    for (let i = 0; i < 2; i++) {
+      await page.locator('[data-chat-files] [data-document-action="remove"]').first().click();
+      await expect(attached).toHaveCount(1 - i);
+      await expect(page.locator("[data-add-document]")).toBeFocused();
+    }
     await page.getByText(actionConversation, { exact: true }).first().click();
     const panel = page.locator("[data-proposal]");
     await expect(panel).toContainText("Ship on Monday");

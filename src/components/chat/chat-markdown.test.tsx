@@ -103,3 +103,22 @@ it("retains the original citation ordinal, ignores code and unused evidence and 
   expect(exported).toContain("2026-03-20");
   expect(exported).not.toMatch(/Unused|private|citation/);
 });
+
+it("exports verified document and recording labels without paths, keys or generated files", () => {
+  const row = {
+    run: "local-run",
+    answer: "Report [source](#citation-c1) [source](#citation-c2)",
+    sources: [
+      { kind: "document", id: "private-one", title: "Sales.xlsx · XLSX Sales R2C3–R2C4", spaceId: null },
+      { kind: "document", id: "private-two", title: "Meeting.wav · WAV · STT", spaceId: null },
+    ],
+  } as ChatRun;
+  const used = citations(row);
+  const text = prepareChatNoteMarkdown(row.answer, used, true, true);
+  expect(text).toContain("Sales.xlsx · XLSX Sales R2C3–R2C4");
+  expect(text).toContain("Meeting.wav · WAV · STT");
+  expect(text).not.toMatch(/private-|local-run|#citation-|file:|asset:|transcript/);
+  render(<ChatMarkdown text={row.answer} components={answerComponents(used, true)} />);
+  expect(screen.getByRole("button", { name: /Sales.xlsx/ })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Meeting.wav/ })).toBeInTheDocument();
+});

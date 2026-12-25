@@ -118,19 +118,34 @@
       "expression": "MIT",
       "scope": "Frontend runtime",
       "reason": "The published package omits the MIT text. Use the notice from the monorepo's matching v8.6.0 tag.",
-      "materials": [{ "file": "embla-8.6.0-LICENSE.txt", "source": "https://github.com/davidjerleke/embla-carousel/blob/v8.6.0/LICENSE" }]
+      "materials": [
+        {
+          "file": "embla-8.6.0-LICENSE.txt",
+          "source": "https://github.com/davidjerleke/embla-carousel/blob/v8.6.0/LICENSE"
+        }
+      ]
     },
     "npm:embla-carousel-react@8.6.0": {
       "expression": "MIT",
       "scope": "Frontend runtime",
       "reason": "The React wrapper is distributed under the shared MIT notice at the matching monorepo tag.",
-      "materials": [{ "file": "embla-8.6.0-LICENSE.txt", "source": "https://github.com/davidjerleke/embla-carousel/blob/v8.6.0/LICENSE" }]
+      "materials": [
+        {
+          "file": "embla-8.6.0-LICENSE.txt",
+          "source": "https://github.com/davidjerleke/embla-carousel/blob/v8.6.0/LICENSE"
+        }
+      ]
     },
     "npm:embla-carousel-reactive-utils@8.6.0": {
       "expression": "MIT",
       "scope": "Frontend runtime",
       "reason": "The reactive helpers archive omits the text of the shared MIT license.",
-      "materials": [{ "file": "embla-8.6.0-LICENSE.txt", "source": "https://github.com/davidjerleke/embla-carousel/blob/v8.6.0/LICENSE" }]
+      "materials": [
+        {
+          "file": "embla-8.6.0-LICENSE.txt",
+          "source": "https://github.com/davidjerleke/embla-carousel/blob/v8.6.0/LICENSE"
+        }
+      ]
     },
     "npm:victory-vendor@37.4.1": {
       "expression": "MIT AND ISC AND BSD-3-Clause",
@@ -456,7 +471,7 @@
     },
     "cargo:zmij@1.0.23": {
       "expression": "MIT",
-      "scope": "Windows x64, macOS arm64, macOS x64",
+      "scope": "Windows x64, macOS arm64, macOS x64, Embedded document extractor",
       "reason": "The published Rust MIT file does not name a copyright holder. The vendored source identifies the original C++ implementation as a line-by-line source of the Rust port, so include its MIT notice.",
       "materials": [
         {
@@ -545,6 +560,72 @@
       "expression": "BlueOak-1.0.0",
       "scope": "Development",
       "reason": "Development-only permissive license. Its notice obligation applies if redistributing the tool."
+    },
+    "cargo:wasmi@1.1.0": {
+      "expression": "MIT/Apache-2.0",
+      "scope": "Windows x64, macOS arm64, macOS x64",
+      "use": "Apache-2.0",
+      "reason": "The crate offers Apache-2.0. Include the workspace license from the publishing commit.",
+      "materials": [
+        {
+          "file": "wasmi-APACHE.txt",
+          "source": "https://github.com/wasmi-labs/wasmi/blob/8273dfb09d493971b7bb12fe614d740cdc857175/LICENSE-APACHE"
+        }
+      ]
+    },
+    "cargo:wasmi_core@1.1.0": {
+      "expression": "MIT/Apache-2.0",
+      "scope": "Windows x64, macOS arm64, macOS x64",
+      "use": "Apache-2.0",
+      "reason": "The crate offers Apache-2.0. Include the workspace license from the publishing commit.",
+      "materials": [
+        {
+          "file": "wasmi-APACHE.txt",
+          "source": "https://github.com/wasmi-labs/wasmi/blob/8273dfb09d493971b7bb12fe614d740cdc857175/LICENSE-APACHE"
+        }
+      ]
+    },
+    "cargo:wasmi_collections@1.1.0": {
+      "expression": "MIT/Apache-2.0",
+      "scope": "Windows x64, macOS arm64, macOS x64",
+      "use": "Apache-2.0",
+      "reason": "The crate offers Apache-2.0. Include the workspace license from the publishing commit.",
+      "materials": [
+        {
+          "file": "wasmi-APACHE.txt",
+          "source": "https://github.com/wasmi-labs/wasmi/blob/8273dfb09d493971b7bb12fe614d740cdc857175/LICENSE-APACHE"
+        }
+      ]
+    },
+    "cargo:wasmi_ir@1.1.0": {
+      "expression": "MIT/Apache-2.0",
+      "scope": "Windows x64, macOS arm64, macOS x64",
+      "use": "Apache-2.0",
+      "reason": "The crate offers Apache-2.0. Include the workspace license from the publishing commit.",
+      "materials": [
+        {
+          "file": "wasmi-APACHE.txt",
+          "source": "https://github.com/wasmi-labs/wasmi/blob/8273dfb09d493971b7bb12fe614d740cdc857175/LICENSE-APACHE"
+        }
+      ]
+    },
+    "cargo:wasmparser@0.239.0": {
+      "expression": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+      "scope": "Windows x64, macOS arm64, macOS x64",
+      "use": "Apache-2.0",
+      "reason": "The crate offers Apache-2.0. Include the workspace license from the publishing commit.",
+      "materials": [
+        {
+          "file": "wasm-tools-APACHE.txt",
+          "source": "https://github.com/bytecodealliance/wasm-tools/blob/35f8671bce74190ef0b00ce36c399b053b490374/LICENSE-APACHE"
+        }
+      ]
+    },
+    "cargo:encoding_rs@0.8.44": {
+      "expression": "(Apache-2.0 OR MIT) AND BSD-3-Clause",
+      "scope": "Embedded document extractor",
+      "use": "Apache-2.0 AND BSD-3-Clause",
+      "reason": "Include packaged notices for the decoder and the BSD-licensed encoding tables."
     }
   },
   "embedded": {

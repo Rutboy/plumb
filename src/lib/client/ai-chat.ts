@@ -15,7 +15,7 @@ export const CHAT_MAX_MESSAGE_CHARS = 100_000;
 export type ChatConversationDTO = { id: string; title: string; updatedAt: string };
 export type WebSource = { url: string; title: string; accessedAt: string };
 export type LocalSource = {
-  kind: "task" | "note" | "journal" | "meeting" | "folder" | "board" | "space" | "aggregate";
+  kind: "document" | "task" | "note" | "journal" | "meeting" | "folder" | "board" | "space" | "aggregate";
   id: string | null;
   title: string;
   spaceId: string | null;
@@ -25,6 +25,7 @@ export type ChatCitationDTO =
   | (WebSource & { kind: "web-page"; id: string; inline: boolean })
   | (Omit<LocalSource, "id"> & { id: string; inline: boolean; run: string; index: number });
 export type ChatTarget = {
+  file?: string;
   spaceId: string;
   folder?: string;
   note?: string;
@@ -34,7 +35,29 @@ export type ChatTarget = {
   start?: string;
   allDay?: number;
 };
+export type ChatDocumentDTO = {
+  id: string;
+  name: string;
+  format: string;
+  version: string;
+  byteSize: number;
+  media: boolean;
+  status: "READY" | "PROCESSING" | "FAILED";
+  errorCode?: string;
+  canDownload?: boolean;
+  generated?: boolean;
+};
+export type FileAction =
+  | { operation: "list" }
+  | { operation: "add"; ticket?: string }
+  | { operation: "remove" | "retry" | "check" | "download"; file: string };
 export type ChatRun = {
+  documents?: ChatDocumentDTO[];
+  generated?: ChatDocumentDTO[];
+  followups?: string[];
+  durable?: boolean;
+  mediaRun?: boolean;
+  uncertain?: boolean;
   turn: string;
   run: string;
   answerId: string;
@@ -49,6 +72,7 @@ export type ChatRun = {
   web: boolean;
 };
 export type ChatPageDTO = {
+  documents?: ChatDocumentDTO[];
   mode?: Policy;
   epoch?: number;
   scope?: string;
@@ -59,6 +83,9 @@ export type ChatPageDTO = {
   rows: ChatRun[];
 };
 export type ChatCommand =
+  | { kind: "recovery"; id: string }
+  | { kind: "files"; id?: string; action: FileAction }
+  | { kind: "followup"; run: string; id: string; text: string }
   | { kind: "policy"; id: string; epoch: number; mode: Policy }
   | { kind: "action"; id: string; revision: string; command: ActionCommand }
   | { kind: "history"; query: string; offset: number }
@@ -81,6 +108,7 @@ export type ChatCommand =
       after?: string;
       web: boolean;
       retry: boolean;
+      files?: Pick<ChatDocumentDTO, "id" | "version">[];
       scope: string;
       revision: number;
       zone: string;
@@ -88,23 +116,56 @@ export type ChatCommand =
       mode: Policy;
       epoch: number;
     };
-export type ChatResult<C extends ChatCommand> = C extends { kind: "action" }
-  ? ChatAction[]
-  : C extends { kind: "source" }
-    ? ChatTarget
-    : C extends { kind: "preference" }
-      ? boolean
-      : C extends { kind: "progress" }
-        ? ChatRun
-        : C extends { kind: "read" }
-          ? ChatPageDTO
-          : C extends { kind: "history" }
-            ? ChatConversationDTO[]
-            : C extends { kind: "lookup" }
-              ? string | null
-              : C extends { kind: "prepare" | "send" }
-                ? string
-                : void;
+export type ChatResult<C extends ChatCommand> = C extends { kind: "recovery" }
+  ? ChatRun | null
+  : C extends { kind: "files"; action: { operation: "check" | "download" } }
+    ? ChatDocumentDTO
+    : C extends { kind: "files" }
+      ? ChatDocumentDTO[]
+      : C extends { kind: "action" }
+        ? ChatAction[]
+        : C extends { kind: "source" }
+          ? ChatTarget
+          : C extends { kind: "preference" }
+            ? boolean
+            : C extends { kind: "progress" }
+              ? ChatRun
+              : C extends { kind: "read" }
+                ? ChatPageDTO
+                : C extends { kind: "history" }
+                  ? ChatConversationDTO[]
+                  : C extends { kind: "lookup" }
+                    ? string | null
+                    : C extends { kind: "prepare" | "send" }
+                      ? string
+                      : void;
 export function isActive(row?: ChatRun) {
   return !!row && ["pending", "streaming", "searching"].includes(row.status);
+}
+
+// Only exact recovery commands are interpreted locally. Content analysis is
+// always delegated to the model's typed tool selection.
+export function recoveryCommand(text: string) {
+  const key = text
+    .normalize("NFC")
+    .trim()
+    .toLowerCase()
+    .replace(/[.!?]+$/, "")
+    .trim();
+  if (
+    [
+      "проверьте ответ",
+      "проверь ответ",
+      "покажите сохранённый ответ",
+      "покажи сохранённый ответ",
+      "покажите сохраненный ответ",
+      "покажи сохраненный ответ",
+      "check the answer",
+      "show the saved answer",
+      "show saved answer",
+    ].includes(key)
+  )
+    return "read";
+  if (["повторите запрос", "повтори запрос", "retry request", "retry the request"].includes(key)) return "retry";
+  return null;
 }

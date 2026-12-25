@@ -94,6 +94,7 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal --component rustfmt --component clippy
           rustup default stable
+          rustup target add wasm32-unknown-unknown
       - name: Check native macOS build environment
         if: runner.os == 'macOS'
         env:

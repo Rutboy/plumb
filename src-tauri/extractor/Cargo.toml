@@ -1,0 +1,15 @@
+[package]
+name = "plumb-extractor"
+version = "1.0.0"
+license = "AGPL-3.0-only"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+serde_json = "1"
+lopdf = { version = "0.42", default-features = false }
+zip = { version = "4.6", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+roxmltree = "0.21"

@@ -188,25 +188,29 @@ const cargoLock = "src-tauri/Cargo.lock";
 const metadata = JSON.parse(
   run("cargo", ["metadata", "--locked", "--format-version", "1", "--manifest-path", cargoManifest]),
 );
-const runtimeTrees = Object.entries(targets).map(([target, name]) => {
-  const tree = run("cargo", [
-    "tree",
-    "--locked",
-    "--manifest-path",
-    cargoManifest,
-    "--target",
-    target,
-    "--edges",
-    "normal,no-proc-macro",
-    "--prefix",
-    "none",
-    "--format",
-    "{p}",
-    "--color",
-    "never",
-  ]);
-  return [name, new Set([...tree.matchAll(/^(\S+) v(\S+)/gm)].map(([, crate, version]) => `${crate}@${version}`))];
-});
+const runtimeTrees = Object.entries({ ...targets, "wasm32-unknown-unknown": "Embedded document extractor" }).map(
+  ([target, name]) => {
+    const tree = run("cargo", [
+      "tree",
+      "--locked",
+      "--manifest-path",
+      cargoManifest,
+      "-p",
+      target === "wasm32-unknown-unknown" ? "plumb-extractor" : "plumb",
+      "--target",
+      target,
+      "--edges",
+      "normal,no-proc-macro",
+      "--prefix",
+      "none",
+      "--format",
+      "{p}",
+      "--color",
+      "never",
+    ]);
+    return [name, new Set([...tree.matchAll(/^(\S+) v(\S+)/gm)].map(([, crate, version]) => `${crate}@${version}`))];
+  },
+);
 const crates = metadata.packages
   .filter((item) => item.source)
   .map((item) => {

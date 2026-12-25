@@ -4,7 +4,13 @@ import { useJournalNavigation } from "@/components/navigation/journal-navigation
 import { editorText as t } from "@/i18n";
 import { localDateToDateKey } from "@/lib/date";
 import { chatRequest } from "@/platform";
-import { CHAT_MAX_MESSAGE_CHARS, isActive, type ChatConversationDTO, type ChatRun } from "@/lib/client/ai-chat";
+import {
+  recoveryCommand,
+  CHAT_MAX_MESSAGE_CHARS,
+  isActive,
+  type ChatConversationDTO,
+  type ChatRun,
+} from "@/lib/client/ai-chat";
 import { aiMessage } from "@/lib/client/editor-ai";
 import type { ChatCitationDTO } from "@/lib/client/ai-chat";
 import { dayPath, regularNotePath, meetingsPath, folderPath } from "@/lib/app-view";
@@ -14,13 +20,16 @@ import { committing } from "@/lib/client/chat-fence";
 import type { Policy, ChatAction } from "@/lib/client/ai-chat";
 import { confirmAction } from "@/confirm-action";
 
+import { useChatDocuments } from "./use-chat-documents";
 export function failure(code: unknown) {
   switch (code) {
     case "receipt_timeout":
     case "UNKNOWN":
       return t("Не удалось подтвердить отправку. Проверьте состояние перед повтором.");
+    case "FOLLOW_LIMIT":
+      return t("До четырёх дополнений, всего до 32 000 символов.");
     case "WEB_LIMIT":
-      return t("Для веб-поиска нужен более короткий запрос.");
+      return t("Поиск ограничен 8 материалами и 6000 байтами. Сократите запрос или выберите меньше файлов.");
     case "WEB_UNAVAILABLE":
       return t("Веб-поиск недоступен или нет подтверждённых источников.");
     case "INVALID_RESPONSE":
@@ -43,6 +52,8 @@ export function useChatController(guard: Guard) {
   const inChat = view.kind === "chat";
   const conversationId = inChat ? view.conversationId : undefined;
   const spaceId = activeSpace.id;
+  const documents = useChatDocuments(conversationId, inChat);
+  const resetDocuments = documents.reset;
   const [mode, setMode] = useState<Policy>("ASK");
   const [policyEpoch, setPolicyEpoch] = useState(0);
   const [scopeValue, setScope] = useState<string>();
@@ -149,6 +160,7 @@ export function useChatController(guard: Guard) {
         }
         setHeading(page.title);
         if (initial) {
+          resetDocuments(page.documents ?? []);
           latest.current = page.draft;
           setText(page.draft);
           setBefore(page.rows.length > 20 ? page.rows[19]?.cursor : undefined);
@@ -161,7 +173,7 @@ export function useChatController(guard: Guard) {
         if (token === poll.current) setError(e);
       }
     },
-    [conversationId],
+    [conversationId, resetDocuments],
   );
   useLayoutEffect(() => {
     if (!inChat) return;
@@ -206,6 +218,7 @@ export function useChatController(guard: Guard) {
           row.run === active?.run &&
           row.status === active.status &&
           row.activity === active.activity &&
+          row.followups?.length === active.followups?.length &&
           row.answer === active.answer &&
           row.sources.length === active.sources.length
         ) {
@@ -324,18 +337,84 @@ export function useChatController(guard: Guard) {
       setMutationPending(false);
     }
   }
+  const followup = useRef<{ conversationId?: string; message: { id: string; run: string; text: string } } | null>(null);
   async function send(text = draft, retry = false) {
+    const pending = followup.current;
+    const replay =
+      pending && pending.conversationId === conversationId && pending.message.text === text ? pending.message : null;
+    if ((active?.durable || replay) && !retry && !documents.documents.length && text.trim() && !lock.current) {
+      const prior = active?.followups ?? [];
+      if (!replay && (prior.length >= 4 || prior.join("").length + text.length > 32000)) {
+        setError("FOLLOW_LIMIT");
+        return;
+      }
+      const message = replay ?? { id: crypto.randomUUID(), run: active!.run, text };
+      followup.current = { conversationId, message };
+      lock.current = true;
+      setBusy(true);
+      try {
+        if (!(await writing.current)) throw "STORAGE";
+        // An acknowledgement can be lost just before completion. Re-deliver
+        // the same UUID even after the active composer has disappeared.
+        await chatRequest({ kind: "followup", ...message });
+        followup.current = null;
+        setError(null);
+        if (latest.current === text) setDraft("");
+        await refresh();
+      } catch (e) {
+        if (e === "CHANGED" || e === "CANCELLED" || e === "CONTEXT_LIMIT") followup.current = null;
+        setError(e);
+      } finally {
+        lock.current = false;
+        setBusy(false);
+      }
+      return;
+    }
     if (
       lock.current ||
       pendingReceipt.current ||
       active ||
       loading ||
       mutationPending ||
-      !text.trim() ||
+      (!retry && (documents.blocked || (!text.trim() && !documents.documents.length))) ||
       text.length > CHAT_MAX_MESSAGE_CHARS
     )
       return;
     const token = epoch.current;
+    const previous = messages.at(-1);
+    if (!retry && conversationId && !documents.documents.length) {
+      const command = recoveryCommand(text);
+      if (command === "read" || (previous?.uncertain && command !== "retry")) {
+        lock.current = true;
+        setBusy(true);
+        try {
+          const row = await chatRequest({ kind: "recovery", id: conversationId });
+          if (token !== epoch.current) return;
+          if (!row) {
+            toast(t("Нет сохранённого ответа по записи. Новый запрос не отправлен."));
+            return;
+          }
+          returnPosition.current = { conversationId, run: row.run, top: 0, citation: "" };
+          if (command === "read" && latest.current === text) setDraft("");
+          await refresh();
+          toast(
+            row.uncertain
+              ? t("Результат не подтверждён. Новый платный запрос не отправлен.")
+              : t("Показан сохранённый ответ. Новый запрос не отправлен."),
+          );
+        } catch (e) {
+          setError(e);
+        } finally {
+          lock.current = false;
+          setBusy(false);
+        }
+        return;
+      }
+      if (command === "retry" && previous?.mediaRun && previous.status !== "completed") {
+        await send(previous.text, true);
+        return;
+      }
+    }
     lock.current = true;
     setBusy(true);
     setError(null);
@@ -355,6 +434,7 @@ export function useChatController(guard: Guard) {
       try {
         accepted = await chatRequest({
           kind: "send",
+          files: retry ? [] : documents.documents.map(({ id, version }) => ({ id, version })),
           id: conversationId,
           run,
           text,
@@ -378,6 +458,7 @@ export function useChatController(guard: Guard) {
         accepted = id;
       }
       if (token !== epoch.current) return;
+      if (!retry) resetDocuments([]);
       if (!retry && latest.current === text) {
         latest.current = "";
         setText("");
@@ -399,6 +480,14 @@ export function useChatController(guard: Guard) {
       try {
         const target = await chatRequest({ kind: "source", run: source.run, index: source.index });
         if (token !== epoch.current) return;
+        if (target.file) {
+          await chatRequest({
+            kind: "files",
+            id: conversationId,
+            action: { operation: "download", file: target.file },
+          });
+          return;
+        }
         const space = { id: target.spaceId };
         const path = target.folder
           ? folderPath(space, target.folder)
@@ -444,6 +533,7 @@ export function useChatController(guard: Guard) {
   }
   return {
     mode,
+    documents,
     policyChange,
     updateActions,
     openSource,

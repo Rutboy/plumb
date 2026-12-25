@@ -77,15 +77,23 @@ enum Change {
     Delete { provider: Provider },
 }
 
-struct Vault(String);
+struct Vault {
+    service: String,
+    #[cfg(test)]
+    fixture: Option<Mutex<std::collections::BTreeMap<String, Zeroizing<String>>>>,
+}
 impl Vault {
     fn entry(&self, name: &str) -> Result<keyring::Entry> {
         if !cfg!(any(windows, target_os = "macos")) {
             return Err(Error::Credentials);
         }
-        keyring::Entry::new(&self.0, name).map_err(|_| Error::Credentials)
+        keyring::Entry::new(&self.service, name).map_err(|_| Error::Credentials)
     }
     fn read(&self, name: &str) -> Result<Option<Zeroizing<String>>> {
+        #[cfg(test)]
+        if let Some(fixture) = &self.fixture {
+            return Ok(fixture.lock().unwrap().get(name).cloned());
+        }
         match self.entry(name)?.get_password() {
             Ok(s) => Ok(Some(Zeroizing::new(s))),
             Err(keyring::Error::NoEntry) => Ok(None),
@@ -93,6 +101,16 @@ impl Vault {
         }
     }
     fn set(&self, name: &str, value: Option<&str>) -> Result<()> {
+        #[cfg(test)]
+        if let Some(fixture) = &self.fixture {
+            let mut rows = fixture.lock().unwrap();
+            if let Some(value) = value {
+                rows.insert(name.to_owned(), Zeroizing::new(value.to_owned()));
+            } else {
+                rows.remove(name);
+            }
+            return Ok(());
+        }
         let entry = self.entry(name)?;
         match value {
             Some(s) => entry.set_password(s).map_err(|_| Error::Credentials),
@@ -188,14 +206,26 @@ struct Connections {
 pub struct Service(Arc<Mutex<Connections>>);
 
 impl Service {
+    // Loopback tests must never consume persistent OS vault entries.
+    // The dedicated credentials integration test still uses the real store.
+    #[cfg(test)]
+    fn fixture(root: &Path) -> Self {
+        let service = Self::new(root);
+        service.0.lock().unwrap().vault.fixture = Some(Default::default());
+        service
+    }
     pub fn new(root: &Path) -> Self {
         let scope = Sha256::digest(root.as_os_str().as_encoded_bytes());
         Self(Arc::new(Mutex::new(Connections {
             generation: 0,
-            vault: Vault(format!(
-                "Plumb.AI.{}",
-                Uuid::from_slice(&scope[..16]).expect("SHA256 prefix")
-            )),
+            vault: Vault {
+                service: format!(
+                    "Plumb.AI.{}",
+                    Uuid::from_slice(&scope[..16]).expect("SHA256 prefix")
+                ),
+                #[cfg(test)]
+                fixture: None,
+            },
             pending: None,
             chat_ticket: None,
             projections: Default::default(),

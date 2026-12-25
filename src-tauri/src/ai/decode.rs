@@ -28,9 +28,19 @@ pub(super) fn wav(samples: &[i16]) -> Vec<u8> {
 pub(super) fn decode(
     source: Box<dyn MediaSource>,
     dictation: bool,
+    check: impl FnMut() -> Result<()>,
+    emit: impl FnMut(Vec<u8>) -> Result<()>,
+) -> Result<()> {
+    decode_checked(source, dictation, None, check, emit).map(|_| ())
+}
+
+pub(super) fn decode_checked(
+    source: Box<dyn MediaSource>,
+    dictation: bool,
+    extension: Option<&str>,
     mut check: impl FnMut() -> Result<()>,
     mut emit: impl FnMut(Vec<u8>) -> Result<()>,
-) -> Result<()> {
+) -> Result<bool> {
     let mss = MediaSourceStream::new(source, Default::default());
     let mut reader = symphonia::default::get_probe()
         .probe(
@@ -42,6 +52,29 @@ pub(super) fn decode(
                 .limit_visual_bytes(symphonia::core::common::Limit::Maximum(0)),
         )
         .map_err(|_| BAD)?;
+    if let Some(ext) = extension {
+        use symphonia::core::formats::well_known::*;
+        let container = reader.format_info().format;
+        let expected = match ext {
+            "mp3" => FORMAT_ID_MP3,
+            "m4a" | "mov" | "mp4" => FORMAT_ID_ISOMP4,
+            "aac" => FORMAT_ID_ADTS,
+            "ogg" => FORMAT_ID_OGG,
+            "webm" => FORMAT_ID_MKV,
+            "wav" => FORMAT_ID_WAVE,
+            "flac" => FORMAT_ID_FLAC,
+            _ => return Err(BAD),
+        };
+        if expected != container || reader.tracks().len() > 32 {
+            return Err(BAD);
+        }
+        if matches!(ext, "mov" | "mp4" | "webm")
+            && reader.default_track(TrackType::Audio).is_none()
+            && reader.default_track(TrackType::Video).is_some()
+        {
+            return Ok(false);
+        }
+    }
     let track = reader.default_track(TrackType::Audio).ok_or(BAD)?;
     let params = track
         .codec_params
@@ -137,7 +170,7 @@ pub(super) fn decode(
             while phase >= rate {
                 phase -= rate;
                 total += 1;
-                if total > limit + RATE {
+                if total > limit + if extension.is_some() { 0 } else { RATE } {
                     return Err(BAD);
                 }
                 if total > limit {
@@ -174,7 +207,7 @@ pub(super) fn decode(
     } else if !pcm.is_empty() {
         emit(wav(&pcm))?;
     }
-    Ok(())
+    Ok(true)
 }
 
 #[cfg(test)]

@@ -61,6 +61,17 @@ fn editor_profiles() {
 async fn isolated_os_credentials() {
     let dir = tempfile::tempdir().unwrap();
     let service = Service::new(dir.path());
+    struct Cleanup(Service);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            if let Ok(state) = self.0 .0.lock() {
+                for name in ["selection", "audio-version", "OPENAI", "OPENROUTER"] {
+                    let _ = state.vault.set(name, None);
+                }
+            }
+        }
+    }
+    let _cleanup = Cleanup(service.clone());
     let first = Provider::OpenAI;
     let second = Provider::OpenRouter;
     assert!(service.configure(None).await.unwrap().provider.is_none());

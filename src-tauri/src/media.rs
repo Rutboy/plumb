@@ -44,10 +44,19 @@ const TABLES: &[&str] = &[
     "chat_policy",
     "chat_authority",
     "chat_actions",
+    "chat_files",
+    "chat_originals",
+    "chat_extracts",
+    "chat_snapshots",
+    "chat_proofs",
+    "chat_followups",
+    "chat_stages",
 ];
 
 fn backup_has_table(version: i64, table: &str) -> bool {
     match table {
+        "chat_files" | "chat_originals" | "chat_extracts" | "chat_snapshots" | "chat_proofs"
+        | "chat_followups" | "chat_stages" => version >= 16,
         "chat_policy" | "chat_authority" | "chat_actions" => version >= 15,
         "chat_scope" | "chat_context" => version >= 14,
         "chat_settings" | "chat_conversations" | "chat_turns" | "chat_runs" | "chat_receipts"
@@ -670,6 +679,7 @@ fn validate_payloads(db: &Connection) -> Result<()> {
             }
         }
     }
+    crate::ai::chat::files::validate(db).map_err(|_| Error::Backup)?;
     crate::store::validate_workspaces(db)?;
     let mut ids = db.prepare(
         "SELECT id FROM notes UNION ALL SELECT id FROM folders

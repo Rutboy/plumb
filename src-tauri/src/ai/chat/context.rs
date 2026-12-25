@@ -101,13 +101,48 @@ impl Run<'_> {
 }
 #[derive(Default)]
 pub struct Evidence {
+    pub files: Vec<files::Key>,
+    pub media: Vec<(String, String, String, String)>,
+    pub historical: Vec<String>,
+    pub conversation: String,
     pub prepared: super::actions::Prepared,
     pub reads: Vec<(Query, String)>,
     pub records: Vec<Value>,
     pub sources: Vec<Value>,
 }
 impl Evidence {
+    pub fn private(&self) -> bool {
+        !self.reads.is_empty() || !self.files.is_empty()
+    }
+    pub fn persist(&self, db: &Connection, run: &str) -> Result<()> {
+        if !self.private() && self.historical.is_empty() {
+            return Ok(());
+        }
+        let reads = self
+            .reads
+            .iter()
+            .map(|(q, h)| json!({"name":q.name,"args":q.args,"interval":q.interval,"hash":h}))
+            .collect::<Vec<_>>();
+        db.execute("UPDATE chat_context SET private=1 WHERE run=?", [run])?;
+        db.execute(
+            "INSERT INTO chat_proofs VALUES(?,?)",
+            params![
+                run,
+                json!({"reads":reads,"files":self.files,"media":self.media,"history":self.historical}).to_string()
+            ],
+        )?;
+        Ok(())
+    }
     pub fn check(&self, db: &Connection) -> Result<()> {
+        check_media(db, &self.conversation, &self.media)?;
+        for k in &self.files {
+            files::resolve(db, &self.conversation, k)?;
+        }
+        let mut valid = std::collections::HashSet::new();
+        for r in &self.historical {
+            prove(db, &self.conversation, r, &valid, true)?;
+            valid.insert(r.clone());
+        }
         for (q, hash) in &self.reads {
             let live = q.run(db).map_err(|_| Error::Changed)?;
             if crate::ai::jobs::digest(live.to_string()) != *hash {
@@ -215,4 +250,113 @@ fn schedule(db: &Connection, spaces: &[String]) -> Result<Vec<Value>> {
         data.push(snapshot);
     }
     Ok(data)
+}
+
+fn check_media(
+    db: &Connection,
+    id: &str,
+    proofs: &[(String, String, String, String)],
+) -> Result<()> {
+    for (run, file, step, sha) in proofs {
+        let text: String = db
+            .query_row(
+                "SELECT s.result FROM chat_stages s JOIN chat_files f ON f.id=s.file
+      JOIN chat_runs r ON r.id=s.run JOIN chat_turns t ON t.id=r.turn
+      WHERE s.run=? AND s.file=? AND s.step=? AND s.sha=? AND s.state='completed'
+      AND f.owner=? AND f.owner=t.conversation AND f.media=1",
+                params![run, file, step, sha, id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or(Error::Changed)?;
+        if crate::ai::jobs::digest(text) != *sha {
+            return Err(Error::Changed);
+        }
+    }
+    Ok(())
+}
+
+// Dependencies form a bounded DAG in conversation order. Never recursively
+// follow an arbitrary graph from a restored database.
+pub fn prove(
+    db: &Connection,
+    id: &str,
+    run: &str,
+    prior: &std::collections::HashSet<String>,
+    reads: bool,
+) -> Result<()> {
+    let raw:String=db.query_row("SELECT proof FROM chat_proofs p JOIN chat_runs r ON r.id=p.run JOIN chat_turns t ON t.id=r.turn JOIN chat_scope s ON s.conversation=t.conversation JOIN chat_context c ON c.run=p.run WHERE p.run=? AND t.conversation=? AND r.status='completed' AND s.revision=c.revision AND c.spaces=(SELECT json_group_array(id ORDER BY id) FROM workspaces WHERE s.scope='ALL_SPACES' OR id=s.scope)",params![run,id],|r|r.get(0)).optional()?.ok_or(Error::Changed)?;
+    let proof: Value = serde_json::from_str(&raw).map_err(|_| Error::Changed)?;
+    let media: Vec<(String, String, String, String)> =
+        serde_json::from_value(proof["media"].clone()).map_err(|_| Error::Changed)?;
+    check_media(db, id, &media)?;
+    if proof["history"]
+        .as_array()
+        .ok_or(Error::Changed)?
+        .iter()
+        .any(|r| !prior.contains(r.as_str().unwrap_or_default()))
+    {
+        return Err(Error::Changed);
+    }
+    let scope = load(db, run)?;
+    for k in serde_json::from_value::<Vec<files::Key>>(proof["files"].clone())
+        .map_err(|_| Error::Changed)?
+    {
+        files::resolve(db, id, &k)?;
+    }
+    if reads {
+        for d in proof["reads"].as_array().ok_or(Error::Changed)? {
+            let mut q = Query::parse(
+                db,
+                &scope,
+                d["name"].as_str().ok_or(Error::Changed)?,
+                d["args"].clone(),
+            )
+            .map_err(|_| Error::Changed)?;
+            if !d["interval"].is_null() {
+                q.interval = Some(d["interval"].clone())
+            }
+            if crate::ai::jobs::digest(q.run(db).map_err(|_| Error::Changed)?.to_string())
+                != d["hash"]
+            {
+                return Err(Error::Changed);
+            }
+        }
+    }
+    Ok(())
+}
+
+pub fn proof_digest(db: &Connection, run: &str) -> Result<Option<String>> {
+    let raw: Option<String> = db
+        .query_row("SELECT proof FROM chat_proofs WHERE run=?", [run], |r| {
+            r.get(0)
+        })
+        .optional()?;
+    Ok(raw.map(crate::ai::jobs::digest))
+}
+pub fn check_action(db: &Connection, run: &str, plan: &Value) -> Result<()> {
+    if let Some(expected) = plan.get("proofDigest") {
+        if json!(proof_digest(db, run)?) != *expected {
+            return Err(Error::Changed);
+        }
+    }
+    if !db
+        .prepare("SELECT 1 FROM chat_proofs WHERE run=?")?
+        .exists([run])?
+    {
+        return Ok(());
+    }
+    let id = replay(db, run)?.ok_or(Error::Changed)?;
+    let mut valid = std::collections::HashSet::new();
+    let mut stmt=db.prepare("SELECT r.id FROM chat_turns t JOIN chat_runs r ON r.turn=t.id WHERE t.conversation=? AND status='completed' ORDER BY seq")?;
+    for r in stmt.query_map([&id], |r| r.get::<_, String>(0))? {
+        let r = r?;
+        if r == run {
+            return prove(db, &id, run, &valid, false);
+        }
+        if prove(db, &id, &r, &valid, true).is_ok() {
+            valid.insert(r);
+        }
+    }
+    Err(Error::Changed)
 }

@@ -37,6 +37,13 @@ function ChatConversation({ id }: { id: string }) {
       const row = chat.messages.find((r) => r.run === saved.run);
       const el = viewport.current;
       if (!el || !row || chat.returnPosition.current !== saved) return;
+      if (!saved.citation) {
+        el.querySelector<HTMLElement>('[data-chat-answer="' + CSS.escape(row.answerId) + '"]')?.scrollIntoView({
+          block: "start",
+        });
+        chat.returnPosition.current = null;
+        return;
+      }
       const opener = el.querySelector<HTMLElement>(
         '[data-message-id="' + row.answerId + '"] [data-chat-citation="' + saved.citation + '"]',
       );

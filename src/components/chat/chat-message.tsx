@@ -1,3 +1,4 @@
+import { ChatSentDocuments, ChatGeneratedDocuments } from "./chat-documents";
 import { ChatActionFeedback } from "./actions/chat-actions";
 import { FilePlus2, RotateCcw } from "lucide-react";
 import { useChatSession } from "./chat-session";
@@ -16,6 +17,14 @@ import styles from "./save-note.module.css";
 
 function activity(name: string) {
   switch (name) {
+    case "read_document":
+      return t("Читаю документ");
+    case "analyze_table":
+      return t("Анализирую таблицу");
+    case "transcribe_media":
+      return t("Расшифровываю запись");
+    case "summarize_media":
+      return t("Готовлю сводку");
     case "find_meetings":
     case "get_meeting_context":
       return t("Проверяю встречи");
@@ -48,7 +57,7 @@ export function ChatMessage({
   onRetry?: () => void;
   settings(): void;
 }) {
-  const { openSource } = useChatSession();
+  const { openSource, conversationId } = useChatSession();
   const text = user ? row.text : row.answer;
   const sources = useMemo(() => (user ? [] : citations(row)), [row, user]);
   const streaming = !user && isActive(row);
@@ -64,11 +73,15 @@ export function ChatMessage({
   );
   return (
     <article
+      data-chat-answer={user ? undefined : row.answerId}
       className={"chat-message chat-message-" + (user ? "user" : "assistant")}
       aria-label={user ? t("Ваше сообщение") : t("Ответ ИИ")}
     >
       <Message align={user ? "end" : "start"}>
         <MessageContent className={user ? "gap-2" : "gap-1"}>
+          {user && !!row.documents?.length && (
+            <ChatSentDocuments documents={row.documents} conversationId={conversationId} />
+          )}
           {streaming && row.status === "searching" ? (
             <ChatActivity kind="search" />
           ) : streaming && row.activity && !hasText ? (
@@ -88,15 +101,26 @@ export function ChatMessage({
               <span className="chat-thinking-dot" aria-hidden />
             </span>
           ) : null}
+          {user &&
+            row.followups?.map((message, i) => (
+              <Bubble key={i} variant="muted" align="end">
+                <BubbleContent>{message}</BubbleContent>
+              </Bubble>
+            ))}
+          {!user && !!row.generated?.length && (
+            <ChatGeneratedDocuments documents={row.generated} conversationId={conversationId} />
+          )}
           {streaming && hasText && <ChatActivity kind="typing" />}
           {!user && !streaming && row.status !== "completed" && (
             <div className="chat-message-feedback">
               <p className="chat-incomplete" role="status">
-                {row.status === "stopped"
-                  ? t("Генерация остановлена.")
-                  : row.status === "interrupted"
-                    ? t("Запрос прерван. Провайдер мог списать средства.")
-                    : failure(row.error)}
+                {row.uncertain
+                  ? t("Результат не подтверждён. Провайдер мог списать средства. Проверьте ответ перед повтором.")
+                  : row.status === "stopped"
+                    ? t("Генерация остановлена.")
+                    : row.status === "interrupted"
+                      ? t("Запрос прерван. Провайдер мог списать средства.")
+                      : failure(row.error)}
               </p>
               {onRetry && (
                 <Button variant="ghost" size="icon" aria-label={t("Повторить генерацию")} onClick={onRetry}>

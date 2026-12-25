@@ -2,8 +2,9 @@ use super::*;
 use crate::store::Store;
 use std::io::{Read, Write};
 
-fn send(run: Uuid, web: bool) -> Command {
+pub(super) fn send(run: Uuid, web: bool) -> Command {
     Command::Send {
+        files: vec![],
         id: None,
         run,
         after: None,
@@ -18,7 +19,7 @@ fn send(run: Uuid, web: bool) -> Command {
         web,
     }
 }
-fn library() -> (tempfile::TempDir, Store) {
+pub(super) fn library() -> (tempfile::TempDir, Store) {
     let temp = tempfile::tempdir().unwrap();
     let mut store = Store::open(temp.path().join("live")).unwrap();
     store.bootstrap("en").unwrap();
@@ -90,6 +91,7 @@ fn paid_steps_survive_restart_and_restore_without_replay() {
             .unwrap());
         let again = Uuid::new_v4();
         let retry = || Command::Send {
+            files: vec![],
             id: Some(run),
             run: again,
             after: Some(run),
@@ -305,11 +307,20 @@ fn mock_server(
     scripted_server(p, local, action, Vec::new())
 }
 
-fn scripted_server(
+pub(super) fn scripted_server(
     p: Provider,
     local: bool,
     action: Option<String>,
     script: Vec<Value>,
+) -> (std::net::SocketAddr, std::thread::JoinHandle<Vec<Value>>) {
+    observed_server(p, local, action, script, |_| {})
+}
+fn observed_server(
+    p: Provider,
+    local: bool,
+    action: Option<String>,
+    script: Vec<Value>,
+    before_reply: impl Fn(usize) + Send + 'static,
 ) -> (std::net::SocketAddr, std::thread::JoinHandle<Vec<Value>>) {
     let socket = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = socket.local_addr().unwrap();
@@ -352,7 +363,18 @@ fn scripted_server(
             let mut buf = vec![0; size];
             reader.read_exact(&mut buf).unwrap();
             requests.push(serde_json::from_slice::<Value>(&buf).unwrap());
+            before_reply(step);
+            if !script.is_empty() && script[step]["speech"].is_string() {
+                let body = json!({"text":script[step]["speech"]}).to_string();
+                write!(socket,"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
+                continue;
+            }
             let mut events = vec![];
+            if requests.last().is_some_and(|r| r["stage"] == "text") {
+                if let Some(delta) = script[step][0]["content"][0]["text"].as_str() {
+                    events.push(json!({"type":"response.output_text.delta","delta":delta}));
+                }
+            }
             let output = match step {
                 _ if !script.is_empty() => script[step].clone(),
                 0 if action.is_some() => {
@@ -413,7 +435,7 @@ async fn selected_connection_executes_exactly_once_and_keeps_reasoning_native() 
     use crate::ai::Change;
     for provider in [Provider::OpenAI, Provider::OpenRouter] {
         let (dir, store) = library();
-        let service = Service::new(dir.path());
+        let service = Service::fixture(dir.path());
         service
             .configure(Some(Change::Select {
                 provider: Some(provider),
@@ -461,7 +483,10 @@ async fn selected_connection_executes_exactly_once_and_keeps_reasoning_native() 
             .iter()
             .all(|msg| msg["role"] == "user"));
         assert!(!requests[1].to_string().contains("opaque-internal"));
-        assert!(requests[2]["tools"].is_null());
+        assert!(requests[2]["tools"]
+            .as_array()
+            .is_some_and(|tools| tools.iter().any(|t| t["name"] == "search_notes")
+                && tools.iter().all(|t| t["name"] != "web_search")));
         let db = &store.lock().unwrap().db;
         let rows = rows(db, &id, i64::MAX).unwrap();
         assert_eq!(rows[0]["status"], "completed", "{rows:?}");
@@ -654,7 +679,7 @@ async fn mixed_search_rechecks_claims_and_never_uses_private_web_input() {
     use crate::ai::Change;
     for provider in [Provider::OpenAI, Provider::OpenRouter] {
         let (dir, store) = library();
-        let service = Service::new(dir.path());
+        let service = Service::fixture(dir.path());
         service
             .configure(Some(Change::Select {
                 provider: Some(provider),
@@ -694,12 +719,22 @@ async fn mixed_search_rechecks_claims_and_never_uses_private_web_input() {
         assert!(!requests[0].to_string().contains("private plan"));
         assert!(requests[1].to_string().contains("private plan"));
         assert!(!requests[2].to_string().contains("private plan"));
-        assert!(requests[3]["tools"].is_null() && requests[4]["tools"].is_null());
+        assert!(
+            requests[3]["tools"]
+                .as_array()
+                .is_some_and(|tools| tools.iter().any(|t| t["name"] == "search_notes")
+                    && tools.iter().all(|t| t["name"] != "web_search"))
+                && requests[4]["tools"].is_null()
+        );
         let db = &store.lock().unwrap().db;
         let row = &rows(db, &id, i64::MAX).unwrap()[0];
         assert_eq!(row["status"], "completed", "{row}");
         assert_eq!(row["sources"][0]["kind"], "note");
         assert_eq!(row["sources"].as_array().unwrap().len(), 1);
+        assert!(provider::request(db, &id, provider, true)
+            .unwrap()
+            .to_string()
+            .contains("Found"));
         change(
             db,
             Command::Scope {
@@ -1030,7 +1065,7 @@ async fn proposals_through_real_orchestration_and_channel() {
     for provider in [Provider::OpenAI, Provider::OpenRouter] {
         let (dir, store) = library();
         let ws = workspace(&store.db);
-        let service = Service::new(dir.path());
+        let service = Service::fixture(dir.path());
         service
             .configure(Some(Change::Select {
                 provider: Some(provider),
@@ -1327,7 +1362,7 @@ async fn ordinary_conversation_or_meeting_to_linked_tasks_and_exact_total() {
             )
             .unwrap();
         let provider = Provider::OpenAI;
-        let service = Service::new(dir.path());
+        let service = Service::fixture(dir.path());
         service
             .configure(Some(Change::Select {
                 provider: Some(provider),
@@ -1552,7 +1587,7 @@ async fn both_providers_prepare_all_four_operations_before_any_write() {
             .unwrap();
             let mut meta = json!({"id":task,"plannedDate":null,"occurrenceDate":null,"nextId":null,"seriesId":null,"recurrence":null});
             db.execute("INSERT INTO notes(id,workspace_id,title,markdown,checklist) VALUES(?,?,'Steps','- [ ] Ship',?)",params![tasks,ws,json!([meta]).to_string()]).unwrap();
-            let service = Service::new(dir.path());
+            let service = Service::fixture(dir.path());
             service
                 .configure(Some(Change::Select {
                     provider: Some(provider),
@@ -1918,3 +1953,5 @@ fn a_racing_task_edit_only_blocks_its_own_proposal() {
         "2026-01-02"
     );
 }
+
+mod attachments;

@@ -39,11 +39,12 @@ export function installExplorerDrop(onError: () => void) {
       // The native ticket owns the complete file gesture. Letting controls
       // see only dragenter/dragover leaves stale hover states after a drop.
       event.preventDefault();
-      event.stopPropagation();
+      if (event.type === "drop" || !(event.target instanceof Element && event.target.closest("[data-chat-files]")))
+        event.stopPropagation();
       if (
         event.type !== "drop" ||
         !(event.target instanceof Element) ||
-        !event.target.closest(".ProseMirror, [data-calendar-import]")
+        !event.target.closest(".ProseMirror, [data-calendar-import], [data-chat-files]")
       )
         return;
       if (!transfer.files.length) return onError();

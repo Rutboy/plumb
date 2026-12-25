@@ -16,7 +16,7 @@ use tauri::{AppHandle, Manager, WebviewWindow};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 const DB: Error = Error::Storage;
-const MAX_TRANSCRIPT: usize = 750_000;
+pub(super) const MAX_TRANSCRIPT: usize = 750_000;
 impl From<rusqlite::Error> for Error {
     fn from(_: rusqlite::Error) -> Self {
         DB
@@ -523,27 +523,9 @@ impl Worker<'_> {
         }
         self.current("sending")?;
         let execute = async {
+            let out = infer_part(request, provider, &key, limit).await?;
             if limit == 0 {
-                return speech::submit(request, &key).await;
-            }
-            let res = request.send().await.map_err(|_| Error::Unavailable)?;
-            let status = res.status();
-            if !status.is_success() {
-                return Err(response::http_error(res, status.as_u16()).await);
-            }
-            let mut out = String::new();
-            let mut units = 0;
-            response::read(res, provider, &key, &mut |part: &str| {
-                units += part.encode_utf16().count();
-                if units > limit {
-                    return Err(Error::OutputLimit);
-                }
-                out.push_str(part);
-                Ok(())
-            })
-            .await?;
-            if out.trim().is_empty() {
-                return Err(Error::InvalidResponse);
+                return Ok(out);
             }
             let label = if self.job.russian {
                 "Краткое содержание"
@@ -752,7 +734,38 @@ impl Worker<'_> {
     }
 }
 
-fn split(text: &str) -> Vec<&str> {
+pub(super) async fn infer_part(
+    request: reqwest::RequestBuilder,
+    provider: Provider,
+    key: &str,
+    limit: usize,
+) -> Result<String> {
+    if limit == 0 {
+        return speech::submit(request, key).await;
+    }
+    let res = request.send().await.map_err(|_| Error::Unavailable)?;
+    let status = res.status();
+    if !status.is_success() {
+        return Err(response::http_error(res, status.as_u16()).await);
+    }
+    let mut out = String::new();
+    let mut units = 0;
+    response::read(res, provider, key, &mut |part: &str| {
+        units += part.encode_utf16().count();
+        if units > limit {
+            return Err(Error::OutputLimit);
+        }
+        out.push_str(part);
+        Ok(())
+    })
+    .await?;
+    if out.trim().is_empty() {
+        return Err(Error::InvalidResponse);
+    }
+
+    Ok(out.trim().to_owned())
+}
+pub(super) fn split(text: &str) -> Vec<&str> {
     let mut chunks = vec![];
     let mut offset = 0;
     let mut units = 0;

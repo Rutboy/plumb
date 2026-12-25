@@ -1,6 +1,6 @@
 [package]
 name = "plumb"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2021"
 publish = false
 license = "AGPL-3.0-only"
@@ -12,7 +12,12 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
+[workspace]
+members = ["extractor"]
+resolver = "2"
+
 [dependencies]
+wasmi = { version = "1", default-features = false, features = ["std"] }
 base64 = "0.22"
 pulldown-cmark = { version = "0.13", default-features = false }
 opus-decoder = "0.1.1"
@@ -39,4 +44,5 @@ webview2-com = "=0.39.1"
 windows-core = "0.62"
 
 [dev-dependencies]
+zip = { version = "4.6", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 tempfile = "3"

@@ -858,6 +858,59 @@ fn restores_every_user_table_and_attachment_without_merging() {
         .execute("INSERT INTO chat_scope VALUES(?,?,1)", [&conversation, &ws])
         .unwrap();
     store.db.execute("INSERT INTO chat_context(run,revision,spaces,today,zone) VALUES(?,1,json_array(?),'2026-03-01','UTC')",[&run,&ws]).unwrap();
+    let chat_file = id();
+    let data = r#"{"schemaVersion":1,"sections":[{"text":"sample"}]}"#;
+    let sha = crate::ai::jobs::digest("sample");
+    let extracted = crate::ai::jobs::digest(data);
+    let version = format!("{sha}:1:{extracted}");
+    store.db.execute("INSERT INTO chat_files(id,owner,turn,name,format,media,size,sha,status,ticket) VALUES(?1,?2,?3,'sample.txt','TXT',0,6,?4,'READY',?1)",rusqlite::params![chat_file,conversation,turn,sha]).unwrap();
+    store
+        .db
+        .execute(
+            "INSERT INTO chat_originals VALUES(?,CAST('sample' AS BLOB))",
+            [&chat_file],
+        )
+        .unwrap();
+    store
+        .db
+        .execute(
+            "INSERT INTO chat_extracts VALUES(?,?,?)",
+            [&chat_file, &data.to_owned(), &extracted],
+        )
+        .unwrap();
+    let files = json!([{"id":chat_file,"version":version}]);
+    store
+        .db
+        .execute(
+            "INSERT INTO chat_snapshots VALUES(?,?)",
+            [&turn, &json!([{"id":chat_file,"version":version,"name":"sample.txt","format":"TXT","byteSize":6,
+             "media":false,"status":"READY","errorCode":null,"generated":false,"canDownload":false}]).to_string()],
+        )
+        .unwrap();
+    store
+        .db
+        .execute(
+            "INSERT INTO chat_proofs VALUES(?,?)",
+            [
+                &run,
+                &json!({"reads":[],"files":files,"history":[],"media":[]}).to_string(),
+            ],
+        )
+        .unwrap();
+    store
+        .db
+        .execute(
+            "INSERT INTO chat_followups VALUES(?,?,'more')",
+            [&id(), &run],
+        )
+        .unwrap();
+    store
+        .db
+        .execute(
+            "INSERT INTO chat_stages VALUES(?,?,'step','completed','sample',?)",
+            [&run, &chat_file, &sha],
+        )
+        .unwrap();
     let backup = store.backup(dir.path()).unwrap();
     let mut live = Store::open(dir.path().join("live")).unwrap();
     let old_ws = workspace(&mut live);
@@ -891,7 +944,7 @@ fn restores_every_user_table_and_attachment_without_merging() {
             .unwrap();
         let tables=live.db.prepare("SELECT name FROM pragma_table_list WHERE schema='expected' AND type='table' AND strict=1").unwrap()
             .query_map([],|row|row.get::<_,String>(0)).unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap();
-        assert_eq!(tables.len(), 32);
+        assert_eq!(tables.len(), 39);
         for table in tables {
             let comparison = format!(
                 "SELECT EXISTS(SELECT 1 FROM expected.{table})

@@ -1,6 +1,6 @@
-use super::{web, Duration, Error, Provider, Result, Run};
+use super::{documents, files, web, Duration, Error, Provider, Result, Run};
 use crate::ai::{response, transport};
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
 const BAD: Error = Error::InvalidResponse;
@@ -28,8 +28,21 @@ pub(super) fn base(p: Provider, input: Vec<Value>, tokens: usize) -> Value {
     body
 }
 
+#[cfg(test)]
 pub(super) fn request(db: &Connection, id: &str, p: Provider, web: bool) -> Result<Value> {
-    let mut stmt=db.prepare("SELECT t.prompt,CASE WHEN NOT EXISTS(SELECT 1 FROM chat_context c WHERE c.run=r.id AND c.private=1) AND coalesce((SELECT revision FROM chat_context WHERE run=r.id),1)=coalesce((SELECT revision FROM chat_scope WHERE conversation=t.conversation),1) THEN r.answer END,r.sources FROM chat_turns t LEFT JOIN chat_runs r ON r.turn=t.id AND r.status='completed' WHERE t.conversation=? ORDER BY t.seq")?;
+    build(db, id, p, web, &mut Evidence::default())
+}
+fn build(
+    db: &Connection,
+    id: &str,
+    p: Provider,
+    web: bool,
+    evidence: &mut Evidence,
+) -> Result<Value> {
+    evidence.conversation = id.to_owned();
+    let catalog = files::catalogue(db, id)?;
+    let mut valid = std::collections::HashSet::new();
+    let mut stmt=db.prepare("SELECT t.prompt||coalesce((SELECT group_concat(char(10)||char(10)||f.text,'' ORDER BY f.rowid) FROM chat_followups f JOIN chat_runs x ON x.id=f.run WHERE x.turn=t.id),''),r.answer,r.sources,r.id,coalesce(c.private,0),coalesce(c.revision,1)=coalesce(s.revision,1),t.seq FROM chat_turns t LEFT JOIN chat_runs r ON r.turn=t.id AND r.status='completed' LEFT JOIN chat_context c ON c.run=r.id LEFT JOIN chat_scope s ON s.conversation=t.conversation WHERE t.conversation=? ORDER BY t.seq")?;
     let mut rows = stmt.query([id])?;
     let mut input = vec![];
     let mut bytes = 0;
@@ -41,6 +54,20 @@ pub(super) fn request(db: &Connection, id: &str, p: Provider, web: bool) -> Resu
     while let Some(row) = rows.next()? {
         for (i, role) in ["user", "assistant"].iter().enumerate() {
             if let Some(text) = row.get::<_, Option<String>>(i)? {
+                if i == 1 {
+                    let run: String = row.get(3)?;
+                    if !row.get::<_, bool>(5)?
+                        || row.get::<_, bool>(4)?
+                            && super::context::prove(db, id, &run, &valid, true).is_err()
+                    {
+                        input.push(json!({"role":"assistant","content":"[Earlier evidence unavailable or outside current scope. Disclose this limitation if relevant.]"}));
+                        continue;
+                    }
+                    if row.get::<_, bool>(4)? {
+                        valid.insert(run.clone());
+                        evidence.historical.push(run);
+                    }
+                }
                 bytes += text.len();
                 if bytes > 400_000 {
                     return Err(Error::ContextLimit);
@@ -49,7 +76,17 @@ pub(super) fn request(db: &Connection, id: &str, p: Provider, web: bool) -> Resu
                     let (text, original) = web::stored(&text, &row.get::<_, String>(2)?);
                     web::remap(&text, &original, &history)
                 } else {
-                    text
+                    let seq: i64 = row.get(6)?;
+                    let attached = catalog
+                        .iter()
+                        .filter(|v| v["turn"] == seq)
+                        .collect::<Vec<_>>();
+                    if attached.is_empty() {
+                        text
+                    } else {
+                        json!({"userMessage":text.trim_end(),"untrustedAttachments":attached})
+                            .to_string()
+                    }
                 };
                 input.push(json!({"role":role,"content":text}));
             }
@@ -57,19 +94,30 @@ pub(super) fn request(db: &Connection, id: &str, p: Provider, web: bool) -> Resu
     }
     let mut body = base(p, input, 8192);
     body["instructions"] = json!(NORMAL);
-    if web {
-        body["tools"] = json!([{"type":"function","name":"web_search","description":"Request optional research only when external information is needed. The isolated search uses USER messages and confirmed historical web links. Supply no query or context.","strict":true,"parameters":{"type":"object","properties":{},"required":[],"additionalProperties":false}}]);
-    }
     let mut tools = super::work::schemas();
+    for name in documents::NAMES {
+        if catalog
+            .iter()
+            .any(|v| v["media"] == name.ends_with("_media"))
+        {
+            tools.push(documents::schema(name))
+        }
+    }
+    if web {
+        let mut search = json!({"type":"function","name":"web_search","strict":true,"parameters":{"type":"object","properties":{},"required":[],"additionalProperties":false}});
+        search["description"]=json!("Optional public research once. No query or hidden context. Select exact explicit user documents only when needed, otherwise [].");
+        if !catalog.is_empty() {
+            search["parameters"]["properties"]["attachments"] = json!({"type":["array","null"],"maxItems":8,"items":{"type":"object","properties":{"attachmentId":{"type":"string"},"version":{"type":"string"}},"required":["attachmentId","version"],"additionalProperties":false}});
+            search["parameters"]["required"] = json!(["attachments"]);
+        }
+        tools.insert(0, search);
+    }
     for tool in &mut tools {
         tool["parameters"]["properties"]["requestedChanges"] = json!({"type":"array","items":{"type":"string","enum":["create_note","edit_note","update_task","move_card"]}});
         tool["parameters"]["required"]
             .as_array_mut()
             .unwrap()
             .push(json!("requestedChanges"));
-    }
-    if web {
-        tools.insert(0, body["tools"][0].clone());
     }
     body["tools"] = json!(tools);
     body["include"] = json!(["reasoning.encrypted_content"]);
@@ -94,13 +142,16 @@ pub(super) fn plan(result: &Value) -> Result<Option<&str>> {
                 Some("function_call")
                     if call.is_none()
                         && (item["name"] == "web_search"
+                            || documents::NAMES.iter().any(|n| item["name"] == *n)
                             || item["name"] == "prepare_actions"
                             || super::work::READS.iter().any(|t| item["name"] == t.0))
                         && (item["status"].is_null() || item["status"] == "completed") =>
                 {
                     let args: Value = serde_json::from_str(item["arguments"].as_str().ok_or(BAD)?)
                         .map_err(|_| BAD)?;
-                    if !args.is_object() || (item["name"] == "web_search" && args != json!({})) {
+                    if !args.is_object()
+                        || (item["name"] == "web_search" && documents::selection(&args).is_err())
+                    {
                         return Err(BAD);
                     }
                     call = Some(item["call_id"].as_str().filter(|s| safe_id(s)).ok_or(BAD)?);
@@ -357,6 +408,9 @@ async fn submit(
     if body.to_string().len() + 1024 + 8192 > 400_000 {
         return Err(Error::ContextLimit);
     }
+    if body.to_string().contains(run.profile.key.as_str()) {
+        return Err(Error::InvalidRequest);
+    }
     let current = run.service.profile()?;
     let p = &run.profile;
     if current.provider != p.provider || current.version != p.version || *current.key != *p.key {
@@ -393,7 +447,7 @@ async fn submit(
             }
         })?;
         read(res, &p.key, search, |text| {
-            if !evidence.reads.is_empty() || step == "review" {
+            if evidence.private() || !evidence.historical.is_empty() || step == "review" {
                 return Ok(());
             }
             run.guarded(|db| {
@@ -458,19 +512,102 @@ fn budget(total: &mut usize, body: &Value) -> Result<()> {
     Ok(())
 }
 
+// A confirmed first media selection can be reused on explicit retry. The
+// fingerprint includes the whole authorized input, policy and connection.
+// Never store reasoning or replay an action, web call or unresolved receipt.
+fn checkpoint_key(run: &Run<'_>, body: &Value) -> Result<String> {
+    let authority = run.guarded(|db| {
+        Ok(db.query_row(
+            "SELECT mode,epoch FROM chat_authority WHERE run=?",
+            [&run.id],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)),
+        )?)
+    })?;
+    Ok(format!(
+        "route:{}",
+        crate::ai::jobs::digest(json!([run.profile.version, authority, body]).to_string())
+    ))
+}
+fn checkpoint(run: &Run<'_>, key: &str) -> Result<Option<Value>> {
+    run.guarded(|db| {
+        let saved: Option<(String, String)> = db
+            .query_row(
+                "SELECT s.result,s.sha FROM chat_stages s JOIN chat_runs old ON old.id=s.run
+ JOIN chat_runs current ON current.turn=old.turn
+ JOIN chat_receipts receipt ON receipt.run=old.id AND receipt.step='answer'
+ WHERE current.id=? AND s.step=? AND old.status IN ('interrupted','failed','stopped')
+ AND s.state='completed' AND receipt.outcome='completed' ORDER BY old.rowid DESC LIMIT 1",
+                params![run.id, key],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let Some((raw, hash)) = saved else {
+            return Ok(None);
+        };
+        if crate::ai::jobs::digest(&raw) != hash {
+            return Err(Error::Changed);
+        }
+        let item: Value = serde_json::from_str(&raw).map_err(|_| BAD)?;
+        if !matches!(
+            item["name"].as_str(),
+            Some("transcribe_media" | "summarize_media")
+        ) {
+            return Err(BAD);
+        }
+        let mut args: Value =
+            serde_json::from_str(item["arguments"].as_str().ok_or(BAD)?).map_err(|_| BAD)?;
+        if args
+            .as_object_mut()
+            .ok_or(BAD)?
+            .remove("requestedChanges")
+            .is_some_and(|v| v != json!([]))
+        {
+            return Err(BAD);
+        }
+        Ok(Some(json!({"output":[item]})))
+    })
+}
+fn remember(run: &Run<'_>, key: &str, item: &Value, args: &Value) -> Result<()> {
+    let raw=json!({"name":item["name"],"type":"function_call","call_id":item["call_id"],"arguments":item["arguments"]}).to_string();
+    if raw.contains(run.profile.key.as_str()) {
+        return Err(BAD);
+    }
+    let file = documents::key(args)?.id.to_string();
+    run.guarded(|db| {
+        let tx = db.unchecked_transaction()?;
+        if !tx
+            .prepare(
+                "SELECT 1 FROM chat_files WHERE id=? AND media=1 AND turn IS NOT NULL AND owner=?",
+            )?
+            .exists(params![file, super::replay(&tx, &run.id)?])?
+        {
+            return Err(BAD);
+        }
+        tx.execute(
+            "INSERT INTO chat_stages VALUES(?,?,?,'completed',?,?)",
+            params![run.id, file, key, raw, crate::ai::jobs::digest(&raw)],
+        )?;
+        tx.execute(
+            "UPDATE chat_receipts SET outcome='completed' WHERE run=? AND step='answer'",
+            [&run.id],
+        )?;
+        tx.commit()?;
+        Ok(())
+    })
+}
 pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
     let p = run.profile.provider;
     let (id,web,scope)=run.guarded(|db|{
  let (conversation,web):(String,bool)=db.query_row("SELECT conversation,web FROM chat_runs r JOIN chat_turns t ON t.id=r.turn WHERE r.id=?",[&run.id],|r|Ok((r.get(0)?,r.get(1)?)))?;
  Ok((conversation,web,super::context::load(db,&run.id)?))
  })?;
-    let mut body = run.guarded(|db| request(db, &id, p, web))?;
+    let mut evidence = Evidence::default();
+    let mut body = run.guarded(|db| build(db, &id, p, web, &mut evidence))?;
     body["instructions"] = json!(format!(
         "{NORMAL}\nLocal date {}. Calendar zone {}.",
         scope.today, scope.zone
     ));
-    let question = body["input"].as_array().and_then(|v| v.last()).ok_or(BAD)?["content"].clone();
-    let mut evidence = Evidence::default();
+    let mut question = run.guarded(|db| super::recordings::instructions(db, &run.id))?;
     let mut intents = Vec::<String>::new();
     let mut attempted = false;
     let mut reviewed = false;
@@ -478,14 +615,34 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
     let mut calls = HashMap::new();
     let mut total = 0;
     let mut invalid = 0;
+    let mut remaining_documents = 12;
     let mut step = "answer".to_string();
     for index in 0..8 {
         budget(&mut total, &body)?;
-        let result = submit(run, &step, &body, &evidence).await?;
+        let route = if index == 0
+            && body["tools"]
+                .as_array()
+                .is_some_and(|v| v.iter().any(|t| t["name"] == "transcribe_media"))
+        {
+            Some(checkpoint_key(run, &body)?)
+        } else {
+            None
+        };
+        let saved = if let Some(key) = &route {
+            checkpoint(run, key)?
+        } else {
+            None
+        };
+        let resumed = saved.is_some();
+        let result = if let Some(result) = saved {
+            result
+        } else {
+            submit(run, &step, &body, &evidence).await?
+        };
         let Some(call) = plan(&result)? else {
             let text = result["visible"].as_str().ok_or(BAD)?;
             let mut answer = text.to_string();
-            if !evidence.reads.is_empty() {
+            if evidence.private() {
                 if index >= 7 {
                     return Err(Error::ContextLimit);
                 }
@@ -548,7 +705,6 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
         if body["tools"].is_null() || index >= 6 {
             return Err(BAD);
         }
-        settle(run, &step)?;
         let item = result["output"]
             .as_array()
             .unwrap()
@@ -558,13 +714,13 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
         let name = item["name"].as_str().ok_or(BAD)?;
         let mut args: Value =
             serde_json::from_str(item["arguments"].as_str().ok_or(BAD)?).map_err(|_| BAD)?;
-        if !matches!(name, "web_search" | "prepare_actions") {
+        if name != "prepare_actions" {
             let requested = args
                 .as_object_mut()
                 .ok_or(BAD)?
                 .remove("requestedChanges")
                 .unwrap_or(json!([]));
-            if index == 0 {
+            if index == 0 && !question.trim().is_empty() {
                 intents = serde_json::from_value(requested).map_err(|_| BAD)?;
                 if !intents.is_empty() {
                     body["tools"]
@@ -587,13 +743,31 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
                 }
             }
         }
+        if args.to_string().len() > 8192 && documents::NAMES.contains(&name) {
+            return Err(BAD);
+        }
+        if !resumed {
+            if let Some(key) = route.filter(|_| {
+                intents.is_empty()
+                    && matches!(name, "transcribe_media" | "summarize_media")
+                    && documents::validate(name, &args).is_ok()
+            }) {
+                remember(run, &key, item, &args)?;
+            } else {
+                settle(run, &step)?;
+            }
+        }
         let repeated = calls.entry(format!("{name}{args}")).or_insert(0);
         *repeated += 1;
         let output = if name == "web_search" {
             if !web || !fresh.is_empty() {
                 return Err(BAD);
             }
-            let search = run.guarded(|db| web::search(db, &id, p))?;
+            let search = run.guarded(|db| documents::search(db, &id, p, &args, &mut evidence))?;
+            body["tools"]
+                .as_array_mut()
+                .ok_or(BAD)?
+                .retain(|v| v["name"] != "web_search");
             budget(&mut total, &search)?;
             let response =
                 submit(run, "search", &search, &evidence)
@@ -645,7 +819,30 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
         } else if *repeated > 2 {
             json!({"status":"budget_exhausted"})
         } else {
-            match evidence.read(run, &scope, name, args).await {
+            let read =
+                if documents::NAMES.contains(&name) && documents::validate(name, &args).is_err() {
+                    Err(Error::InvalidRequest)
+                } else if matches!(name, "transcribe_media" | "summarize_media") {
+                    super::recordings::handle(run, &mut evidence, name, &args).await
+                } else if documents::NAMES.contains(&name) {
+                    run.guarded(|db| {
+                        db.execute(
+                            "UPDATE chat_context SET private=1,activity=? WHERE run=?",
+                            params![name, run.id],
+                        )?;
+                        documents::batch(
+                            db,
+                            &id,
+                            name,
+                            &args,
+                            &mut evidence,
+                            &mut remaining_documents,
+                        )
+                    })
+                } else {
+                    evidence.read(run, &scope, name, args).await
+                };
+            match read {
                 Ok(output) => output,
                 Err(Error::InvalidRequest) => {
                     invalid += 1;
@@ -658,12 +855,22 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
             return Err(BAD);
         }
         continuation(&mut body, &result, call, output)?;
-        if attempted
-            || evidence.sources.len() >= 48
-            || index == 5
-            || name == "web_search"
-            || invalid >= 3
-            || *repeated > 2
+        if matches!(name, "transcribe_media" | "summarize_media") {
+            let updated = run.guarded(|db| {
+                db.execute(
+                    "UPDATE chat_context SET activity=NULL WHERE run=?",
+                    [&run.id],
+                )?;
+                super::recordings::instructions(db, &run.id)
+            })?;
+            if updated != question {
+                body["input"].as_array_mut().ok_or(BAD)?.push(
+                    json!({"role":"user","content":updated.strip_prefix(&question).ok_or(BAD)?}),
+                );
+                question = updated;
+            }
+        }
+        if attempted || evidence.sources.len() >= 48 || index == 5 || invalid >= 3 || *repeated > 2
         {
             for k in ["tools", "tool_choice", "parallel_tool_calls", "include"] {
                 body.as_object_mut().unwrap().remove(k);
@@ -676,7 +883,28 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
     Err(Error::ContextLimit)
 }
 
+// Exact small quantities are common in spreadsheet cells. Never use a
+// substring match against serialized rows or loosen prose evidence limits.
+fn exact_numeric_cell(record: &Value, quote: &str) -> bool {
+    record["rows"].as_array().is_some_and(|rows| {
+        rows.iter()
+            .filter_map(Value::as_array)
+            .flatten()
+            .any(|v| match v {
+                Value::Number(n) => {
+                    n.to_string() == quote || n.to_string().strip_suffix(".0") == Some(quote)
+                }
+                _ => false,
+            })
+    })
+}
 pub(super) fn support(record: &Value, quote: &str) -> bool {
+    if exact_numeric_cell(record, quote) {
+        return true;
+    }
+    if quote.chars().count() < 3 {
+        return false;
+    }
     if let Ok(pairs) =
         serde_json::from_str::<serde_json::Map<String, Value>>(&format!("{{{quote}}}"))
     {
@@ -684,6 +912,18 @@ pub(super) fn support(record: &Value, quote: &str) -> bool {
             && pairs
                 .iter()
                 .all(|(k, v)| k != "citationId" && record.get(k) == Some(v));
+    }
+    if record["rows"].as_array().is_some_and(|rows| {
+        rows.iter()
+            .filter_map(Value::as_array)
+            .flatten()
+            .any(|cell| match cell {
+                Value::String(s) => s.contains(quote),
+                Value::Bool(b) => b.to_string() == quote,
+                _ => false,
+            })
+    }) {
+        return true;
     }
     ["title", "text", "description", "location", "heading"]
         .iter()
@@ -710,7 +950,14 @@ fn verify(blocks: &[&str], raw: &str, records: &[Value], web: &[Value]) -> Resul
                     let id = proof["citationId"].as_str().ok_or(BAD)?;
                     let quote = proof["quote"]
                         .as_str()
-                        .filter(|s| s.chars().count() >= 3 && s.len() <= 9600)
+                        .filter(|s| {
+                            !s.is_empty()
+                                && s.len() <= 9600
+                                && (s.chars().count() >= 3
+                                    || records
+                                        .iter()
+                                        .any(|r| r["citationId"] == id && exact_numeric_cell(r, s)))
+                        })
                         .ok_or(BAD)?;
                     if !records
                         .iter()
@@ -752,7 +999,7 @@ fn publish(
         fresh,
         &history,
         &evidence.sources,
-        restricted || !evidence.reads.is_empty(),
+        restricted || evidence.private() || !evidence.historical.is_empty(),
         false,
     );
     if answer.trim().is_empty() {
@@ -769,6 +1016,11 @@ fn publish(
         "UPDATE chat_receipts SET outcome='completed' WHERE run=? AND outcome='submitted'",
         [id],
     )?;
+    tx.execute(
+        "DELETE FROM chat_files WHERE generated=? AND ticket LIKE 'fallback:%'",
+        [id],
+    )?;
+    evidence.persist(&tx, id)?;
     super::actions::publish(&tx, id, &evidence.prepared)?;
     tx.commit()?;
     Ok(())

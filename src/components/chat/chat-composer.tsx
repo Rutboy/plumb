@@ -1,5 +1,9 @@
 import { ApprovalPolicySelect } from "./actions/approval-policy";
-import { useLayoutEffect } from "react";
+import { DraftDocuments } from "./chat-documents";
+import { local } from "@/platform";
+import styles from "./chat-documents.module.css";
+import { Paperclip } from "lucide-react";
+import { useState, useEffect, useRef, useLayoutEffect } from "react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -20,21 +24,56 @@ import { failure, type ChatController } from "./use-chat-controller";
 export function ChatComposer({ chat }: { chat: ChatController }) {
   const voice = useChatSpeech(chat);
   const { input } = voice;
-  const microphone = !chat.busy && !chat.active && chat.draft.length === 0;
-  const stopping = !!chat.active;
+  const add = useRef<HTMLButtonElement>(null);
+  const [dragging, setDragging] = useState(false);
+  const hasFiles = chat.documents.documents.length > 0;
+  const choose = chat.documents.add;
+  const locked = chat.busy || chat.loading || chat.documents.pending || voice.active;
+  useEffect(() => {
+    const clear = () => setDragging(false);
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") clear();
+    };
+    window.addEventListener("keydown", escape);
+    const listen = local.onDrop((drop) => {
+      clear();
+      if (!locked && document.elementFromPoint(drop.x, drop.y)?.closest("[data-chat-files]")) void choose(drop.ticket);
+    });
+    return () => {
+      window.removeEventListener("keydown", escape);
+      void listen.then((stop) => stop());
+    };
+  }, [choose, locked]);
+  const microphone = !hasFiles && !chat.busy && !chat.active && chat.draft.length === 0;
+  const stopping = !!chat.active && !(chat.active.durable && chat.draft.trim() && !hasFiles);
   const tooLong = chat.draft.length > CHAT_MAX_MESSAGE_CHARS;
   const all = chat.scope === "ALL_SPACES";
   const space = chat.spaces.find((s) => s.id === chat.scope);
   const label = all ? t("Все пространства") : (space?.name ?? t("Пространство недоступно"));
   const labelPoints = Array.from(label),
     longLabel = labelPoints.length > 24;
-  const blocked = chat.loading || chat.busy || chat.mutationPending;
+  const blocked = chat.documents.blocked || chat.loading || chat.busy || chat.mutationPending;
   const unavailable = !all && !space;
   useLayoutEffect(() => {
     if (!chat.loading) input.current?.focus({ preventScroll: true });
   }, [input, chat.loading]);
   return (
-    <div className="chat-composer-column">
+    <div
+      data-chat-files
+      data-document-drag-over={dragging || undefined}
+      className={"chat-composer-column " + styles.composer}
+      onDragOver={(event) => {
+        if (!locked && event.dataTransfer.types.includes("Files")) setDragging(true);
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false);
+      }}
+    >
+      {chat.documents.error && (
+        <p role="alert" className="chat-error">
+          {chat.documents.error}
+        </p>
+      )}
       {chat.error === "PROVIDER_REQUIRED" || chat.error === "PROVIDER_KEY_REQUIRED" ? (
         <AccessOffer code={chat.error} onOpenSettings={chat.openAISettings} onDismiss={() => chat.setError(null)} />
       ) : chat.error ? (
@@ -48,6 +87,11 @@ export function ChatComposer({ chat }: { chat: ChatController }) {
       <AIComposerSurface
         className={"has-[textarea:focus-visible]:-outline-offset-1 " + (voice.active ? "chat-speech-surface" : "")}
       >
+        {dragging && (
+          <div className={styles.drop} role="status">
+            {t("Отпустите файлы, чтобы добавить к сообщению")}
+          </div>
+        )}
         {voice.active && <SpeechRecorder speech={voice.speech} expanded />}
         <form
           inert={voice.active || undefined}
@@ -58,6 +102,7 @@ export function ChatComposer({ chat }: { chat: ChatController }) {
           aria-label={t("Новое сообщение")}
         >
           <AIComposerBody>
+            {hasFiles && <DraftDocuments chat={chat} add={add} />}
             <AIComposerTextarea
               ref={input}
               aria-label={t("Сообщение для ИИ")}
@@ -74,6 +119,19 @@ export function ChatComposer({ chat }: { chat: ChatController }) {
               }}
             />
             <div className="chat-composer-toolbar" data-extra-controls>
+              <Button
+                ref={add}
+                type="button"
+                data-add-document
+                variant="ghost"
+                size="icon"
+                className="text-muted-foreground"
+                disabled={locked}
+                aria-label={t("Добавить файл")}
+                onClick={() => void choose()}
+              >
+                <Paperclip aria-hidden />
+              </Button>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
@@ -151,7 +209,7 @@ export function ChatComposer({ chat }: { chat: ChatController }) {
                   data-composer-submit
                   className="[&_svg]:size-4"
                   variant={stopping ? "secondary" : "default"}
-                  disabled={!stopping && (unavailable || blocked || tooLong || !chat.draft.trim())}
+                  disabled={!stopping && (unavailable || blocked || tooLong || (!hasFiles && !chat.draft.trim()))}
                   onPointerDown={(event) => {
                     if (document.activeElement === input.current) event.preventDefault();
                   }}
@@ -188,7 +246,13 @@ export function ChatComposer({ chat }: { chat: ChatController }) {
           {t("Сообщение длиннее 100 000 символов. Сократите текст перед отправкой.")}
         </p>
       )}
-      <p className="chat-disclaimer">{t("ИИ может ошибаться. Не отправляйте персональные данные.")}</p>
+      <p className="chat-disclaimer">
+        {hasFiles || chat.messages.some((row) => row.documents?.length)
+          ? t(
+              "После отправки провайдер может получить текст файлов и звук записей. Веб-поиск может использовать выбранные документы.",
+            )
+          : t("ИИ может ошибаться. Не отправляйте персональные данные.")}
+      </p>
     </div>
   );
 }

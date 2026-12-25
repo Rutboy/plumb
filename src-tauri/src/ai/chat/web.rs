@@ -121,7 +121,8 @@ pub(super) fn verified_sources(raw: &str) -> Vec<Value> {
         if matches!(
             s["kind"].as_str(),
             Some(
-                "note"
+                "document"
+                    | "note"
                     | "journal"
                     | "folder"
                     | "task"
@@ -176,23 +177,51 @@ pub(super) fn history(db: &Connection, id: &str) -> Result<Vec<Value>> {
     Ok(sources)
 }
 
+#[cfg(test)]
 pub(super) fn search(db: &Connection, id: &str, p: Provider) -> Result<Value> {
+    search_with_files(db, id, p, &[])
+}
+
+pub(super) fn search_with_files(
+    db: &Connection,
+    id: &str,
+    p: Provider,
+    files: &[super::documents::ChatExplicitAttachmentText],
+) -> Result<Value> {
     if !enabled(db)? {
         return Err(Error::Changed);
     }
     let mut stmt = db.prepare(
-        "SELECT prompt FROM chat_turns WHERE conversation=? ORDER BY seq DESC LIMIT 101",
+        "SELECT t.prompt||coalesce((SELECT group_concat(char(10)||char(10)||f.text,'' ORDER BY f.rowid)
+          FROM chat_followups f JOIN chat_runs r ON r.id=f.run WHERE r.turn=t.id),'')
+          FROM chat_turns t WHERE conversation=? ORDER BY seq DESC LIMIT 101",
     )?;
-    let mut input = vec![];
-    for row in stmt.query_map([id], |r| r.get::<_, String>(0))? {
-        input.insert(0, json!({"role":"user","content":row?}));
+    let mut turns = stmt.query_map([id], |r| r.get::<_, String>(0))?;
+    let mut latest = turns.next().ok_or(Error::WebLimit)??;
+    if latest.trim().is_empty() {
+        if files.is_empty() {
+            return Err(Error::WebLimit);
+        }
+        latest=json!({"type":"file_only_request","instruction":"Review the explicitly supplied documents and describe table structure and available data."}).to_string();
+    }
+    let mut input = files
+        .iter()
+        .map(|file| json!({"role":"user","content":json!(file).to_string()}))
+        .collect::<Vec<_>>();
+    input.push(json!({"role":"user","content":latest}));
+    if json!(input).to_string().len() > 6000 {
+        return Err(Error::WebLimit);
+    }
+    for row in turns {
+        let text = row?;
+        if text.trim().is_empty() {
+            continue;
+        }
+        input.insert(0, json!({"role":"user","content":text}));
         if json!(input).to_string().len() > 6000 {
             input.remove(0);
             break;
         }
-    }
-    if input.is_empty() {
-        return Err(Error::WebLimit);
     }
     let mut previous = vec![];
     for source in history(db, id)? {

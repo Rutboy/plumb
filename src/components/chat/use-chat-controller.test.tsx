@@ -1,7 +1,7 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { expect, vi, it, afterEach } from "vitest";
 import { useChatController, type Guard } from "./use-chat-controller";
-import type { ChatCommand, ChatRun } from "@/lib/client/ai-chat";
+import { recoveryCommand, type ChatCommand, type ChatRun, type ChatDocumentDTO } from "@/lib/client/ai-chat";
 
 const host = vi.hoisted(() => ({
   read: vi.fn(),
@@ -148,4 +148,107 @@ it("blocks a new purchase if both the admission and the first status reply are l
   await act(async () => h.result.current.checkCurrentState());
   expect(host.replace).toHaveBeenCalledWith("/chat/one?spaceId=local");
   expect(h.sends).toBe(1);
+});
+
+it("sends a file-only snapshot once and keeps a blocked draft local", async () => {
+  const h = setup();
+  await waitFor(() => expect(h.result.current.loading).toBe(false));
+  const file: ChatDocumentDTO = {
+    id: "file",
+    version: "hash:1:derived",
+    name: "data.csv",
+    format: "CSV",
+    media: false,
+    byteSize: 123,
+    status: "PROCESSING",
+  };
+  await act(async () => h.result.current.documents.reset([file]));
+  await act(async () => h.result.current.send());
+  expect(h.sends).toBe(0);
+  await act(async () => h.result.current.documents.reset([{ ...file, status: "READY" }]));
+  await act(async () => h.result.current.send());
+  expect(h.sends).toBe(1);
+  expect(host.read).toHaveBeenCalledWith(
+    expect.objectContaining({ kind: "send", text: "", files: [{ id: file.id, version: file.version }] }),
+  );
+  expect(h.result.current.documents.documents).toEqual([]);
+});
+it("recognizes complete local recovery commands only", () => {
+  expect(recoveryCommand("Покажи сохранённый ответ!")).toBe("read");
+  expect(recoveryCommand("Show saved answer")).toBe("read");
+  expect(recoveryCommand("Повтори запрос.")).toBe("retry");
+  expect(recoveryCommand("Проверь ответ по второму файлу")).toBeNull();
+});
+it("retains a follow-up when the run closes before admission", async () => {
+  host.view.conversationId = "one";
+  const h = setup();
+  host.read.mockImplementation(async (c: ChatCommand) => {
+    if (c.kind === "followup") throw "CHANGED";
+    if (c.kind === "history") return [];
+    if (c.kind === "read")
+      return { draft: "", rows: [{ run: "active", durable: true, status: "streaming", sources: [] }], web: false };
+  });
+  await act(async () => h.result.current.checkCurrentState());
+  await waitFor(() => expect(h.result.current.active?.durable).toBe(true));
+  await act(async () => h.result.current.setDraft("Include decisions"));
+  await act(async () => h.result.current.send());
+  expect(h.result.current.draft).toBe("Include decisions");
+  expect(h.sends).toBe(0);
+  expect(host.read).toHaveBeenCalledWith(
+    expect.objectContaining({ kind: "followup", run: "active", text: "Include decisions" }),
+  );
+});
+
+it("reads the last media answer locally after a newer ordinary turn", async () => {
+  host.view.conversationId = "one";
+  const h = setup();
+  await waitFor(() => expect(h.result.current.loading).toBe(false));
+  await act(async () => h.result.current.send("ordinary"));
+  h.complete();
+  await waitFor(() => expect(h.result.current.active).toBeUndefined());
+  const read = host.read.getMockImplementation()!;
+  host.read.mockImplementation(async (c: ChatCommand) =>
+    c.kind === "recovery" ? { run: "media", answerId: "saved", mediaRun: true } : read(c),
+  );
+  await act(async () => h.result.current.setDraft("Покажи сохранённый ответ"));
+  await act(async () => h.result.current.send());
+  expect(host.read).toHaveBeenCalledWith({ kind: "recovery", id: "one" });
+  expect(h.result.current.returnPosition.current?.run).toBe("media");
+  expect(h.sends).toBe(1);
+});
+
+it("replays an unacknowledged follow-up with the same id after completion", async () => {
+  host.view.conversationId = "one";
+  const h = setup();
+  let active = true;
+  const ids: string[] = [];
+  host.read.mockImplementation(async (c: ChatCommand) => {
+    if (c.kind === "followup") {
+      ids.push(c.id);
+      if (ids.length === 1) {
+        active = false;
+        throw "STORAGE";
+      }
+      return;
+    }
+    if (c.kind === "history") return [];
+    if (c.kind === "read")
+      return {
+        draft: "",
+        rows: [
+          { run: "media", status: active ? "streaming" : "completed", durable: active, mediaRun: true, sources: [] },
+        ],
+        web: false,
+      };
+  });
+  await act(async () => h.result.current.checkCurrentState());
+  await waitFor(() => expect(h.result.current.active?.durable).toBe(true));
+  await act(async () => h.result.current.setDraft("Include dates"));
+  await act(async () => h.result.current.send());
+  await act(async () => h.result.current.checkCurrentState());
+  await waitFor(() => expect(h.result.current.active).toBeUndefined());
+  await act(async () => h.result.current.send());
+  expect(ids).toHaveLength(2);
+  expect(ids[0]).toBe(ids[1]);
+  expect(host.read.mock.calls.some(([cmd]) => cmd.kind === "prepare" || cmd.kind === "send")).toBe(false);
 });

@@ -182,6 +182,7 @@ impl Prepared {
 // structural mutation. A changed content dependency always conflicts.
 // Never transfer a discovery exception to a sibling's evidence.
 fn dependencies(db: &Connection, run: &str, p: &Value) -> Result<bool> {
+    context::check_action(db, run, p)?;
     let mut changes = dependency_stamps(db, run, p)?;
     if changes.is_empty() {
         return Ok(true);
@@ -292,8 +293,11 @@ pub fn publish(tx: &Transaction, run: &str, prepared: &Prepared) -> Result<()> {
             .ok_or(Error::Changed)?;
         if tx.execute("UPDATE chat_actions SET status='REVISED' WHERE id=? AND revision=? AND status='READY' AND expires>unixepoch() AND run IN (SELECT r.id FROM chat_runs r JOIN chat_turns t ON t.id=r.turn JOIN chat_context c ON c.run=r.id JOIN chat_scope s ON s.conversation=t.conversation AND c.revision=s.revision WHERE t.conversation=?)",params![id.to_string(),revision,conversation])?!=1{return Err(Error::Changed)}
     }
+    let proof = context::proof_digest(tx, run)?;
     for p in &prepared.plans {
-        let raw = p.to_string();
+        let mut signed = p.clone();
+        signed["proofDigest"] = json!(proof);
+        let raw = signed.to_string();
         let id = p["id"].as_str().ok_or(Error::InvalidRequest)?;
         tx.execute("INSERT INTO chat_actions(id,run,revision,plan,status,expires) VALUES(?,?,?,?,'READY',unixepoch()+1800)",params![id,run,digest(&raw),raw])?;
         if auto && p["manual"] != true {

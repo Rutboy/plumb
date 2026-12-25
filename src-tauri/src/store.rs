@@ -9,6 +9,9 @@ pub(crate) mod meetings;
 pub(crate) mod tree;
 pub(crate) mod work;
 pub(crate) const INTERRUPT_CHAT: &str = "
+    DELETE FROM chat_files WHERE turn IS NULL AND generated IS NULL AND created<=unixepoch()-86400;
+    UPDATE chat_files SET status='FAILED',error='INTERRUPTED' WHERE status='PROCESSING';
+    UPDATE chat_stages SET state='unknown' WHERE state='submitted';
     UPDATE chat_runs SET status='interrupted' WHERE status IN ('pending','streaming','searching');
     UPDATE chat_receipts SET outcome='unknown' WHERE outcome='submitted';";
 
@@ -28,6 +31,7 @@ pub const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/013_chat.sql"),
     include_str!("../migrations/014_chat_context.sql"),
     include_str!("../migrations/015_chat_actions.sql"),
+    include_str!("../migrations/016_chat_files.sql"),
 ];
 const HISTORY_PAGE_SIZE: usize = 50;
 

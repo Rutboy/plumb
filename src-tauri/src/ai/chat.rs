@@ -1,7 +1,11 @@
 //! Durable personal conversations. The renderer observes SQLite, never owns the request.
 mod actions;
 mod context;
+mod documents;
+pub(crate) mod files;
 mod provider;
+mod recordings;
+mod sandbox;
 #[cfg(test)]
 mod tests;
 mod web;
@@ -19,6 +23,18 @@ use uuid::Uuid;
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Command {
     Prepare,
+    Recovery {
+        id: Uuid,
+    },
+    Followup {
+        run: Uuid,
+        id: Uuid,
+        text: String,
+    },
+    Files {
+        id: Option<Uuid>,
+        action: files::Operation,
+    },
     Policy {
         id: Uuid,
         mode: actions::Policy,
@@ -80,6 +96,8 @@ pub enum Command {
         after: Option<Uuid>,
         text: String,
         retry: bool,
+        #[serde(default)]
+        files: Vec<files::Key>,
         scope: String,
         revision: i64,
         zone: String,
@@ -132,6 +150,8 @@ fn page(db: &Connection, id: &str, before: i64, limit: i64) -> Result<Vec<Value>
     })?;
     let mut list = records.collect::<rusqlite::Result<Vec<Value>>>()?;
     for row in &mut list {
+        files::history(db, row)?;
+        recordings::history(db, row)?;
         if row["status"] == "completed" {
             row["actions"] = json!(actions::list(
                 db,
@@ -158,6 +178,9 @@ fn active(db: &Connection, run: &str) -> Result<()> {
 fn finish(db: &Connection, run: &str, status: &str, error: Option<Error>) -> Result<()> {
     let tx = db.unchecked_transaction()?;
     active(&tx, run)?;
+    if status == "stopped" {
+        tx.execute("DELETE FROM chat_files WHERE generated=?", [run])?;
+    }
     let code = json!(error);
     tx.execute(
         "UPDATE chat_runs SET status=?,error=? WHERE id=?",
@@ -167,12 +190,36 @@ fn finish(db: &Connection, run: &str, status: &str, error: Option<Error>) -> Res
         "UPDATE chat_receipts SET outcome='unknown' WHERE run=? AND outcome='submitted'",
         [run],
     )?;
+    tx.execute(
+        "UPDATE chat_stages SET state='unknown' WHERE run=? AND state='submitted'",
+        [run],
+    )?;
     tx.commit()?;
     Ok(())
 }
 
 fn change(db: &Connection, cmd: Command) -> Result<Value> {
     match cmd {
+        Command::Recovery { id } => {
+            let cursor: Option<i64> = db
+                .query_row(
+                    "SELECT r.rowid FROM chat_runs r JOIN chat_turns t ON t.id=r.turn
+               WHERE t.conversation=? AND r.status IN ('completed','failed','interrupted','stopped')
+                 AND (EXISTS(SELECT 1 FROM chat_files WHERE media=1 AND turn=t.id)
+                      OR EXISTS(SELECT 1 FROM chat_stages WHERE run=r.id))
+               ORDER BY r.rowid DESC LIMIT 1",
+                    [id.to_string()],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            return match cursor {
+                Some(cursor) => page(db, &id.to_string(), cursor.saturating_add(1), 1)?
+                    .pop()
+                    .ok_or(Error::Changed),
+                None => Ok(Value::Null),
+            };
+        }
+        Command::Followup { run, id, text } => return recordings::append(db, run, id, &text),
         Command::Action {
             id,
             revision,
@@ -190,6 +237,7 @@ fn change(db: &Connection, cmd: Command) -> Result<Value> {
             revision,
         } => {
             let tx = db.unchecked_transaction()?;
+            if tx.prepare("SELECT 1 FROM chat_runs r JOIN chat_turns t ON t.id=r.turn WHERE t.conversation=? AND r.status IN ('pending','searching','streaming')")?.exists([id.to_string()])?{return Err(Error::Busy)}
             context::select(&tx, &id.to_string(), &scope, revision, true)?;
             tx.commit()?;
         }
@@ -200,6 +248,19 @@ fn change(db: &Connection, cmd: Command) -> Result<Value> {
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )?;
             let (_, sources) = web::stored(&answer, &raw);
+            if let Some(s) = sources.get(index).filter(|v| v["kind"] == "document") {
+                let id = replay(db, &run.to_string())?.ok_or(Error::Changed)?;
+                let key = files::Key {
+                    id: s["id"]
+                        .as_str()
+                        .ok_or(Error::Changed)?
+                        .parse()
+                        .map_err(|_| Error::Changed)?,
+                    version: s["revision"].as_str().ok_or(Error::Changed)?.into(),
+                };
+                files::resolve(db, &id, &key)?;
+                return Ok(json!({"file":key.id}));
+            }
             return crate::store::work::resolve(db, sources.get(index).ok_or(Error::Changed)?)
                 .map_err(|_| Error::Changed);
         }
@@ -236,7 +297,7 @@ fn change(db: &Connection, cmd: Command) -> Result<Value> {
                 .ok_or(Error::Changed);
         }
         Command::Read { id, before } => {
-            let mut result = json!({"web":enabled(db)?,"rows":[],"draft":"","title":""});
+            let mut result = json!({"documents":files::draft(db,id)?,"web":enabled(db)?,"rows":[],"draft":"","title":""});
             if let Some(id) = id {
                 let id = id.to_string();
                 let (title, draft): (String, String) = db
@@ -282,6 +343,8 @@ fn change(db: &Connection, cmd: Command) -> Result<Value> {
             let tx = db.unchecked_transaction()?;
             tx.execute("UPDATE chat_settings SET web=?", [enabled])?;
             if !enabled {
+                tx.execute("DELETE FROM chat_files WHERE generated IN (SELECT id FROM chat_runs WHERE web=1 AND status IN ('pending','searching','streaming'))",[])?;
+                tx.execute("UPDATE chat_stages SET state='unknown' WHERE state='submitted' AND run IN (SELECT id FROM chat_runs WHERE web=1)",[])?;
                 tx.execute("UPDATE chat_receipts SET outcome='unknown' WHERE outcome='submitted' AND run IN (SELECT id FROM chat_runs WHERE web=1)",[])?;
                 tx.execute("UPDATE chat_runs SET status='stopped' WHERE web=1 AND status IN ('pending','streaming','searching')",[])?;
             }
@@ -299,7 +362,9 @@ fn change(db: &Connection, cmd: Command) -> Result<Value> {
         }
         Command::Stop { run } => finish(db, &run.to_string(), "stopped", None)?,
         Command::Lookup { run } => return Ok(json!(replay(db, &run.to_string())?)),
-        Command::Prepare | Command::Send { .. } => return Err(Error::InvalidRequest),
+        Command::Files { .. } | Command::Prepare | Command::Send { .. } => {
+            return Err(Error::InvalidRequest)
+        }
     }
     Ok(Value::Null)
 }
@@ -321,6 +386,7 @@ fn admit(db: &Connection, cmd: Command, provider: Provider) -> Result<String> {
         after,
         text,
         retry,
+        files,
         scope,
         revision,
         zone,
@@ -339,7 +405,10 @@ fn admit(db: &Connection, cmd: Command, provider: Provider) -> Result<String> {
         return Err(Error::Changed);
     }
     checked(&text, 100000)?;
-    if text.trim().is_empty() {
+    if !retry && files.is_empty() && id.is_some() && recordings::is_read_command(&text) {
+        return Err(Error::InvalidRequest);
+    }
+    if text.trim().is_empty() && files.is_empty() && !retry {
         return Err(Error::InvalidRequest);
     }
 
@@ -352,7 +421,20 @@ fn admit(db: &Connection, cmd: Command, provider: Provider) -> Result<String> {
         }
         tx.execute(
             "INSERT INTO chat_conversations(id,title,updated) VALUES(?,?,?)",
-            params![conversation, title(&text), now],
+            params![
+                conversation,
+                if text.trim().is_empty() {
+                    title(
+                        files::draft(&tx, id)?
+                            .first()
+                            .and_then(|r| r["name"].as_str())
+                            .ok_or(Error::Changed)?,
+                    )
+                } else {
+                    title(&text)
+                },
+                now
+            ],
         )?;
         tx.execute("UPDATE chat_settings SET draft='' WHERE draft=?", [&text])?;
     }
@@ -376,6 +458,9 @@ fn admit(db: &Connection, cmd: Command, provider: Provider) -> Result<String> {
         {
             return Err(Error::Changed);
         }
+        if text.trim().is_empty() && last["documents"] == json!([]) {
+            return Err(Error::Changed);
+        }
         last["turn"].as_str().ok_or(Error::Changed)?.to_owned()
     } else {
         let seq: i64 = tx.query_row(
@@ -389,7 +474,12 @@ fn admit(db: &Connection, cmd: Command, provider: Provider) -> Result<String> {
         let turn = Uuid::new_v4().to_string();
         tx.execute(
             "INSERT INTO chat_turns(id,conversation,seq,prompt) VALUES(?,?,?,?)",
-            params![turn, conversation, seq, text],
+            params![
+                turn,
+                conversation,
+                seq,
+                if text.is_empty() { " " } else { &text }
+            ],
         )?;
         tx.execute(
             "UPDATE chat_conversations SET draft='' WHERE id=? AND draft=?",
@@ -397,6 +487,7 @@ fn admit(db: &Connection, cmd: Command, provider: Provider) -> Result<String> {
         )?;
         turn
     };
+    files::adopt(&tx, id, &conversation, &turn, &files, retry)?;
     tx.execute(
         "UPDATE chat_conversations SET updated=? WHERE id=?",
         params![now, conversation],
@@ -444,15 +535,26 @@ impl Run<'_> {
         }
         self.with_db(|db| {
             active(db, &self.id)?;
+            if !db.prepare(
+             "SELECT 1 FROM chat_runs r JOIN chat_turns t ON t.id=r.turn
+              JOIN chat_context c ON c.run=r.id JOIN chat_scope s ON s.conversation=t.conversation
+              WHERE r.id=? AND c.revision=s.revision AND c.spaces=(
+              SELECT json_group_array(id ORDER BY id) FROM workspaces WHERE s.scope='ALL_SPACES' OR id=s.scope)"
+            )?.exists([&self.id])?{return Err(Error::Changed)}
+
             f(db)
         })
     }
 
     async fn execute(self) {
         let execution = async {
-            tokio::time::timeout(Duration::from_secs(120), provider::execute(&self))
-                .await
-                .map_err(|_| Error::Timeout)?
+            let durable=self.guarded(|db|Ok(db.prepare("SELECT 1 FROM chat_runs r JOIN chat_turns t ON t.id=r.turn JOIN chat_files f ON f.owner=t.conversation WHERE r.id=? AND f.turn IS NOT NULL AND media=1")?.exists([&self.id])?))?;
+            tokio::time::timeout(
+                Duration::from_secs(if durable { 1200 } else { 120 }),
+                provider::execute(&self),
+            )
+            .await
+            .map_err(|_| Error::Timeout)?
         };
         let monitor = async {
             loop {
@@ -483,6 +585,9 @@ pub async fn chat(
     tokio::task::spawn_blocking(move || {
         let state = app.state::<AppState>();
         let service = app.state::<Service>();
+        if let Command::Files { id, action } = cmd {
+            return files::command(&app, id, action);
+        }
         if let Command::Projection { ticket, value } = cmd {
             let reply = service
                 .0

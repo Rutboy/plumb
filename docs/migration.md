@@ -53,7 +53,7 @@ lockfiles and notices.
 | Network services | Exclude auth, billing, ads, analytics, public pages, sharing and memberships | First launch directly into the workspace |
 | Workers | Exclude import queues, calendar sync, server AI workers, S3 repair/GC, policy and payment workers | Synchronous local transactions, retryable file operations and bounded ICS expansion |
 | AI | Port editor text, audio, Chat, voice input, optional web search, saving replies, workspace reads and actions | OpenAI and OpenRouter through the local native boundary |
-| Later | Memory, Chat attachments, calendar integrations, sync and collaboration | Deferred |
+| Later | Memory, calendar integrations, sync and collaboration | Deferred |
 | Tests | Reuse pure editor/Markdown/task tests and add local scenarios | Keep cloud API, entitlement, server integration and provider tests with KakDela |
 | Licenses | Preserve upstream notices and review dependency metadata | Plumb source uses [AGPL-3.0-only](../LICENSE). The [third-party notices](../THIRD_PARTY_NOTICES.md) document upstream material. |
 
@@ -145,4 +145,20 @@ KakDela 3.1.1 at `3352679a0c42151764ebebb6d788dff994d4bc78` supplied the impleme
 | `components/chat/actions/{approval-policy,chat-actions,diff-preview,note-preview,presentation}.tsx`, `types.ts`, `presentation-state.ts`, `actions.module.css` | Same paths under `src/`, `src/lib/client/ai-chat.ts`, `src/platform.ts` | Keep icon menu, inline changes, destination controls, confirmation and Undo. Use existing Plumb controls, translations and typed IPC in place of server fetch and resource polling. |
 | Chunk, scope, routing, claim, action and source regression cases | `src-tauri/src/ai/chat/tests.rs`, `src-tauri/src/tests/reliability.rs`, `src/lib/client/chat-projection.test.ts`, `src/components/chat/chat-markdown.test.tsx`, `tests/calendar-view.test.tsx`, `scripts/chat-smoke.mjs` | Loopback mock providers and disposable SQLite libraries. Account privileges, payments and cloud recovery do not run in desktop tests. |
 
-See [execution budgets](architecture.md#workspace-reads-and-evidence) and [schema and recovery](storage.md#chat-storage-and-recovery). Chat attachments and long-term memory remain separate work.
+See [execution budgets](architecture.md#workspace-reads-and-evidence) and [schema and recovery](storage.md#chat-storage-and-recovery). The attachment stage follows below. Long-term memory remains deferred.
+
+## Chat files and recordings
+
+Source KakDela 3.1.1 at `3352679a0c42151764ebebb6d788dff994d4bc78`. Plumb started at 0.6.0, `f2061ad0e73f363bc09a327812583f370caac978`. Both checkouts were clean and matched remote HEAD. The preceding push CI succeeded.
+
+Implementation extends existing UI using the approved `ai-chat-attachments-review-3-focus` B and `ai-chat-media-review-4` decisions. The composer, keyboard focus return, attachment strip, dialog, history and Send/Stop remain the interaction surfaces. The desktop host supplies native selection, drops, storage and save dialogs. No separate viewer, player or management screen is introduced.
+
+| KakDela source | Plumb destination | Adaptation |
+| --- | --- | --- |
+| `components/chat/{chat-document-card,chat-document-strip,chat-documents,chat-composer,chat-message}.tsx`, `chat-documents.module.css`, `use-chat-documents.ts` | Same paths under `src/`, `src/components/chat/use-chat-controller.ts`, `src/lib/client/ai-chat.ts`, `src/platform.ts` | Original cards, gestures, details and download composition use existing localized primitives. Native tickets and SQLite polling replace upload HTTP, browser persistence and mobile viewport management. |
+| `lib/ai/chat/documents/{registry,lifecycle,extraction,parser}.ts`, `document-tools.ts` | `src-tauri/migrations/016_chat_files.sql`, `src-tauri/extractor/src/{lib,office}.rs`, `src-tauri/src/ai/chat/{files,sandbox,documents}.rs` | SQLite-managed bytes replace private object storage. Wasm replaces Linux isolation and Node dependencies so both desktop builds can embed a no-import parser. |
+| `lib/ai/chat/media/{pipeline,steps,protocol,generated}.ts`, `durable-state.ts`, `follow-ups.ts`, `recovery.ts` | `src-tauri/src/ai/{decode,jobs,chat,chat/recordings}.rs`, Chat controller | Reuse native decoding and inference profiles. SQLite stages replace leases. Explicit recovery reads the existing answer in place. Retry confirms possible charges. |
+| `lib/ai/chat/{orchestrator,web-search-policy}.ts`, provenance | `src-tauri/src/ai/chat/{context,provider,actions,web,documents}.rs` | Revalidate dependencies at dispatch and publication, isolate selected documents for search, permit subsequent local tools. Keep the existing six tool rounds and eight main submissions. |
+| Document extraction and lifecycle tests, media protocol and integration tests, Chat controls | Native extractor harness in `sandbox.rs`, `files.rs`, `recordings.rs`, `chat/tests.rs`, `chat/tests/attachments.rs`, `src-tauri/src/tests/reliability.rs`, controller tests and `scripts/chat-smoke.mjs` | Synthetic inputs, local Responses and STT fixtures, WebView2 and SQLite recovery replace account and infrastructure tests. |
+
+See [processing and limits](architecture.md#chat-attachments) and [storage](storage.md#chat-file-storage).
