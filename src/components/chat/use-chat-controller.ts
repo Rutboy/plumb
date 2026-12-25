@@ -480,6 +480,7 @@ export function useChatController(guard: Guard) {
       try {
         const target = await chatRequest({ kind: "source", run: source.run, index: source.index });
         if (token !== epoch.current) return;
+        if (target.memory && !target.note) return;
         if (target.file) {
           await chatRequest({
             kind: "files",

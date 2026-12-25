@@ -51,10 +51,19 @@ const TABLES: &[&str] = &[
     "chat_proofs",
     "chat_followups",
     "chat_stages",
+    "memory_state",
+    "memory_suppression",
+    "memory_facts",
+    "memory_changes",
+    "memory_origins",
+    "memory_operations",
+    "memory_runs",
 ];
 
 fn backup_has_table(version: i64, table: &str) -> bool {
     match table {
+        "memory_state" | "memory_facts" | "memory_changes" | "memory_origins"
+        | "memory_operations" | "memory_runs" | "memory_suppression" => version >= 17,
         "chat_files" | "chat_originals" | "chat_extracts" | "chat_snapshots" | "chat_proofs"
         | "chat_followups" | "chat_stages" => version >= 16,
         "chat_policy" | "chat_authority" | "chat_actions" => version >= 15,
@@ -573,7 +582,11 @@ impl Store {
                     tx.execute_batch("ALTER TABLE temp.restore_notes ADD COLUMN checklist TEXT NOT NULL DEFAULT '[]';ALTER TABLE temp.restore_notes ADD COLUMN task_epoch INTEGER NOT NULL DEFAULT 0;")?;
                 }
             }
-            tx.execute_batch("PRAGMA trusted_schema=ON; DELETE FROM note_search;")?;
+            tx.execute_batch(
+                "PRAGMA trusted_schema=ON; DELETE FROM note_search;
+            CREATE TEMP TABLE live_privacy AS SELECT * FROM memory_state;
+            CREATE TEMP TABLE forgotten AS SELECT marker FROM memory_suppression;",
+            )?;
             for table in TABLES.iter().rev() {
                 tx.execute_batch(&format!("DELETE FROM main.{table};"))?;
             }
@@ -592,6 +605,33 @@ impl Store {
                 } else {
                     tx.execute_batch(&format!("INSERT INTO main.{table} SELECT * FROM temp.restore_{table}; DROP TABLE temp.restore_{table};"))?;
                 }
+            }
+            if version < 17 {
+                tx.execute("INSERT INTO memory_state(id) VALUES(1)", [])?;
+            }
+            // Never authorize an older snapshot from its own enabled flag.
+            // Carry forward local tombstones, even across a legacy restore.
+            tx.execute_batch("
+              INSERT OR IGNORE INTO memory_suppression SELECT marker FROM temp.forgotten;
+              DELETE FROM memory_facts WHERE ('!'||(SELECT library FROM memory_state)||id) IN (SELECT marker FROM temp.forgotten)
+                AND NOT EXISTS(SELECT 1 FROM memory_state JOIN temp.live_privacy USING(library,stamp));
+              -- Even an empty old snapshot may contain a pending remember
+              -- request. It cannot confer fresh consent after a later clear.
+              UPDATE memory_state
+                SET restored=EXISTS(SELECT 1 FROM memory_facts),
+                    enabled=enabled AND NOT EXISTS(SELECT 1 FROM memory_facts)
+                            AND NOT EXISTS(SELECT 1 FROM temp.live_privacy WHERE enabled=0),
+                    generation=max(generation,(SELECT generation FROM temp.live_privacy))+1
+                WHERE NOT EXISTS(SELECT 1 FROM temp.live_privacy l
+                                 WHERE l.library=memory_state.library AND l.stamp=memory_state.stamp);
+              UPDATE memory_state SET stamp=lower(hex(randomblob(16)));
+              DROP TABLE temp.live_privacy;
+              DROP TABLE temp.forgotten;")?;
+            if !tx
+                .prepare("SELECT 1 FROM memory_state WHERE id=1")?
+                .exists([])?
+            {
+                return Err(crate::model::Error::Invalid);
             }
             if version < 8 {
                 tx.execute_batch("INSERT INTO meeting_notes SELECT id,note_id FROM events WHERE note_id IS NOT NULL;UPDATE events SET note_id=NULL;")?;
@@ -687,7 +727,7 @@ fn validate_payloads(db: &Connection) -> Result<()> {
          UNION ALL SELECT id FROM meeting_series UNION ALL SELECT id FROM kanban_columns
          UNION ALL SELECT id FROM chat_conversations UNION ALL SELECT id FROM chat_turns
          UNION ALL SELECT id FROM chat_runs UNION ALL SELECT answer_id FROM chat_runs
-         UNION ALL SELECT operation FROM chat_saves",
+         UNION ALL SELECT id FROM memory_facts UNION ALL SELECT operation FROM chat_saves",
     )?;
     for id in ids.query_map([], |row| row.get::<_, String>(0))? {
         valid_id(&id?)?;
@@ -713,6 +753,16 @@ fn validate_payloads(db: &Connection) -> Result<()> {
 
 fn validate_library(tx: &rusqlite::Transaction<'_>) -> Result<()> {
     let invalid = "SELECT 1 WHERE NOT EXISTS(SELECT 1 FROM settings WHERE id=1)
+        OR NOT EXISTS(SELECT 1 FROM memory_state WHERE id=1)
+        OR EXISTS(SELECT 1 FROM memory_facts f WHERE
+          NOT EXISTS(SELECT 1 FROM memory_origins o WHERE o.fact=f.id)
+          OR NOT EXISTS(SELECT 1 FROM memory_changes c WHERE c.fact=f.id AND c.revision=f.revision
+            AND c.body=f.body AND c.dependencies=f.dependencies AND c.attributes=f.attributes)
+          OR EXISTS(SELECT 1 FROM json_each(f.attributes) WHERE key NOT IN ('actor','subject','deadline','status')
+            OR type<>'text' OR length(value) NOT BETWEEN 1 AND 300)
+          OR EXISTS(SELECT 1 FROM json_each(f.dependencies) WHERE type<>'object' OR (value->>'spaceId') IS NOT f.space
+            OR coalesce(value->>'kind','') NOT IN ('note','journal') OR json_type(value,'$.revision') IS NOT 'integer'
+            OR json_type(value,'$.id') IS NOT 'text'))
         OR NOT EXISTS(SELECT 1 FROM chat_settings WHERE id=1)
         OR NOT EXISTS(SELECT 1 FROM workspaces)
         OR EXISTS(SELECT 1 FROM notes WHERE revision<0 OR task_epoch<0)

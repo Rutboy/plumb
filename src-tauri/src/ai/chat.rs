@@ -3,6 +3,7 @@ mod actions;
 mod context;
 mod documents;
 pub(crate) mod files;
+mod memory;
 mod provider;
 mod recordings;
 mod sandbox;
@@ -57,6 +58,9 @@ pub enum Command {
         id: Uuid,
         scope: String,
         revision: i64,
+    },
+    Memory {
+        input: memory::Settings,
     },
     Preference,
     Progress {
@@ -152,6 +156,7 @@ fn page(db: &Connection, id: &str, before: i64, limit: i64) -> Result<Vec<Value>
     for row in &mut list {
         files::history(db, row)?;
         recordings::history(db, row)?;
+        memory::readback(db, row)?;
         if row["status"] == "completed" {
             row["actions"] = json!(actions::list(
                 db,
@@ -200,6 +205,7 @@ fn finish(db: &Connection, run: &str, status: &str, error: Option<Error>) -> Res
 
 fn change(db: &Connection, cmd: Command) -> Result<Value> {
     match cmd {
+        Command::Memory { input } => return memory::settings(db, input),
         Command::Recovery { id } => {
             let cursor: Option<i64> = db
                 .query_row(
@@ -248,6 +254,9 @@ fn change(db: &Connection, cmd: Command) -> Result<Value> {
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )?;
             let (_, sources) = web::stored(&answer, &raw);
+            if let Some(s) = sources.get(index).filter(|v| v["kind"] == "memory") {
+                return memory::source(db, &run.to_string(), s);
+            }
             if let Some(s) = sources.get(index).filter(|v| v["kind"] == "document") {
                 let id = replay(db, &run.to_string())?.ok_or(Error::Changed)?;
                 let key = files::Key {
@@ -504,6 +513,7 @@ fn admit(db: &Connection, cmd: Command, provider: Provider) -> Result<String> {
     )?;
     let rev = context::select(&tx, &conversation, &scope, revision, false)?;
     actions::set(&tx, &conversation, mode, epoch, Some(&run))?;
+    memory::admit(&tx, &run, retry)?;
     context::freeze(&tx, &run, &scope, rev, &zone, &today)?;
     tx.commit()?;
     Ok(conversation)
@@ -547,14 +557,37 @@ impl Run<'_> {
     }
 
     async fn execute(self) {
+        let start = std::time::Instant::now();
+        self.execute_timed(|until| tokio::time::sleep(until.saturating_sub(start.elapsed())))
+            .await
+    }
+
+    async fn execute_timed<F: std::future::Future<Output = ()>>(
+        self,
+        wait: impl Fn(Duration) -> F,
+    ) {
         let execution = async {
             let durable=self.guarded(|db|Ok(db.prepare("SELECT 1 FROM chat_runs r JOIN chat_turns t ON t.id=r.turn JOIN chat_files f ON f.owner=t.conversation WHERE r.id=? AND f.turn IS NOT NULL AND media=1")?.exists([&self.id])?))?;
-            tokio::time::timeout(
-                Duration::from_secs(if durable { 1200 } else { 120 }),
-                provider::execute(&self),
-            )
-            .await
-            .map_err(|_| Error::Timeout)?
+            if !durable {
+                return tokio::time::timeout(Duration::from_secs(120), provider::execute(&self))
+                    .await
+                    .map_err(|_| Error::Timeout)?;
+            }
+            // Keep the exact continuation (including encrypted reasoning) in this
+            // worker. A slice boundary is never a cancellation or a paid retry.
+            // Every submission and completed stage has its own SQLite checkpoint.
+            let task = provider::execute(&self);
+            tokio::pin!(task);
+            for slice in 1..=36 {
+                let until = Duration::from_secs(slice * 1200);
+                tokio::select! {
+                    result = &mut task => return result,
+                    _ = wait(until) => {
+                        self.guarded(|_| Ok(()))?;
+                    }
+                }
+            }
+            Err(Error::Timeout)
         };
         let monitor = async {
             loop {

@@ -101,6 +101,7 @@ impl Run<'_> {
 }
 #[derive(Default)]
 pub struct Evidence {
+    pub memory: memory::Session,
     pub files: Vec<files::Key>,
     pub media: Vec<(String, String, String, String)>,
     pub historical: Vec<String>,
@@ -112,10 +113,25 @@ pub struct Evidence {
 }
 impl Evidence {
     pub fn private(&self) -> bool {
-        !self.reads.is_empty() || !self.files.is_empty()
+        !self.reads.is_empty()
+            || !self.files.is_empty()
+            || self.records.iter().any(|r| r["kind"] == "memory")
+    }
+    pub fn needs_review(&self, answer: &str) -> bool {
+        if !self.reads.is_empty() || !self.files.is_empty() || !self.prepared.plans.is_empty() {
+            return true;
+        }
+        if !self.private() {
+            return false;
+        }
+        // As in the original runtime, a native memory citation is resolved
+        // locally. Do not buy a second response just to check an issued ID.
+        // Keep the existing evidence pass for an uncited recall.
+        let (_, used) = web::cited(answer, &[], &[], &self.sources, true, false);
+        !used.iter().any(|s| s["kind"] == "memory") && self.memory.requires_support(answer)
     }
     pub fn persist(&self, db: &Connection, run: &str) -> Result<()> {
-        if !self.private() && self.historical.is_empty() {
+        if !self.private() && self.historical.is_empty() && self.memory.refs.is_empty() {
             return Ok(());
         }
         let reads = self
@@ -128,12 +144,16 @@ impl Evidence {
             "INSERT INTO chat_proofs VALUES(?,?)",
             params![
                 run,
-                json!({"reads":reads,"files":self.files,"media":self.media,"history":self.historical}).to_string()
+                json!({"memory":self.memory.refs,"reads":reads,"files":self.files,"media":self.media,"history":self.historical}).to_string()
             ],
         )?;
         Ok(())
     }
     pub fn check(&self, db: &Connection) -> Result<()> {
+        if !self.memory.run.is_empty() {
+            memory::state(db, &self.memory.run)?;
+            memory::validate(db, &self.memory.run, &self.memory.refs)?;
+        }
         check_media(db, &self.conversation, &self.media)?;
         for k in &self.files {
             files::resolve(db, &self.conversation, k)?;
@@ -287,6 +307,9 @@ pub fn prove(
 ) -> Result<()> {
     let raw:String=db.query_row("SELECT proof FROM chat_proofs p JOIN chat_runs r ON r.id=p.run JOIN chat_turns t ON t.id=r.turn JOIN chat_scope s ON s.conversation=t.conversation JOIN chat_context c ON c.run=p.run WHERE p.run=? AND t.conversation=? AND r.status='completed' AND s.revision=c.revision AND c.spaces=(SELECT json_group_array(id ORDER BY id) FROM workspaces WHERE s.scope='ALL_SPACES' OR id=s.scope)",params![run,id],|r|r.get(0)).optional()?.ok_or(Error::Changed)?;
     let proof: Value = serde_json::from_str(&raw).map_err(|_| Error::Changed)?;
+    if let Some(refs) = proof.get("memory") {
+        memory::validate(db, run, refs.as_array().ok_or(Error::Changed)?)?;
+    }
     let media: Vec<(String, String, String, String)> =
         serde_json::from_value(proof["media"].clone()).map_err(|_| Error::Changed)?;
     check_media(db, id, &media)?;

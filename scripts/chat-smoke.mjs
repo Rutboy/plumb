@@ -13,6 +13,10 @@ export async function chatSmoke(run, ipc, scratch, fixture, library) {
   const button = (page, name) => page.getByRole("button", { name, exact: true });
   const chat = (page, command) => ipc(page, "chat", { command });
   const draft = "Open question " + fixture;
+  const memoryTitle = "Style " + fixture;
+  const memoryChat = randomUUID(),
+    memoryRun = randomUUID(),
+    memoryTurn = randomUUID();
   const actionId = randomUUID(),
     noteId = randomUUID(),
     sourceId = randomUUID(),
@@ -35,6 +39,15 @@ export async function chatSmoke(run, ipc, scratch, fixture, library) {
       await chat(page, { kind: "files", action: { operation: "remove", file: file.id } });
     }
     await page.reload();
+    await button(page, "Settings").click();
+    await button(page, "AI").click();
+    const memory = page.getByRole("switch", { name: "Memory", exact: true });
+    await expect(memory).toBeChecked();
+    await expect(button(page, "Clear memory")).toBeDisabled();
+    await memory.press("Space");
+    await expect(memory).not.toBeChecked();
+    await page.screenshot({ path: join(scratch, "memory-off.png") });
+    await page.keyboard.press("Escape");
     await button(page, "Chat").click();
     await expect(page.locator(".chat-page textarea")).toBeFocused();
     await expect(button(page, "Web search")).toHaveAttribute("aria-pressed", "false");
@@ -98,6 +111,42 @@ export async function chatSmoke(run, ipc, scratch, fixture, library) {
     partialTitle = "Interrupted " + fixture;
   const db = new DatabaseSync(join(library, "plumb.sqlite3"));
   try {
+    const fact = randomUUID();
+    db.prepare(
+      "INSERT INTO memory_facts(id,category,preference,body,attributes,dependencies,fingerprint,revision) VALUES(?,'PREFERENCE','SHORT','SHORT','{}','[]',?,1)",
+    ).run(fact, createHash("sha256").update(fact).digest("hex"));
+    db.exec("INSERT INTO memory_changes SELECT id,revision,body,attributes,dependencies,updated FROM memory_facts");
+    db.prepare("INSERT INTO memory_origins VALUES(?,?)").run(fact, createHash("sha256").update(fixture).digest("hex"));
+    db.prepare("INSERT INTO chat_conversations VALUES(?,?,?,'')").run(
+      memoryChat,
+      memoryTitle,
+      new Date().toISOString(),
+    );
+    db.prepare("INSERT INTO chat_turns VALUES(?,?,1,'My preferences?')").run(memoryTurn, memoryChat);
+    db.prepare("INSERT INTO chat_runs VALUES(?,?,?,'OPENAI',0,'completed',NULL,?,?)").run(
+      memoryRun,
+      memoryTurn,
+      randomUUID(),
+      "Short [source](#citation-c1)",
+      JSON.stringify([{ kind: "memory", id: fact, title: "Memory", revision: 1, spaceId: null }]),
+    );
+    db.prepare("INSERT INTO chat_scope VALUES(?,?,1)").run(memoryChat, workspace);
+    db.prepare(
+      "INSERT INTO chat_context(run,revision,spaces,zone,today,private) VALUES(?,1,json_array(?),'UTC','2026-03-20',1)",
+    ).run(memoryRun, workspace);
+    db.prepare(
+      "INSERT INTO memory_runs(run,library,generation,writable) SELECT ?,library,generation+1,1 FROM memory_state",
+    ).run(memoryRun);
+    db.prepare("INSERT INTO chat_proofs VALUES(?,?)").run(
+      memoryRun,
+      JSON.stringify({
+        memory: [{ id: fact, revision: 1, spaceId: null }],
+        files: [],
+        reads: [],
+        history: [],
+        media: [],
+      }),
+    );
     const actionTurn = randomUUID(),
       actionChat = randomUUID();
     const space = db.prepare("SELECT name FROM workspaces WHERE id=?").get(workspace).name;
@@ -219,8 +268,42 @@ export async function chatSmoke(run, ipc, scratch, fixture, library) {
     await expect(button(page, "Web search")).toHaveAttribute("aria-pressed", "true");
     const attached = page.locator('[data-chat-files] [data-document-action="open"]');
     await expect(attached).toHaveCount(2);
+    const setting = async (enabled) => {
+      const { summary } = await chat(page, { kind: "memory", input: { action: "read" } });
+      assert.equal(summary.enabled, !enabled);
+      const change = await chat(page, {
+        kind: "memory",
+        input: { action: "toggle", enabled, stamp: summary.stamp, id: randomUUID() },
+      });
+      assert.equal(change.receipt.status, "SUCCEEDED");
+    };
+    await setting(true);
+    await page.getByText(memoryTitle, { exact: true }).first().click();
+    await button(page, "Memory").press("Enter");
+    await expect(page.getByRole("dialog")).toContainText("Short answers");
+    await expect(page.getByRole("dialog")).toContainText("From your message");
+    await page.screenshot({ path: join(scratch, "memory-source.png") });
+    await page.keyboard.press("Escape");
+    await setting(false);
     await ipc(page, "mutate", { workspace, mutation: { kind: "settings", language: "ru", theme: "dark" } });
     await page.reload();
+    await button(page, "Настройки").click();
+    await button(page, "ИИ").click();
+    await page.setViewportSize({ width: 680, height: 500 });
+    const memory = page.getByRole("switch", { name: "Память", exact: true });
+    await expect(memory).not.toBeChecked();
+    await button(page, "Очистить память").click();
+    await expect(button(page, "Отмена")).toBeFocused();
+    await page.screenshot({ path: join(scratch, "memory-confirm-compact.png") });
+    await button(page, "Очистить память").press("Enter");
+    await expect(memory).toBeFocused();
+    await expect(button(page, "Очистить память")).toBeDisabled();
+    await expect(page.getByText(/^Память пуста/)).toBeVisible();
+    await page.screenshot({ path: join(scratch, "memory-cleared-compact.png") });
+    await memory.press("Space");
+    await expect(memory).toBeChecked();
+    await page.keyboard.press("Escape");
+    await page.setViewportSize({ width: 1180, height: 780 });
     await button(page, "Чат").click();
     await page.setViewportSize({ width: 680, height: 500 });
     await expect(attached).toHaveCount(2);
@@ -241,6 +324,16 @@ export async function chatSmoke(run, ipc, scratch, fixture, library) {
       await expect(attached).toHaveCount(1 - i);
       await expect(page.locator("[data-add-document]")).toBeFocused();
     }
+    await page.getByText(memoryTitle, { exact: true }).first().click();
+    await expect(button(page, "Source unavailable")).toBeVisible();
+    await button(page, "Sources · 1").click();
+    await expect(page.getByRole("dialog").getByRole("button", { name: "Source unavailable" })).toBeVisible();
+    await expect(page.getByRole("dialog")).not.toContainText("Short answers");
+    await page.keyboard.press("Escape");
+    await button(page, "Conversation actions").click();
+    await page.getByRole("menuitem", { name: "Delete conversation" }).click();
+    await button(page, "Delete conversation").click();
+    await expect(page.locator(".chat-page textarea")).toHaveValue(draft);
     await page.getByText(actionConversation, { exact: true }).first().click();
     const panel = page.locator("[data-proposal]");
     await expect(panel).toContainText("Ship on Monday");

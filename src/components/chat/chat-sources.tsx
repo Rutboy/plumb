@@ -1,5 +1,8 @@
-import { useState, useRef } from "react";
-import { BookOpen, ExternalLink } from "lucide-react";
+import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "@/components/ui/tooltip";
+import { chatRequest } from "@/platform";
+import type { ChatTarget } from "@/lib/client/ai-chat";
+import { useEffect, useState, useRef } from "react";
+import { BookOpen, ExternalLink, Lock } from "lucide-react";
 import { editorText as t } from "@/i18n";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -38,13 +41,111 @@ export function citations(row: ChatRun): ChatCitationDTO[] {
           index,
           id,
           inline: true,
-          title: s.kind === "aggregate" ? t("Подсчёт") : s.title || t("Рабочие данные"),
+          title:
+            s.kind === "memory" ? t("Память") : s.kind === "aggregate" ? t("Подсчёт") : s.title || t("Рабочие данные"),
         },
       ];
     return verifiedWebUrl(s.url) ? [{ ...s, kind: "web-page", id, inline: true }] : [];
   });
 }
 type Open = (source: ChatCitationDTO) => void;
+const preferenceLabels: Record<string, string> = {
+  SHORT: "Короткие ответы",
+  DETAILED: "Подробные ответы",
+  RUSSIAN: "Ответы на русском языке",
+  ENGLISH: "Ответы на английском языке",
+  LISTS: "Ответы списком",
+  PROSE: "Ответы связным текстом",
+};
+
+type MemoryCitation = Extract<ChatCitationDTO, { run: string }>;
+function useMemorySource(source: MemoryCitation) {
+  const [target, setTarget] = useState<ChatTarget | null>();
+  const { run, index } = source;
+  useEffect(() => {
+    let seq = 0;
+    function load() {
+      const request = ++seq;
+      setTarget(undefined);
+      chatRequest({ kind: "source", run, index })
+        .then((value) => {
+          if (request === seq) setTarget(value);
+        })
+        .catch(() => {
+          if (request === seq) setTarget(null);
+        });
+    }
+    load();
+    window.addEventListener("memory-change", load);
+    window.addEventListener("chat-commit", load);
+    window.addEventListener("focus", load);
+    return () => {
+      seq++;
+      window.removeEventListener("memory-change", load);
+      window.removeEventListener("chat-commit", load);
+      window.removeEventListener("focus", load);
+    };
+  }, [run, index]);
+  return target;
+}
+
+function LockedMemory({ id }: { id?: string }) {
+  const [show, setShow] = useState(false);
+  return (
+    <TooltipProvider>
+      <Tooltip open={show} onOpenChange={setShow}>
+        <TooltipTrigger asChild>
+          <Button
+            type="button"
+            className="chat-citation"
+            data-chat-citation={id}
+            size="compact"
+            variant="link"
+            onClick={() => setShow(true)}
+            aria-label={t("Источник недоступен")}
+          >
+            <Lock aria-hidden />
+            {t("Память")}
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>{t("Источник недоступен")}</TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  );
+}
+
+function MemoryAnchor({ source, sources, open }: { source: MemoryCitation; sources: ChatCitationDTO[]; open?: Open }) {
+  const target = useMemorySource(source);
+  if (target === null) return <LockedMemory id={source.id} />;
+  return <ChatSourcesDialog sources={sources} open={open} trigger={source.id} />;
+}
+
+function MemorySource({ source, open }: { source: MemoryCitation; open?: Open }) {
+  const target = useMemorySource(source);
+  const data = target?.memory;
+  if (!data) return target === undefined ? <p role="status">{t("Загрузка…")}</p> : <LockedMemory />;
+  return (
+    <div className="grid min-w-0 gap-2 py-2">
+      <div className="flex flex-wrap items-center gap-2">
+        {target?.note ? (
+          <Button className="justify-self-start" variant="link" size="compact" onClick={() => open?.(source)}>
+            {t("Память")}
+            <ExternalLink aria-hidden />
+          </Button>
+        ) : (
+          <span>{t("Память")}</span>
+        )}
+        <span className="ui-meta text-muted-foreground">
+          {new Date(data.updated * 1000).toLocaleDateString(document.documentElement.lang || "en")}
+        </span>
+      </div>
+      <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+        {data.preference ? t(preferenceLabels[data.preference]) : data.text}
+      </p>
+      {!target?.note && <span className="ui-meta text-muted-foreground">{t("Из вашего сообщения")}</span>}
+    </div>
+  );
+}
 function LocalCitation({ source, open }: { source: ChatCitationDTO; open?: Open }) {
   if (source.kind === "aggregate" || source.kind === "space")
     return <span className="chat-citation">{source.title}</span>;
@@ -65,6 +166,7 @@ export function answerComponents(sources: ChatCitationDTO[], restricted: boolean
   return {
     a: ({ href, children }) => {
       const citation = sources.find((s) => href === "#citation-" + s.id);
+      if (citation?.kind === "memory") return <MemoryAnchor source={citation} sources={sources} open={open} />;
       if (citation && citation.kind !== "web-page") return <LocalCitation source={citation} open={open} />;
       const url = verifiedWebUrl(citation?.url ?? href);
       if (!url || (restricted && !sources.some((s) => s.url === url)))
@@ -86,7 +188,15 @@ export function answerComponents(sources: ChatCitationDTO[], restricted: boolean
     },
   };
 }
-export function ChatSourcesDialog({ sources, open }: { sources: ChatCitationDTO[]; open?: Open }) {
+export function ChatSourcesDialog({
+  sources,
+  open,
+  trigger,
+}: {
+  sources: ChatCitationDTO[];
+  open?: Open;
+  trigger?: string;
+}) {
   const [query, setQuery] = useState("");
   const list = useRef<HTMLDivElement>(null);
   const visible = sources.filter((s) => (s.title + " " + s.url).toLowerCase().includes(query.toLowerCase()));
@@ -97,10 +207,16 @@ export function ChatSourcesDialog({ sources, open }: { sources: ChatCitationDTO[
       }}
     >
       <DialogTrigger asChild>
-        <Button variant="ghost">
-          <BookOpen aria-hidden />
-          {t("Источники")} · {sources.length}
-        </Button>
+        {trigger ? (
+          <Button variant="link" size="compact" className="chat-citation" data-chat-citation={trigger}>
+            {t("Память")}
+          </Button>
+        ) : (
+          <Button variant="ghost">
+            <BookOpen aria-hidden />
+            {t("Источники")} · {sources.length}
+          </Button>
+        )}
       </DialogTrigger>
       <DialogContent
         aria-describedby={undefined}
@@ -108,6 +224,8 @@ export function ChatSourcesDialog({ sources, open }: { sources: ChatCitationDTO[
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           list.current?.focus({ preventScroll: true });
+          if (trigger)
+            list.current?.querySelector(`[data-source="${trigger}"]`)?.scrollIntoView?.({ block: "nearest" });
         }}
       >
         <DialogHeader>
@@ -124,7 +242,11 @@ export function ChatSourcesDialog({ sources, open }: { sources: ChatCitationDTO[
         <ScrollArea className="chat-source-scroll min-h-0">
           <div ref={list} role="region" tabIndex={0} aria-label={t("Список источников")}>
             {visible.map((source) =>
-              source.kind !== "web-page" ? (
+              source.kind === "memory" ? (
+                <div key={source.id} data-source={source.id}>
+                  <MemorySource source={source} open={open} />
+                </div>
+              ) : source.kind !== "web-page" ? (
                 <div key={source.id}>
                   <LocalCitation source={source} open={open} />
                 </div>

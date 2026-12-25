@@ -174,6 +174,7 @@ struct Recording<'a, 'b> {
     version: &'a str,
     conversation: &'a str,
     key: &'a Key,
+    evidence: &'a context::Evidence,
 }
 impl Recording<'_, '_> {
     fn budget(&self, db: &Connection, needed: i64) -> Result<()> {
@@ -200,6 +201,7 @@ impl Recording<'_, '_> {
             return Err(CLOSED);
         }
         run.guarded(|db| {
+            self.evidence.check(db)?;
             binding(db, self.conversation, self.key)?;
             self.budget(db, 1)?;
             // Consent to retry this turn cannot authorize a different
@@ -240,6 +242,7 @@ impl Recording<'_, '_> {
         .await
         .map_err(|_| Error::Timeout)??;
         run.guarded(|db|{
+ self.evidence.check(db)?;
  if db.execute("UPDATE chat_stages SET state='completed',result=?,sha=? WHERE run=? AND file=? AND step=? AND state='submitted'",params![value,digest(&value),run.id,self.file,step])?!=1{return Err(CLOSED)}
  Ok(())
  })?;
@@ -491,6 +494,7 @@ pub(super) async fn handle(
             version: &key.version,
             conversation: &e.conversation,
             key: &key,
+            evidence: e,
         };
         let text = rec.transcript(&meta).await?;
         let long = text.encode_utf16().count() > 6000;

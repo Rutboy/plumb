@@ -9,6 +9,7 @@ pub(crate) mod meetings;
 pub(crate) mod tree;
 pub(crate) mod work;
 pub(crate) const INTERRUPT_CHAT: &str = "
+    UPDATE memory_operations SET status='FAILED',code='NOT_COMMITTED' WHERE status='PENDING';
     DELETE FROM chat_files WHERE turn IS NULL AND generated IS NULL AND created<=unixepoch()-86400;
     UPDATE chat_files SET status='FAILED',error='INTERRUPTED' WHERE status='PROCESSING';
     UPDATE chat_stages SET state='unknown' WHERE state='submitted';
@@ -32,6 +33,7 @@ pub const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/014_chat_context.sql"),
     include_str!("../migrations/015_chat_actions.sql"),
     include_str!("../migrations/016_chat_files.sql"),
+    include_str!("../migrations/017_memory.sql"),
 ];
 const HISTORY_PAGE_SIZE: usize = 50;
 
@@ -367,6 +369,15 @@ pub(crate) fn check_database(db: &Connection, full: bool) -> Result<()> {
 }
 
 fn repair_search(db: &mut Connection) -> Result<()> {
+    // A rebuild can only project the remaining facts. Never mine history.
+    let stale_memory="SELECT (SELECT count(*) FROM memory_search)<>(SELECT count(*) FROM memory_facts)
+        OR EXISTS(SELECT rowid,body,attributes FROM memory_facts EXCEPT SELECT rowid,body,attributes FROM memory_search)";
+    if exists(db, stale_memory, [])? {
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute_batch("DELETE FROM memory_search;
+            INSERT INTO memory_search(rowid,body,attributes) SELECT rowid,body,attributes FROM memory_facts;")?;
+        tx.commit()?;
+    }
     let divergent = "SELECT (SELECT count(*) FROM note_search)<>(SELECT count(*) FROM notes WHERE deleted_at IS NULL)
         OR EXISTS(SELECT id,title,markdown FROM notes WHERE deleted_at IS NULL EXCEPT SELECT id,title,markdown FROM note_search)";
     if exists(db, divergent, [])? {

@@ -114,7 +114,7 @@ async fn summary_failure_preserves_transcript_and_retry_reuses_confirmed_steps()
         *text = "Summarize".into()
     }
     let conversation = admit(&store.db, cmd, provider).unwrap();
-    let store = std::sync::Mutex::new(store);
+    let mut store = std::sync::Mutex::new(store);
     let message = |s: &str| json!([{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":s}]}]);
     let tool = |name: &str| json!([{"type":"function_call","name":name,"arguments":json!({"attachmentId":file,"version":version,"textOffset":null,"download":null}).to_string(),"call_id":"read1"}]);
 
@@ -130,6 +130,20 @@ async fn summary_failure_preserves_transcript_and_retry_reuses_confirmed_steps()
         let current = if attempt == 0 {
             run
         } else {
+            // Simulate exit after the confirmed speech and an unknown summary.
+            // Reopening never purchases a retry. The following explicit command
+            // authorizes the retry and reuses the already confirmed STT.
+            {
+                drop(store);
+                store = std::sync::Mutex::new(Store::open(dir.path().join("live")).unwrap());
+                let live = store.lock().unwrap();
+                assert!(live
+                    .db
+                    .prepare("SELECT 1 FROM chat_stages WHERE state='unknown'")
+                    .unwrap()
+                    .exists([])
+                    .unwrap());
+            }
             let mut cmd = send(Uuid::new_v4(), false);
             if let Command::Send {
                 id,
@@ -187,10 +201,10 @@ async fn summary_failure_preserves_transcript_and_retry_reuses_confirmed_steps()
 fn tool_call(name: &str, args: Value) -> Value {
     json!([{"type":"function_call","name":name,"arguments":args.to_string(),"call_id":format!("call_{name}")}])
 }
-fn assistant(text: &str) -> Value {
+pub(super) fn assistant(text: &str) -> Value {
     json!([{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":text}]}])
 }
-async fn configured(dir: &tempfile::TempDir, provider: Provider) -> Service {
+pub(super) async fn configured(dir: &tempfile::TempDir, provider: Provider) -> Service {
     use crate::ai::Change;
     let service = Service::fixture(dir.path());
     service
@@ -208,7 +222,7 @@ async fn configured(dir: &tempfile::TempDir, provider: Provider) -> Service {
         .unwrap();
     service
 }
-async fn scripted_run(
+pub(super) async fn scripted_run(
     store: &std::sync::Mutex<Store>,
     service: &Service,
     run: Uuid,
@@ -230,7 +244,7 @@ async fn scripted_run(
     .await;
     server.join().unwrap()
 }
-fn attach(db: &Connection, name: &str, bytes: &[u8], kind: u32) -> files::Key {
+pub(super) fn attach(db: &Connection, name: &str, bytes: &[u8], kind: u32) -> files::Key {
     let id = files::register(db, None, name, bytes).unwrap();
     let data = if kind < 6 {
         sandbox::parse(kind, bytes, || true).unwrap()
@@ -244,7 +258,13 @@ fn attach(db: &Connection, name: &str, bytes: &[u8], kind: u32) -> files::Key {
         version: row["version"].as_str().unwrap().into(),
     }
 }
-fn next_turn(conversation: Uuid, after: Uuid, run: Uuid, text: &str, web: bool) -> Command {
+pub(super) fn next_turn(
+    conversation: Uuid,
+    after: Uuid,
+    run: Uuid,
+    text: &str,
+    web: bool,
+) -> Command {
     let mut cmd = send(run, web);
     if let Command::Send {
         id,
@@ -407,6 +427,15 @@ fn application_requires_original_file_and_immutable_proof() {
 
 #[tokio::test]
 async fn late_instruction_restarts_summary_without_repeating_speech() {
+    summary_over_interval(false).await
+}
+
+#[tokio::test]
+async fn recording_crosses_twenty_minutes_without_resubmission() {
+    summary_over_interval(true).await
+}
+
+async fn summary_over_interval(long: bool) {
     use crate::ai::decode;
     let (dir, store) = library();
     let p = Provider::OpenAI;
@@ -429,9 +458,17 @@ async fn late_instruction_restarts_summary_without_repeating_speech() {
         assistant("Ship on Friday"),
         assistant(&json!({"verdicts":[{"blockIndex":0,"status":"supported","support":[{"citationId":"c33","quote":"Friday"}]}]}).to_string())
     ];
+    let boundary = std::sync::Arc::new(tokio::sync::Notify::new());
+    let signal = boundary.clone();
+    let (crossed, ack) = std::sync::mpsc::channel();
     let target = store.clone();
     let (address, server) = observed_server(p, false, None, script, move |step| {
         if step == 2 {
+            if long {
+                signal.notify_one();
+                // Do not reply until the worker has entered the next slice.
+                ack.recv_timeout(Duration::from_secs(5)).unwrap();
+            }
             let db = &target.lock().unwrap().db;
             let follow = Uuid::new_v4();
             for _ in 0..2 {
@@ -449,7 +486,12 @@ async fn late_instruction_restarts_summary_without_repeating_speech() {
         mock: Some(address),
         events: None,
     }
-    .execute()
+    .execute_timed(|until| {
+        if until == Duration::from_secs(2400) {
+            crossed.send(()).unwrap()
+        }
+        boundary.notified()
+    })
     .await;
     let wire = server.join().unwrap();
     assert_eq!(wire.iter().filter(|v| v["stage"] == "speech").count(), 1);

@@ -1,4 +1,42 @@
 export const workspaceTranslations: Record<string, string> = {
+  "Сохраняем настройку…": "Saving setting…",
+  "Не удалось сохранить настройку. Прежнее значение сохранено. Попробуйте переключить ещё раз.":
+    "Could not save this setting. The previous value is retained. Try switching again.",
+  "Результат изменения настройки неизвестен. Сначала проверьте результат.":
+    "The setting change is unconfirmed. Check its result first.",
+  "Память из резервной копии отключена. В ней могут быть ранее удалённые факты. Очистите её или включите, чтобы использовать восстановленные сведения.":
+    "Restored memory is off. It may contain previously deleted facts. Clear it or enable it to use the restored facts.",
+  "Память не используется. Сохранённые факты остаются.": "Memory is not in use. Saved facts are retained.",
+  "Память библиотеки": "Library memory",
+  Память: "Memory",
+  "Запоминает важные факты и использует их в следующих разговорах.":
+    "Remembers important facts and uses them in future conversations.",
+  "Не удалось загрузить настройку памяти.": "Could not load the memory setting.",
+  "Загружаем настройку памяти…": "Loading the memory setting…",
+  "Память пуста. Заметки, встречи и история чатов сохранены.":
+    "Memory is empty. Notes, meetings and chat history are intact.",
+  "Очистить память": "Clear memory",
+  "Очистить память?": "Clear memory?",
+  "Все сохранённые воспоминания будут удалены. Это не удалит заметки, встречи и историю чатов. Отменить действие нельзя.":
+    "All saved memories will be deleted. Notes, meetings and chat history will remain. This cannot be undone.",
+  "Не удалось очистить память. Воспоминания не удалены. Попробуйте ещё раз.":
+    "Could not clear memory. Memories were not deleted. Try again.",
+  "Не удалось подтвердить очистку. Сначала проверьте результат в настройках. Повторная очистка пока недоступна.":
+    "Could not confirm clearing. Check the result in settings first. Clearing again is unavailable for now.",
+  "Очищаем…": "Clearing…",
+  "Очистка не включает память.": "Clearing does not turn memory on.",
+  "Не удалось очистить память. Воспоминания не удалены. Повторите через «Очистить память».":
+    "Could not clear memory. Memories were not deleted. Try Clear memory again.",
+  "Результат неизвестен. Изменение не повторяется автоматически.":
+    "The result is unknown. The change will not be repeated automatically.",
+  "Проверить результат": "Check result",
+  "Из вашего сообщения": "From your message",
+  "Короткие ответы": "Short answers",
+  "Подробные ответы": "Detailed answers",
+  "Ответы на русском языке": "Replies in Russian",
+  "Ответы на английском языке": "Replies in English",
+  "Ответы списком": "Replies as lists",
+  "Ответы связным текстом": "Replies in prose",
   "Нет сохранённого ответа по записи. Новый запрос не отправлен.":
     "No saved recording answer found. No new request was sent.",
   "Результат не подтверждён. Новый платный запрос не отправлен.": "Result unconfirmed. No new paid request was sent.",

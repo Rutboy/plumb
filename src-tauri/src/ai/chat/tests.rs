@@ -1088,24 +1088,7 @@ async fn proposals_through_real_orchestration_and_channel() {
         let store = std::sync::Mutex::new(store);
         let (address, server) = mock_server(provider, false, Some(ws));
         let generation = service.0.lock().unwrap().generation;
-        let state = service.clone();
-        let channel = tauri::ipc::Channel::new(move |message| {
-            let tauri::ipc::InvokeResponseBody::Json(raw) = message else {
-                panic!()
-            };
-            let req: Value = serde_json::from_str(&raw).unwrap();
-            if req["kind"] != "done" {
-                let ticket: Uuid = serde_json::from_value(req["ticket"].clone()).unwrap();
-                let tx = state.0.lock().unwrap().projections.remove(&ticket).unwrap();
-                tx.send(match req["kind"].as_str().unwrap() {
-                    "markdown" => json!({"links":[],"tags":[]}),
-                    "commit" => json!(true),
-                    _ => panic!(),
-                })
-                .unwrap();
-            }
-            Ok(())
-        });
+        let channel = projection_channel(&service);
         Run {
             store: &store,
             service: &service,
@@ -1955,3 +1938,27 @@ fn a_racing_task_edit_only_blocks_its_own_proposal() {
 }
 
 mod attachments;
+
+#[path = "tests/memory.rs"]
+mod memory_tests;
+
+fn projection_channel(service: &Service) -> tauri::ipc::Channel<Value> {
+    let state = service.clone();
+    tauri::ipc::Channel::new(move |message| {
+        let tauri::ipc::InvokeResponseBody::Json(raw) = message else {
+            panic!()
+        };
+        let req: Value = serde_json::from_str(&raw).unwrap();
+        if req["kind"] != "done" {
+            let ticket: Uuid = serde_json::from_value(req["ticket"].clone()).unwrap();
+            let tx = state.0.lock().unwrap().projections.remove(&ticket).unwrap();
+            tx.send(match req["kind"].as_str().unwrap() {
+                "markdown" => json!({"links":[],"tags":[]}),
+                "commit" => json!(true),
+                _ => panic!(),
+            })
+            .unwrap();
+        }
+        Ok(())
+    })
+}

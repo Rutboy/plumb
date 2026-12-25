@@ -5,7 +5,8 @@ import { setLanguage } from "@/i18n";
 import { AiSection } from "./ai-section";
 
 vi.mock("@/platform", () => ({
-  chatRequest: async () => false,
+  chatRequest: async (cmd: { kind: string }) =>
+    cmd.kind === "memory" ? { summary: { enabled: true, empty: true, generation: 1, stamp: "example" } } : false,
   aiPlatform: { settings: vi.fn(), configure: vi.fn() },
 }));
 afterEach(() => {

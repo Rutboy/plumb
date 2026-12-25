@@ -11,7 +11,20 @@ import { KeyRound, LoaderCircle } from "lucide-react";
 
 import styles from "./settings.module.css";
 
+import { MemorySection } from "./memory-section";
+import { useMemorySettings } from "./use-memory-settings";
+
 export function AiSection() {
+  const memory = useMemorySettings();
+  return (
+    <div className="grid gap-6">
+      <ConnectionSection />
+      <MemorySection controller={memory} />
+    </div>
+  );
+}
+
+function ConnectionSection() {
   const [attempt, setAttempt] = useState(0);
   const [settings, setSettings] = useState<AISettingsDTO>();
   const [web, setWeb] = useState<boolean>();

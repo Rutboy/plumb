@@ -1,4 +1,4 @@
-use super::{documents, files, web, Duration, Error, Provider, Result, Run};
+use super::{documents, files, memory, web, Duration, Error, Provider, Result, Run};
 use crate::ai::{response, transport};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
@@ -42,7 +42,11 @@ fn build(
     evidence.conversation = id.to_owned();
     let catalog = files::catalogue(db, id)?;
     let mut valid = std::collections::HashSet::new();
-    let mut stmt=db.prepare("SELECT t.prompt||coalesce((SELECT group_concat(char(10)||char(10)||f.text,'' ORDER BY f.rowid) FROM chat_followups f JOIN chat_runs x ON x.id=f.run WHERE x.turn=t.id),''),r.answer,r.sources,r.id,coalesce(c.private,0),coalesce(c.revision,1)=coalesce(s.revision,1),t.seq FROM chat_turns t LEFT JOIN chat_runs r ON r.turn=t.id AND r.status='completed' LEFT JOIN chat_context c ON c.run=r.id LEFT JOIN chat_scope s ON s.conversation=t.conversation WHERE t.conversation=? ORDER BY t.seq")?;
+    let mut stmt=db.prepare("SELECT t.prompt||coalesce((SELECT group_concat(char(10)||char(10)||f.text,'' ORDER BY f.rowid) FROM chat_followups f JOIN chat_runs x ON x.id=f.run WHERE x.turn=t.id),''),r.answer,r.sources,r.id,coalesce(c.private,0),coalesce(c.revision,1)=coalesce(s.revision,1),t.seq,
+    EXISTS(SELECT 1 FROM memory_operations o JOIN chat_runs x ON x.id=o.run WHERE x.turn=t.id)
+       AND t.seq<(SELECT max(seq) FROM chat_turns v WHERE v.conversation=t.conversation),
+    EXISTS(SELECT 1 FROM chat_proofs p WHERE p.run=r.id AND json_array_length(p.proof,'$.memory')>0)
+    FROM chat_turns t LEFT JOIN chat_runs r ON r.turn=t.id AND r.status='completed' LEFT JOIN chat_context c ON c.run=r.id LEFT JOIN chat_scope s ON s.conversation=t.conversation WHERE t.conversation=? ORDER BY t.seq")?;
     let mut rows = stmt.query([id])?;
     let mut input = vec![];
     let mut bytes = 0;
@@ -54,12 +58,20 @@ fn build(
     while let Some(row) = rows.next()? {
         for (i, role) in ["user", "assistant"].iter().enumerate() {
             if let Some(text) = row.get::<_, Option<String>>(i)? {
+                if i == 0 && row.get::<_, bool>(7)? {
+                    continue;
+                }
                 if i == 1 {
                     let run: String = row.get(3)?;
                     if !row.get::<_, bool>(5)?
                         || row.get::<_, bool>(4)?
                             && super::context::prove(db, id, &run, &valid, true).is_err()
                     {
+                        // A retired memory remains in the UI only. Its earlier
+                        // presence is not evidence for the next answer either.
+                        if row.get::<_, bool>(8)? {
+                            continue;
+                        }
                         input.push(json!({"role":"assistant","content":"[Earlier evidence unavailable or outside current scope. Disclose this limitation if relevant.]"}));
                         continue;
                     }
@@ -95,6 +107,7 @@ fn build(
     let mut body = base(p, input, 8192);
     body["instructions"] = json!(NORMAL);
     let mut tools = super::work::schemas();
+    tools.push(memory::schema());
     for name in documents::NAMES {
         if catalog
             .iter()
@@ -143,6 +156,7 @@ pub(super) fn plan(result: &Value) -> Result<Option<&str>> {
                     if call.is_none()
                         && (item["name"] == "web_search"
                             || documents::NAMES.iter().any(|n| item["name"] == *n)
+                            || item["name"] == "memory"
                             || item["name"] == "prepare_actions"
                             || super::work::READS.iter().any(|t| item["name"] == t.0))
                         && (item["status"].is_null() || item["status"] == "completed") =>
@@ -447,7 +461,15 @@ async fn submit(
             }
         })?;
         read(res, &p.key, search, |text| {
-            if evidence.private() || !evidence.historical.is_empty() || step == "review" {
+            if evidence.private()
+                || !evidence.memory.refs.is_empty()
+                || !evidence.memory.intent.is_empty()
+                || evidence.memory.required
+                || !evidence.memory.feedback.is_empty()
+                || memory::filtered(text, &evidence.memory) != text
+                || !evidence.historical.is_empty()
+                || step == "review"
+            {
                 return Ok(());
             }
             run.guarded(|db| {
@@ -608,6 +630,7 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
         scope.today, scope.zone
     ));
     let mut question = run.guarded(|db| super::recordings::instructions(db, &run.id))?;
+    run.guarded(|db| memory::start(db, &run.id, &question, &mut evidence, &mut body))?;
     let mut intents = Vec::<String>::new();
     let mut attempted = false;
     let mut reviewed = false;
@@ -640,9 +663,14 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
             submit(run, &step, &body, &evidence).await?
         };
         let Some(call) = plan(&result)? else {
-            let text = result["visible"].as_str().ok_or(BAD)?;
+            if evidence.memory.required {
+                return Err(BAD);
+            }
+            let raw_text = result["visible"].as_str().ok_or(BAD)?;
+            let filtered = memory::filtered(raw_text, &evidence.memory);
+            let text = filtered.as_str();
             let mut answer = text.to_string();
-            if evidence.private() {
+            if !text.trim().is_empty() && evidence.needs_review(text) {
                 if index >= 7 {
                     return Err(Error::ContextLimit);
                 }
@@ -666,7 +694,7 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
                         )
                     })
                     .collect::<Vec<_>>();
-                let audit = json!({"question":question,"plannedChanges":changes,"blocks":blocks,"tools":tools,"today":scope.today,"timeZone":scope.zone});
+                let audit = json!({"memory":evidence.memory.frames,"question":question,"plannedChanges":changes,"blocks":blocks,"tools":tools,"today":scope.today,"timeZone":scope.zone});
                 let mut review = base(
                     p,
                     vec![json!({"role":"user","content":audit.to_string()})],
@@ -700,6 +728,17 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
                         == true;
                 }
             }
+            let feedback = run.guarded(|db| memory::final_feedback(db, &evidence))?;
+            if !feedback.is_empty() {
+                answer = format!("{}\n\n{}", answer, feedback).trim().to_owned();
+            } else if answer.is_empty() && !raw_text.is_empty() {
+                answer = if question.chars().any(|c| ('А'..='я').contains(&c)) {
+                    "Изменение памяти не подтверждено."
+                } else {
+                    "No memory change confirmed."
+                }
+                .into();
+            }
             return run.guarded(|db| publish(db, &run.id, &answer, &fresh, &evidence));
         };
         if body["tools"].is_null() || index >= 6 {
@@ -712,6 +751,9 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
             .find(|i| i["type"] == "function_call")
             .ok_or(BAD)?;
         let name = item["name"].as_str().ok_or(BAD)?;
+        if evidence.memory.required && name != "memory" {
+            return Err(BAD);
+        }
         let mut args: Value =
             serde_json::from_str(item["arguments"].as_str().ok_or(BAD)?).map_err(|_| BAD)?;
         if name != "prepare_actions" {
@@ -759,7 +801,27 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
         }
         let repeated = calls.entry(format!("{name}{args}")).or_insert(0);
         *repeated += 1;
-        let output = if name == "web_search" {
+        let output = if name == "memory" {
+            let outcome = run.guarded(|db| memory::handle(db, &mut evidence, &args, call))?;
+            if !evidence.memory.required {
+                body["tool_choice"] = json!("auto")
+            }
+            if evidence.memory.finish && intents.is_empty() {
+                return run.guarded(|db| {
+                    if super::recordings::instructions(db, &run.id)? != question {
+                        return Err(Error::Changed);
+                    }
+                    publish(
+                        db,
+                        &run.id,
+                        &evidence.memory.feedback.join(" "),
+                        &fresh,
+                        &evidence,
+                    )
+                });
+            }
+            outcome
+        } else if name == "web_search" {
             if !web || !fresh.is_empty() {
                 return Err(BAD);
             }
@@ -854,7 +916,21 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
         if output.to_string().contains(run.profile.key.as_str()) {
             return Err(BAD);
         }
-        continuation(&mut body, &result, call, output)?;
+        if evidence.memory.reset {
+            // Retire prior handles and reasoning together. A mutation invalidates
+            // any assistant paraphrase or hidden tool result derived from them.
+            body["input"] = json!([{"role":"user","content":question},{"role":"user","content":json!({"memoryReceipt":output}).to_string()}]);
+            evidence.memory.reset = false;
+            evidence.records.clear();
+            evidence.sources.fill(Value::Null);
+            fresh.clear();
+            // The granted action types remain tied to the current USER.
+            // Retire pre-reset evidence so any action has to read its targets again.
+            evidence.reads.clear();
+            evidence.prepared.catalogue.clear();
+        } else {
+            continuation(&mut body, &result, call, output)?;
+        }
         if matches!(name, "transcribe_media" | "summarize_media") {
             let updated = run.guarded(|db| {
                 db.execute(
@@ -867,6 +943,8 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
                 body["input"].as_array_mut().ok_or(BAD)?.push(
                     json!({"role":"user","content":updated.strip_prefix(&question).ok_or(BAD)?}),
                 );
+                let extra = updated.strip_prefix(&question).ok_or(BAD)?.trim();
+                run.guarded(|db| memory::followup(db, &mut evidence, extra, &mut body))?;
                 question = updated;
             }
         }

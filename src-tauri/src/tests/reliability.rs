@@ -911,6 +911,15 @@ fn restores_every_user_table_and_attachment_without_merging() {
             [&run, &chat_file, &sha],
         )
         .unwrap();
+    store.db.execute_batch("
+    INSERT INTO memory_facts(id,category,preference,body,attributes,dependencies,fingerprint,revision)
+    VALUES('12345678-0000-4000-8000-000000000001','PREFERENCE','SHORT','SHORT','{}','[]',lower(hex(randomblob(32))),1);
+    INSERT INTO memory_origins SELECT id,lower(hex(randomblob(32))) FROM memory_facts;
+    INSERT INTO memory_changes SELECT id,revision,body,attributes,dependencies,updated FROM memory_facts;
+    INSERT INTO memory_operations(id,action,fingerprint,status) VALUES('fixture','clear',lower(hex(randomblob(32))),'SUCCEEDED');
+    INSERT INTO memory_suppression VALUES(lower(hex(randomblob(32))));
+    INSERT INTO memory_runs(run,library,generation,writable) SELECT r.id,s.library,s.generation,1 FROM chat_runs r,memory_state s;
+    ").unwrap();
     let backup = store.backup(dir.path()).unwrap();
     let mut live = Store::open(dir.path().join("live")).unwrap();
     let old_ws = workspace(&mut live);
@@ -944,8 +953,12 @@ fn restores_every_user_table_and_attachment_without_merging() {
             .unwrap();
         let tables=live.db.prepare("SELECT name FROM pragma_table_list WHERE schema='expected' AND type='table' AND strict=1").unwrap()
             .query_map([],|row|row.get::<_,String>(0)).unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap();
-        assert_eq!(tables.len(), 39);
+        assert_eq!(tables.len(), 46);
         for table in tables {
+            if table == "memory_state" {
+                assert!(live.db.prepare("SELECT 1 FROM memory_state s JOIN expected.memory_state b USING(library) WHERE s.generation>b.generation AND s.enabled=0 AND s.restored=1 AND s.stamp<>b.stamp").unwrap().exists([]).unwrap());
+                continue;
+            }
             let comparison = format!(
                 "SELECT EXISTS(SELECT 1 FROM expected.{table})
                 AND NOT EXISTS(SELECT * FROM expected.{table} EXCEPT SELECT * FROM main.{table})

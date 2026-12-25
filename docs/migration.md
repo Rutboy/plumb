@@ -52,8 +52,8 @@ lockfiles and notices.
 | Settings | Adapt display preferences | Local language and theme without a restart |
 | Network services | Exclude auth, billing, ads, analytics, public pages, sharing and memberships | First launch directly into the workspace |
 | Workers | Exclude import queues, calendar sync, server AI workers, S3 repair/GC, policy and payment workers | Synchronous local transactions, retryable file operations and bounded ICS expansion |
-| AI | Port editor text, audio, Chat, voice input, optional web search, saving replies, workspace reads and actions | OpenAI and OpenRouter through the local native boundary |
-| Later | Memory, calendar integrations, sync and collaboration | Deferred |
+| AI | Port editor text, audio, Chat, voice input, optional web search, saving replies, workspace reads, actions, attachments and memory | OpenAI and OpenRouter through the local native boundary |
+| Later | Calendar integrations, sync and collaboration | Deferred |
 | Tests | Reuse pure editor/Markdown/task tests and add local scenarios | Keep cloud API, entitlement, server integration and provider tests with KakDela |
 | Licenses | Preserve upstream notices and review dependency metadata | Plumb source uses [AGPL-3.0-only](../LICENSE). The [third-party notices](../THIRD_PARTY_NOTICES.md) document upstream material. |
 
@@ -130,7 +130,7 @@ Reference KakDela 3.1.1 at `3352679a0c42151764ebebb6d788dff994d4bc78`. Plumb sta
 | `components/chat/{chat-save-note-dialog,chat-save-note-dialog-view,chat-note-destination-fields,save-note-controls,created-note-toast}.tsx`, `use-chat-note-selection.ts`, `lib/client/chat-note-selection.ts`, `lib/ai/chat/{note-markdown,save-note}.ts` | Same UI, selection and Markdown paths under `src/`, `src-tauri/src/{model,store}.rs` | Local folder paths and note mutations replace authenticated routes. The operation ID doubles as the new note ID. |
 | Prisma AIChat models, `app/api/ai/chat/`, `lib/client/ai-chat.ts`, `components/chat/{use-chat-controller,use-chat-draft}.ts`, `lib/ai/chat/{repository,protocol,recovery,provider,instructions,web-search-provider,web-search-policy,web-history,web-url}.ts` | `src/lib/client/ai-chat.ts`, `src/components/chat/use-chat-controller.ts`, `src/platform.ts`, `src/lib/ai/chat/web-url.ts`, `src-tauri/migrations/013_chat.sql`, `src-tauri/src/ai/chat.rs` and `chat/{provider,web}.rs` | One accepted user turn with separate attempts and step receipts replaces leases, queues and billing. The initial port allowed one main response, one hosted search and one synthesis. Public provenance is retained without replaying private tool state. |
 | Audio summary jobs and controls from the preceding stage | `src-tauri/src/ai/jobs.rs`, migration 13, `src/lib/editor/kakdela-editor/feature/audio/controls.tsx` | Allow another explicit generation from the completed ticket. Preserve previous results for copying and keep each insertion receipt independent. |
-| Chat Markdown, code, selection, speech and controller tests, provider and web search fixtures, recovery and note integration cases | `src/components/chat/*.test.tsx`, `src/lib/client/chat-note-selection.test.tsx`, `src-tauri/src/ai/chat/tests.rs`, `src-tauri/src/tests/reliability.rs`, `scripts/chat-smoke.mjs` | Synthetic messages and loopback Responses fixtures replace live accounts. Account, lease, quota and memory fixtures remain out of scope. |
+| Chat Markdown, code, selection, speech and controller tests, provider and web search fixtures, recovery and note integration cases | `src/components/chat/*.test.tsx`, `src/lib/client/chat-note-selection.test.tsx`, `src-tauri/src/ai/chat/tests.rs`, `src-tauri/src/tests/reliability.rs`, `scripts/chat-smoke.mjs` | Synthetic messages and loopback Responses fixtures replace live accounts. Server account, lease and quota fixtures remain out of scope. |
 
 ## Workspace Chat and actions
 
@@ -145,7 +145,7 @@ KakDela 3.1.1 at `3352679a0c42151764ebebb6d788dff994d4bc78` supplied the impleme
 | `components/chat/actions/{approval-policy,chat-actions,diff-preview,note-preview,presentation}.tsx`, `types.ts`, `presentation-state.ts`, `actions.module.css` | Same paths under `src/`, `src/lib/client/ai-chat.ts`, `src/platform.ts` | Keep icon menu, inline changes, destination controls, confirmation and Undo. Use existing Plumb controls, translations and typed IPC in place of server fetch and resource polling. |
 | Chunk, scope, routing, claim, action and source regression cases | `src-tauri/src/ai/chat/tests.rs`, `src-tauri/src/tests/reliability.rs`, `src/lib/client/chat-projection.test.ts`, `src/components/chat/chat-markdown.test.tsx`, `tests/calendar-view.test.tsx`, `scripts/chat-smoke.mjs` | Loopback mock providers and disposable SQLite libraries. Account privileges, payments and cloud recovery do not run in desktop tests. |
 
-See [execution budgets](architecture.md#workspace-reads-and-evidence) and [schema and recovery](storage.md#chat-storage-and-recovery). The attachment stage follows below. Long-term memory remains deferred.
+See [execution budgets](architecture.md#workspace-reads-and-evidence) and [schema and recovery](storage.md#chat-storage-and-recovery). The attachment and memory stages follow below.
 
 ## Chat files and recordings
 
@@ -162,3 +162,36 @@ Implementation extends existing UI using the approved `ai-chat-attachments-revie
 | Document extraction and lifecycle tests, media protocol and integration tests, Chat controls | Native extractor harness in `sandbox.rs`, `files.rs`, `recordings.rs`, `chat/tests.rs`, `chat/tests/attachments.rs`, `src-tauri/src/tests/reliability.rs`, controller tests and `scripts/chat-smoke.mjs` | Synthetic inputs, local Responses and STT fixtures, WebView2 and SQLite recovery replace account and infrastructure tests. |
 
 See [processing and limits](architecture.md#chat-attachments) and [storage](storage.md#chat-file-storage).
+
+## Library memory and AI parity
+
+The reference is KakDela 3.1.1 at `3352679a0c42151764ebebb6d788dff994d4bc78`. Plumb started at 0.7.0, `ac571b78795908ae6f1bd3a3e065a89b6734bf1c`. Both checkouts were clean and matched main. [Previous push CI](https://github.com/Rutboy/plumb/actions/runs/51829901823) passed on Windows and macOS for the starting revision only. Design follows `memory-v1-review-16` and KakDela `docs/{ai-chat-memory,design/ai-chat-memory,design/ai-chat-memory-states,design/ai-settings}.md`.
+
+| KakDela source | Plumb destination | Local boundary |
+| --- | --- | --- |
+| `lib/memory/{service,contracts,protocol,intent,clarification}.ts` | `src-tauri/migrations/017_memory.sql`, `src-tauri/src/ai/chat/memory/{store,write,intent,clarification,mod}.rs`, `src-tauri/src/{store,media}.rs` | SQLite transactions, library ID and active native job replace account locks, PostgreSQL, Prisma and leases. SQLite prefix search and deterministic phrase checks approximate linguistic matching. |
+| `lib/ai/chat/{memory,memory-decision,memory-feedback,orchestrator,sources}.ts` | `src-tauri/src/ai/chat.rs`, `chat/{provider,context,web,recordings}.rs`, `chat/memory/guide.txt` | Sequential Responses calls, confirmed local operation outcomes, bounded contextual memory, revision checks and isolated search. In-process media continuation keeps paid calls alive. Restart keeps explicit retry consent. |
+| `components/settings/{memory-section.tsx,use-memory-settings.ts,ai-section.tsx}`, `components/chat/chat-sources.tsx` | Same components under `src/`, `src/platform.ts`, `src/lib/client/ai-chat.ts`, `src/workspace-translations.ts` | R16 grouped UI, localized library terminology, restore warning and typed IPC replace account fetch and web routes. |
+| Memory service, clarification, decision, durable operation, chat integration and settings tests | `src-tauri/src/ai/chat/memory/intent_cases.rs`, `src-tauri/src/ai/chat/tests/{memory,attachments}.rs`, `src-tauri/src/tests/reliability.rs`, settings and source component tests, `scripts/chat-smoke.mjs` | Synthetic SQLite and loopback provider fixtures. These tests do not establish live model quality. |
+
+### AI feature matrix
+
+| Function | Port status | Evidence or scope |
+| --- | --- | --- |
+| AI settings and providers | Local adaptation | Native credentials and two selected providers. OS credential writes require platform verification. |
+| Editor text tools | Local adaptation | Original presets and review, protected native document identity and separate stream preview |
+| Dictation | Local adaptation | WebView capture and bounded native speech transport |
+| Audio block transcription | Local adaptation | Managed asset, sequential STT checkpoints and explicit recovery |
+| Summary and repeat summary | Local adaptation | Explicit new run ticket, verified application and Undo |
+| Chat and history | Local adaptation | Library conversations, persistent drafts and local interruption semantics |
+| Web search | Local adaptation | Isolated selected-provider request and bounded public evidence |
+| Save reply or selection | Ported | Existing selection, Markdown and destination flow |
+| Workspace retrieval and entity reads | Local adaptation | Scoped FTS5 and live SQLite joins |
+| Citations | Local adaptation | Live native destinations and inaccessible-source handling |
+| Proposals, Ask, Auto and Undo | Local adaptation | Local transactions and editor safety checks |
+| Documents and tables | Local adaptation | Bounded embedded Wasm extraction |
+| Chat audio and video | Local adaptation | Local decoding, sound track only, continuous worker and explicit restart consent |
+| Memory and personalization | Partial | Local V1 data, tools, UI and deterministic cases from the reference. Compound commands and open-ended linguistic choices still need evaluation with the real providers. |
+| Server accounts, entitlement checks, billing, provider routing beyond OpenAI/OpenRouter, object storage and deployment workers | Excluded | Outside the desktop product boundary |
+
+For execution and recovery details see [architecture](architecture.md#memory-v1) and [storage](storage.md#library-memory). A successful build or mock suite cannot establish answer relevance or provider-specific instruction following. Paid diagnostics and an independent holdout require a separately agreed budget.

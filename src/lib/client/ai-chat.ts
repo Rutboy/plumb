@@ -15,7 +15,7 @@ export const CHAT_MAX_MESSAGE_CHARS = 100_000;
 export type ChatConversationDTO = { id: string; title: string; updatedAt: string };
 export type WebSource = { url: string; title: string; accessedAt: string };
 export type LocalSource = {
-  kind: "document" | "task" | "note" | "journal" | "meeting" | "folder" | "board" | "space" | "aggregate";
+  kind: "memory" | "document" | "task" | "note" | "journal" | "meeting" | "folder" | "board" | "space" | "aggregate";
   id: string | null;
   title: string;
   spaceId: string | null;
@@ -24,7 +24,18 @@ export type LocalSource = {
 export type ChatCitationDTO =
   | (WebSource & { kind: "web-page"; id: string; inline: boolean })
   | (Omit<LocalSource, "id"> & { id: string; inline: boolean; run: string; index: number });
+export type MemorySummary = { enabled: boolean; empty: boolean; generation: number; stamp: string; restored: boolean };
+export type MemoryCommand =
+  | { action: "read" }
+  | { action: "check"; id: string }
+  | { action: "clear"; id: string; stamp: string }
+  | { action: "toggle"; id: string; stamp: string; enabled: boolean };
+export type MemoryResponse = {
+  summary: MemorySummary;
+  receipt?: { status: "SUCCEEDED" | "FAILED" | "PENDING" | "UNKNOWN" };
+};
 export type ChatTarget = {
+  memory?: { text: string; attributes: Record<string, string>; preference: string | null; updated: number };
   file?: string;
   spaceId: string;
   folder?: string;
@@ -83,6 +94,7 @@ export type ChatPageDTO = {
   rows: ChatRun[];
 };
 export type ChatCommand =
+  | { kind: "memory"; input: MemoryCommand }
   | { kind: "recovery"; id: string }
   | { kind: "files"; id?: string; action: FileAction }
   | { kind: "followup"; run: string; id: string; text: string }
@@ -116,29 +128,31 @@ export type ChatCommand =
       mode: Policy;
       epoch: number;
     };
-export type ChatResult<C extends ChatCommand> = C extends { kind: "recovery" }
-  ? ChatRun | null
-  : C extends { kind: "files"; action: { operation: "check" | "download" } }
-    ? ChatDocumentDTO
-    : C extends { kind: "files" }
-      ? ChatDocumentDTO[]
-      : C extends { kind: "action" }
-        ? ChatAction[]
-        : C extends { kind: "source" }
-          ? ChatTarget
-          : C extends { kind: "preference" }
-            ? boolean
-            : C extends { kind: "progress" }
-              ? ChatRun
-              : C extends { kind: "read" }
-                ? ChatPageDTO
-                : C extends { kind: "history" }
-                  ? ChatConversationDTO[]
-                  : C extends { kind: "lookup" }
-                    ? string | null
-                    : C extends { kind: "prepare" | "send" }
-                      ? string
-                      : void;
+export type ChatResult<C extends ChatCommand> = C extends { kind: "memory" }
+  ? MemoryResponse
+  : C extends { kind: "recovery" }
+    ? ChatRun | null
+    : C extends { kind: "files"; action: { operation: "check" | "download" } }
+      ? ChatDocumentDTO
+      : C extends { kind: "files" }
+        ? ChatDocumentDTO[]
+        : C extends { kind: "action" }
+          ? ChatAction[]
+          : C extends { kind: "source" }
+            ? ChatTarget
+            : C extends { kind: "preference" }
+              ? boolean
+              : C extends { kind: "progress" }
+                ? ChatRun
+                : C extends { kind: "read" }
+                  ? ChatPageDTO
+                  : C extends { kind: "history" }
+                    ? ChatConversationDTO[]
+                    : C extends { kind: "lookup" }
+                      ? string | null
+                      : C extends { kind: "prepare" | "send" }
+                        ? string
+                        : void;
 export function isActive(row?: ChatRun) {
   return !!row && ["pending", "streaming", "searching"].includes(row.status);
 }

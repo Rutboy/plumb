@@ -121,7 +121,8 @@ pub(super) fn verified_sources(raw: &str) -> Vec<Value> {
         if matches!(
             s["kind"].as_str(),
             Some(
-                "document"
+                "memory"
+                    | "document"
                     | "note"
                     | "journal"
                     | "folder"
@@ -194,10 +195,12 @@ pub(super) fn search_with_files(
     let mut stmt = db.prepare(
         "SELECT t.prompt||coalesce((SELECT group_concat(char(10)||char(10)||f.text,'' ORDER BY f.rowid)
           FROM chat_followups f JOIN chat_runs r ON r.id=f.run WHERE r.turn=t.id),'')
-          FROM chat_turns t WHERE conversation=? ORDER BY seq DESC LIMIT 101",
+          FROM chat_turns t WHERE conversation=? AND (seq=(SELECT max(seq) FROM chat_turns WHERE conversation=t.conversation) OR NOT EXISTS(SELECT 1 FROM memory_operations o JOIN chat_runs x ON x.id=o.run WHERE x.turn=t.id))
+          ORDER BY seq DESC LIMIT 101",
     )?;
     let mut turns = stmt.query_map([id], |r| r.get::<_, String>(0))?;
     let mut latest = turns.next().ok_or(Error::WebLimit)??;
+    latest = super::memory::public_question(&latest)?;
     if latest.trim().is_empty() {
         if files.is_empty() {
             return Err(Error::WebLimit);
@@ -389,7 +392,7 @@ pub(super) fn cited(
                 match n {
                     0..=15 => fresh.get(n)?,
                     16..=31 => history.get(n - 16)?,
-                    _ => local.get(n - 32)?,
+                    _ => local.get(n - 32).filter(|s| !s.is_null())?,
                 }
             }
         } else {

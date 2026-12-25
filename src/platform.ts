@@ -387,7 +387,7 @@ export function chatRequest<C extends import("./lib/client/ai-chat").ChatCommand
       writeGeneration++;
       reading.clear();
     });
-  return command.kind === "send" || command.kind === "prepare" || command.kind === "lookup"
+  return command.kind === "memory" || command.kind === "send" || command.kind === "prepare" || command.kind === "lookup"
     ? withReceiptTimeout(result)
     : result;
 }
