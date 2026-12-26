@@ -42,7 +42,7 @@ export function MemorySection({ controller }: { controller: MemorySettingsContro
             ? t(
                 "Память из резервной копии отключена. В ней могут быть ранее удалённые факты. Очистите её или включите, чтобы использовать восстановленные сведения.",
               )
-            : summary && !summary.enabled && !summary.empty
+            : summary && !summary.enabled
               ? t("Память не используется. Сохранённые факты остаются.")
               : null;
   return (
@@ -93,7 +93,7 @@ export function MemorySection({ controller }: { controller: MemorySettingsContro
         >
           {summary?.empty && (
             <p role="status" aria-live="polite" aria-atomic="true" className="ui-body text-muted-foreground">
-              {t("Память пуста. Заметки, встречи и история чатов сохранены.")}
+              {t("Память пуста.")}
             </p>
           )}
           <AlertDialog

@@ -34,6 +34,7 @@ pub const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/015_chat_actions.sql"),
     include_str!("../migrations/016_chat_files.sql"),
     include_str!("../migrations/017_memory.sql"),
+    include_str!("../migrations/018_chat_continuation.sql"),
 ];
 const HISTORY_PAGE_SIZE: usize = 50;
 

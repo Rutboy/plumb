@@ -107,6 +107,7 @@ pub struct Evidence {
     pub media: Vec<(String, String, String, String)>,
     pub historical: Vec<String>,
     pub web_history: bool,
+    pub web_planned: bool,
     pub conversation: String,
     pub prepared: super::actions::Prepared,
     pub reads: Vec<(Query, String)>,
@@ -133,6 +134,7 @@ impl Evidence {
             && self.memory.refs.is_empty()
             && self.memory.selected.is_none()
             && !self.web_history
+            && !self.web_planned
     }
     pub fn persist(&self, db: &Connection, run: &str) -> Result<()> {
         if !self.private() && self.historical.is_empty() && self.memory.refs.is_empty() {

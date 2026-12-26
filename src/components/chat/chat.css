@@ -1,8 +1,7 @@
-.journal-content[data-chat="true"] { display: flex; flex-direction: column; overflow: hidden; scrollbar-gutter: auto; }
+.journal-layout-desktop > .journal-content[data-chat="true"] { display: flex; flex-direction: column; overflow: hidden; scrollbar-gutter: auto; }
 .chat-page { overflow: auto; min-height: 0; min-width: 0; flex: 1; display: flex; flex-direction: column; color: var(--foreground); background: var(--background); }
 .chat-reading-column, .chat-composer-column { width:100%; max-width:var(--content-width); min-width:0; margin-inline:auto; }
 .chat-conversation { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.chat-composer-toolbar [data-web-search-enabled=true] { background:var(--brand-soft); color:var(--brand); }
 .chat-composer-column { display: flex; flex-direction: column; gap: var(--space-2); }
 .chat-composer-column [data-slot="ai-composer-body"] { padding-inline: var(--space-3); }
 .chat-composer-toolbar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding-top: var(--space-1); }
@@ -73,6 +72,14 @@
 @media (max-height: 540px) {
   .chat-history, :is(.journal-layout-mobile, [data-chat-layout="mobile"]) .chat-history { padding-top: var(--space-6); }
   .chat-composer-area { padding-block: var(--space-2); }
+  :is(.journal-layout-mobile, [data-chat-layout="mobile"]) .chat-conversation:has([data-web-search-banner]) .chat-composer-area { padding-block-start: 0; padding-block-end: env(safe-area-inset-bottom); }
+  :is(.journal-layout-mobile, [data-chat-layout="mobile"]) .chat-conversation:has([data-web-search-banner]) .chat-header { padding-block: 0; }
+  :is(.journal-layout-mobile, [data-chat-layout="mobile"]) .chat-conversation:has([data-web-search-banner]) .chat-composer-column { gap: var(--space-1); }
+  :is(.journal-layout-mobile, [data-chat-layout="mobile"]) .chat-conversation:has([data-web-search-banner]) .chat-error { padding-block: 0; }
+  /* A full touch composer plus the compact banner takes precedence over the
+     history minimum when the available viewport is short (including IME). */
+  .chat-conversation:has([data-web-search-banner]) .chat-scroll-frame { min-height: 0; }
+  .chat-conversation:has([data-web-search-banner]) .chat-messages { padding-block: var(--space-2); }
 }
 @media (prefers-reduced-motion: reduce) {
   .chat-page * { scroll-behavior: auto; }
@@ -89,4 +96,3 @@
 .chat-scope-prefix { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-scope-suffix { flex: 0 0 auto; overflow: visible; white-space: nowrap; }
 .chat-scope-trigger > svg { flex-shrink: 0; }
-.chat-composer-toolbar [data-web-search-enabled] { margin-left:auto; }

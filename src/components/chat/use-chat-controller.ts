@@ -111,6 +111,7 @@ export function useChatController(guard: Guard) {
   const [loading, setLoading] = useState(true);
   const [before, setBefore] = useState<number>();
   const [web, setWeb] = useState(false);
+  const [webDismissed, setWebDismissed] = useState(false);
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
   const [olderLoading, setOlderLoading] = useState(false);
@@ -152,6 +153,7 @@ export function useChatController(guard: Guard) {
         const page = await chatRequest({ kind: "read", id: conversationId });
         if (token !== poll.current) return;
         setWeb(page.web);
+        setWebDismissed(!!page.webDismissed);
         if (conversationId || initial) {
           setScope(page.scope);
           setRevision(page.revision ?? 0);
@@ -218,6 +220,7 @@ export function useChatController(guard: Guard) {
           row.run === active?.run &&
           row.status === active.status &&
           row.activity === active.activity &&
+          row.webBlocked === active.webBlocked &&
           row.followups?.length === active.followups?.length &&
           row.answer === active.answer &&
           row.sources.length === active.sources.length
@@ -324,31 +327,34 @@ export function useChatController(guard: Guard) {
       setMutationPending(false);
     }
   }
-  async function toggleWeb() {
-    if (mutationPending || busy) return;
-    setMutationPending(true);
-    try {
-      await chatRequest({ kind: "web", enabled: !web });
-      setWeb(!web);
-      window.dispatchEvent(new Event("chat-web"));
-    } catch {
-      setError("STORAGE");
-    } finally {
-      setMutationPending(false);
-    }
-  }
-  const followup = useRef<{ conversationId?: string; message: { id: string; run: string; text: string } } | null>(null);
+  const followup = useRef<{
+    conversationId?: string;
+    message: { id: string; run: string; text: string; files: { id: string; version: string }[] };
+  } | null>(null);
   async function send(text = draft, retry = false) {
     const pending = followup.current;
+    const files = documents.documents.map(({ id, version }) => ({ id, version }));
     const replay =
-      pending && pending.conversationId === conversationId && pending.message.text === text ? pending.message : null;
-    if ((active?.durable || replay) && !retry && !documents.documents.length && text.trim() && !lock.current) {
+      pending &&
+      pending.conversationId === conversationId &&
+      pending.message.text === text &&
+      JSON.stringify(pending.message.files) === JSON.stringify(files)
+        ? pending.message
+        : null;
+    if (
+      (active?.durable || replay) &&
+      !retry &&
+      !documents.blocked &&
+      (files.length || text.trim()) &&
+      !lock.current &&
+      !stoppingRun
+    ) {
       const prior = active?.followups ?? [];
       if (!replay && (prior.length >= 4 || prior.join("").length + text.length > 32000)) {
         setError("FOLLOW_LIMIT");
         return;
       }
-      const message = replay ?? { id: crypto.randomUUID(), run: active!.run, text };
+      const message = replay ?? { id: crypto.randomUUID(), run: active!.run, text, files };
       followup.current = { conversationId, message };
       lock.current = true;
       setBusy(true);
@@ -358,6 +364,7 @@ export function useChatController(guard: Guard) {
         // the same UUID even after the active composer has disappeared.
         await chatRequest({ kind: "followup", ...message });
         followup.current = null;
+        resetDocuments([]);
         setError(null);
         if (latest.current === text) setDraft("");
         await refresh();
@@ -434,7 +441,7 @@ export function useChatController(guard: Guard) {
       try {
         accepted = await chatRequest({
           kind: "send",
-          files: retry ? [] : documents.documents.map(({ id, version }) => ({ id, version })),
+          files: retry ? [] : files,
           id: conversationId,
           run,
           text,
@@ -473,6 +480,7 @@ export function useChatController(guard: Guard) {
     }
     if (accepted && !conversationId && token === epoch.current) router.replace(route(accepted));
   }
+  const oldest = messages[0]?.cursor;
   const openSource = useCallback(
     async (source: ChatCitationDTO) => {
       if (source.kind === "web-page" || !conversationId) return;
@@ -505,7 +513,13 @@ export function useChatController(guard: Guard) {
               ? dayPath(space, target.day)
               : regularNotePath(space, target.note!);
         const el = document.querySelector<HTMLElement>(".chat-messages");
-        returnPosition.current = { conversationId, run: source.run, top: el?.scrollTop ?? 0, citation: source.id };
+        returnPosition.current = {
+          conversationId,
+          oldest,
+          run: source.run,
+          top: el?.scrollTop ?? 0,
+          citation: source.id,
+        };
         router.push(path + (target.task ? "?task=" + encodeURIComponent(target.task) : ""));
         // Each visit needs a fresh identity. A prior notice can still be
         // animating out when the next citation is opened.
@@ -520,19 +534,33 @@ export function useChatController(guard: Guard) {
         toast.error(t("Источник недоступен"));
       }
     },
-    [conversationId, router, spaceId, spaces],
+    [conversationId, router, spaceId, spaces, oldest],
   );
-  const returnPosition = useRef<{ conversationId: string; run: string; top: number; citation: string } | null>(null);
+  const returnPosition = useRef<{
+    oldest?: number;
+    conversationId: string;
+    run: string;
+    top: number;
+    citation: string;
+  } | null>(null);
+  const [stoppingRun, setStoppingRun] = useState<string>();
+  const [checking, setChecking] = useState(false);
   async function stop() {
-    if (!active) return;
+    if (!active || stoppingRun === active.run) return;
+    const token = epoch.current;
+    setStoppingRun(active.run);
     try {
       await chatRequest({ kind: "stop", run: active.run });
     } catch (e) {
-      if (e !== "CANCELLED") setError(e);
+      if (token === epoch.current && e !== "CANCELLED") setError(e);
+    } finally {
+      if (token === epoch.current) await refresh();
+      setStoppingRun((current) => (current === active.run ? undefined : current));
     }
-    await refresh();
   }
   return {
+    checking,
+    stopping: !!active && stoppingRun === active.run,
     mode,
     documents,
     policyChange,
@@ -550,7 +578,7 @@ export function useChatController(guard: Guard) {
     draft,
     setDraft,
     web,
-    toggleWeb,
+    webDismissed,
     active,
     busy: busy || error === "UNKNOWN",
     loading,
@@ -562,7 +590,9 @@ export function useChatController(guard: Guard) {
     checkCurrentState: async () => {
       const run = pendingReceipt.current;
       if (run) {
+        if (checking) return;
         const token = epoch.current;
+        setChecking(true);
         try {
           const id = await chatRequest({ kind: "lookup", run });
           if (token !== epoch.current) return;
@@ -577,8 +607,10 @@ export function useChatController(guard: Guard) {
             return;
           }
         } catch {
-          setError("UNKNOWN");
+          if (token === epoch.current) setError("UNKNOWN");
           return;
+        } finally {
+          setChecking(false);
         }
       }
       if (error === "STORAGE" && !loading) setDraft(latest.current);

@@ -13,8 +13,29 @@ export const workspaceTranslations: Record<string, string> = {
     "Remembers important facts and uses them in future conversations.",
   "Не удалось загрузить настройку памяти.": "Could not load the memory setting.",
   "Загружаем настройку памяти…": "Loading the memory setting…",
-  "Память пуста. Заметки, встречи и история чатов сохранены.":
-    "Memory is empty. Notes, meetings and chat history are intact.",
+  "Память пуста.": "Memory is empty.",
+  "Останавливаю ответ": "Stopping the response",
+  "Недостаточно средств": "Insufficient funds",
+  "Связь с ответом прервалась": "Connection interrupted",
+  "Вопрос сохранён. Проверьте баланс у вашего ИИ-провайдера.":
+    "Your question was saved. Check your balance with your AI provider.",
+  "Ответ мог сохраниться. Проверьте его, прежде чем отправлять вопрос снова.":
+    "Your answer may have been saved. Check it before resending your question.",
+  "Проверяем ответ…": "Checking answer…",
+  "Проверить ответ": "Check answer",
+  "Удаляем API-ключ…": "Deleting API key…",
+  "Поведение Чата": "Chat behavior",
+  "Не удалось загрузить настройку веб-поиска.": "Could not load the web search setting.",
+  "Продолжите разговор — отправьте сообщение.": "Send a message to continue the conversation.",
+  "Выделен фрагмент. Действие «Сохранить в заметку» сохранит выделение.":
+    "Text selected. Save to note will save the selection.",
+  "Выбранное пространство больше недоступно. Выберите новый контекст в поле сообщения.":
+    "This space is no longer available. Choose a new context in the message field.",
+  "Знакомство с веб-поиском": "About web search",
+  "Поиск не только по заметкам, но и в интернете": "Search the web as well as your notes",
+  "Plumb может использовать веб-поиск, чтобы улучшить качество ответа": "Plumb can search the web to improve answers",
+  "Включить веб-поиск": "Enable web search",
+  "Больше не показывать знакомство с веб-поиском": "Don't show the web search introduction again",
   "Очистить память": "Clear memory",
   "Очистить память?": "Clear memory?",
   "Все сохранённые воспоминания будут удалены. Это не удалит заметки, встречи и историю чатов. Отменить действие нельзя.":

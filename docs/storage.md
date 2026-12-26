@@ -21,6 +21,8 @@ Tauri resolves the standard application data directory for identifier `app.plumb
 | `chat_files`, `chat_originals`, `chat_extracts` | Managed Chat files, original bytes and versioned structured content |
 | `chat_snapshots`, `chat_proofs` | Ordered adopted file versions and historical evidence dependencies |
 | `chat_followups`, `chat_stages` | Media instructions, confirmed routing and processing receipts |
+| `chat_followup_files` | File identity and version for each admitted continuation |
+| `chat_web_blocked`, `chat_web_dismissal` | Blocked plan per run and optional dismissal per library |
 | `chat_settings` | One library preference for web search and the unsent new-conversation draft |
 | `chat_conversations`, `chat_turns` | Conversation title, update time, per-conversation draft and ordered user messages |
 | `chat_runs`, `chat_receipts` | Attempts, stable reply IDs, partial or completed text, cited source metadata, provider selection, search preference at admission and per-step outcomes |
@@ -115,6 +117,12 @@ Restore stages both generations of Chat tables when present. Earlier snapshots s
 A null owner denotes the home draft. Conversation drafts use their own owner. Draft files share a 24-hour expiry anchored to the first file. Opening the library and accessing drafts reclaim expired rows independently of draft text. A processing ticket must still match when the worker publishes. Interrupted local processing allows explicit retry. The original OS path is never stored. A successful send adopts the exact ordered keys in the transaction that creates the user turn. For the legacy nonempty prompt constraint a single blank represents an empty file-only turn and is decoded at the history boundary. A retry uses the same turn. Generated files belong to an answer attempt and cannot be inputs to document tools.
 
 The registry checks byte count, original SHA-256, extractor schema and derived SHA-256. A media proof also pins the digest of the portion returned by the tool. The immutable revision of a new proposal includes the proof digest. A missing proof or changed input blocks dependent actions. The original conversation still shows the historical answer. A summary reserves the confirmed transcript before text generation so a later failure can expose downloads. Short fallback files are removed atomically on successful publication. Backup and restore verify the file registry, snapshot bindings and completed stage digests. Older backups restore with empty file tables. Restore and restart retire active tickets and mark outstanding submissions unknown. Service credentials remain in the OS vault. Conversation deletion cascades to all its files and checkpoints. Independent saved notes and the files selected outside Plumb remain untouched.
+
+### Chat continuation and search preference
+
+[Migration 18](../src-tauri/migrations/018_chat_continuation.sql) adds three strict tables. Restoring a pre-18 backup leaves these tables empty. It preserves the previous search setting and all text-only receipts. The blocked marker follows its run on deletion. Dismissing the introduction neither enables search nor issues a request.
+
+The native writer checks the active media stage, original conversation, draft identities, versions and limits in the transaction that appends the instruction. A text-only turn reading earlier media can acquire its first snapshot here. Replaying a receipt requires the same ordered file versions. Failed admission leaves the draft available. Restore validates each file against the same turn and extraction version. The backup test fills and compares all 49 strict tables.
 
 ### Library memory
 

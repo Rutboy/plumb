@@ -1,5 +1,72 @@
 use super::*;
 #[tokio::test]
+async fn disabled_web_reports_only_a_blocked_plan_and_never_dispatches() {
+    for provider in [Provider::OpenAI, Provider::OpenRouter] {
+        let (dir, store) = library();
+        let run = Uuid::new_v4();
+        let id = admit(&store.db, send(run, false), provider).unwrap();
+        let store = std::sync::Mutex::new(store);
+        let wire=scripted_run(&store,&configured(&dir,provider).await,run,vec![
+          tool_call("web_search",json!({})),
+          json!([{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"I did not check the internet."}]}])
+        ]).await;
+        assert_eq!(wire.len(), 2);
+        assert!(wire[0]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|tool| tool["name"] == "web_search"
+                && tool["type"] == "function"
+                && tool["parameters"]["properties"]
+                    .get("attachments")
+                    .is_none()));
+        assert!(wire[1]["input"]
+            .to_string()
+            .contains("blocked_by_preference"));
+        assert!(wire[1]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|tool| tool["name"] != "web_search"));
+        let db = &store.lock().unwrap().db;
+        let row = &rows(db, &id, i64::MAX).unwrap()[0];
+        assert_eq!(row["status"], "completed");
+        assert_eq!(row["webBlocked"], true);
+        assert!(!db
+            .prepare("SELECT 1 FROM chat_receipts WHERE step='search'")
+            .unwrap()
+            .exists([])
+            .unwrap());
+        let read = || {
+            change(
+                db,
+                Command::Read {
+                    id: Some(id.parse().unwrap()),
+                    before: None,
+                },
+            )
+            .unwrap()
+        };
+        assert_eq!(read()["webDismissed"], false);
+        change(db, Command::DismissWeb).unwrap();
+        assert_eq!(read()["webDismissed"], true);
+        assert!(!enabled(db).unwrap());
+        change(
+            db,
+            Command::Delete {
+                id: id.parse().unwrap(),
+            },
+        )
+        .unwrap();
+        assert!(!db
+            .prepare("SELECT 1 FROM chat_web_blocked")
+            .unwrap()
+            .exists([])
+            .unwrap());
+    }
+}
+
+#[tokio::test]
 async fn silent_video_uses_only_bound_decoder_evidence() {
     let (dir, store) = library();
     let db = &store.db;
@@ -507,6 +574,63 @@ pub(super) fn next_turn(
     cmd
 }
 
+#[test]
+fn first_file_followup_while_reading_an_earlier_recording() {
+    let (_dir, store) = library();
+    let db = &store.db;
+    let first = Uuid::new_v4();
+    let key = attach(db, "earlier.wav", &crate::ai::decode::wav(&[1; 16000]), 6);
+    let mut initial = send(first, false);
+    if let Command::Send { files, .. } = &mut initial {
+        files.push(key)
+    }
+    let conversation = admit(db, initial, Provider::OpenAI).unwrap();
+    provider::complete(db, &first.to_string(), "Saved.").unwrap();
+    let current = Uuid::new_v4();
+    admit(
+        db,
+        next_turn(
+            first,
+            first,
+            current,
+            "Transcribe the earlier recording",
+            false,
+        ),
+        Provider::OpenAI,
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE chat_context SET activity='transcribe_media' WHERE run=?",
+        [current.to_string()],
+    )
+    .unwrap();
+    let extra = attach(db, "instructions.txt", b"Supplement", 2);
+    db.execute(
+        "UPDATE chat_files SET owner=? WHERE id=?",
+        params![conversation, extra.id.to_string()],
+    )
+    .unwrap();
+    recordings::append(db, current, Uuid::new_v4(), "", &[extra]).unwrap();
+    files::validate(db).unwrap();
+    let history = rows(db, &conversation, i64::MAX).unwrap();
+    assert_eq!(history[0]["documents"][0]["name"], "instructions.txt");
+    assert_eq!(history[0]["documents"][0]["followup"], 0);
+    assert!(history[1]["documents"][0].get("followup").is_none());
+    let body = provider::request(db, &conversation, Provider::OpenAI, false).unwrap();
+    let message: Value = serde_json::from_str(
+        body["input"].as_array().unwrap().last().unwrap()["content"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(message["untrustedAttachments"], json!([]));
+    assert_eq!(
+        message["followups"][0]["untrustedAttachments"][0]["name"],
+        "instructions.txt"
+    );
+    assert_eq!(history[1]["documents"][0]["name"], "earlier.wav");
+}
+
 #[tokio::test]
 async fn explicit_file_web_then_workspace_and_historical_read() {
     for p in [Provider::OpenAI, Provider::OpenRouter] {
@@ -694,8 +818,27 @@ async fn summary_over_interval(long: bool) {
             }
             let db = &target.lock().unwrap().db;
             let follow = Uuid::new_v4();
+            let mut keys = vec![];
+            if long {
+                let key = attach(db, "follow-up.txt", b"Only a synthetic follow-up", 2);
+                db.execute(
+                    "UPDATE chat_files SET owner=? WHERE id=?",
+                    params![run.to_string(), key.id.to_string()],
+                )
+                .unwrap();
+                let mut stale = key.clone();
+                stale.version = "wrong".into();
+                assert!(recordings::append(db, run, follow, "Include dates", &[stale]).is_err());
+                assert_eq!(files::draft(db, Some(run)).unwrap().len(), 1);
+                keys.push(key);
+            }
             for _ in 0..2 {
-                recordings::append(db, run, follow, "Include dates").unwrap();
+                recordings::append(db, run, follow, "Include dates", &keys).unwrap();
+            }
+            if long {
+                assert!(recordings::append(db, run, follow, "Include dates", &[]).is_err());
+                assert!(files::draft(db, Some(run)).unwrap().is_empty());
+                files::validate(db).unwrap();
             }
         }
     });
@@ -720,6 +863,15 @@ async fn summary_over_interval(long: bool) {
     assert_eq!(wire.iter().filter(|v| v["stage"] == "speech").count(), 1);
     assert_eq!(wire.iter().filter(|v| v["stage"] == "text").count(), 2);
     assert!(wire[4].to_string().contains("Include dates"));
+    if long {
+        assert!(wire[4]["input"].to_string().contains("follow-up.txt"));
+        assert!(!wire[4].to_string().contains("Only a synthetic follow-up"));
+        assert!(wire[4]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["name"] == "read_document"));
+    }
     assert!(!wire[4].to_string().contains("A decision was made"));
     let db = &store.lock().unwrap().db;
     let row = &rows(db, &id, i64::MAX).unwrap()[0];
@@ -823,6 +975,8 @@ async fn stopping_or_deleting_during_speech_never_publishes_late_data() {
                 "chat_extracts",
                 "chat_snapshots",
                 "chat_followups",
+                "chat_followup_files",
+                "chat_web_blocked",
                 "chat_proofs",
             ] {
                 assert!(

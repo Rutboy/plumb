@@ -66,7 +66,7 @@ pub(super) fn is_read_command(text: &str) -> bool {
     )
 }
 
-fn followups(db: &Connection, run: &str) -> Result<Vec<String>> {
+pub(super) fn followups(db: &Connection, run: &str) -> Result<Vec<String>> {
     let mut stmt=db.prepare("SELECT f.text FROM chat_followups f JOIN chat_runs r ON r.id=f.run WHERE r.turn=(SELECT turn FROM chat_runs WHERE id=?) ORDER BY f.rowid")?;
     let messages = stmt
         .query_map([run], |r| r.get(0))?
@@ -99,24 +99,46 @@ pub(super) fn history(db: &Connection, row: &mut Value) -> Result<()> {
     );
     Ok(())
 }
-pub(super) fn append(db: &Connection, run: Uuid, id: Uuid, text: &str) -> Result<Value> {
+pub(super) fn append(
+    db: &Connection,
+    run: Uuid,
+    id: Uuid,
+    text: &str,
+    files: &[Key],
+) -> Result<Value> {
     let (run, id) = (run.to_string(), id.to_string());
     checked(text, 32000)?;
-    if text.trim().is_empty() {
+    if (text.trim().is_empty() && files.is_empty()) || files.len() > 10 {
         return Err(BAD);
     }
+    // Same file-only sentinel as chat_turns.prompt on older schemas.
+    let stored = if text.is_empty() { " " } else { text };
     let tx = db.unchecked_transaction()?;
     if tx
         .prepare("SELECT 1 FROM chat_followups WHERE id=? AND run=? AND text=?")?
-        .exists(params![id, run, text])?
+        .exists(params![id, run, stored])?
     {
+        let mut stmt = tx.prepare(
+            "SELECT file,version FROM chat_followup_files WHERE followup=? ORDER BY rowid",
+        )?;
+        let prior = stmt
+            .query_map([&id], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        if !prior
+            .into_iter()
+            .eq(files.iter().map(|k| (k.id.to_string(), k.version.clone())))
+        {
+            return Err(CLOSED);
+        }
         return Ok(Value::Null);
     }
     active(&tx, &run)?;
     if !tx.prepare("SELECT 1 FROM chat_context WHERE run=? AND activity IN ('transcribe_media','summarize_media')")?.exists([&run])?{return Err(CLOSED)}
     let previous = followups(&tx, &run)?;
     if previous.len() >= 4
-        || text.encode_utf16().count()
+        || stored.encode_utf16().count()
             + previous
                 .iter()
                 .map(|s| s.encode_utf16().count())
@@ -127,8 +149,9 @@ pub(super) fn append(db: &Connection, run: Uuid, id: Uuid, text: &str) -> Result
     }
     tx.execute(
         "INSERT INTO chat_followups VALUES(?,?,?)",
-        params![id, run, text],
+        params![id, run, stored],
     )?;
+    files::extend_turn(&tx, &run, &id, files)?;
     tx.execute(
         "UPDATE chat_conversations SET draft='' WHERE id=? AND draft=?",
         params![replay(&tx, &run)?, text],
@@ -674,21 +697,21 @@ mod tests {
         let db = &store.db;
         let id = admit(db, super::super::tests::send(run, false), Provider::OpenAI).unwrap();
         let token = Uuid::new_v4();
-        assert!(append(db, run, token, "summary").is_err());
+        assert!(append(db, run, token, "summary", &[]).is_err());
         db.execute(
             "UPDATE chat_context SET activity='transcribe_media' WHERE run=?",
             [&id],
         )
         .unwrap();
-        append(db, run, token, "summary").unwrap();
-        append(db, run, token, "summary").unwrap();
-        assert!(append(db, run, Uuid::new_v4(), &"😀".repeat(16000)).is_err());
+        append(db, run, token, "summary", &[]).unwrap();
+        append(db, run, token, "summary", &[]).unwrap();
+        assert!(append(db, run, Uuid::new_v4(), &"😀".repeat(16000), &[]).is_err());
         for _ in 0..3 {
-            append(db, run, Uuid::new_v4(), "tasks").unwrap();
+            append(db, run, Uuid::new_v4(), "tasks", &[]).unwrap();
         }
         assert_eq!(followups(db, &id).unwrap().len(), 4);
-        assert!(append(db, run, Uuid::new_v4(), "fifth").is_err());
+        assert!(append(db, run, Uuid::new_v4(), "fifth", &[]).is_err());
         finish(db, &id, "stopped", None).unwrap();
-        assert!(append(db, run, Uuid::new_v4(), "late").is_err());
+        assert!(append(db, run, Uuid::new_v4(), "late", &[]).is_err());
     }
 }

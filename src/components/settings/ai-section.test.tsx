@@ -22,7 +22,15 @@ it("defaults to no provider and disabled web search", async () => {
   expect(select).toHaveTextContent("Не выбрано");
   expect(screen.getByRole("group", { name: "Подключение ИИ" })).toContainElement(select);
   expect(screen.queryByLabelText("API-ключ")).toBeNull();
-  expect(screen.getByRole("switch", { name: "Поиск в интернете" })).not.toBeChecked();
+  const behavior = screen.getByRole("group", { name: "Поведение Чата" });
+  const web = screen.getByRole("switch", { name: "Поиск в интернете" });
+  expect(web).not.toBeChecked();
+  expect(behavior).toContainElement(web);
+  expect(behavior).toContainElement(screen.getByRole("switch", { name: "Память" }));
+  expect(web.closest("label")).toHaveAttribute("for", "ai-web-search");
+  fireEvent.click(web);
+  await waitFor(() => expect(web).toBeChecked());
+  expect(behavior).toContainElement(screen.getByText("Настройки ИИ сохранены"));
 });
 it("keeps a failed replacement private and clears it only on successful save", async () => {
   setLanguage("en");

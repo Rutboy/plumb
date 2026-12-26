@@ -47,6 +47,7 @@ export type ChatTarget = {
   allDay?: number;
 };
 export type ChatDocumentDTO = {
+  followup?: number;
   id: string;
   name: string;
   format: string;
@@ -81,6 +82,7 @@ export type ChatRun = {
   activity?: string;
   actions?: ChatAction[];
   web: boolean;
+  webBlocked?: boolean;
 };
 export type ChatPageDTO = {
   documents?: ChatDocumentDTO[];
@@ -91,13 +93,14 @@ export type ChatPageDTO = {
   title: string;
   draft: string;
   web: boolean;
+  webDismissed?: boolean;
   rows: ChatRun[];
 };
 export type ChatCommand =
   | { kind: "memory"; input: MemoryCommand }
   | { kind: "recovery"; id: string }
   | { kind: "files"; id?: string; action: FileAction }
-  | { kind: "followup"; run: string; id: string; text: string }
+  | { kind: "followup"; run: string; id: string; text: string; files: { id: string; version: string }[] }
   | { kind: "policy"; id: string; epoch: number; mode: Policy }
   | { kind: "action"; id: string; revision: string; command: ActionCommand }
   | { kind: "history"; query: string; offset: number }
@@ -107,6 +110,7 @@ export type ChatCommand =
   | { kind: "rename"; id: string; title: string }
   | { kind: "delete"; id: string }
   | { kind: "web"; enabled: boolean }
+  | { kind: "dismissWeb" }
   | { kind: "preference" }
   | { kind: "prepare" }
   | { kind: "scope"; id: string; scope: string; revision: number }

@@ -18,6 +18,7 @@ import { SpeechRecorder } from "@/components/ai/speech/speech-recorder";
 import { Button } from "@/components/ui/button";
 import { editorText as t } from "@/i18n";
 import { CHAT_MAX_MESSAGE_CHARS } from "@/lib/client/ai-chat";
+import { ChatRequestNotice } from "./chat-activity";
 import { useChatSpeech } from "./use-chat-speech";
 import { failure, type ChatController } from "./use-chat-controller";
 
@@ -28,7 +29,7 @@ export function ChatComposer({ chat }: { chat: ChatController }) {
   const [dragging, setDragging] = useState(false);
   const hasFiles = chat.documents.documents.length > 0;
   const choose = chat.documents.add;
-  const locked = chat.busy || chat.loading || chat.documents.pending || voice.active;
+  const locked = chat.stopping || chat.busy || chat.loading || chat.documents.pending || voice.active;
   useEffect(() => {
     const clear = () => setDragging(false);
     const escape = (event: KeyboardEvent) => {
@@ -45,14 +46,14 @@ export function ChatComposer({ chat }: { chat: ChatController }) {
     };
   }, [choose, locked]);
   const microphone = !hasFiles && !chat.busy && !chat.active && chat.draft.length === 0;
-  const stopping = !!chat.active && !(chat.active.durable && chat.draft.trim() && !hasFiles);
+  const stopping = !!chat.active && !(chat.active.durable && (chat.draft.length > 0 || hasFiles));
   const tooLong = chat.draft.length > CHAT_MAX_MESSAGE_CHARS;
   const all = chat.scope === "ALL_SPACES";
   const space = chat.spaces.find((s) => s.id === chat.scope);
   const label = all ? t("Все пространства") : (space?.name ?? t("Пространство недоступно"));
   const labelPoints = Array.from(label),
     longLabel = labelPoints.length > 24;
-  const blocked = chat.documents.blocked || chat.loading || chat.busy || chat.mutationPending;
+  const blocked = chat.stopping || chat.documents.blocked || chat.loading || chat.busy || chat.mutationPending;
   const unavailable = !all && !space;
   useLayoutEffect(() => {
     if (!chat.loading) input.current?.focus({ preventScroll: true });
@@ -76,9 +77,13 @@ export function ChatComposer({ chat }: { chat: ChatController }) {
       )}
       {chat.error === "PROVIDER_REQUIRED" || chat.error === "PROVIDER_KEY_REQUIRED" ? (
         <AccessOffer code={chat.error} onOpenSettings={chat.openAISettings} onDismiss={() => chat.setError(null)} />
+      ) : chat.error === "UNKNOWN" ? (
+        <ChatRequestNotice kind="unknown" pending={chat.checking} onAction={chat.checkCurrentState} />
+      ) : chat.error === "PAYMENT_REQUIRED" ? (
+        <ChatRequestNotice kind="access" onAction={chat.openAISettings} />
       ) : chat.error ? (
         <div role="alert" className="chat-error">
-          <p>{failure(chat.error)}</p>
+          <p tabIndex={0}>{failure(chat.error)}</p>
           <Button variant="ghost" onClick={chat.checkCurrentState}>
             {t("Проверить состояние")}
           </Button>
@@ -112,7 +117,13 @@ export function ChatComposer({ chat }: { chat: ChatController }) {
               maxLength={CHAT_MAX_MESSAGE_CHARS}
               onChange={(event) => chat.setDraft(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && !stopping) {
+                if (
+                  event.key === "Enter" &&
+                  !event.shiftKey &&
+                  !event.nativeEvent.isComposing &&
+                  !stopping &&
+                  window.matchMedia("(hover: hover) and (pointer: fine)").matches
+                ) {
                   event.preventDefault();
                   if (!voice.active && !unavailable && !blocked && !tooLong) void chat.send();
                 }
@@ -138,7 +149,7 @@ export function ChatComposer({ chat }: { chat: ChatController }) {
                     type="button"
                     variant="ghost"
                     className="chat-scope-trigger"
-                    disabled={blocked || stopping}
+                    disabled={blocked || !!chat.active}
                     aria-label={t("Контекст") + " · " + label}
                   >
                     {all ? <Globe2 aria-hidden="true" /> : <Layers aria-hidden="true" />}
@@ -171,26 +182,13 @@ export function ChatComposer({ chat }: { chat: ChatController }) {
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
-              <ApprovalPolicySelect
-                value={chat.mode === "AUTO" ? "auto" : "ask"}
-                onChange={(next) => void chat.policyChange(next === "auto" ? "AUTO" : "ASK")}
-                disabled={blocked}
-              />
-
-              <Button
-                type="button"
-                variant={chat.web ? "secondary" : "ghost"}
-                size="compact"
-                className={chat.web ? "text-primary" : "text-muted-foreground"}
-                aria-pressed={chat.web}
-                data-web-search-enabled={chat.web}
-                title={t("Находит информацию в интернете. Может увеличить стоимость ответа.")}
-                disabled={blocked || stopping}
-                onClick={() => void chat.toggleWeb()}
-              >
-                <Globe2 aria-hidden />
-                <span className="sr-only">{t("Поиск в интернете")}</span>
-              </Button>
+              <div data-composer-extra>
+                <ApprovalPolicySelect
+                  value={chat.mode === "AUTO" ? "auto" : "ask"}
+                  onChange={(next) => void chat.policyChange(next === "auto" ? "AUTO" : "ASK")}
+                  disabled={blocked}
+                />
+              </div>
               {microphone ? (
                 <AIComposerSubmit
                   type="button"
@@ -209,7 +207,10 @@ export function ChatComposer({ chat }: { chat: ChatController }) {
                   data-composer-submit
                   className="[&_svg]:size-4"
                   variant={stopping ? "secondary" : "default"}
-                  disabled={!stopping && (unavailable || blocked || tooLong || (!hasFiles && !chat.draft.trim()))}
+                  disabled={
+                    chat.stopping ||
+                    (!stopping && (unavailable || blocked || tooLong || (!hasFiles && !chat.draft.trim())))
+                  }
                   onPointerDown={(event) => {
                     if (document.activeElement === input.current) event.preventDefault();
                   }}
@@ -221,12 +222,12 @@ export function ChatComposer({ chat }: { chat: ChatController }) {
         </form>
       </AIComposerSurface>
       {!chat.loading && !all && !space ? (
-        <p role="status" className="ui-meta">
-          {t("Пространство недоступно")}
+        <p role="status" className="chat-context-notice">
+          {t("Выбранное пространство больше недоступно. Выберите новый контекст в поле сообщения.")}
         </p>
       ) : (
         chat.contextNotice && (
-          <p role="status" className="ui-meta">
+          <p role="status" className="chat-context-notice">
             {t("История сохранена. Новый контекст применяется со следующего сообщения.")}
           </p>
         )

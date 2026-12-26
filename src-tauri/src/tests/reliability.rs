@@ -918,6 +918,9 @@ fn restores_every_user_table_and_attachment_without_merging() {
     INSERT INTO memory_changes SELECT id,revision,body,attributes,dependencies,updated FROM memory_facts;
     INSERT INTO memory_operations(id,action,fingerprint,status) VALUES('fixture','clear',lower(hex(randomblob(32))),'SUCCEEDED');
     INSERT INTO memory_suppression VALUES(lower(hex(randomblob(32))));
+    INSERT INTO chat_followup_files SELECT u.id,f.id,f.sha||':1:'||e.sha FROM chat_followups u JOIN chat_runs r ON r.id=u.run JOIN chat_files f ON f.turn=r.turn JOIN chat_extracts e ON e.file=f.id;
+    INSERT INTO chat_web_blocked SELECT id FROM chat_runs;
+    INSERT INTO chat_web_dismissal VALUES(1);
     INSERT INTO memory_runs(run,library,generation,writable) SELECT r.id,s.library,s.generation,1 FROM chat_runs r,memory_state s;
     ").unwrap();
     let backup = store.backup(dir.path()).unwrap();
@@ -953,7 +956,7 @@ fn restores_every_user_table_and_attachment_without_merging() {
             .unwrap();
         let tables=live.db.prepare("SELECT name FROM pragma_table_list WHERE schema='expected' AND type='table' AND strict=1").unwrap()
             .query_map([],|row|row.get::<_,String>(0)).unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap();
-        assert_eq!(tables.len(), 46);
+        assert_eq!(tables.len(), 49);
         for table in tables {
             if table == "memory_state" {
                 assert!(live.db.prepare("SELECT 1 FROM memory_state s JOIN expected.memory_state b USING(library) WHERE s.generation>b.generation AND s.enabled=0 AND s.restored=1 AND s.stamp<>b.stamp").unwrap().exists([]).unwrap());

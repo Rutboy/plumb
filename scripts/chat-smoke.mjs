@@ -42,6 +42,10 @@ export async function chatSmoke(run, ipc, scratch, fixture, library) {
     await button(page, "Settings").click();
     await button(page, "AI").click();
     const memory = page.getByRole("switch", { name: "Memory", exact: true });
+    const web = page.getByRole("switch", { name: "Web search" });
+    await expect(web).not.toBeChecked();
+    await web.press("Space");
+    await expect(web).toBeChecked();
     await expect(memory).toBeChecked();
     await expect(button(page, "Clear memory")).toBeDisabled();
     await memory.press("Space");
@@ -50,7 +54,8 @@ export async function chatSmoke(run, ipc, scratch, fixture, library) {
     await page.keyboard.press("Escape");
     await button(page, "Chat").click();
     await expect(page.locator(".chat-page textarea")).toBeFocused();
-    await expect(button(page, "Web search")).toHaveAttribute("aria-pressed", "false");
+    await expect(button(page, "Web search")).toHaveCount(0);
+    await expect(page.locator("[data-web-search-banner]")).toHaveCount(0);
     await page.screenshot({ path: join(scratch, "chat-empty.png") });
     if (process.env.PLUMB_TEST_RECORD === "1") {
       await button(page, "Start dictation").click();
@@ -59,8 +64,7 @@ export async function chatSmoke(run, ipc, scratch, fixture, library) {
       await page.keyboard.press("Escape");
       await expect(page.locator(".chat-page textarea")).toBeFocused();
     }
-    await button(page, "Web search").click();
-    await expect(button(page, "Web search")).toHaveAttribute("aria-pressed", "true");
+    assert.equal(await chat(page, { kind: "preference" }), true);
     const file = join(scratch, "Prices-" + fixture + ".csv");
     const clip = join(scratch, "Meeting-" + fixture + ".wav");
     const wav = Buffer.alloc(44 + 16000);
@@ -130,6 +134,7 @@ export async function chatSmoke(run, ipc, scratch, fixture, library) {
       "Short [source](#citation-c1)",
       JSON.stringify([{ kind: "memory", id: fact, title: "Memory", revision: 1, spaceId: null }]),
     );
+    db.prepare("INSERT INTO chat_web_blocked VALUES(?)").run(memoryRun);
     db.prepare("INSERT INTO chat_scope VALUES(?,?,1)").run(memoryChat, workspace);
     db.prepare(
       "INSERT INTO chat_context(run,revision,spaces,zone,today,private) VALUES(?,1,json_array(?),'UTC','2026-03-20',1)",
@@ -263,9 +268,16 @@ export async function chatSmoke(run, ipc, scratch, fixture, library) {
     db.close();
   }
   await run(async (page) => {
+    await button(page, "Settings").click();
+    await button(page, "AI").click();
+    const web = page.getByRole("switch", { name: "Web search" });
+    await expect(web).toBeChecked();
+    await web.click();
+    await expect(web).not.toBeChecked();
+    await page.keyboard.press("Escape");
     await button(page, "Chat").click();
     await expect(page.locator(".chat-page textarea")).toHaveValue(draft);
-    await expect(button(page, "Web search")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator("[data-web-search-banner]")).toHaveCount(0);
     const attached = page.locator('[data-chat-files] [data-document-action="open"]');
     await expect(attached).toHaveCount(2);
     const setting = async (enabled) => {
@@ -279,6 +291,11 @@ export async function chatSmoke(run, ipc, scratch, fixture, library) {
     };
     await setting(true);
     await page.getByText(memoryTitle, { exact: true }).first().click();
+    await button(page, "Enable web search").press("Enter");
+    await expect(page.locator("[data-web-search-banner]")).toHaveCount(0);
+    await expect(page.locator(".chat-composer-column")).toBeFocused();
+    assert.equal(await chat(page, { kind: "preference" }), true);
+    assert.equal((await chat(page, { kind: "read", id: memoryChat })).rows.length, 1);
     await button(page, "Memory").press("Enter");
     await expect(page.getByRole("dialog")).toContainText("Short answers");
     await expect(page.getByRole("dialog")).toContainText("From your message");

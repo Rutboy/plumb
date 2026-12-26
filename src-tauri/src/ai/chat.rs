@@ -8,6 +8,7 @@ mod memory;
 mod provider;
 mod recordings;
 mod sandbox;
+mod structured_proof;
 #[cfg(test)]
 mod tests;
 mod web;
@@ -29,6 +30,8 @@ pub enum Command {
         id: Uuid,
     },
     Followup {
+        #[serde(default)]
+        files: Vec<files::Key>,
         run: Uuid,
         id: Uuid,
         text: String,
@@ -64,6 +67,7 @@ pub enum Command {
         input: memory::Settings,
     },
     Preference,
+    DismissWeb,
     Progress {
         id: Uuid,
     },
@@ -143,7 +147,7 @@ fn rows(db: &Connection, id: &str, before: i64) -> Result<Vec<Value>> {
 
 fn page(db: &Connection, id: &str, before: i64, limit: i64) -> Result<Vec<Value>> {
     let mut stmt = db.prepare(
-        "SELECT t.id,t.prompt,r.id,r.answer_id,r.answer,r.status,r.error,r.sources,r.rowid,r.web,(SELECT activity FROM chat_context WHERE run=r.id)
+        "SELECT t.id,t.prompt,r.id,r.answer_id,r.answer,r.status,r.error,r.sources,r.rowid,r.web,(SELECT activity FROM chat_context WHERE run=r.id),EXISTS(SELECT 1 FROM chat_web_blocked WHERE run=r.id)
         FROM chat_turns t JOIN chat_runs r ON r.turn=t.id
         WHERE t.conversation=? AND r.rowid<? ORDER BY r.rowid DESC LIMIT ?",
     )?;
@@ -151,7 +155,7 @@ fn page(db: &Connection, id: &str, before: i64, limit: i64) -> Result<Vec<Value>
         let (answer,sources)=web::stored(&r.get::<_,String>(4)?,&r.get::<_,String>(7)?);
         Ok(json!({"turn":r.get::<_,String>(0)?,"text":r.get::<_,String>(1)?,"run":r.get::<_,String>(2)?,
           "answerId":r.get::<_,String>(3)?,"answer":answer,"activity":r.get::<_,Option<String>>(10)?,"status":r.get::<_,String>(5)?,
-          "error":r.get::<_,Option<String>>(6)?,"sources":sources,"cursor":r.get::<_,i64>(8)?,"web":r.get::<_,bool>(9)?}))
+          "error":r.get::<_,Option<String>>(6)?,"sources":sources,"cursor":r.get::<_,i64>(8)?,"web":r.get::<_,bool>(9)?,"webBlocked":r.get::<_,bool>(11)?}))
     })?;
     let mut list = records.collect::<rusqlite::Result<Vec<Value>>>()?;
     for row in &mut list {
@@ -226,7 +230,12 @@ fn change(db: &Connection, cmd: Command) -> Result<Value> {
                 None => Ok(Value::Null),
             };
         }
-        Command::Followup { run, id, text } => return recordings::append(db, run, id, &text),
+        Command::Followup {
+            run,
+            id,
+            text,
+            files,
+        } => return recordings::append(db, run, id, &text, &files),
         Command::Action {
             id,
             revision,
@@ -274,6 +283,9 @@ fn change(db: &Connection, cmd: Command) -> Result<Value> {
             return crate::store::work::resolve(db, sources.get(index).ok_or(Error::Changed)?)
                 .map_err(|_| Error::Changed);
         }
+        Command::DismissWeb => {
+            db.execute("INSERT OR IGNORE INTO chat_web_dismissal(id) VALUES(1)", [])?;
+        }
         Command::Preference => return Ok(json!(enabled(db)?)),
         Command::History { query, offset } => {
             checked(&query, 1000)?;
@@ -307,7 +319,7 @@ fn change(db: &Connection, cmd: Command) -> Result<Value> {
                 .ok_or(Error::Changed);
         }
         Command::Read { id, before } => {
-            let mut result = json!({"documents":files::draft(db,id)?,"web":enabled(db)?,"rows":[],"draft":"","title":""});
+            let mut result = json!({"documents":files::draft(db,id)?,"web":enabled(db)?,"webDismissed":db.prepare("SELECT 1 FROM chat_web_dismissal")?.exists([])?,"rows":[],"draft":"","title":""});
             if let Some(id) = id {
                 let id = id.to_string();
                 let (title, draft): (String, String) = db

@@ -2,7 +2,7 @@ import { ChatSentDocuments, ChatGeneratedDocuments } from "./chat-documents";
 import { ChatActionFeedback } from "./actions/chat-actions";
 import { FilePlus2, RotateCcw } from "lucide-react";
 import { useChatSession } from "./chat-session";
-import { useMemo } from "react";
+import { Fragment, useMemo } from "react";
 import { editorText as t, getLanguage } from "@/i18n";
 import { Button } from "@/components/ui/button";
 import { Message, MessageContent, MessageFooter } from "@/components/ui/message";
@@ -49,7 +49,9 @@ export function ChatMessage({
   onSave,
   onRetry,
   settings,
+  stopping = false,
 }: {
+  stopping?: boolean;
   row: ChatRun;
   user?: boolean;
   selectionActive: boolean;
@@ -61,7 +63,11 @@ export function ChatMessage({
   const text = user ? row.text : row.answer;
   const sources = useMemo(() => (user ? [] : citations(row)), [row, user]);
   const streaming = !user && isActive(row);
+  const originalFiles = row.documents?.filter((d) => d.followup === undefined);
   const hasText = !!text.trim();
+  const searching = streaming && row.status === "searching" && !stopping;
+  const label = stopping ? t("Останавливаю ответ") : row.activity ? activity(row.activity) : undefined;
+  const currentActivity = streaming && !searching && label ? <ChatActivity kind="typing" label={label} /> : null;
   const restricted = !user && (row.web || sources.length > 0);
   const language = getLanguage();
   // Draft keystrokes and progress in the last turn must not reparse the entire conversation.
@@ -79,14 +85,11 @@ export function ChatMessage({
     >
       <Message align={user ? "end" : "start"}>
         <MessageContent className={user ? "gap-2" : "gap-1"}>
-          {user && !!row.documents?.length && (
-            <ChatSentDocuments documents={row.documents} conversationId={conversationId} />
+          {user && !!originalFiles?.length && (
+            <ChatSentDocuments documents={originalFiles} conversationId={conversationId} />
           )}
-          {streaming && row.status === "searching" ? (
-            <ChatActivity kind="search" />
-          ) : streaming && row.activity && !hasText ? (
-            <ChatActivity kind="search" label={activity(row.activity)} />
-          ) : hasText ? (
+          {searching && <ChatActivity kind="search" />}
+          {hasText ? (
             user ? (
               <Bubble variant="muted" align="end" className="chat-user-bubble">
                 <BubbleContent>{content}</BubbleContent>
@@ -96,21 +99,33 @@ export function ChatMessage({
                 {content}
               </div>
             )
-          ) : streaming ? (
-            <span className="chat-generating" role="status" aria-label={t("ИИ отвечает")}>
-              <span className="chat-thinking-dot" aria-hidden />
-            </span>
-          ) : null}
+          ) : (
+            (currentActivity ??
+            (streaming && !searching ? (
+              <span className="chat-generating" role="status" aria-label={t("ИИ отвечает")}>
+                <span className="chat-thinking-dot" aria-hidden />
+              </span>
+            ) : null))
+          )}
+          {hasText && currentActivity}
           {user &&
-            row.followups?.map((message, i) => (
-              <Bubble key={i} variant="muted" align="end">
-                <BubbleContent>{message}</BubbleContent>
-              </Bubble>
-            ))}
+            row.followups?.map((message, i) => {
+              const attached = row.documents?.filter((d) => d.followup === i);
+              return (
+                <Fragment key={i}>
+                  {!!attached?.length && <ChatSentDocuments documents={attached} conversationId={conversationId} />}
+                  {!!message.trim() && (
+                    <Bubble variant="muted" align="end">
+                      <BubbleContent>{message}</BubbleContent>
+                    </Bubble>
+                  )}
+                </Fragment>
+              );
+            })}
           {!user && !!row.generated?.length && (
             <ChatGeneratedDocuments documents={row.generated} conversationId={conversationId} />
           )}
-          {streaming && hasText && <ChatActivity kind="typing" />}
+          {streaming && !searching && !currentActivity && hasText && <ChatActivity kind="typing" />}
           {!user && !streaming && row.status !== "completed" && (
             <div className="chat-message-feedback">
               <p className="chat-incomplete" role="status">

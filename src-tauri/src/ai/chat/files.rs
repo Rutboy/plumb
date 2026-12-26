@@ -88,6 +88,11 @@ pub(super) fn history(db: &Connection, row: &mut Value) -> Result<()> {
         Some(raw) => serde_json::from_str(&raw).map_err(|_| STALE)?,
         None => json!([]),
     };
+    for doc in row["documents"].as_array_mut().ok_or(STALE)? {
+        if let Some(index) = followup_index(db, doc["id"].as_str().ok_or(STALE)?)? {
+            doc["followup"] = json!(index);
+        }
+    }
     row["generated"]=json!(list(db,"generated=? AND EXISTS(SELECT 1 FROM chat_runs WHERE id=f.generated AND status IN ('completed','failed','interrupted'))",row["run"].as_str())?);
     if row["text"] == " " && !row["documents"].as_array().unwrap().is_empty() {
         row["text"] = json!("")
@@ -143,6 +148,82 @@ pub(super) fn adopt(
     }
     Ok(())
 }
+// Preserve earlier snapshot rows and version handles when extending a
+// recording turn. The caller owns the transaction and the operation receipt.
+pub(super) fn extend_turn(db: &Connection, run: &str, followup: &str, files: &[Key]) -> Result<()> {
+    let (conversation, turn): (String, String) = db.query_row(
+        "SELECT t.conversation,t.id FROM chat_turns t JOIN chat_runs r ON r.turn=t.id WHERE r.id=?",
+        [run],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let owner = conversation.parse().map_err(|_| STALE)?;
+    let mut added = draft(db, Some(owner))?;
+    if keys(&added)? != files {
+        return Err(STALE);
+    }
+    if files.is_empty() {
+        return Ok(());
+    }
+    // A media tool may be reading a recording from an earlier turn.
+    // In that case this text-only turn has no snapshot yet.
+    let saved = db
+        .query_row(
+            "SELECT files FROM chat_snapshots WHERE turn=?",
+            [&turn],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()?;
+    let mut rows = saved
+        .as_deref()
+        .map(snapshot)
+        .transpose()?
+        .unwrap_or_default();
+    if rows != list(db, "turn=?", Some(&turn))? {
+        return Err(STALE);
+    }
+    rows.append(&mut added);
+    if rows.len() > 10
+        || rows.iter().filter(|r| r["media"] == true).count() > 3
+        || db.query_row(
+            "SELECT count(*) FROM chat_files WHERE owner=? AND turn IS NOT NULL",
+            [&conversation],
+            |r| r.get::<_, i64>(0),
+        )? + files.len() as i64
+            > 100
+    {
+        return Err(Error::ContextLimit);
+    }
+    db.execute(
+        "INSERT INTO chat_snapshots(turn,files) VALUES(?,?) ON CONFLICT(turn) DO UPDATE SET files=excluded.files",
+        params![turn,json!(rows).to_string()],
+    )?;
+    for key in files {
+        let file = key.id.to_string();
+        if db.execute("UPDATE chat_files SET turn=? WHERE id=? AND owner=? AND turn IS NULL AND generated IS NULL AND status='READY'",params![turn,file,conversation])? != 1 {return Err(STALE)}
+        resolve(db, &conversation, key)?;
+        db.execute(
+            "INSERT INTO chat_followup_files VALUES(?,?,?)",
+            params![followup, file, key.version],
+        )?;
+    }
+    Ok(())
+}
+
+// Number within this turn, including earlier attempts. Do not send local
+// operation UUIDs to the renderer or provider.
+fn followup_index(db: &Connection, file: &str) -> Result<Option<i64>> {
+    Ok(db
+        .query_row(
+            "SELECT (SELECT count(*) FROM chat_followups u JOIN chat_runs r ON r.id=u.run
+        WHERE r.turn=parent.turn AND u.rowid<item.rowid)
+        FROM chat_followup_files f JOIN chat_followups item ON item.id=f.followup
+        JOIN chat_runs parent ON item.run=parent.id WHERE f.file=?",
+            [file],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
 pub(super) fn catalogue(db: &Connection, conversation: &str) -> Result<Vec<Value>> {
     let rows = list(db, "owner=? AND turn IS NOT NULL", Some(conversation))?;
     if rows.len() > 100 {
@@ -154,7 +235,11 @@ pub(super) fn catalogue(db: &Connection, conversation: &str) -> Result<Vec<Value
         if !snapshot(&raw)?.contains(&r) {
             continue;
         }
-        data.push(json!({"attachmentId":r["id"],"version":r["version"],"name":r["name"],"format":r["format"],"media":r["media"],"turn":seq}))
+        let mut item = json!({"attachmentId":r["id"],"version":r["version"],"name":r["name"],"format":r["format"],"media":r["media"],"turn":seq});
+        if let Some(index) = followup_index(db, r["id"].as_str().ok_or(STALE)?)? {
+            item["followup"] = json!(index);
+        }
+        data.push(item);
     }
     Ok(data)
 }
@@ -254,6 +339,11 @@ pub(crate) fn validate(db: &Connection) -> Result<()> {
         )?
         .exists([])?
     {
+        return Err(STALE);
+    }
+    if db.prepare("SELECT 1 FROM chat_followup_files a JOIN chat_followups u ON u.id=a.followup
+        JOIN chat_runs r ON r.id=u.run JOIN chat_files f ON f.id=a.file LEFT JOIN chat_extracts e ON e.file=a.file
+        WHERE f.turn IS NOT r.turn OR a.version IS NOT (f.sha||':1:'||e.sha)")?.exists([])?{
         return Err(STALE);
     }
     let mut stmt = db.prepare("SELECT result,sha FROM chat_stages WHERE state='completed'")?;

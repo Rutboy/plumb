@@ -52,7 +52,7 @@ fn build(
     EXISTS(SELECT 1 FROM memory_operations o JOIN chat_runs x ON x.id=o.run WHERE x.turn=t.id)
        AND t.seq<(SELECT max(seq) FROM chat_turns v WHERE v.conversation=t.conversation),
     EXISTS(SELECT 1 FROM chat_proofs p WHERE p.run=r.id AND json_array_length(p.proof,'$.memory')>0)
-    FROM chat_turns t LEFT JOIN chat_runs r ON r.turn=t.id AND r.status='completed' LEFT JOIN chat_context c ON c.run=r.id LEFT JOIN chat_scope s ON s.conversation=t.conversation WHERE t.conversation=? ORDER BY t.seq")?;
+    ,t.id,t.prompt FROM chat_turns t LEFT JOIN chat_runs r ON r.turn=t.id AND r.status='completed' LEFT JOIN chat_context c ON c.run=r.id LEFT JOIN chat_scope s ON s.conversation=t.conversation WHERE t.conversation=? ORDER BY t.seq")?;
     let mut rows = stmt.query([id])?;
     let mut input = vec![];
     let mut bytes = 0;
@@ -100,7 +100,19 @@ fn build(
                         .iter()
                         .filter(|v| v["turn"] == seq)
                         .collect::<Vec<_>>();
-                    if attached.is_empty() {
+                    if attached.iter().any(|v| v.get("followup").is_some()) {
+                        let turn: String = row.get(9)?;
+                        let original: String = row.get(10)?;
+                        let mut stmt=db.prepare("SELECT u.text FROM chat_followups u JOIN chat_runs r ON u.run=r.id WHERE r.turn=? ORDER BY u.rowid")?;
+                        let messages = stmt
+                            .query_map([turn], |r| r.get::<_, String>(0))?
+                            .collect::<rusqlite::Result<Vec<_>>>()?;
+                        let initial = attached
+                            .iter()
+                            .filter(|v| v.get("followup").is_none())
+                            .collect::<Vec<_>>();
+                        json!({"userMessage":original.trim_end(),"untrustedAttachments":initial,"followups":group_followups(&messages,&attached,0)}).to_string()
+                    } else if attached.is_empty() {
                         text
                     } else {
                         json!({"userMessage":text.trim_end(),"untrustedAttachments":attached})
@@ -113,6 +125,30 @@ fn build(
     }
     let mut body = base(p, input, 8192);
     body["instructions"] = json!(NORMAL);
+    let tools = tools_for(&catalog, web);
+    body["tools"] = json!(tools);
+    body["include"] = json!(["reasoning.encrypted_content"]);
+    body["parallel_tool_calls"] = json!(false);
+    body["tool_choice"] = json!("auto");
+    Ok(body)
+}
+
+fn group_followups(messages: &[String], files: &[&Value], start: usize) -> Vec<Value> {
+    messages
+        .iter()
+        .enumerate()
+        .skip(start)
+        .map(|(i, text)| {
+            let selected = files
+                .iter()
+                .filter(|f| f["followup"] == i)
+                .collect::<Vec<_>>();
+            json!({"userMessage":text.trim_end(),"untrustedAttachments":selected})
+        })
+        .collect()
+}
+
+fn tools_for(catalog: &[Value], web: bool) -> Vec<Value> {
     let mut tools = super::work::schemas();
     tools.push(memory::schema());
     for name in documents::NAMES {
@@ -140,10 +176,12 @@ fn build(
             tools.push(tool)
         }
     }
-    if web {
+    // Planning is local even when external search is disabled. A blocked
+    // plan never admits document selections or reaches a search endpoint.
+    {
         let mut search = json!({"type":"function","name":"web_search","strict":true,"parameters":{"type":"object","properties":{},"required":[],"additionalProperties":false}});
         search["description"]=json!("Optional public research once. No query or hidden context. Select exact explicit user documents only when needed, otherwise [].");
-        if !catalog.is_empty() {
+        if web && !catalog.is_empty() {
             search["parameters"]["properties"]["attachments"] = json!({"type":["array","null"],"maxItems":8,"items":{"type":"object","properties":{"attachmentId":{"type":"string"},"version":{"type":"string"}},"required":["attachmentId","version"],"additionalProperties":false}});
             search["parameters"]["required"] = json!(["attachments"]);
         }
@@ -156,11 +194,7 @@ fn build(
             .unwrap()
             .push(json!("requestedChanges"));
     }
-    body["tools"] = json!(tools);
-    body["include"] = json!(["reasoning.encrypted_content"]);
-    body["parallel_tool_calls"] = json!(false);
-    body["tool_choice"] = json!("auto");
-    Ok(body)
+    tools
 }
 
 pub(super) fn safe_id(s: &str) -> bool {
@@ -185,8 +219,10 @@ pub(super) fn plan(result: &Value) -> Result<Option<&str>> {
                             || super::work::READS.iter().any(|t| item["name"] == t.0))
                         && (item["status"].is_null() || item["status"] == "completed") =>
                 {
-                    let args: Value = serde_json::from_str(item["arguments"].as_str().ok_or(BAD)?)
-                        .map_err(|_| BAD)?;
+                    let args = super::structured_proof::unique_json(
+                        item["arguments"].as_str().ok_or(BAD)?,
+                    )
+                    .ok_or(BAD)?;
                     if !args.is_object()
                         || (item["name"] == "web_search" && documents::selection(&args).is_err())
                     {
@@ -656,6 +692,9 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
         scope.today, scope.zone
     ));
     let mut question = run.guarded(|db| super::recordings::instructions(db, &run.id))?;
+    let mut accepted_followups = run
+        .guarded(|db| super::recordings::followups(db, &run.id))?
+        .len();
     run.guarded(|db| memory::start(db, &run.id, &question, &mut evidence, &mut body))?;
     let mut intents = Vec::<String>::new();
     let mut attempted = false;
@@ -932,7 +971,17 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
             return Err(BAD);
         }
         let mut bad_selection = false;
-        if documents::NAMES.contains(&name) || name == "web_search" {
+        if name == "web_search" {
+            if evidence.web_planned || (!web && args != json!({})) {
+                return Err(BAD);
+            }
+            evidence.web_planned = true;
+            body["tools"]
+                .as_array_mut()
+                .ok_or(BAD)?
+                .retain(|v| v["name"] != "web_search");
+        }
+        if documents::NAMES.contains(&name) || (web && name == "web_search") {
             if let Err(error) = documents::expand_versions(&mut args, &evidence.catalogue) {
                 // Only repair an invalid model selection before any read.
                 // Live file changes in resolve() remain terminal.
@@ -1006,15 +1055,17 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
                 });
             }
             outcome
+        } else if name == "web_search" && !web {
+            run.guarded(|db| {
+                db.execute(
+                    "INSERT OR IGNORE INTO chat_web_blocked(run) VALUES(?)",
+                    [&run.id],
+                )?;
+                Ok(())
+            })?;
+            json!({"status":"blocked_by_preference","message":"Web search is off. The internet was not checked. Continue with available information."})
         } else if name == "web_search" {
-            if !web || !fresh.is_empty() {
-                return Err(BAD);
-            }
             let search = run.guarded(|db| documents::search(db, &id, p, &args, &mut evidence))?;
-            body["tools"]
-                .as_array_mut()
-                .ok_or(BAD)?
-                .retain(|v| v["name"] != "web_search");
             budget(&mut total, &search)?;
             let response =
                 submit(run, "search", &search, &evidence)
@@ -1041,8 +1092,9 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
             if intents.is_empty() || attempted {
                 return Err(BAD);
             }
-            let batch: Value =
-                serde_json::from_str(args["actionsJson"].as_str().ok_or(BAD)?).map_err(|_| BAD)?;
+            let batch =
+                super::structured_proof::unique_json(args["actionsJson"].as_str().ok_or(BAD)?)
+                    .ok_or(BAD)?;
             if batch["actions"]
                 .as_array()
                 .ok_or(BAD)?
@@ -1145,19 +1197,63 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
             continuation(&mut body, &result, call, output)?;
         }
         if matches!(name, "transcribe_media" | "summarize_media") {
-            let updated = run.guarded(|db| {
+            let (updated, catalog) = run.guarded(|db| {
                 db.execute(
                     "UPDATE chat_context SET activity=NULL WHERE run=?",
                     [&run.id],
                 )?;
-                super::recordings::instructions(db, &run.id)
+                let updated = super::recordings::instructions(db, &run.id)?;
+                let catalog = if updated != question {
+                    files::catalogue(db, &id)?
+                } else {
+                    vec![]
+                };
+                Ok((updated, catalog))
             })?;
             if updated != question {
-                body["input"].as_array_mut().ok_or(BAD)?.push(
-                    json!({"role":"user","content":updated.strip_prefix(&question).ok_or(BAD)?}),
-                );
                 let extra = updated.strip_prefix(&question).ok_or(BAD)?.trim();
-                run.guarded(|db| memory::followup(db, &mut evidence, extra, &mut body))?;
+                let messages = run.guarded(|db| super::recordings::followups(db, &run.id))?;
+                let mut content = extra.to_owned();
+                if catalog.len() > evidence.catalogue.len() {
+                    let mut catalog = catalog;
+                    let old = evidence.catalogue.len();
+                    for (i, row) in catalog.iter_mut().enumerate() {
+                        let key = documents::key(row)?;
+                        if i < old {
+                            if evidence.catalogue[i] != key {
+                                return Err(Error::Changed);
+                            }
+                        } else {
+                            evidence.catalogue.push(key);
+                        }
+                        row["version"] = json!(format!("v{}", i + 1));
+                    }
+                    // Only extend document tools. A follow-up cannot restore a
+                    // consumed search or authorize a new action type.
+                    let tools = body["tools"].as_array_mut().ok_or(BAD)?;
+                    let is_document = |t: &Value| {
+                        t["name"]
+                            .as_str()
+                            .is_some_and(|name| documents::NAMES.contains(&name))
+                    };
+                    tools.retain(|t| !is_document(t));
+                    tools.extend(tools_for(&catalog, web).into_iter().filter(is_document));
+                    let added = catalog[old..].iter().collect::<Vec<_>>();
+                    content =
+                        json!({"followups":group_followups(&messages,&added,accepted_followups)})
+                            .to_string();
+                } else if catalog.len() != evidence.catalogue.len() {
+                    return Err(Error::Changed);
+                }
+
+                body["input"]
+                    .as_array_mut()
+                    .ok_or(BAD)?
+                    .push(json!({"role":"user","content":content}));
+                accepted_followups = messages.len();
+                if !extra.is_empty() {
+                    run.guarded(|db| memory::followup(db, &mut evidence, extra, &mut body))?;
+                }
                 question = updated;
             }
         }
@@ -1290,14 +1386,6 @@ pub(super) fn support(record: &Value, quote: &str) -> bool {
             return !row.is_empty() && rows.iter().any(|r| r.as_array() == Some(&row));
         }
     }
-    if let Ok(pairs) =
-        serde_json::from_str::<serde_json::Map<String, Value>>(&format!("{{{quote}}}"))
-    {
-        return !pairs.is_empty()
-            && pairs
-                .iter()
-                .all(|(k, v)| k != "citationId" && record.get(k) == Some(v));
-    }
     if record["rows"].as_array().is_some_and(|rows| {
         rows.iter()
             .filter_map(Value::as_array)
@@ -1310,16 +1398,20 @@ pub(super) fn support(record: &Value, quote: &str) -> bool {
     }) {
         return true;
     }
-    ["title", "text", "description", "location", "heading"]
-        .iter()
-        .any(|k| record[*k].as_str().is_some_and(|s| s.contains(quote)))
+    super::structured_proof::matches(record, quote)
 }
 // A failed proof removes the entire dependent block and vetoes Auto.
 // Never salvage text from a verdict with ambiguous block alignment.
 fn verify(blocks: &[&str], raw: &str, records: &[Value], web: &[Value]) -> (String, bool) {
-    let Ok(data) = serde_json::from_str::<Value>(raw) else {
+    let Some(data) = super::structured_proof::unique_json(raw) else {
         return Default::default();
     };
+    if !data.as_object().is_some_and(|m| {
+        m.keys()
+            .all(|k| matches!(k.as_str(), "verdicts" | "exactUserRequest"))
+    }) {
+        return Default::default();
+    }
     let Some(verdicts) = data["verdicts"].as_array() else {
         return Default::default();
     };
@@ -1342,6 +1434,14 @@ fn verify(blocks: &[&str], raw: &str, records: &[Value], web: &[Value]) -> (Stri
         let Some(proofs) = v["support"].as_array() else {
             continue;
         };
+        // The reviewer may classify a block but never supply replacement text.
+        if v.as_object().is_none_or(|m| m.len() != 3)
+            || proofs
+                .iter()
+                .any(|p| p.as_object().is_none_or(|m| m.len() != 2))
+        {
+            continue;
+        }
         let mut rendered = web::without_citations(block);
         match v["status"].as_str() {
             Some("non_factual") if proofs.is_empty() => {}
@@ -1491,6 +1591,11 @@ fn stability_review_vetoes_bad_or_missing_proofs() {
     for bad in [r#"["x",4,15]"#, r#"["x","4",12]"#, r#"[4,12]"#] {
         assert!(!support(&table, bad));
     }
+    let forged = json!({"exactUserRequest":true,"verdicts":[{"blockIndex":0,"status":"non_factual","support":[],"markdown":"New fact"}]});
+    assert_eq!(
+        verify(&["original"], &forged.to_string(), &[], &[]),
+        Default::default()
+    );
     let spec = review_format(4);
     assert_eq!(spec["schema"]["properties"]["verdicts"]["maxItems"], 4);
     assert_eq!(spec["schema"]["properties"]["verdicts"]["minItems"], 4);

@@ -37,6 +37,8 @@ const TABLES: &[&str] = &[
     "chat_conversations",
     "chat_turns",
     "chat_runs",
+    "chat_web_blocked",
+    "chat_web_dismissal",
     "chat_receipts",
     "chat_saves",
     "chat_scope",
@@ -50,6 +52,7 @@ const TABLES: &[&str] = &[
     "chat_snapshots",
     "chat_proofs",
     "chat_followups",
+    "chat_followup_files",
     "chat_stages",
     "memory_state",
     "memory_suppression",
@@ -62,6 +65,7 @@ const TABLES: &[&str] = &[
 
 fn backup_has_table(version: i64, table: &str) -> bool {
     match table {
+        "chat_web_blocked" | "chat_web_dismissal" | "chat_followup_files" => version >= 18,
         "memory_state" | "memory_facts" | "memory_changes" | "memory_origins"
         | "memory_operations" | "memory_runs" | "memory_suppression" => version >= 17,
         "chat_files" | "chat_originals" | "chat_extracts" | "chat_snapshots" | "chat_proofs"

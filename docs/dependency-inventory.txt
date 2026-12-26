@@ -1,4 +1,4 @@
-# package-lock.json SHA-256 d7adf2788e7053e925464ddbd1713b78b0c61d2e7f8069259d3dfefb5be41503
+# package-lock.json SHA-256 66c8ea90b3ef3807c9380d4e2eaf081b155301cc46e68c99500290952aeed0c4
 # Package | Declared license | Scope | Source | npm lockfile location
 @adobe/css-tools@4.5.0 | MIT | Development | https://registry.npmjs.org/@adobe/css-tools/-/css-tools-4.5.0.tgz | node_modules/@adobe/css-tools
 @babel/code-frame@7.29.20 | MIT | Development | https://registry.npmjs.org/@babel/code-frame/-/code-frame-7.29.20.tgz | node_modules/@babel/code-frame
@@ -162,6 +162,7 @@
 @rolldown/binding-win32-arm64-msvc@1.5.1 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-win32-arm64-msvc/-/binding-win32-arm64-msvc-1.5.1.tgz | node_modules/@rolldown/binding-win32-arm64-msvc
 @rolldown/binding-win32-x64-msvc@1.5.1 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-win32-x64-msvc/-/binding-win32-x64-msvc-1.5.1.tgz | node_modules/@rolldown/binding-win32-x64-msvc
 @rolldown/pluginutils@1.1.2 | MIT | Development | https://registry.npmjs.org/@rolldown/pluginutils/-/pluginutils-1.1.2.tgz | node_modules/@rolldown/pluginutils
+@shadcn/react@0.3.1 | MIT | Frontend runtime | https://registry.npmjs.org/@shadcn/react/-/react-0.3.1.tgz | node_modules/@shadcn/react
 @standard-schema/spec@1.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/@standard-schema/spec/-/spec-1.1.0.tgz | node_modules/@standard-schema/spec
 @standard-schema/utils@0.3.0 | MIT | Frontend runtime | https://registry.npmjs.org/@standard-schema/utils/-/utils-0.3.0.tgz | node_modules/@standard-schema/utils
 @tailwindcss/node@4.3.5 | MIT | Development | https://registry.npmjs.org/@tailwindcss/node/-/node-4.3.5.tgz | node_modules/@tailwindcss/node
@@ -542,7 +543,7 @@ xmlchars@2.2.0 | MIT | Development | https://registry.npmjs.org/xmlchars/-/xmlch
 zod@4.6.7 | MIT | Frontend runtime | https://registry.npmjs.org/zod/-/zod-4.6.7.tgz | node_modules/zod
 zwitch@2.0.4 | MIT | Frontend runtime | https://registry.npmjs.org/zwitch/-/zwitch-2.0.4.tgz | node_modules/zwitch
 
-# src-tauri/Cargo.lock SHA-256 dfeeb78ce6edb53b6b4480e77487ff55a76441abe457731751d0aa0852c8fd23
+# src-tauri/Cargo.lock SHA-256 7969ddd2d7690782503bec84ad719b5cb12af87c5acc07a4ad1ca50510db3065
 # Package | Declared license | Scope | Source | npm lockfile location
 adler2@2.0.1 | 0BSD OR MIT OR Apache-2.0 | macOS arm64, macOS x64, Embedded document extractor | https://crates.io/api/v1/crates/adler2/2.0.1/download
 aes@0.8.4 | MIT OR Apache-2.0 | Embedded document extractor | https://crates.io/api/v1/crates/aes/0.8.4/download

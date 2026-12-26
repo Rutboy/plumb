@@ -971,8 +971,8 @@ pub fn handle(db: &Connection, e: &mut Evidence, args: &Value, call: &str) -> Re
     {
         return Err(Error::InvalidRequest);
     }
-    let a: Value =
-        serde_json::from_str(string(args, "requestJson")).map_err(|_| Error::InvalidRequest)?;
+    let a: Value = super::super::structured_proof::unique_json(string(args, "requestJson"))
+        .ok_or(Error::InvalidRequest)?;
     let action = match string(&a, "action") {
         "remember_memory" => "save",
         "search_memory" => "search",

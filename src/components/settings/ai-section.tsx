@@ -18,16 +18,17 @@ export function AiSection() {
   const memory = useMemorySettings();
   return (
     <div className="grid gap-6">
-      <ConnectionSection />
-      <MemorySection controller={memory} />
+      <ConnectionSection memory={memory} />
     </div>
   );
 }
 
-function ConnectionSection() {
+function ConnectionSection({ memory }: { memory: ReturnType<typeof useMemorySettings> }) {
   const [attempt, setAttempt] = useState(0);
   const [settings, setSettings] = useState<AISettingsDTO>();
   const [web, setWeb] = useState<boolean>();
+  const [webError, setWebError] = useState(false);
+  const [webAttempt, setWebAttempt] = useState(0);
   useEffect(() => {
     let live = true;
     chatRequest({ kind: "preference" })
@@ -35,15 +36,15 @@ function ConnectionSection() {
         if (live) setWeb(page);
       })
       .catch(() => {
-        if (live) setAIState("error");
+        if (live) setWebError(true);
       });
     return () => {
       live = false;
     };
-  }, [attempt]);
+  }, [webAttempt]);
   async function updateWeb(enabled: boolean) {
     setAIState("saving");
-    setAIOperation(undefined);
+    setAIOperation("web-search");
     try {
       await chatRequest({ kind: "web", enabled });
       setWeb(enabled);
@@ -54,7 +55,7 @@ function ConnectionSection() {
     }
   }
   const [aiKey, setAIKey] = useState("");
-  const [aiOperation, setAIOperation] = useState<AIChange["action"]>();
+  const [aiOperation, setAIOperation] = useState<AIChange["action"] | "web-search">();
   const [aiState, setAIState] = useState<"idle" | "saving" | "saved" | "error">("idle");
 
   useEffect(() => {
@@ -84,8 +85,8 @@ function ConnectionSection() {
       setAIState("error");
     }
   }
-  if (!settings)
-    return aiState === "error" ? (
+  const connection = !settings ? (
+    aiState === "error" ? (
       <div className="grid gap-2">
         <p role="alert">{editorText("Не удалось открыть хранилище ключей.")}</p>
         <Button
@@ -100,117 +101,12 @@ function ConnectionSection() {
       </div>
     ) : (
       <p role="status">{editorText("Загрузка…")}</p>
-    );
-  const { provider: aiProvider, hasKey: aiHasKey } = settings;
-  return (
-    <div role="group" aria-label={editorText("Подключение ИИ")} className="grid min-w-0 gap-4">
-      <div className="grid gap-2">
-        <Label htmlFor="ai-provider">{editorText("ИИ-провайдер")}</Label>
-        <Select
-          value={aiProvider ?? "NONE"}
-          disabled={aiState === "saving"}
-          onValueChange={(value) => {
-            void updateAI({ action: "select", provider: value === "NONE" ? null : (value as AIProviderId) });
-          }}
-        >
-          <SelectTrigger id="ai-provider" className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="NONE">{editorText("Не выбрано")}</SelectItem>
-            {aiProviderIds.map((provider) => (
-              <SelectItem key={provider} value={provider}>
-                {provider === "OPENAI" ? "OpenAI" : "OpenRouter"}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-      {!aiProvider && (
-        <p className="text-sm text-muted-foreground">
-          {editorText(
-            "Выберите внешнего ИИ-провайдера и добавьте его API-ключ. Стоимость запросов определяет провайдер.",
-          )}
-        </p>
-      )}
-      {aiProvider && (
-        <form
-          className="grid gap-3"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void updateAI({ action: "save", provider: aiProvider, key: aiKey });
-          }}
-        >
-          <div className="grid gap-2">
-            <div className="flex items-center justify-between gap-2">
-              <Label htmlFor="ai-api-key">{editorText("API-ключ")}</Label>
-              {aiHasKey && (
-                <span role="status" className="ui-meta text-muted-foreground">
-                  {editorText("Сохранён")}
-                </span>
-              )}
-            </div>
-            <Input
-              id="ai-api-key"
-              className={styles.apiKey}
-              type="password"
-              autoComplete="off"
-              value={aiKey}
-              disabled={aiState === "saving"}
-              placeholder={aiHasKey ? editorText("Новый ключ для замены") : editorText("Вставьте API-ключ")}
-              onChange={(event) => {
-                setAIKey(event.target.value);
-                setAIState("idle");
-                setAIOperation(undefined);
-              }}
-            />
-            <p className="text-sm leading-normal text-muted-foreground">
-              {editorText("Запросы выполняются через ваш аккаунт у провайдера по его тарифам.")}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="submit"
-              aria-busy={(aiState === "saving" && aiOperation === "save") || undefined}
-              disabled={!aiKey.trim() || aiState === "saving"}
-            >
-              {aiState === "saving" ? (
-                <LoaderCircle className="save-icon-spinning" aria-hidden="true" />
-              ) : (
-                <KeyRound aria-hidden="true" />
-              )}
-              {aiHasKey ? editorText("Заменить ключ") : editorText("Сохранить ключ")}
-            </Button>
-            {aiHasKey && (
-              <Button
-                type="button"
-                variant="ghost"
-                className="text-destructive-action-foreground hover:text-destructive-action-foreground"
-                disabled={aiState === "saving"}
-                onClick={() => void updateAI({ action: "delete", provider: aiProvider })}
-              >
-                {editorText("Удалить ключ")}
-              </Button>
-            )}
-          </div>
-        </form>
-      )}
-
-      <div className="flex items-center justify-between gap-4">
-        <div className="grid min-w-0 gap-2">
-          <Label htmlFor="ai-web-search">{editorText("Поиск в интернете")}</Label>
-          <p id="ai-web-search-description" className="text-sm leading-normal text-muted-foreground">
-            {editorText("Находит информацию в интернете. Может увеличить стоимость ответа.")}
-          </p>
-        </div>
-        <Switch
-          id="ai-web-search"
-          checked={web ?? false}
-          disabled={web === undefined || aiState === "saving"}
-          aria-describedby="ai-web-search-description"
-          onCheckedChange={(value) => void updateWeb(value)}
-        />
-      </div>
+    )
+  ) : null;
+  const aiProvider = settings?.provider,
+    aiHasKey = settings?.hasKey;
+  const status = (
+    <>
       {aiState === "error" && (
         <p className="text-sm text-destructive" role="alert">
           {aiOperation === "save"
@@ -218,9 +114,9 @@ function ConnectionSection() {
             : editorText("Не удалось сохранить настройки ИИ. Попробуйте ещё раз.")}
         </p>
       )}
-      {aiState === "saving" && (
+      {aiState === "saving" && aiOperation !== "save" && (
         <p className="text-sm text-muted-foreground" role="status">
-          {editorText("Сохраняем настройки ИИ…")}
+          {aiOperation === "delete" ? editorText("Удаляем API-ключ…") : editorText("Сохраняем настройки ИИ…")}
         </p>
       )}
       {aiState === "saved" && (
@@ -230,6 +126,144 @@ function ConnectionSection() {
             : editorText("Настройки ИИ сохранены")}
         </p>
       )}
-    </div>
+    </>
+  );
+  return (
+    <>
+      {connection ?? (
+        <div role="group" aria-label={editorText("Подключение ИИ")} className="grid min-w-0 gap-4">
+          <div className="grid gap-2">
+            <Label htmlFor="ai-provider">{editorText("ИИ-провайдер")}</Label>
+            <Select
+              value={aiProvider ?? "NONE"}
+              disabled={aiState === "saving"}
+              onValueChange={(value) => {
+                void updateAI({ action: "select", provider: value === "NONE" ? null : (value as AIProviderId) });
+              }}
+            >
+              <SelectTrigger id="ai-provider" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="NONE">{editorText("Не выбрано")}</SelectItem>
+                {aiProviderIds.map((provider) => (
+                  <SelectItem key={provider} value={provider}>
+                    {provider === "OPENAI" ? "OpenAI" : "OpenRouter"}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          {!aiProvider && (
+            <p className="text-sm text-muted-foreground">
+              {editorText(
+                "Выберите внешнего ИИ-провайдера и добавьте его API-ключ. Стоимость запросов определяет провайдер.",
+              )}
+            </p>
+          )}
+          {aiProvider && (
+            <form
+              className="grid gap-3"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void updateAI({ action: "save", provider: aiProvider, key: aiKey });
+              }}
+            >
+              <div className="grid gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <Label htmlFor="ai-api-key">{editorText("API-ключ")}</Label>
+                  {aiHasKey && aiState === "saved" && aiOperation === "save" && (
+                    <span role="status" className="ui-meta text-muted-foreground">
+                      {editorText("Сохранён")}
+                    </span>
+                  )}
+                </div>
+                <Input
+                  id="ai-api-key"
+                  className={styles.apiKey}
+                  type="password"
+                  autoComplete="off"
+                  value={aiKey}
+                  disabled={aiState === "saving"}
+                  placeholder={aiHasKey ? editorText("Новый ключ для замены") : editorText("Вставьте API-ключ")}
+                  onChange={(event) => {
+                    setAIKey(event.target.value);
+                    setAIState("idle");
+                    setAIOperation(undefined);
+                  }}
+                />
+                <p className="text-sm leading-normal text-muted-foreground">
+                  {editorText("Запросы выполняются через ваш аккаунт у провайдера по его тарифам.")}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="submit"
+                  aria-busy={(aiState === "saving" && aiOperation === "save") || undefined}
+                  disabled={!aiKey.trim() || aiState === "saving"}
+                >
+                  {aiState === "saving" ? (
+                    <LoaderCircle className="save-icon-spinning" aria-hidden="true" />
+                  ) : (
+                    <KeyRound aria-hidden="true" />
+                  )}
+                  {aiHasKey ? editorText("Заменить ключ") : editorText("Сохранить ключ")}
+                </Button>
+                {aiHasKey && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="text-destructive-action-foreground hover:text-destructive-action-foreground"
+                    disabled={aiState === "saving"}
+                    onClick={() => void updateAI({ action: "delete", provider: aiProvider })}
+                  >
+                    {editorText("Удалить ключ")}
+                  </Button>
+                )}
+              </div>
+            </form>
+          )}
+
+          {aiOperation !== "web-search" && status}
+        </div>
+      )}
+      <div role="group" aria-label={editorText("Поведение Чата")} className="grid min-w-0 gap-6 border-t pt-6">
+        <div className={styles.webSearchToggle}>
+          <div className="grid min-w-0 gap-2">
+            <Label htmlFor="ai-web-search">{editorText("Поиск в интернете")}</Label>
+            <p id="ai-web-search-description" className="text-sm leading-normal text-muted-foreground">
+              {editorText("Находит информацию в интернете. Может увеличить стоимость ответа.")}
+            </p>
+          </div>
+          <Label htmlFor="ai-web-search" className={styles.webSearchSwitchTarget}>
+            <Switch
+              id="ai-web-search"
+              checked={web ?? false}
+              disabled={web === undefined || !settings || aiState === "saving"}
+              aria-describedby="ai-web-search-description"
+              onCheckedChange={(value) => void updateWeb(value)}
+            />
+          </Label>
+        </div>
+        {webError && (
+          <div className="grid gap-2">
+            <p role="alert" className="text-sm text-destructive">
+              {editorText("Не удалось загрузить настройку веб-поиска.")}
+            </p>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setWebError(false);
+                setWebAttempt((value) => value + 1);
+              }}
+            >
+              {editorText("Повторить")}
+            </Button>
+          </div>
+        )}
+        {aiOperation === "web-search" && status}
+        <MemorySection controller={memory} />
+      </div>
+    </>
   );
 }

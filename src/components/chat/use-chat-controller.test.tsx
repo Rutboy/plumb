@@ -190,12 +190,28 @@ it("retains a follow-up when the run closes before admission", async () => {
   });
   await act(async () => h.result.current.checkCurrentState());
   await waitFor(() => expect(h.result.current.active?.durable).toBe(true));
+  const file: ChatDocumentDTO = {
+    id: "more",
+    version: "hash:1:derived",
+    name: "details.txt",
+    format: "TXT",
+    media: false,
+    byteSize: 16,
+    status: "READY",
+  };
+  await act(async () => h.result.current.documents.reset([file]));
   await act(async () => h.result.current.setDraft("Include decisions"));
   await act(async () => h.result.current.send());
   expect(h.result.current.draft).toBe("Include decisions");
+  expect(h.result.current.documents.documents).toEqual([file]);
   expect(h.sends).toBe(0);
   expect(host.read).toHaveBeenCalledWith(
-    expect.objectContaining({ kind: "followup", run: "active", text: "Include decisions" }),
+    expect.objectContaining({
+      kind: "followup",
+      run: "active",
+      text: "Include decisions",
+      files: [{ id: file.id, version: file.version }],
+    }),
   );
 });
 

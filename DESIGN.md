@@ -117,6 +117,22 @@ and the linked-note chooser’s native top layer serve specific platform needs.
 Primitive internals may use optical adjustments for indicators and inset tracks.
 Specify exceptions at the control, selector or declaration with a concrete reason.
 
+## AI settings and Chat
+
+Follow the KakDela Memory V1 R16 groups. Connection feedback belongs with the
+provider. The separate Chat behavior group uses a top rule and 24 px spacing.
+Web search and memory share the label-aligned switch target. A stored key
+does not establish successful inference.
+
+Use the original composer order of attachment, context, approval policy and
+primary action. The search introduction belongs above the conversation
+composer after a blocked plan. On short windows its action and close button
+remain visible. Return focus to the composer region without opening an input.
+Keep the selection dock outside the scrolling composer. The shared message
+scroller preserves reading position on prepend and suppresses the jump button
+during selection or when it cannot fit. Source return waits for the target
+and cancels on user input. See [the port map](docs/migration.md#chat-parity-in-090).
+
 ## Extending and verifying the system
 
 Follow **Existing UI First**. Find the existing primitive and product composition,

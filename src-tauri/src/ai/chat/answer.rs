@@ -356,7 +356,7 @@ pub(super) fn selections(text: &str, e: &Evidence, ru: bool) -> Option<String> {
         .and_then(|(_, body)| body.strip_suffix("```"))
         .unwrap_or(text)
         .trim();
-    let data = serde_json::from_str::<Value>(candidate).ok();
+    let data = super::structured_proof::unique_json(candidate);
     let Some(claims) = data
         .as_ref()
         .and_then(|v| v.get("blocks"))
