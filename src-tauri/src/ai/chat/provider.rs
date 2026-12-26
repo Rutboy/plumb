@@ -683,10 +683,7 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
                     return Err(Error::ContextLimit);
                 }
                 settle(run, &step)?;
-                let blocks = text
-                    .split("\n\n")
-                    .filter(|s| !s.trim().is_empty())
-                    .collect::<Vec<_>>();
+                let blocks = review_blocks(text);
                 let changes = evidence.prepared.plans.iter().map(|plan|{
                     let preview=&plan["preview"];
                     json!({"input":plan["input"],"title":preview["title"],"space":preview["space"],"folder":preview["location"],"task":preview["task"],"column":preview["after"]})
@@ -723,7 +720,11 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
                     .enumerate()
                     .map(|(index, text)| json!({"blockIndex":index,"markdown":text}))
                     .collect::<Vec<_>>();
-                let audit = json!({"memory":evidence.memory.frames,"question":question,"plannedChanges":changes,"blocks":indexed,"tools":tools,"today":scope.today,"timeZone":scope.zone});
+                let documents=evidence.sources.iter().enumerate()
+                    .filter(|(_,source)|source["kind"]=="document")
+                    .map(|(i,source)|json!({"citationId":format!("c{}",33+i),"label":source["title"]}))
+                    .collect::<Vec<_>>();
+                let audit = json!({"memory":evidence.memory.frames,"question":question,"plannedChanges":changes,"blocks":indexed,"tools":tools,"documentLabels":documents,"today":scope.today,"timeZone":scope.zone});
                 let mut review = base(
                     p,
                     vec![json!({"role":"user","content":audit.to_string()})],
@@ -761,12 +762,11 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
             }
             let feedback = run.guarded(|db| memory::final_feedback(db, &evidence))?;
             if answer.trim().is_empty() && (feedback.is_empty() || !text.trim().is_empty()) {
-                answer = if question.chars().any(|c| ('А'..='я').contains(&c)) {
-                    "Не удалось подтвердить ответ по доступным данным."
-                } else {
-                    "I couldn't verify the answer from the available evidence."
-                }
-                .into();
+                let can_clarify = feedback.is_empty()
+                    && evidence.prepared.plans.is_empty()
+                    && evidence.files.is_empty()
+                    && evidence.records.iter().any(|r| r["kind"] == "memory");
+                answer = unverified_answer(&question, can_clarify).into();
             }
             if !feedback.is_empty() {
                 answer = format!("{}\n\n{}", answer, feedback).trim().to_owned();
@@ -1035,6 +1035,88 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
     Err(Error::ContextLimit)
 }
 
+// Never publish a rejected draft, even if it might have been a question.
+// Ask for a target without quoting any of the unverified candidates.
+fn unverified_answer(question: &str, can_clarify: bool) -> &'static str {
+    let ru = question.chars().any(|c| ('А'..='я').contains(&c));
+    if can_clarify
+        && matches!(
+            question
+                .split_whitespace()
+                .next()
+                .unwrap_or("")
+                .to_lowercase()
+                .as_str(),
+            "перенеси"
+                | "перенесите"
+                | "измени"
+                | "измените"
+                | "обнови"
+                | "обновите"
+                | "move"
+                | "change"
+                | "update"
+                | "reschedule"
+        )
+    {
+        return if ru {
+            "Уточните, какую договорённость нужно изменить и какое значение установить?"
+        } else {
+            "Which agreement should change, and what is the new value?"
+        };
+    }
+    if ru {
+        "Не удалось подтвердить ответ по доступным данным."
+    } else {
+        "I couldn't verify the answer from the available evidence."
+    }
+}
+
+#[test]
+fn rejected_changes_ask_for_a_target_without_exposing_or_confirming_data() {
+    assert!(unverified_answer("Перенесите встречу", true).contains("Уточните"));
+    assert!(unverified_answer("Update the due date", true).starts_with("Which"));
+    assert!(!unverified_answer("Update the due date", false).starts_with("Which"));
+    assert!(!unverified_answer("Какова сумма?", true).contains("договорённость"));
+}
+
+// As in KakDela claim-support, audit list entries independently. Preserve
+// nested blocks, fenced code and whole tables. Do not cut through Markdown
+// by looking for punctuation in a link, number or quotation.
+fn review_blocks(text: &str) -> Vec<&str> {
+    use pulldown_cmark::{Event, Options, Parser, Tag};
+    let mut depth = 0usize;
+    let mut list = false;
+    let mut start = 0;
+    let mut blocks = Vec::new();
+    for (event, span) in
+        Parser::new_ext(text, Options::ENABLE_GFM | Options::ENABLE_TABLES).into_offset_iter()
+    {
+        match event {
+            Event::Start(tag) => {
+                if depth == 0 {
+                    list = matches!(tag, Tag::List(_));
+                }
+                if depth == 0 || (depth == 1 && list && matches!(tag, Tag::Item)) {
+                    let part = text[start..span.start].trim_end();
+                    if !part.trim().is_empty() {
+                        blocks.push(part)
+                    }
+                    start = span.start;
+                }
+                depth += 1;
+            }
+            Event::End(_) => depth -= 1,
+            _ => {}
+        }
+    }
+    let tail = text[start..].trim_end();
+    if !tail.trim().is_empty() {
+        blocks.push(tail)
+    }
+    blocks
+}
+
 // Keep the host checks for both providers. In particular, a valid schema
 // does not prove block alignment, authorization, citation IDs or quotes.
 fn review_format(count: usize) -> Value {
@@ -1153,6 +1235,19 @@ fn verify(blocks: &[&str], raw: &str, records: &[Value], web: &[Value]) -> (Stri
                 if !valid {
                     continue;
                 }
+                // Keep citations outside a closing fence or final table row.
+                if matches!(
+                    pulldown_cmark::Parser::new_ext(
+                        &rendered,
+                        pulldown_cmark::Options::ENABLE_TABLES
+                    )
+                    .next(),
+                    Some(pulldown_cmark::Event::Start(
+                        pulldown_cmark::Tag::CodeBlock(_) | pulldown_cmark::Tag::Table(_)
+                    ))
+                ) {
+                    rendered.push_str("\n\n");
+                }
                 for id in ids {
                     rendered.push_str(&format!(" [source](#citation-{id})"));
                 }
@@ -1166,6 +1261,49 @@ fn verify(blocks: &[&str], raw: &str, records: &[Value], web: &[Value]) -> (Stri
     let exact =
         data["exactUserRequest"] == true && !blocks.is_empty() && accepted.len() == blocks.len();
     (accepted.join("\n\n"), exact)
+}
+
+#[cfg(test)]
+#[test]
+fn independent_items_keep_only_their_own_verified_evidence() {
+    let draft =
+        "- Shipment: 17 boxes. [source](#citation-c33)\n- Unknown owner. [source](#citation-c33)";
+    let blocks = review_blocks(draft);
+    assert_eq!(blocks.len(), 2);
+    let raw = json!({"exactUserRequest":true,"verdicts":[
+        {"blockIndex":0,"status":"supported","support":[{"citationId":"c33","quote":"17 boxes"}]},
+        {"blockIndex":1,"status":"unsupported","support":[]}]});
+    let (answer, allow_auto) = verify(
+        &blocks,
+        &raw.to_string(),
+        &[json!({"citationId":"c33","text":"17 boxes"})],
+        &[],
+    );
+    assert!(!allow_auto && answer.contains("17 boxes") && !answer.contains("owner"));
+    assert_eq!(answer.matches("#citation-").count(), 1);
+    for single in [
+        "```\n- first\n\n- second\n```",
+        "- item\n  - nested",
+        "a|b\n---|---\n1|2",
+    ] {
+        assert_eq!(review_blocks(single), vec![single]);
+        let decision = json!({"verdicts":[{"blockIndex":0,"status":"supported","support":[{"citationId":"c33","quote":"17 boxes"}]}]});
+        let (verified, _) = verify(
+            &[single],
+            &decision.to_string(),
+            &[json!({"citationId":"c33","text":"17 boxes"})],
+            &[],
+        );
+        let (_, used) = web::cited(
+            &verified,
+            &[],
+            &[],
+            &[json!({"kind":"document","id":"one"})],
+            true,
+            false,
+        );
+        assert_eq!(used.len(), 1, "{verified}");
+    }
 }
 
 #[cfg(test)]

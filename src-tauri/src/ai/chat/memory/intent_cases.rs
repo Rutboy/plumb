@@ -4,6 +4,12 @@ use super::intent::{command, confirmed};
 #[test]
 fn calendar_requires_a_numeric_year_and_accepts_all_month_names() {
     let db = rusqlite::Connection::open_in_memory().unwrap();
+    for relative in ["next Friday", "в понедельник", "tomorrow"] {
+        assert_eq!(
+            super::intent::deadline(&db, relative, relative, "2029-03-15"),
+            None
+        );
+    }
     for (i, month) in [
         "January",
         "February",

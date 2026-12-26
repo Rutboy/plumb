@@ -347,12 +347,13 @@ pub fn search(db: &Connection, e: &mut Evidence, q: &str, initial: bool) -> Resu
         }
     }
     if forget && !enabled && !m.truncated {
+        let multiple = write::multiple_work(db, &context::load(db, &m.run)?.spaces)?;
         // Disambiguate on the host. OFF must never expose text, attributes,
         // preference values or workspace names to the model.
         let matches = m
             .candidates
             .iter()
-            .filter(|f| write::matches_target(m, f, &Value::Null))
+            .filter(|f| write::matches_target(m, f, &Value::Null, multiple))
             .collect::<Vec<_>>();
         if let [only] = matches.as_slice() {
             items = vec![

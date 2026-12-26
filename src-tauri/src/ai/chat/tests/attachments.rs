@@ -403,6 +403,13 @@ async fn stability_review_keeps_proven_blocks_with_one_link() {
         )
         .await;
         assert_eq!(wire.len(), 3);
+        let audit: Value =
+            serde_json::from_str(wire[2]["input"][0]["content"].as_str().unwrap()).unwrap();
+        assert_eq!(audit["documentLabels"][0]["citationId"], "c33");
+        assert!(audit["documentLabels"][0]["label"]
+            .as_str()
+            .unwrap()
+            .starts_with("inventory.txt"));
         let row = &rows(&store.lock().unwrap().db, &id, i64::MAX).unwrap()[0];
         let answer = row["answer"].as_str().unwrap();
         assert_eq!(row["status"], "completed", "{row}");

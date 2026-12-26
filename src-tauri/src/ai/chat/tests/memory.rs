@@ -102,6 +102,114 @@ fn stability_named_evidence_and_scoped_negation() {
     assert_eq!(count(db, "memory_facts"), 1);
 }
 #[test]
+fn partial_search_is_not_unique_mutation_authority() {
+    let (_dir, store) = library();
+    let db = &store.db;
+    let ws = workspace(db);
+    for (text, subject, actor, day) in [
+        (
+            "Светлана отвечает за проверку оборудования до 2 мая 2030 года",
+            "проверку оборудования",
+            "Светлана",
+            "2030-05-02",
+        ),
+        (
+            "Ian owns the building inspection until July 16, 2030",
+            // A legal literal subspan can still omit a qualifier.
+            "inspection",
+            "Ian",
+            "2030-07-16",
+        ),
+    ] {
+        let mut e = begin_memory(db, &format!("Запомни: {text}"), &ws);
+        assert_eq!(
+            op(
+                db,
+                &mut e,
+                "start",
+                json!({"action":"save","quote":text,"attributes":{"subject":subject,"actor":actor,"deadline":day}})
+            )["code"],
+            "SAVED"
+        );
+    }
+    for (q, date) in [
+        (
+            "Перенеси проверку на следующий понедельник",
+            "следующий понедельник",
+        ),
+        ("Перенеси проверку на 8 мая 2031 года", "8 мая 2031"),
+        ("Update the inspection to July 20, 2031", "July 20, 2031"),
+    ] {
+        let mut e = begin_memory(db, q, &ws);
+        if q.contains("понедельник") {
+            assert_eq!(e.memory.candidates.len(), 1);
+        }
+        let actor = if q.is_ascii() {
+            "Ian"
+        } else {
+            "Светлана"
+        };
+        let target = e
+            .memory
+            .candidates
+            .iter()
+            .find(|f| f["attributes"]["actor"] == actor)
+            .unwrap()["frame"]["citationId"]
+            .clone();
+        let result = op(
+            db,
+            &mut e,
+            "change",
+            json!({"action":"save","targetCitation":target,"quote":q,"attributes":{"deadline":date}}),
+        );
+        assert_eq!(result["code"], "AMBIGUOUS", "{q}: {result}");
+        assert!(
+            e.memory.feedback[0].contains("Уточните")
+                || e.memory.feedback[0].contains("Which agreement")
+        );
+    }
+    let mut e = begin_memory(db, "Забудь проверку", &ws);
+    assert_eq!(
+        op(
+            db,
+            &mut e,
+            "erase",
+            json!({"action":"forget","targetCitation":"f1"})
+        )["code"],
+        "AMBIGUOUS"
+    );
+    assert_eq!(count(db, "memory_changes"), 2);
+    let mut incomplete = begin_memory(db, "Forget the inspection", &ws);
+    assert_eq!(
+        op(
+            db,
+            &mut incomplete,
+            "erase",
+            json!({"action":"forget","targetCitation":"f1"})
+        )["code"],
+        "AMBIGUOUS"
+    );
+    let mut e = begin_memory(db, "Перенеси проверку оборудования на 8 мая 2031 года", &ws);
+    let target = e
+        .memory
+        .candidates
+        .iter()
+        .find(|f| f["attributes"]["actor"] == "Светлана")
+        .unwrap()["frame"]["citationId"]
+        .clone();
+    assert_eq!(
+        op(
+            db,
+            &mut e,
+            "edit",
+            json!({"action":"save","targetCitation":target,"attributes":{"deadline":"8 мая 2031"}})
+        )["code"],
+        "UPDATED"
+    );
+    assert_eq!(count(db, "memory_facts"), 2);
+    assert!(db.prepare("SELECT 1 FROM memory_facts WHERE revision=1 AND attributes->>'actor'='Ian' AND attributes->>'deadline'='2030-07-16'").unwrap().exists([]).unwrap());
+}
+#[test]
 fn stability_off_resolves_only_unique_target_and_hides_facts() {
     let (_dir, store) = library();
     let db = &store.db;
@@ -172,6 +280,7 @@ fn stability_mixed_deadline_preserves_actor_and_keeps_style_separate() {
     let (_dir, store) = library();
     let db = &store.db;
     let ws = workspace(db);
+    save(db, "Ben owns another contract", &ws);
     let text = "Решили, что Лена сдаёт смету к 8 октября 2028 года";
     let mut e = begin_memory(db, text, &ws);
     assert_eq!(
@@ -201,7 +310,7 @@ fn stability_mixed_deadline_preserves_actor_and_keeps_style_separate() {
         )["code"],
         "SAVED"
     );
-    assert_eq!(count(db, "memory_facts"), 2);
+    assert_eq!(count(db, "memory_facts"), 3);
     assert!(db.prepare("SELECT 1 FROM memory_facts WHERE revision=2 AND attributes->>'actor'='Лена' AND attributes->>'deadline'='2028-10-11'").unwrap().exists([]).unwrap());
 }
 #[tokio::test]

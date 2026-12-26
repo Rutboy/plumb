@@ -1,6 +1,64 @@
 use super::*;
 
-pub(super) fn matches_target(m: &Session, f: &Value, a: &Value) -> bool {
+// A lexical page can omit other eligible work (including other languages).
+// Count within the frozen scope without sending unrelated facts to the model.
+pub(super) fn multiple_work(db: &Connection, spaces: &[String]) -> Result<bool> {
+    Ok(db
+        .prepare(
+            "SELECT 1 FROM memory_facts WHERE category='WORK'
+        AND space IN (SELECT value FROM json_each(?)) LIMIT 1 OFFSET 1",
+        )?
+        .exists([json!(spaces).to_string()])?)
+}
+
+// A model may have recorded just the head noun as the subject. For a
+// one-word match require an entire, simple assignment in the original text.
+// A remaining qualifier (e.g. what is being inspected) must not disappear.
+fn simple_assignment(f: &Value) -> bool {
+    let attrs = &f["attributes"];
+    let actor = norm(string(attrs, "actor"));
+    let subject = norm(string(attrs, "subject"));
+    if actor.is_empty() || subject.is_empty() {
+        return false;
+    }
+    let text = norm(string(f, "text"));
+    let mut clause = text.trim_end_matches(['.', '!']).trim_end_matches(" года");
+    for form in date_forms(string(attrs, "deadline")) {
+        if let Some(head) = clause.strip_suffix(&form) {
+            clause = head.trim_end();
+            for prep in [" к", " до", " на", " by", " until", " on"] {
+                if let Some(head) = clause.strip_suffix(prep) {
+                    clause = head;
+                    break;
+                }
+            }
+            break;
+        }
+    }
+    clause
+        .split_once(&actor)
+        .filter(|(prefix, _)| {
+            prefix.is_empty()
+                || prefix.ends_with(" что ")
+                || prefix.ends_with(" that ")
+                || prefix.ends_with(": ")
+        })
+        .map(|(_, tail)| tail)
+        .and_then(|tail| tail.strip_suffix(&subject))
+        .is_some_and(|verb| {
+            matches!(
+                verb,
+                " отвечает за "
+                    | " ведет "
+                    | " готовит "
+                    | " сдает "
+                    | " owns "
+                    | " is responsible for "
+            )
+        })
+}
+
+pub(super) fn matches_target(m: &Session, f: &Value, a: &Value, multiple: bool) -> bool {
     // Never edit or erase a jointly stated agreement by selecting one party.
     let body = norm(string(f, "text"));
     if has(&body, &[" and ", " и "]) && ["both", "оба", "обе"].iter().any(|w| whole(&body, w))
@@ -171,6 +229,7 @@ pub(super) fn matches_target(m: &Session, f: &Value, a: &Value) -> bool {
             }
         }
         let text = norm(&format!("{} {}", string(f, "text"), f["attributes"]));
+        let mut matched = Vec::new();
         for w in terms(&identity) {
             if deadline_only && matches!(w.as_str(), "сдаем" | "сдвиг" | "due") {
                 continue;
@@ -220,6 +279,48 @@ pub(super) fn matches_target(m: &Session, f: &Value, a: &Value) -> bool {
             if !text
                 .split(|c: char| !c.is_alphanumeric())
                 .any(|x| x.starts_with(&w))
+            {
+                return false;
+            }
+            matched.push(w);
+        }
+        if multiple {
+            // A proposed new date cannot identify the old fact. Require an
+            // actor or the complete subject, not a single overlapping noun.
+            let subject = terms(string(&f["attributes"], "subject"));
+            let actor = string(&f["attributes"], "actor");
+            let named = !actor.is_empty() && whole(&identity, actor);
+            let identified = if subject.is_empty() {
+                // Older literal saves may have no structured subject.
+                // Preserve an explicitly named project in that case.
+                matched
+                    .iter()
+                    .filter(|s| s.chars().any(char::is_alphabetic))
+                    .count()
+                    >= 2
+                    || string(f, "text")
+                        .split_whitespace()
+                        .collect::<Vec<_>>()
+                        .windows(2)
+                        .any(|pair| {
+                            let name = pair[1].trim_matches(|c: char| !c.is_alphanumeric());
+                            matches!(norm(pair[0]).as_str(), "проект" | "проекта" | "project")
+                                && name.starts_with(char::is_uppercase)
+                                && whole(&identity, name)
+                        })
+            } else {
+                subject.len() < 24
+                    && subject.iter().all(|term| matched.contains(term))
+                    && (subject.len() > 1 || matched.len() > 1 || simple_assignment(f))
+            };
+            if !named && !identified {
+                return false;
+            }
+            let identity_score = score(f, &identity);
+            if identity_score == 0
+                || m.candidates
+                    .iter()
+                    .any(|v| v["id"] != f["id"] && score(v, &identity) >= identity_score)
             {
                 return false;
             }
@@ -379,7 +480,7 @@ fn mutate(db: &Connection, e: &Evidence, a: &Value, action: &str) -> Result<Outc
         let Some(f) = t else {
             return failed("TARGET_REQUIRED");
         };
-        if !matches_target(m, f, a) {
+        if !matches_target(m, f, a, multiple_work(db, &spaces)?) {
             return failed("AMBIGUOUS");
         }
         if db.execute(
@@ -556,7 +657,9 @@ fn mutate(db: &Connection, e: &Evidence, a: &Value, action: &str) -> Result<Outc
             return failed("AMBIGUOUS");
         }
         if let Some(old) = t {
-            if !old["preference"].is_null() || !matches_target(m, old, a) {
+            if !old["preference"].is_null()
+                || !matches_target(m, old, a, multiple_work(db, &spaces)?)
+            {
                 return failed("AMBIGUOUS");
             }
             if !a["attributes"].as_object().is_some_and(|o| !o.is_empty()) && old["text"] != quote {

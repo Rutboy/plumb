@@ -773,7 +773,10 @@ pub fn date_forms(s: &str) -> Vec<String> {
 }
 pub fn deadline(db: &Connection, s: &str, proof: &str, old: &str) -> Option<String> {
     let Some((mut year, md, literal)) = date(s) else {
-        return (whole(proof, s)
+        // A relative phrase has no stable calendar meaning after this turn.
+        // Do not overwrite an established calendar date with arbitrary text.
+        return (date(old).is_none()
+            && whole(proof, s)
             && !(s.len() == 10 && s.as_bytes()[4] == b'-')
             && !has(&norm(s), &MONTHS)
             && !EN_MONTHS.iter().any(|name| whole(s, name)))
