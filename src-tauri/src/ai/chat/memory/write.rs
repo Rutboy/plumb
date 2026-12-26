@@ -31,20 +31,7 @@ pub(super) fn matches_target(m: &Session, f: &Value, a: &Value) -> bool {
                         | "исполнителя не меняй"
                         | "keep the owner"
                         | "keep the owner unchanged"
-                ) && !(preferences(clause).len() == 1
-                    && [
-                        "я предпочитаю ответы ",
-                        "мне удобнее ответы ",
-                        "и еще, мне удобнее ответы ",
-                        "i prefer answers ",
-                        "i prefer replies ",
-                    ]
-                    .iter()
-                    .any(|prefix| {
-                        clause
-                            .strip_prefix(prefix)
-                            .is_some_and(|tail| tail.split_whitespace().count() <= 2)
-                    }))
+                ) && !style_clause(clause)
             })
             .collect::<Vec<_>>()
             .join(". ");
@@ -899,10 +886,12 @@ pub fn handle(db: &Connection, e: &mut Evidence, args: &Value, call: &str) -> Re
         if code != "FORGOTTEN" {
             m.refs.push(reference(&f, false))
         }
+        m.corrected_work |=
+            code == "UPDATED" && action == "save" && a["targetCitation"].is_string();
         m.finish = !m.failed
             && !mixed(&m.request)
             && (((m.intent == "save"
-                || (code == "UPDATED" && action == "save" && a["targetCitation"].is_string()))
+                || (m.corrected_work && (code == "UPDATED" || action == "set_preference")))
                 && a["finish"] == true
                 && preferences(&m.request)
                     .iter()

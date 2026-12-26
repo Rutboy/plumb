@@ -584,6 +584,52 @@ pub fn preferences(s: &str) -> Vec<&'static str> {
         .map(|p| p.0)
         .collect()
 }
+// A separate style instruction may accompany a factual correction.
+// Only discard clauses composed entirely of style vocabulary when matching
+// work targets. Names, exceptions and other directives remain constraints.
+pub fn style_clause(clause: &str) -> bool {
+    let choices = preferences(clause);
+    !choices.is_empty()
+        && norm(clause).split(|c| !word(c)).all(|w| {
+            matches!(
+                w,
+                "" | "и"
+                    | "еще"
+                    | "я"
+                    | "мне"
+                    | "удобнее"
+                    | "удобны"
+                    | "нравятся"
+                    | "всегда"
+                    | "предпочитаю"
+                    | "ответы"
+                    | "ответа"
+                    | "ответах"
+                    | "ответов"
+                    | "отвечай"
+                    | "на"
+                    | "по"
+                    | "пожалуйста"
+                    | "i"
+                    | "also"
+                    | "prefer"
+                    | "always"
+                    | "answers"
+                    | "replies"
+                    | "responses"
+                    | "in"
+                    | "please"
+                    | "as"
+                    | "a"
+                    | "to"
+                    | "respond"
+                    | "answer"
+            ) || PREFS.iter().any(|(value, _, prefixes)| {
+                choices.contains(value) && prefixes.iter().any(|prefix| w.starts_with(prefix))
+            })
+        })
+}
+
 pub fn terms(s: &str) -> Vec<String> {
     let mut out = Vec::new();
     for w in norm(s).split(|c| !word(c)) {
@@ -693,7 +739,7 @@ fn date(s: &str) -> Option<(String, String, String)> {
     if parts.next().is_some() {
         return None;
     }
-    let (year, month, day) = if a.len() == 4 {
+    let (year, month, day) = if a.len() == 4 && a.bytes().all(|b| b.is_ascii_digit()) {
         (a, b.parse::<usize>().ok()?, c.parse::<usize>().ok()?)
     } else if let Some(month) = EN_MONTHS.iter().position(|v| *v == a) {
         (c, month + 1, b.trim_end_matches(',').parse().ok()?)

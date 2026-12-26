@@ -57,7 +57,44 @@ if action == "ai" {
     let target = CommandLine.arguments[2]
     let labels = CommandLine.arguments[3].components(separatedBy: "|")
     print("Checking",target,labels)
-    let deadline = Date().addingTimeInterval(target == "option" ? 3 : 12)
+    func press(_ code: CGKeyCode) {
+        guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "app.plumb.desktop" else {exit(3)}
+        for down in [true,false] {
+            CGEvent(keyboardEventSource:nil, virtualKey:code, keyDown:down)?.post(tap:.cghidEventTap)
+        }
+        Thread.sleep(forTimeInterval:0.3)
+    }
+    func focus(_ el: AXUIElement) -> Bool {
+        _ = AXUIElementSetAttributeValue(el,"AXFocused" as CFString,kCFBooleanTrue)
+        Thread.sleep(forTimeInterval:0.25)
+        if let focused = read(plumb,"AXFocusedUIElement") {
+            let item = focused as! AXUIElement
+            print("Keyboard focus",string(item,"AXRole"))
+            if CFEqual(item,el) {return true}
+            let id = string(el,"AXDOMIdentifier")
+            if !id.isEmpty && string(item,"AXDOMIdentifier") == id {return true}
+        }
+        return read(el,"AXFocused") as? Bool == true
+    }
+    if target == "option" {
+        // Source order in ConnectionSection: None, OpenAI, OpenRouter.
+        let index: Int
+        switch labels.first {
+        case "None": index = 0
+        case "OpenAI": index = 1
+        case "OpenRouter": index = 2
+        default: exit(4)
+        }
+        guard let focused = read(plumb,"AXFocusedUIElement") else {exit(3)}
+        let role = string(focused as! AXUIElement,"AXRole")
+        print("Popup focus",role)
+        guard !["AXTextField","AXTextArea"].contains(role) else {exit(3)}
+        press(115) // Home
+        for _ in 0..<index {press(125)} // Down
+        press(36) // Return
+        exit(0)
+    }
+    let deadline = Date().addingTimeInterval(12)
     while Date() < deadline {
         Thread.sleep(forTimeInterval:0.25)
         guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "app.plumb.desktop" else {continue}
@@ -68,11 +105,13 @@ if action == "ai" {
         let match = tree.first { el in
             let role = string(el,"AXRole")
             let id = string(el,"AXDOMIdentifier")
+            if target == "provider" {
+                return id == "ai-provider" || (role == "AXComboBox" && !rect(el).isEmpty)
+            }
             if target == "password" {
                 return (string(el,"AXSubrole") == "AXSecureTextField" || id == "ai-api-key") && !rect(el).isEmpty
             }
             if role == "AXTextField" || role == "AXTextArea" || id == "ai-api-key" { return false }
-            if target == "provider" && id == "ai-provider" && !rect(el).isEmpty { return true }
             guard ["AXStaticText","AXButton","AXPopUpButton","AXRadioButton","AXTab","AXComboBox",
                    "AXListBoxOption","AXMenuItem","AXRow","AXGroup"].contains(role) else {return false}
             let attributes = role == "AXGroup" ? ["AXTitle","AXDescription"] : ["AXTitle","AXDescription","AXValue","AXValueDescription"]
@@ -83,44 +122,39 @@ if action == "ai" {
         if target == "expect" { exit(0) }
         let box = rect(el)
         guard !box.isEmpty && NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "app.plumb.desktop" else {continue}
+        if target == "provider" {
+            // WKWebView reported a 915 x 350 trigger in CI. Clicking the
+            // midpoint left focus on AXGroup instead of opening the list.
+            // Focus the DOM control itself and open Radix with the keyboard.
+            if read(el,"AXExpanded") as? Bool == true { exit(0) }
+            if focus(el) {
+                press(49)
+                exit(0)
+            }
+            // If programmatic focus is unavailable, use the trigger's
+            // trailing icon, never the center of the oversized AX rectangle.
+            let icon = CGPoint(x:box.maxX-20,y:box.maxY-18)
+            guard windows.contains(where:{rect($0).contains(icon)}) else {continue}
+            send(.mouseMoved,icon,0.2)
+            send(.leftMouseDown,icon,0.08)
+            send(.leftMouseUp,icon,0.6)
+            if read(el,"AXExpanded") as? Bool == true { exit(0) }
+            if let focused = read(plumb,"AXFocusedUIElement") {
+                let role = string(focused as! AXUIElement,"AXRole")
+                if ["AXListBoxOption","AXList","AXListBox","AXRow","AXMenuItem"].contains(role) { exit(0) }
+            }
+            continue
+        }
+        if target == "password" && focus(el) {exit(0)}
+        if string(el,"AXRole") == "AXButton" && box.height > 80 &&
+            AXUIElementPerformAction(el,"AXPress" as CFString) == .success {
+            Thread.sleep(forTimeInterval:0.6)
+            exit(0)
+        }
         let point = CGPoint(x:box.midX,y:box.midY)
         send(.mouseMoved,point,0.2)
         send(.leftMouseDown,point,0.08)
         send(.leftMouseUp,point,0.6)
-        exit(0)
-    }
-    if target == "option" {
-        // Radix portals are not always exposed as children of AXWindows
-        // in WKWebView. Exercise the same list via its keyboard contract.
-        // The script must still observe the chosen label AND the form state.
-        let index: Int
-        switch labels.first {
-        case "None": index = 0
-        case "OpenAI": index = 1
-        case "OpenRouter": index = 2
-        default: exit(4)
-        }
-        guard let focus = read(plumb, "AXFocusedUIElement") else { exit(3) }
-        let control = focus as! AXUIElement
-        let role = string(control,"AXRole")
-        let windows = read(plumb,"AXWindows") as? [AXUIElement] ?? []
-        let tree = windows.flatMap { elements($0) }
-        let list = tree.contains { string($0,"AXRole") == "AXList" || string($0,"AXRole") == "AXListBox" }
-        print("Option absent from AX tree. Focus",role,"list visible",list)
-        guard !["AXTextField","AXTextArea"].contains(role) else { exit(3) }
-        func press(_ code: CGKeyCode) {
-            guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "app.plumb.desktop" else {exit(3)}
-            for down in [true,false] {
-                CGEvent(keyboardEventSource:nil, virtualKey:code, keyDown:down)?.post(tap:.cghidEventTap)
-            }
-            Thread.sleep(forTimeInterval:0.25)
-        }
-        if string(control,"AXDOMIdentifier") == "ai-provider" && !list {
-            press(49) // Space opens a closed, focused trigger.
-        }
-        press(115) // Home
-        for _ in 0..<index { press(125) } // Down
-        press(36) // Return
         exit(0)
     }
     print("Timed out waiting for Plumb control",target,labels)

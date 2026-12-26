@@ -838,7 +838,18 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
         *repeated += 1;
         let output = if name == "memory" {
             let outcome = run.guarded(|db| memory::handle(db, &mut evidence, &args, call))?;
-            if !evidence.memory.required {
+            if index < 5
+                && evidence.sources.len() < 48
+                && !attempted
+                && invalid < 3
+                && *repeated <= 2
+                && evidence.memory.needs_preference(&args, &outcome)
+            {
+                // A reset retires the old context. Obtain a separate decision
+                // for explicit preferences without granting permission to write.
+                body["tool_choice"] = json!({"type":"function","name":"memory"});
+                body["instructions"]=json!(format!("{}\nThe WORK operation is complete. Decide the separate answer preference in the current USER now: set_preference or skip if uncertain. Do not repeat the work operation.",body["instructions"].as_str().ok_or(BAD)?));
+            } else if !evidence.memory.required {
                 body["tool_choice"] = json!("auto")
             }
             if evidence.memory.finish && intents.is_empty() {

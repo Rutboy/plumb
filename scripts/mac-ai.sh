@@ -20,7 +20,7 @@ quit_app() {
 }
 select_provider() {
   "$control" ai provider "$1"
-  # Pick the named option, independent of the popup's initial keyboard focus.
+  # Confirm both the resulting form and the visible provider after selection.
   "$control" ai option "$2"
   "$control" ai expect "$3"
   "$control" ai expect "$2"

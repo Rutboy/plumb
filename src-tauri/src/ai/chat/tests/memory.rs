@@ -204,6 +204,60 @@ fn stability_mixed_deadline_preserves_actor_and_keeps_style_separate() {
     assert_eq!(count(db, "memory_facts"), 2);
     assert!(db.prepare("SELECT 1 FROM memory_facts WHERE revision=2 AND attributes->>'actor'='Лена' AND attributes->>'deadline'='2028-10-11'").unwrap().exists([]).unwrap());
 }
+#[tokio::test]
+async fn mixed_update_requests_an_independent_style_decision_only_after_commit() {
+    for decide in [true, false] {
+        let (dir, store) = library();
+        let p = Provider::OpenAI;
+        let db = &store.db;
+        let ws = workspace(db);
+        let text = "Confirmed: Alex owns the manual until July 9, 2030";
+        let mut start = begin_memory(db, text, &ws);
+        let result = op(
+            db,
+            &mut start,
+            "fact",
+            json!({"action":"save","quote":text,"attributes":{"subject":"manual","deadline":"July 9, 2030","actor":"Alex"}}),
+        );
+        assert_eq!(result["code"], "SAVED");
+        let id = create_run(
+            db,
+            "Update the manual deadline to July 12, 2030. I prefer brief answers.",
+            &ws,
+            p,
+        );
+        let store = Mutex::new(store);
+        let choice = if decide {
+            json!({"action":"set_preference","value":"SHORT","finish":true})
+        } else {
+            json!({"action":"skip"})
+        };
+        let mut script = vec![
+            tool(
+                "edit",
+                json!({"action":"save","targetCitation":"c33","attributes":{"deadline":"July 12, 2030"},"finish":false}),
+            ),
+            tool("choice", choice),
+        ];
+        if !decide {
+            script.push(assistant("Noted."));
+        }
+        let wire = scripted_run(&store, &configured(&dir, p).await, id, script).await;
+        assert_eq!(wire[1]["tool_choice"]["name"], "memory");
+        assert!(!wire[1].to_string().contains("July 9, 2030"));
+        if decide {
+            assert_eq!(wire.len(), 2);
+            let db = &store.lock().unwrap().db;
+            let answer = rows(db, &id.to_string(), i64::MAX).unwrap()[0]["answer"].clone();
+            assert_eq!(answer, "Updated. Answer length — Remembered.");
+        } else {
+            assert_eq!(wire[2]["tool_choice"], "auto");
+        }
+        let db = &store.lock().unwrap().db;
+        assert_eq!(count(db, "memory_facts"), if decide { 2 } else { 1 });
+        assert!(db.prepare("SELECT 1 FROM memory_facts WHERE revision=2 AND attributes->>'deadline'='2030-07-12' AND attributes->>'actor'='Alex'").unwrap().exists([]).unwrap());
+    }
+}
 
 #[test]
 fn stability_english_calendar_and_automatic_title() {

@@ -2,6 +2,49 @@
 use super::intent::{command, confirmed};
 
 #[test]
+fn calendar_requires_a_numeric_year_and_accepts_all_month_names() {
+    let db = rusqlite::Connection::open_in_memory().unwrap();
+    for (i, month) in [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let literal = format!("{month} 18, 2029");
+        let key = format!("2029-{:02}-18", i + 1);
+        assert_eq!(
+            super::intent::deadline(&db, &literal, &literal, ""),
+            Some(key.clone()),
+            "{literal}"
+        );
+        assert_eq!(
+            super::intent::deadline(&db, &key, &literal, ""),
+            Some(key),
+            "{literal}"
+        );
+        assert_eq!(
+            super::intent::deadline(&db, &literal, "something else", ""),
+            None
+        );
+    }
+    assert_eq!(
+        super::intent::deadline(&db, "June 31, 2029", "June 31, 2029", ""),
+        None
+    );
+}
+
+#[test]
 fn speaker_authority() {
     for text in [
         "Забудь срок",

@@ -45,12 +45,29 @@ pub struct Session {
     pub used: usize,
     pub resolved: Vec<String>,
     pub failed: bool,
+    corrected_work: bool,
     rejected_patch: bool,
     pub truncated: bool,
     pub stamp: String,
 }
 
 impl Session {
+    pub fn needs_preference(&self, args: &Value, outcome: &Value) -> bool {
+        if outcome["status"] != "SUCCEEDED" || self.failed || self.finish || self.intent == "forget"
+        {
+            return false;
+        }
+        let Ok(input) = serde_json::from_str::<Value>(string(args, "requestJson")) else {
+            return false;
+        };
+        input["action"] == "save"
+            && input["preference"].is_null()
+            && self.request.split(['.', '!', '\n']).any(style_clause)
+            && preferences(&self.request)
+                .iter()
+                .any(|p| !self.resolved.iter().any(|v| v == p))
+    }
+
     fn recall(&self) -> bool {
         let q = norm(&self.request);
         preference_question(&q)
