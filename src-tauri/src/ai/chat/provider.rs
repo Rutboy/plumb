@@ -700,7 +700,19 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
                     return Err(Error::ContextLimit);
                 }
                 settle(run, &step)?;
-                let blocks = review_blocks(text);
+                let authorization = matches!(route, super::answer::Route::Authorization);
+                let composer_scope = if authorization {
+                    run.guarded(|db| super::actions::composer_scope(db, &run.id))?
+                } else {
+                    Value::Null
+                };
+                // Review what can actually reach the user. For a proposal
+                // without sourced prose the UI renders the host status only.
+                let blocks = if authorization && !text.contains("](#citation-") {
+                    vec![proposal_status(ru, true)]
+                } else {
+                    review_blocks(text)
+                };
                 let changes = evidence.prepared.plans.iter().map(|plan|{
                     let preview=&plan["preview"];
                     json!({"input":plan["input"],"title":preview["title"],"space":preview["space"],"folder":preview["location"],"task":preview["task"],"column":preview["after"]})
@@ -741,13 +753,21 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
                     .filter(|(_,source)|source["kind"]=="document")
                     .map(|(i,source)|json!({"citationId":format!("c{}",33+i),"label":source["title"]}))
                     .collect::<Vec<_>>();
-                let audit = json!({"purpose":route.purpose(),"memory":evidence.memory.frames,"question":question,"plannedChanges":changes,"blocks":indexed,"tools":tools,"documentLabels":documents,"today":scope.today,"timeZone":scope.zone});
+                let audit = json!({"purpose":route.purpose(),"composerScope":composer_scope,"memory":evidence.memory.frames,"question":question,"plannedChanges":changes,"blocks":indexed,"tools":tools,"documentLabels":documents,"today":scope.today,"timeZone":scope.zone});
                 let mut review = base(
                     p,
                     vec![json!({"role":"user","content":audit.to_string()})],
                     8192,
                 );
-                review["instructions"] = json!(include_str!("review.txt"));
+                review["instructions"] = if authorization {
+                    json!(format!(
+                        "{}\n{}",
+                        include_str!("review.txt"),
+                        include_str!("authorization.txt")
+                    ))
+                } else {
+                    json!(include_str!("review.txt"))
+                };
                 if p == Provider::OpenAI {
                     review["text"] = json!({"format":review_format(blocks.len())});
                 }
@@ -806,12 +826,7 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
             // The action cards resolve execution from local receipts. The
             // model never announces a commit before the transaction.
             if attempted {
-                let status = match (ru, evidence.prepared.plans.is_empty()) {
-                    (true, false) => "Изменения подготовлены.",
-                    (false, false) => "Changes prepared.",
-                    (true, true) => "Не удалось подготовить изменения.",
-                    (false, true) => "Could not prepare changes.",
-                };
+                let status = proposal_status(ru, !evidence.prepared.plans.is_empty());
                 // Preserve independently sourced read results of mixed turns.
                 let sourced = review_blocks(&answer)
                     .into_iter()
@@ -1106,6 +1121,15 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
         }
     }
     Err(Error::ContextLimit)
+}
+
+fn proposal_status(ru: bool, prepared: bool) -> &'static str {
+    match (ru, prepared) {
+        (true, true) => "Изменения подготовлены.",
+        (false, true) => "Changes prepared.",
+        (true, false) => "Не удалось подготовить изменения.",
+        (false, false) => "Could not prepare changes.",
+    }
 }
 
 // Never publish a rejected draft, even if it might have been a question.

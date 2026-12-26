@@ -1112,6 +1112,11 @@ async fn proposals_through_real_orchestration_and_channel() {
             .iter()
             .any(|t| t["name"] == "prepare_actions"));
         assert!(requests[2]["tools"].is_null() && requests[3]["tools"].is_null());
+        let audit: Value =
+            serde_json::from_str(requests[3]["input"][0]["content"].as_str().unwrap()).unwrap();
+        assert_eq!(audit["composerScope"]["mode"], "ALL_SPACES");
+        assert!(audit["composerScope"]["spaceId"].is_null());
+        assert_eq!(audit["purpose"], "action_authorization");
         let db = &store.lock().unwrap().db;
         let row = &rows(db, &id, i64::MAX).unwrap()[0];
         assert_eq!(row["actions"][0]["state"], "applied", "{row}");
@@ -1969,6 +1974,9 @@ fn private_research_eligibility_follows_the_current_transcript() {
     let db = &live.db;
     let id = begin(db, actions::Policy::Ask);
     let scope = context::load(db, &id).unwrap();
+    let snapshot = actions::composer_scope(db, &id).unwrap();
+    assert_eq!(snapshot["mode"], "CURRENT_SPACE");
+    assert_eq!(snapshot["spaceId"], workspace(db));
     let mut evidence = context::Evidence::default();
     assert!(!evidence.research_review(false));
     let query = work::Query::parse(db, &scope, "search_notes", json!({"query":"missing"})).unwrap();

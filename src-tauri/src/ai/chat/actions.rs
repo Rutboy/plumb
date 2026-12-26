@@ -275,6 +275,22 @@ fn execute(
     Ok(())
 }
 
+// A scoped browse can return exactly one workspace even under ALL_SPACES.
+// Only admission metadata records an explicit choice in the composer.
+pub(super) fn composer_scope(db: &Connection, run: &str) -> Result<Value> {
+    let (scope,revision):(String,i64)=db.query_row(
+        "SELECT s.scope,s.revision FROM chat_runs r JOIN chat_turns t ON t.id=r.turn
+         JOIN chat_scope s ON s.conversation=t.conversation JOIN chat_context c ON c.run=r.id AND c.revision=s.revision
+         WHERE r.id=?", [run],|r|Ok((r.get(0)?,r.get(1)?))).optional()?.ok_or(Error::Changed)?;
+    if scope == "ALL_SPACES" {
+        return Ok(json!({"mode":"ALL_SPACES","revision":revision}));
+    }
+    if context::load(db, run)?.spaces.as_slice() != std::slice::from_ref(&scope) {
+        return Err(Error::Changed);
+    }
+    Ok(json!({"mode":"CURRENT_SPACE","spaceId":scope,"revision":revision}))
+}
+
 pub fn publish(tx: &Transaction, run: &str, prepared: &Prepared) -> Result<()> {
     if prepared.plans.is_empty() {
         return Ok(());
