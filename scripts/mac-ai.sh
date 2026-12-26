@@ -20,11 +20,10 @@ quit_app() {
 }
 select_provider() {
   "$control" ai provider "$1"
-  # The Radix list opens on the selected item. Navigate by one entry.
-  osascript -e "tell application \"System Events\" to tell process \"plumb\" to key code $2" \
-    -e 'delay 0.4' -e 'tell application "System Events" to tell process "plumb" to key code 36'
-  sleep 1
+  # Pick the named option, independent of the popup's initial keyboard focus.
+  "$control" ai option "$2"
   "$control" ai expect "$3"
+  "$control" ai expect "$2"
 }
 save_fixture() {
   "$control" ai password 'API key'
@@ -45,7 +44,7 @@ APPLESCRIPT
 open_settings
 previous='None|Не выбрано'
 for provider in OpenAI OpenRouter; do
-  select_provider "$previous" 125 "$provider"
+  select_provider "$previous" "$provider" 'Save key|Сохранить ключ'
   save_fixture 'Save key|Сохранить ключ'
   save_fixture 'Replace key|Заменить ключ'
   previous="$provider"
@@ -53,11 +52,12 @@ done
 quit_app
 open_settings
 "$control" ai expect OpenRouter
+"$control" ai expect 'Delete key|Удалить ключ'
 for provider in OpenRouter OpenAI; do
   "$control" ai click 'Delete key|Удалить ключ'
   "$control" ai expect 'Save key|Сохранить ключ'
-  if [[ "$provider" == OpenRouter ]]; then select_provider OpenRouter 126 OpenAI; fi
+  if [[ "$provider" == OpenRouter ]]; then select_provider OpenRouter OpenAI 'Delete key|Удалить ключ'; fi
 done
-select_provider OpenAI 126 'None|Не выбрано'
+select_provider OpenAI 'None|Не выбрано' 'AI settings saved|Настройки ИИ сохранены'
 quit_app
 echo 'Both synthetic provider profiles saved, replaced, reopened and deleted'

@@ -15,7 +15,9 @@ const [action, source] = process.argv.slice(2);
 assert(["generate", "ready", "before", "fresh", "compare"].includes(action));
 const schema = fixtureSchema(source);
 if (action === "generate") generate(library, 100, source);
-const db = new DatabaseSync(join(library, "plumb.sqlite3"), { readOnly: action !== "generate" });
+// A read-only readiness probe can overlap the old application's first WAL write.
+// Bound lock waits separately from the 90-second materialization deadline.
+const db = new DatabaseSync(join(library, "plumb.sqlite3"), { readOnly: action !== "generate", timeout: 5000 });
 if (action === "ready") {
   const start = Date.now();
   const count = db.prepare("SELECT count(*) AS n FROM meeting_slots");

@@ -51,34 +51,49 @@ if action == "target" {
 }
 let finder = action == "drag" || action == "wave"
 let owner = finder ? app("com.apple.finder") : plumb
-let win = read(owner,"AXFocusedWindow") as! AXUIElement
-let tree = elements(win)
 // Clean hosted account only. Never log editable values or put keys on the clipboard.
 if action == "ai" {
-    guard CommandLine.arguments.count == 4,
-          NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "app.plumb.desktop" else { exit(4) }
+    guard CommandLine.arguments.count == 4 else { exit(4) }
     let target = CommandLine.arguments[2]
     let labels = CommandLine.arguments[3].components(separatedBy: "|")
-    let match = tree.first { el in
-        let role = string(el,"AXRole")
-        guard !rect(el).isEmpty else { return false }
-        if target == "password" {
-            return string(el,"AXSubrole") == "AXSecureTextField" || string(el,"AXDOMIdentifier") == "ai-api-key"
+    print("Checking",target,labels)
+    let deadline = Date().addingTimeInterval(12)
+    while Date() < deadline {
+        Thread.sleep(forTimeInterval:0.25)
+        guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "app.plumb.desktop" else {continue}
+        // WKWebView can temporarily lose AXFocusedWindow while a popup closes.
+        // Only search Plumb's own windows and reacquire all nodes after a render.
+        let windows = read(plumb,"AXWindows") as? [AXUIElement] ?? []
+        let tree = windows.flatMap { elements($0) }
+        let match = tree.first { el in
+            let role = string(el,"AXRole")
+            let id = string(el,"AXDOMIdentifier")
+            if target == "password" {
+                return (string(el,"AXSubrole") == "AXSecureTextField" || id == "ai-api-key") && !rect(el).isEmpty
+            }
+            if role == "AXTextField" || role == "AXTextArea" || id == "ai-api-key" { return false }
+            if target == "provider" && id == "ai-provider" && !rect(el).isEmpty { return true }
+            guard ["AXStaticText","AXButton","AXPopUpButton","AXRadioButton","AXTab","AXComboBox",
+                   "AXListBoxOption","AXMenuItem","AXRow","AXGroup"].contains(role) else {return false}
+            let attributes = role == "AXGroup" ? ["AXTitle","AXDescription"] : ["AXTitle","AXDescription","AXValue","AXValueDescription"]
+            return attributes.contains { labels.contains(string(el,$0)) } && !rect(el).isEmpty
         }
-        if target == "provider" && string(el,"AXDOMIdentifier") == "ai-provider" { return true }
-        guard ["AXStaticText","AXButton","AXPopUpButton","AXRadioButton","AXTab","AXComboBox"].contains(role) else {return false}
-        return ["AXTitle","AXDescription","AXValue"].contains { labels.contains(string(el,$0)) }
-    }
-    guard let el = match else {print("Missing AI control",target,labels);exit(2)}
-    if target != "expect" {
+        guard let el = match else {continue}
+        if target == "expect" { exit(0) }
         let box = rect(el)
+        guard !box.isEmpty && NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "app.plumb.desktop" else {continue}
         let point = CGPoint(x:box.midX,y:box.midY)
         send(.mouseMoved,point,0.2)
         send(.leftMouseDown,point,0.08)
         send(.leftMouseUp,point,0.6)
+        exit(0)
     }
-    exit(0)
+    print("Timed out waiting for Plumb control",target,labels)
+    exit(2)
 }
+guard let focused = read(owner,"AXFocusedWindow") else {print("No focused window for",action);exit(3)}
+let win = focused as! AXUIElement
+let tree = elements(win)
 print("Tree",action,tree.count,rect(win))
 let labels = ["settings":"Настройки","storage":"Хранилище","backup":"Создать копию","restore":"Восстановить копию","cancel":"Отмена","accept":"Восстановить","drag":"plumb-test.txt","wave":"sample.wav","play":"Воспроизвести аудио","pause":"Приостановить воспроизведение"]
 if action == "panel" {

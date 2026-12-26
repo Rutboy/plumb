@@ -133,8 +133,12 @@ export async function workspaceSmoke(page, ipc, scratch) {
   checkpoint();
   await spacesAndFolders();
   await archivedSeries();
+  checkpoint();
   await searchAndDelete();
   const lastDraft = await sessionPreferences();
+  // Give the hosted runner a heartbeat before the restart. Plumb, WebView2
+  // and the installer remain blocked throughout every checkpoint.
+  checkpoint();
   return { date, lastDraft, secondTitle, importName, width };
 
   async function workingDay() {
