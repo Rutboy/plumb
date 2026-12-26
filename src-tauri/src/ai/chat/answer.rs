@@ -285,25 +285,67 @@ pub(super) fn limitation(ru: bool) -> &'static str {
     }
 }
 
+// A rejected inference about a document must not suppress the user's
+// data. Limit recovery to complete, short sections from this run. Never
+// quote a proposed span, a filename, an old answer or an unread attachment.
+fn document_excerpt(record: &Value, ru: bool) -> Option<String> {
+    let body = record["text"].as_str()?;
+    if record["section"].as_u64().is_none()
+        || record["textOffset"] != 0
+        || record["totalChars"] != body.encode_utf16().count()
+        || body.len() > 4000
+    {
+        return None;
+    }
+    let id = record["citationId"].as_str()?;
+    Some(format!(
+        "{} [source](#citation-{id})",
+        extract(record, body, ru)?
+    ))
+}
+
 pub(super) fn selections(text: &str, e: &Evidence, ru: bool) -> Option<String> {
     let data: Value = serde_json::from_str(text).ok()?;
     let claims = data.get("blocks")?.as_array()?;
     let mut accepted = Vec::new();
     let mut missing = claims.is_empty() || claims.len() > 12;
+    let mut calculated = false;
     for raw in claims.iter().take(12) {
-        let Some(line) = serde_json::from_value(raw.clone())
+        // KakDela's full sourced blocks can include draft Markdown and
+        // layout. The direct read path renders only the support.
+        let mut selection = raw.clone();
+        if let Some(fields) = selection.as_object_mut() {
+            fields.remove("markdown");
+            fields.remove("layout");
+        }
+        let Some(line) = serde_json::from_value(selection)
             .ok()
             .and_then(|c| render(c, &e.records, ru))
         else {
             missing = true;
             continue;
         };
+        calculated |= raw["kind"] == "sum";
         if !accepted.contains(&line) {
             if accepted.iter().map(String::len).sum::<usize>() + line.len() > 120000 {
                 missing = true;
                 break;
             }
             accepted.push(line)
+        }
+    }
+    // A calculation can be correct even if synthesis omitted the
+    // companion document altogether. Include only co-read evidence.
+    if calculated && (missing || accepted.len() == 1) {
+        for line in e
+            .records
+            .iter()
+            .filter_map(|r| document_excerpt(r, ru))
+            .take(3)
+        {
+            if !accepted.iter().any(|block| block.contains(&line)) {
+                accepted.push(line)
+            }
         }
     }
     if accepted.is_empty() {
@@ -449,4 +491,32 @@ fn arithmetic_rejects_partial_untyped_or_ambiguous_evidence() {
         *changed.pointer_mut(path).unwrap() = value;
         assert!(compute(&changed).is_none(), "{path}");
     }
+}
+
+#[test]
+fn a_rejected_document_claim_does_not_hide_the_original_text_or_checked_sum() {
+    use serde_json::json;
+    let mut e = Evidence::default();
+    let body = "Signed by Ada. [bad](#citation-c97)";
+    e.records.extend([
+        json!({"citationId":"c33","text":body,"section":1,"textOffset":0,"totalChars":body.len()}),
+        json!({"citationId":"c34","columns":[{"name":"amount"}],"rows":[[8],[3]],"cellTypes":[["number"],["number"]],"rowOffset":2,"columnOffset":1,"totalRows":2,"totalColumns":1,"complete":true,"truncated":false}),
+    ]);
+    e.sources = vec![
+        json!({"kind":"document","id":"brief"}),
+        json!({"kind":"document","id":"amounts"}),
+    ];
+    let request = json!({"blocks":[
+        {"kind":"sum","citationId":"c34","factors":["amount"],"filters":[]},
+        {"kind":"sourced","markdown":"Signed by Max","support":[{"citationId":"c33","quote":"Max"}]}
+    ]});
+    let result = selections(&request.to_string(), &e, false).unwrap();
+    let (rendered, sources) = web::cited(&result, &[], &[], &e.sources, true, false);
+    assert!(
+        rendered.contains("Signed by Ada") && !rendered.contains("Max") && rendered.contains("11")
+    );
+    assert_eq!(sources.len(), 2);
+    e.records[0]["textOffset"] = json!(30);
+    let partial = selections(&request.to_string(), &e, false).unwrap();
+    assert!(!partial.contains("Ada"));
 }

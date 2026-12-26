@@ -76,7 +76,7 @@ impl Session {
             && (self.intent == "forget" || self.intent == "save" || update_request(&self.request))
     }
     fn recall(&self) -> bool {
-        let q = norm(&self.request);
+        let q = norm(&unquoted(&self.request));
         preference_question(&q)
             || has(
                 &q,
@@ -228,7 +228,15 @@ pub fn start(
             .ok_or(Error::Changed)?
             .push(json!({"role":"user","content":text.to_string()}));
     }
-    let frame = search(db, e, &request.chars().take(500).collect::<String>(), true)?;
+    // Quoted commands are user-provided material, not search intent.
+    // Avoid retrieving a private neighbour just because the example names
+    // its subject. Explicit search remains available for comparisons.
+    let query = if m.intent.is_empty() && !update_request(&request) {
+        work_evidence(&request)
+    } else {
+        request
+    };
+    let frame = search(db, e, &query.chars().take(500).collect::<String>(), true)?;
     if !frame["items"].as_array().is_none_or(Vec::is_empty) {
         body["input"]
             .as_array_mut()

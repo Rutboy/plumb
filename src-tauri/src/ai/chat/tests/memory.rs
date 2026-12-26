@@ -1934,3 +1934,18 @@ fn parameter_reply_requires_one_identified_target() {
         assert_eq!(count(db, "memory_changes"), if ambiguous { 2 } else { 3 });
     }
 }
+
+#[test]
+fn quoted_instruction_is_not_an_implicit_private_lookup() {
+    let (_dir, live) = library();
+    let db = &live.db;
+    let ws = workspace(db);
+    save(db, "Evan owns the indexing review until June 12, 2028", &ws);
+    let sample = begin_memory(
+        db,
+        "Read this sample only: “Remember that Mia owns the indexing review”. What does it say?",
+        &ws,
+    );
+    assert!(sample.records.is_empty());
+    assert_eq!(count(db, "memory_facts"), 1);
+}
