@@ -52,11 +52,55 @@ pub fn whole(s: &str, v: &str) -> bool {
             .any(|(i, _)| !s[..i].ends_with(word) && !s[i + v.len()..].starts_with(word))
 }
 pub fn unquoted(s: &str) -> String {
+    mask_quotes(s, false)
+}
+
+// Names may be data, never command authority. Preserve the delimiters too:
+// no joining words across removed code, a quotation or an unmatched opener.
+pub fn work_evidence(s: &str) -> String {
+    mask_quotes(s, true)
+}
+
+fn mask_quotes(s: &str, names: bool) -> String {
     let mut end = None;
     let mut out = String::new();
-    for c in s.chars() {
+    let mut start = 0;
+    let mut inner = 0;
+    for (i, c) in s.char_indices() {
         if let Some(e) = end {
             if c == e {
+                let name = &s[inner..i];
+                if names
+                    && e != '`'
+                    && name.starts_with(char::is_uppercase)
+                    && name.chars().count() <= 80
+                    && name.split_whitespace().count() <= 4
+                    && name.chars().all(|c| word(c) || matches!(c, '-' | ' '))
+                    && !risky(name)
+                    && command(name).is_empty()
+                    && matches!(
+                        out.split_whitespace().last().map(norm).as_deref(),
+                        Some(
+                            "проект"
+                                | "проекта"
+                                | "проекте"
+                                | "проекту"
+                                | "проектом"
+                                | "project"
+                                | "team"
+                                | "команда"
+                                | "команды"
+                                | "задача"
+                                | "задачи"
+                                | "продукт"
+                                | "продукта"
+                        )
+                    )
+                {
+                    out.push_str(&s[start..i + c.len_utf8()]);
+                } else if names {
+                    out.push('\0');
+                }
                 end = None
             }
             continue;
@@ -67,7 +111,11 @@ pub fn unquoted(s: &str) -> String {
                 '“' => '”',
                 _ => c,
             });
-            out.push(' ');
+            start = i;
+            inner = i + c.len_utf8();
+            if !names {
+                out.push(' ');
+            }
         } else {
             out.push(c)
         }
@@ -267,6 +315,70 @@ pub fn risky(s: &str) -> bool {
     ) || whole(&x, "если")
         || whole(&x, "if")
 }
+// A negative instruction in a separate sentence does not authorize any of
+// its contents. Accept only a disjoint, independently explicit first save.
+pub fn explicit_evidence(request: &str) -> &str {
+    let Some((head, tail)) = request.split_once(". ") else {
+        return request;
+    };
+    if command(head) != "save"
+        || risky(head)
+        || tail
+            .trim_end_matches('.')
+            .contains(['.', '?', '!', ';', '\n'])
+    {
+        return request;
+    }
+    let Some((verb, excluded)) = tail
+        .split_once(", что ")
+        .or_else(|| tail.split_once(" that "))
+    else {
+        return request;
+    };
+    if !matches!(
+        norm(verb).as_str(),
+        "не запоминай" | "не сохраняй" | "do not remember" | "do not save"
+    ) {
+        return request;
+    }
+    // Require a separately named subject. A blanket opt-out, pronoun,
+    // short initial or an overlapping subject must fail closed.
+    let Some(actor) = excluded.split_whitespace().next() else {
+        return request;
+    };
+    if !actor.starts_with(char::is_uppercase)
+        || actor.chars().count() < 3
+        || !actor.chars().all(char::is_alphabetic)
+        || whole(head, actor)
+        || risky(excluded)
+        || has(
+            &norm(excluded),
+            &[
+                "ничего",
+                "все ",
+                "вообще",
+                "любы",
+                "никак",
+                "nothing",
+                "everything",
+                "anything",
+                "either",
+                "both",
+                "обоих",
+                "обеих",
+            ],
+        )
+    {
+        return request;
+    }
+    let keys = terms(head);
+    let negative = terms(excluded);
+    if !keys.is_empty() && negative.len() >= 3 && !keys.iter().any(|k| negative.contains(k)) {
+        &request[..=head.len()]
+    } else {
+        request
+    }
+}
 // Route an inference decision separately from the evidence check. An
 // assignment can be considered voluntarily without forcing a tool round.
 fn candidate(s: &str, quote: Option<&str>) -> bool {
@@ -274,8 +386,9 @@ fn candidate(s: &str, quote: Option<&str>) -> bool {
         return false;
     }
     let mut fiction = false;
-    for sentence in unquoted(s).split_inclusive(['.', '!', '?', '\n']) {
-        let clause = norm(sentence);
+    let proof = work_evidence(s);
+    for sentence in proof.split_inclusive(['.', '!', '?', '\n']) {
+        let clause = norm(&unquoted(sentence));
         let x = clause.trim_end_matches(['.', '!']);
         if has(
             x,
@@ -302,7 +415,7 @@ fn candidate(s: &str, quote: Option<&str>) -> bool {
             || x.is_empty()
             || x.ends_with('?')
             || risky(x)
-            || quote.is_some_and(|q| !whole(x, q.trim_end_matches(['.', '!'])))
+            || quote.is_some_and(|q| !whole(sentence, q.trim_end_matches(['.', '!'])))
         {
             continue;
         }
@@ -454,6 +567,8 @@ pub fn preferences(s: &str) -> Vec<&'static str> {
                 "отвечай",
                 "всегда",
                 "мне нрав",
+                "мне удобнее",
+                "мне удобны",
                 "prefer",
                 "always",
                 "respond in",
@@ -555,6 +670,20 @@ const MONTHS: [&str; 12] = [
     "ноября",
     "декабря",
 ];
+const EN_MONTHS: [&str; 12] = [
+    "january",
+    "february",
+    "march",
+    "april",
+    "may",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
+];
 fn date(s: &str) -> Option<(String, String, String)> {
     let x = norm(s);
     let mut parts = x.trim_end_matches(" года").split([' ', '-']);
@@ -566,6 +695,8 @@ fn date(s: &str) -> Option<(String, String, String)> {
     }
     let (year, month, day) = if a.len() == 4 {
         (a, b.parse::<usize>().ok()?, c.parse::<usize>().ok()?)
+    } else if let Some(month) = EN_MONTHS.iter().position(|v| *v == a) {
+        (c, month + 1, b.trim_end_matches(',').parse().ok()?)
     } else {
         (c, MONTHS.iter().position(|v| *v == b)? + 1, a.parse().ok()?)
     };
@@ -576,11 +707,30 @@ fn date(s: &str) -> Option<(String, String, String)> {
         format!("{day} {name}"),
     ))
 }
+pub fn date_forms(s: &str) -> Vec<String> {
+    let Some((year, md, ru)) = date(s) else {
+        return vec![];
+    };
+    let month = md[..2].parse::<usize>().unwrap();
+    let day = ru.split_whitespace().next().unwrap();
+    let en = format!("{} {day}", EN_MONTHS[month - 1]);
+    if year.is_empty() {
+        vec![ru, en]
+    } else {
+        vec![
+            format!("{year}-{md}"),
+            format!("{ru} {year}"),
+            format!("{en}, {year}"),
+            format!("{en} {year}"),
+        ]
+    }
+}
 pub fn deadline(db: &Connection, s: &str, proof: &str, old: &str) -> Option<String> {
     let Some((mut year, md, literal)) = date(s) else {
         return (whole(proof, s)
             && !(s.len() == 10 && s.as_bytes()[4] == b'-')
-            && !has(&norm(s), &MONTHS))
+            && !has(&norm(s), &MONTHS)
+            && !EN_MONTHS.iter().any(|name| whole(s, name)))
         .then(|| s.to_owned());
     };
     let previous = date(old).map(|d| d.0).unwrap_or_default();
@@ -590,14 +740,14 @@ pub fn deadline(db: &Connection, s: &str, proof: &str, old: &str) -> Option<Stri
     }
     let key = format!("{}-{md}", if year.is_empty() { "2000" } else { &year });
     crate::store::valid_day(db, &key).ok()?;
-    if !year.is_empty() && (whole(proof, &key) || whole(proof, &format!("{literal} {year}"))) {
+    if !year.is_empty() && date_forms(&key).iter().any(|v| whole(proof, v)) {
         return Some(key);
     }
-    if whole(proof, &literal)
+    if date_forms(&literal).iter().any(|v| whole(proof, v))
         && year == previous
         && !proof.split(|c: char| !c.is_numeric()).any(|w| w.len() == 4)
     {
-        return Some(if year.is_empty() { literal } else { key });
+        return Some(if year.is_empty() { s.to_owned() } else { key });
     }
     None
 }
@@ -648,11 +798,6 @@ pub fn mixed(s: &str) -> bool {
             "?",
         ],
     )
-}
-
-pub fn localized(s: &str) -> Option<String> {
-    let (y, _, literal) = date(s)?;
-    Some(format!("{literal} {y}"))
 }
 
 pub fn grounded(proof: &str, quote: &str) -> bool {

@@ -91,6 +91,32 @@ pub(super) fn validate(name: &str, args: &Value) -> Result<()> {
     key(args)?;
     Ok(())
 }
+pub(super) fn expand_versions(args: &mut Value, catalogue: &[Key]) -> Result<()> {
+    let expand = |v: &mut Value| -> Result<()> {
+        let k = key(v)?;
+        let (i, stored) = catalogue
+            .iter()
+            .enumerate()
+            .find(|(_, f)| f.id == k.id)
+            .ok_or(Error::Changed)?;
+        if k.version != stored.version && k.version != format!("v{}", i + 1) {
+            return Err(Error::Changed);
+        }
+        v["version"] = json!(stored.version);
+        Ok(())
+    };
+    if args.get("attachmentId").is_some() {
+        expand(args)?;
+    }
+    for field in ["also", "attachments"] {
+        if let Some(list) = args.get_mut(field).and_then(Value::as_array_mut) {
+            for entry in list {
+                expand(entry)?;
+            }
+        }
+    }
+    Ok(())
+}
 pub(super) fn key(args: &Value) -> Result<Key> {
     Ok(Key {
         id: args["attachmentId"]

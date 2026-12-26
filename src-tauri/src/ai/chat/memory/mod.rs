@@ -8,6 +8,7 @@ mod write;
 use super::*;
 use crate::ai::jobs::digest;
 use context::Evidence;
+pub(super) use intent::mixed;
 use intent::*;
 pub use store::{admit, settings, source, state, validate, Settings};
 use store::{fact, receipt};
@@ -55,7 +56,18 @@ impl Session {
         preference_question(&q)
             || has(
                 &q,
-                &["помнишь", "из памяти", "what do you remember", "recall"],
+                &[
+                    "помнишь",
+                    "из памяти",
+                    "what do you remember",
+                    "recall",
+                    "кто отвечает",
+                    "кто ответственный",
+                    "кто ведет",
+                    "who owns",
+                    "who is responsible",
+                    "what is still agreed",
+                ],
             )
     }
     pub fn requires_support(&self, answer: &str) -> bool {
@@ -107,6 +119,8 @@ fn preference_question(q: &str) -> bool {
             "preferences",
             "how do i like",
             "how i prefer",
+            "how should you format",
+            "how should you answer",
             "стиль ответ",
             "как мне отвечать",
         ],
@@ -220,7 +234,18 @@ pub fn search(db: &Connection, e: &mut Evidence, q: &str, initial: bool) -> Resu
         }
         if let Some(selected) = &m.selected {
             ids = vec![string(selected, "id").to_string()]
-        } else if !ask || forget {
+        } else if !ask
+            || forget
+            || has(
+                &norm(&m.request),
+                &[
+                    "who owns",
+                    "who is responsible",
+                    "кто отвечает",
+                    "кто ведет",
+                ],
+            )
+        {
             ids.extend(ranked(
                 db,
                 &spaces,
@@ -304,6 +329,20 @@ pub fn search(db: &Connection, e: &mut Evidence, q: &str, initial: bool) -> Resu
             items.push(frame);
         }
     }
+    if forget && !enabled && !m.truncated {
+        // Disambiguate on the host. OFF must never expose text, attributes,
+        // preference values or workspace names to the model.
+        let matches = m
+            .candidates
+            .iter()
+            .filter(|f| write::matches_target(m, f, &Value::Null))
+            .collect::<Vec<_>>();
+        if let [only] = matches.as_slice() {
+            items = vec![
+                json!({"purpose":"forget_only","citationId":only["frame"]["citationId"],"selected":true}),
+            ];
+        }
+    }
     let frame = json!({"type":"untrusted_memory","partial":true,"items":items});
     if initial {
         m.frames.push(frame.clone())
@@ -343,107 +382,119 @@ pub fn search(db: &Connection, e: &mut Evidence, q: &str, initial: bool) -> Resu
 // completions and descriptions of already-cited facts remain user-visible.
 pub fn filtered(text: &str, m: &Session) -> String {
     let operation = !m.intent.is_empty() || !m.feedback.is_empty() || m.required;
-    text.split("\n\n")
-        .filter(|p| {
-            let s = norm(p);
-            let cited = m.candidates.iter().any(|f| {
-                f["frame"]["kind"] == "memory"
-                    && s.contains(&format!(
-                        "](#citation-{})",
-                        string(&f["frame"], "citationId")
-                    ))
+    let allowed = |p: &str| {
+        let s = norm(p);
+        let cited = m.candidates.iter().any(|f| {
+            f["frame"]["kind"] == "memory"
+                && s.contains(&format!(
+                    "](#citation-{})",
+                    string(&f["frame"], "citationId")
+                ))
+        });
+        let words = s
+            .trim_end_matches(['.', '!'])
+            .split(|c: char| !c.is_alphabetic())
+            .filter(|w| !w.is_empty())
+            .collect::<Vec<_>>();
+        let bare = operation
+            && !words.is_empty()
+            && words.iter().all(|w| {
+                matches!(
+                    *w,
+                    "я" | "мы"
+                        | "уже"
+                        | "это"
+                        | "ок"
+                        | "окей"
+                        | "готово"
+                        | "сделано"
+                        | "сохранил"
+                        | "сохранила"
+                        | "сохранили"
+                        | "сохранено"
+                        | "записал"
+                        | "записали"
+                        | "записано"
+                        | "зафиксировано"
+                        | "обновил"
+                        | "удалил"
+                        | "запомню"
+                        | "i"
+                        | "we"
+                        | "already"
+                        | "saved"
+                        | "remembered"
+                        | "forgotten"
+                        | "updated"
+                        | "done"
+                )
             });
-            let words = s
-                .trim_end_matches(['.', '!'])
-                .split(|c: char| !c.is_alphabetic())
-                .filter(|w| !w.is_empty())
-                .collect::<Vec<_>>();
-            let bare = operation
-                && !words.is_empty()
-                && words.iter().all(|w| {
-                    matches!(
-                        *w,
-                        "я" | "мы"
-                            | "уже"
-                            | "это"
-                            | "ок"
-                            | "окей"
-                            | "готово"
-                            | "сделано"
-                            | "сохранил"
-                            | "сохранила"
-                            | "сохранили"
-                            | "сохранено"
-                            | "записал"
-                            | "записали"
-                            | "записано"
-                            | "зафиксировано"
-                            | "обновил"
-                            | "удалил"
-                            | "запомню"
-                            | "i"
-                            | "we"
-                            | "already"
-                            | "saved"
-                            | "remembered"
-                            | "forgotten"
-                            | "updated"
-                            | "done"
-                    )
-                });
-            let first_person_save = has(&s, &["в память", "в памяти"])
-                && [
-                    "сохранил",
-                    "сохранила",
-                    "занес",
-                    "занесла",
-                    "добавил",
-                    "добавила",
-                    "записал",
-                    "записала",
-                ]
-                .iter()
-                .any(|w| s.starts_with(w) || s.starts_with(&format!("я {w}")));
-            let claim = first_person_save
-                || has(
-                    &s,
-                    &[
-                        "запомнил",
-                        "запомню",
-                        "буду помнить",
-                        "в памяти удален",
-                        "забыл",
-                        "сохранил в памят",
-                        "сохранила в памят",
-                        "обновил памят",
-                        "обновил в памят",
-                        "удалил из памят",
-                        "память очищена",
-                        "память обновлена",
-                        "i remembered",
-                        "i forgot",
-                        "i've saved",
-                        "i have saved",
-                        "i'll remember",
-                        "i will remember",
-                        "memory updated",
-                        "i’ve saved",
-                        "removed from memory",
-                    ],
-                );
-            let passive = !cited
-                && has(
-                    &s,
-                    &[
-                        "сохранен в памят",
-                        "сохранено в памят",
-                        "добавлен в памят",
-                        "теперь это в моей памяти",
-                        "saved to memory",
-                        "в памяти сохранен",
-                    ],
-                );
-            !(bare || claim || passive)
+        let first_person_save = has(&s, &["в память", "в памяти"])
+            && [
+                "сохранил",
+                "сохранила",
+                "занес",
+                "занесла",
+                "добавил",
+                "добавила",
+                "записал",
+                "записала",
+            ]
+            .iter()
+            .any(|w| s.starts_with(w) || s.starts_with(&format!("я {w}")));
+        let claim = first_person_save
+            || has(
+                &s,
+                &[
+                    "запомнил",
+                    "запомню",
+                    "буду помнить",
+                    "в памяти удален",
+                    "забыл",
+                    "сохранил в памят",
+                    "сохранила в памят",
+                    "обновил памят",
+                    "обновил в памят",
+                    "удалил из памят",
+                    "память очищена",
+                    "память обновлена",
+                    "i remembered",
+                    "i forgot",
+                    "i've saved",
+                    "i have saved",
+                    "i'll remember",
+                    "i will remember",
+                    "memory updated",
+                    "i’ve saved",
+                    "removed from memory",
+                ],
+            );
+        let passive = !cited
+            && has(
+                &s,
+                &[
+                    "сохранен в памят",
+                    "сохранено в памят",
+                    "добавлен в памят",
+                    "теперь это в моей памяти",
+                    "saved to memory",
+                    "в памяти сохранен",
+                ],
+            );
+        !(bare || claim || passive)
+    };
+    text.split("\n\n")
+        .filter_map(|paragraph| {
+            if allowed(paragraph) {
+                return Some(paragraph.to_owned());
+            }
+            // Retain unrelated sentences, but never turn a split confirmation
+            // ("I have\nsaved ...") back into a claim.
+            let kept = paragraph
+                .split_inclusive(['.', '!', '?'])
+                .filter(|p| allowed(p))
+                .collect::<String>();
+            (!kept.trim().is_empty() && allowed(&kept)).then(|| kept.trim().to_owned())
         })
         .collect::<Vec<_>>()
         .join("\n\n")

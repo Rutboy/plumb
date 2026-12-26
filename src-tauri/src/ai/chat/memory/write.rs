@@ -1,12 +1,53 @@
 use super::*;
 
-fn matches_target(m: &Session, f: &Value, a: &Value) -> bool {
+pub(super) fn matches_target(m: &Session, f: &Value, a: &Value) -> bool {
+    // Never edit or erase a jointly stated agreement by selecting one party.
+    let body = norm(string(f, "text"));
+    if has(&body, &[" and ", " и "]) && ["both", "оба", "обе"].iter().any(|w| whole(&body, w))
+    {
+        return false;
+    }
     if let Some(selected) = &m.selected {
         return selected["id"] == f["id"] && selected["revision"] == f["revision"];
     }
-    let q = norm(&m.request);
+    let mut q = norm(&m.request);
     if q.chars().count() > 500 || terms(&q).len() == 24 {
         return false;
+    }
+    let deadline_only = m.intent != "forget"
+        && a["attributes"]
+            .as_object()
+            .is_some_and(|o| o.len() == 1 && o.get("deadline").is_some_and(Value::is_string));
+    if deadline_only {
+        // An independent style preference and an instruction to preserve
+        // the owner are not identifiers of the work item.
+        q = q
+            .split(". ")
+            .filter(|s| {
+                let clause = s.trim_end_matches('.');
+                !matches!(
+                    clause,
+                    "ответственного не трогай"
+                        | "исполнителя не меняй"
+                        | "keep the owner"
+                        | "keep the owner unchanged"
+                ) && !(preferences(clause).len() == 1
+                    && [
+                        "я предпочитаю ответы ",
+                        "мне удобнее ответы ",
+                        "и еще, мне удобнее ответы ",
+                        "i prefer answers ",
+                        "i prefer replies ",
+                    ]
+                    .iter()
+                    .any(|prefix| {
+                        clause
+                            .strip_prefix(prefix)
+                            .is_some_and(|tail| tail.split_whitespace().count() <= 2)
+                    }))
+            })
+            .collect::<Vec<_>>()
+            .join(". ");
     }
     if has(
         &q,
@@ -87,7 +128,12 @@ fn matches_target(m: &Session, f: &Value, a: &Value) -> bool {
     // Short product names and initials disappear from the search vocabulary.
     // They must still match exactly before a mutation (e.g. project X vs Y).
     if f["preference"].is_null() {
-        for name in m.request.split(|c: char| !c.is_alphabetic()) {
+        let names = if deadline_only {
+            m.request.strip_prefix("С ").unwrap_or(&m.request)
+        } else {
+            &m.request
+        };
+        for name in names.split(|c: char| !c.is_alphabetic()) {
             if name.chars().count() <= 2
                 && name.starts_with(char::is_uppercase)
                 && !matches!(
@@ -104,22 +150,44 @@ fn matches_target(m: &Session, f: &Value, a: &Value) -> bool {
         // Search is disjunctive. Mutation authority is conjunctive: all
         // substantive words must match, apart from the supplied new values.
         let mut identity = q.clone();
+        if deadline_only {
+            // Relative descriptions are never evidence for a new date.
+            // patch() separately checks the absolute date in the USER span.
+            for phrase in ["сдвиг на", "сдвинули на", "перенесли на"] {
+                if let Some((_, tail)) = identity.split_once(phrase) {
+                    let mut words = tail.split_whitespace();
+                    if let (Some(n), Some(unit)) = (words.next(), words.next()) {
+                        let unit = unit.trim_end_matches(',');
+                        if matches!(n, "один" | "два" | "три" | "четыре" | "пять")
+                            && matches!(unit, "день" | "дня" | "дней")
+                        {
+                            identity = identity.replace(&format!("{phrase} {n} {unit}"), " ");
+                        }
+                    }
+                }
+            }
+        }
         if m.intent != "forget" {
             if let Some(fields) = a["attributes"].as_object() {
                 for (field, v) in fields {
                     if let Some(value) = v.as_str() {
-                        identity = identity.replace(&norm(value), " ");
                         if field == "deadline" {
-                            if let Some(literal) = localized(value) {
-                                identity = identity.replace(&literal, " ")
+                            for literal in date_forms(value) {
+                                identity = identity
+                                    .replace(&format!("{literal} года"), " ")
+                                    .replace(&literal, " ");
                             }
                         }
+                        identity = identity.replace(&norm(value), " ");
                     }
                 }
             }
         }
         let text = norm(&format!("{} {}", string(f, "text"), f["attributes"]));
         for w in terms(&identity) {
+            if deadline_only && matches!(w.as_str(), "сдаем" | "сдвиг" | "due") {
+                continue;
+            }
             if [
                 "договоренн",
                 "забыть",
@@ -170,12 +238,12 @@ fn matches_target(m: &Session, f: &Value, a: &Value) -> bool {
             }
         }
     }
-    let score = score(f, &m.request);
+    let score = score(f, &q);
     score > 0
         && !m
             .candidates
             .iter()
-            .any(|v| v["id"] != f["id"] && super::score(v, &m.request) >= score)
+            .any(|v| v["id"] != f["id"] && super::score(v, &q) >= score)
 }
 fn target<'a>(m: &'a Session, a: &Value) -> Option<&'a Value> {
     let handle = string(a, "targetCitation").trim_start_matches("#citation-");
@@ -189,14 +257,22 @@ fn blank() -> Value {
 // Resolve all edits against the preimage. Never replace the first of
 // several occurrences, or text inserted by another attribute in this patch.
 fn unique_span(body: &str, old: &str, field: &str) -> Option<std::ops::Range<usize>> {
-    let mut variants = vec![old.to_owned()];
-    if field == "deadline" && old.len() == 10 && old.as_bytes()[4] == b'-' {
-        variants.push(localized(old)?);
+    let mut variants = if field == "deadline" {
+        date_forms(old)
+    } else {
+        vec![]
+    };
+    if variants.is_empty() {
+        variants.push(old.to_owned())
     }
+    let folded = body.to_ascii_lowercase();
     let mut found = None;
     for literal in variants {
-        for (start, _) in body.match_indices(&literal) {
-            let end = start + literal.len();
+        for (start, _) in folded.match_indices(&literal.to_ascii_lowercase()) {
+            let mut end = start + literal.len();
+            if field == "deadline" && body[end..].starts_with(" года") {
+                end += " года".len();
+            }
             if !body[..start].ends_with(char::is_alphanumeric)
                 && !body[end..].starts_with(char::is_alphanumeric)
             {
@@ -227,6 +303,12 @@ fn patch(db: &Connection, a: &Value, proof: &str, f: &mut Value, new: bool) -> b
     let mut additions = String::new();
     if let Some(attrs) = a["attributes"].as_object() {
         for (k, v) in attrs {
+            if new
+                && v.is_null()
+                && matches!(k.as_str(), "actor" | "subject" | "deadline" | "status")
+            {
+                continue;
+            }
             let Some(value) = v
                 .as_str()
                 .map(str::trim)
@@ -238,6 +320,11 @@ fn patch(db: &Connection, a: &Value, proof: &str, f: &mut Value, new: bool) -> b
                 return false;
             }
             let old = string(&f["attributes"], k);
+            if !new && old == value {
+                continue;
+            }
+            let outside = unquoted(proof);
+            let proof = if k == "subject" { proof } else { &outside };
             let next = if k == "deadline" {
                 let Some(date) = deadline(db, value, proof, old) else {
                     return false;
@@ -391,7 +478,12 @@ fn mutate(db: &Connection, e: &Evidence, a: &Value, action: &str) -> Result<Outc
         {
             return failed("UNSUPPORTED");
         }
-        let user = unquoted(&m.request);
+        let statement = if explicit && t.is_none() {
+            explicit_evidence(&m.request)
+        } else {
+            &m.request
+        };
+        let user = work_evidence(statement);
         let mut proof = user.as_str();
         let mut dep = None;
         if !a["sourceCitation"].is_null() {
@@ -419,7 +511,7 @@ fn mutate(db: &Connection, e: &Evidence, a: &Value, action: &str) -> Result<Outc
             let d = json!({"id":r["id"],"kind":r["kind"],"revision":r["revision"],"spaceId":r["spaceId"],"hash":digest(markdown)});
             markers.push(digest(d.to_string()));
             dep = Some(d);
-        } else if (explicit && (risky(&m.request) || user.trim_end().ends_with('?')))
+        } else if (explicit && (risky(statement) || user.trim_end().ends_with('?')))
             || (t.is_some() && user.trim_end().ends_with('?'))
             || (!explicit
                 && !grounded(&m.request, quote)
@@ -458,10 +550,24 @@ fn mutate(db: &Connection, e: &Evidence, a: &Value, action: &str) -> Result<Outc
         {
             return failed("USE_PREFERENCE");
         }
+        if dep.is_none()
+            && !quote.is_empty()
+            && !whole(&unquoted(statement), quote)
+            && (!quote.contains(['«', '“', '"', '\'']) || unquoted(quote).trim().is_empty())
+        {
+            return failed("NO_EVIDENCE");
+        }
         if !quote.is_empty() && !whole(proof, quote) {
             return failed("NO_EVIDENCE");
         }
         let evidence = if quote.is_empty() { proof } else { quote };
+        if t.is_none()
+            && a["attributes"]["deadline"].is_string()
+            && has(&norm(quote), &[" and ", " и "])
+            && ["both", "оба", "обе"].iter().any(|w| whole(quote, w))
+        {
+            return failed("AMBIGUOUS");
+        }
         if let Some(old) = t {
             if !old["preference"].is_null() || !matches_target(m, old, a) {
                 return failed("AMBIGUOUS");
@@ -473,7 +579,7 @@ fn mutate(db: &Connection, e: &Evidence, a: &Value, action: &str) -> Result<Outc
             if !patch(db, a, evidence, &mut f, false) {
                 return failed("PATCH_UNCLEAR");
             }
-            if f["attributes"] == old["attributes"] && dep.is_none() && quote == old["text"] {
+            if f["attributes"] == old["attributes"] && dep.is_none() {
                 return Ok(("ALREADY_CURRENT", Some(f)));
             }
         } else {
@@ -795,7 +901,8 @@ pub fn handle(db: &Connection, e: &mut Evidence, args: &Value, call: &str) -> Re
         }
         m.finish = !m.failed
             && !mixed(&m.request)
-            && ((m.intent == "save"
+            && (((m.intent == "save"
+                || (code == "UPDATED" && action == "save" && a["targetCitation"].is_string()))
                 && a["finish"] == true
                 && preferences(&m.request)
                     .iter()

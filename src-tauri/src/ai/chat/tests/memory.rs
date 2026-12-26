@@ -39,6 +39,210 @@ fn stamp(db: &Connection) -> String {
     db.query_row("SELECT stamp FROM memory_state", [], |r| r.get(0))
         .unwrap()
 }
+#[test]
+fn stability_named_evidence_and_scoped_negation() {
+    let (_dir, store) = library();
+    let db = &store.db;
+    let ws = workspace(db);
+    for suffix in [
+        "Не запоминай вообще ничего из этого.",
+        "Не запоминай, что Илья отвечает за проект.",
+        "Не запоминай, что Я не согласен.",
+    ] {
+        let mut e = begin_memory(db, &format!("Запомни: Илья ведёт архив. {suffix}"), &ws);
+        assert_eq!(
+            op(
+                db,
+                &mut e,
+                "x",
+                json!({"action":"save","quote":"Илья ведёт архив"})
+            )["status"],
+            "FAILED"
+        );
+    }
+    let fact = "Илья отвечает за проект «Кедр» до 5 марта 2028 года.";
+    let mut e = begin_memory(
+        db,
+        &format!("Запомни: {fact} Не запоминай, что Лев ведёт архив."),
+        &ws,
+    );
+    let forbidden = op(
+        db,
+        &mut e,
+        "negative",
+        json!({"action":"save","quote":"Лев ведёт архив"}),
+    );
+    assert_eq!(forbidden["status"], "FAILED");
+    let result = op(
+        db,
+        &mut e,
+        "positive",
+        json!({"action":"save","quote":fact,"attributes":{"actor":"Илья","subject":"проект «Кедр»","deadline":"2028-03-05"}}),
+    );
+    assert_eq!(result["code"], "SAVED", "{result}");
+    let mut edit = begin_memory(db, "Перенеси срок проекта «Кедр» на 9 марта 2028 года", &ws);
+    let result = op(
+        db,
+        &mut edit,
+        "edit",
+        json!({"action":"save","targetCitation":"c33","attributes":{"deadline":"2028-03-09"}}),
+    );
+    assert_eq!(result["code"], "UPDATED", "{result}");
+    let text: String = db
+        .query_row(
+            "SELECT body FROM memory_facts WHERE revision=2 AND attributes->>'actor'='Илья'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(
+        !text.contains("5 марта") && !text.contains("Лев") && !text.contains("03-09 года"),
+        "{text}"
+    );
+    assert_eq!(count(db, "memory_facts"), 1);
+}
+#[test]
+fn stability_off_resolves_only_unique_target_and_hides_facts() {
+    let (_dir, store) = library();
+    let db = &store.db;
+    let ws = workspace(db);
+    save(db, "Обзор проекта «Липа» ведёт Лиза", &ws);
+    save(db, "Обзор проекта «Вяз» ведёт Мирон", &ws);
+    toggle(db, false);
+    let mut e = begin_memory(db, "Забудь обзор проекта «Вяз».", &ws);
+    let items = e.memory.frames[0]["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["selected"], true);
+    assert_eq!(items[0].as_object().unwrap().len(), 3);
+    let id = items[0]["citationId"].clone();
+    assert_eq!(
+        op(
+            db,
+            &mut e,
+            "clear",
+            json!({"action":"forget","targetCitation":id})
+        )["code"],
+        "FORGOTTEN"
+    );
+    assert_eq!(count(db, "memory_facts"), 1);
+    toggle(db, true);
+    let e = begin_memory(db, "Who owns the review?", &ws);
+    let input = json!(e.memory.frames).to_string();
+    assert!(input.contains("Лиза") && !input.contains("Мирон"));
+}
+
+#[test]
+fn stability_filter_retains_independent_answer() {
+    let session = memory::Session::default();
+    assert_eq!(
+        memory::filtered("Запомнил. Сумма 42.", &session),
+        "Сумма 42."
+    );
+    assert_eq!(
+        memory::filtered("I have saved it. Total 42.", &session),
+        "Total 42."
+    );
+}
+#[tokio::test]
+async fn stability_empty_completed_prose_after_commit_uses_receipt_only() {
+    let (dir, store) = library();
+    let p = Provider::OpenAI;
+    let ws = workspace(&store.db);
+    let text = "Confirmed: Jordan owns logistics";
+    let id = create_run(&store.db, text, &ws, p);
+    let store = Mutex::new(store);
+    scripted_run(
+        &store,
+        &configured(&dir, p).await,
+        id,
+        vec![
+            tool("save", json!({"action":"save","quote":text})),
+            assistant(""),
+        ],
+    )
+    .await;
+    let db = &store.lock().unwrap().db;
+    let row = &rows(db, &id.to_string(), i64::MAX).unwrap()[0];
+    assert_eq!(row["status"], "completed");
+    assert_eq!(row["answer"], "Remembered.");
+    assert_eq!(count(db, "memory_facts"), 1);
+}
+#[test]
+fn stability_mixed_deadline_preserves_actor_and_keeps_style_separate() {
+    let (_dir, store) = library();
+    let db = &store.db;
+    let ws = workspace(db);
+    let text = "Решили, что Лена сдаёт смету к 8 октября 2028 года";
+    let mut e = begin_memory(db, text, &ws);
+    assert_eq!(
+        op(
+            db,
+            &mut e,
+            "start",
+            json!({"action":"save","quote":text,"attributes":{"subject":"смету","actor":"Лена","deadline":"8 октября 2028"}})
+        )["code"],
+        "SAVED"
+    );
+    let mut e=begin_memory(db,"Сдвиг на три дня, теперь сдаём смету 11 октября 2028. Исполнителя не меняй. Я предпочитаю ответы списком.",&ws);
+    let result = op(
+        db,
+        &mut e,
+        "date",
+        json!({"action":"save","quote":"теперь сдаём смету 11 октября 2028","targetCitation":"c33","attributes":{"deadline":"11 октября 2028"},"finish":true}),
+    );
+    assert_eq!(result["code"], "UPDATED", "{result}");
+    assert!(!e.memory.finish);
+    assert_eq!(
+        op(
+            db,
+            &mut e,
+            "style",
+            json!({"action":"set_preference","value":"LISTS"})
+        )["code"],
+        "SAVED"
+    );
+    assert_eq!(count(db, "memory_facts"), 2);
+    assert!(db.prepare("SELECT 1 FROM memory_facts WHERE revision=2 AND attributes->>'actor'='Лена' AND attributes->>'deadline'='2028-10-11'").unwrap().exists([]).unwrap());
+}
+
+#[test]
+fn stability_english_calendar_and_automatic_title() {
+    let (_dir, store) = library();
+    let db = &store.db;
+    let ws = workspace(db);
+    let text = "Confirmed: Dana owns project “Maple” until March 9, 2028";
+    let mut e = begin_memory(db, text, &ws);
+    assert!(e.memory.required);
+    let result = op(
+        db,
+        &mut e,
+        "a",
+        json!({"action":"save","quote":text,"attributes":{"deadline":"2028-03-09","actor":"Dana"}}),
+    );
+    assert_eq!(result["code"], "SAVED", "{result}");
+    for (q, quote) in [
+        (
+            "Запомни: «Согласовали перевод денег»",
+            "Согласовали перевод денег",
+        ),
+        ("Запомни проект «Забудь договор»", "Забудь договор"),
+        (
+            "Запомни проект «Кедр». Не запоминай проект «Кедр».",
+            "проект «Кедр»",
+        ),
+        (
+            "Remember the project \"Red\" is due March 9",
+            "project \"Blue\" is due March 9",
+        ),
+    ] {
+        let mut e = begin_memory(db, q, &ws);
+        assert_eq!(
+            op(db, &mut e, "x", json!({"action":"save","quote":quote}))["status"],
+            "FAILED",
+            "{q}"
+        );
+    }
+}
 fn toggle(db: &Connection, enabled: bool) {
     let x = memory::settings(
         db,
@@ -820,7 +1024,8 @@ fn short_project_identity_is_not_a_search_stopword_for_deletion() {
     let db = &store.db;
     let ws = workspace(db);
     save(db, "Проект X запускается в пятницу", &ws);
-    for q in ["Забудь проект А", "Забудь проект y"] {
+    for q in ["Забудь проект А", "Забудь проект y", "Забудь проект С"]
+    {
         let mut wrong = begin_memory(db, q, &ws);
         assert_eq!(
             op(
@@ -999,6 +1204,17 @@ fn automatic_assignment_and_separate_creative_task_require_exact_user_evidence()
     let (_dir, store) = library();
     let db = &store.db;
     let ws = workspace(db);
+    let mut quoted = begin_memory(db, "Это проект «Мы утвердили бюджет»", &ws);
+    assert!(!quoted.memory.required);
+    assert_eq!(
+        op(
+            db,
+            &mut quoted,
+            "title",
+            json!({"action":"save","quote":"Мы утвердили бюджет"})
+        )["status"],
+        "FAILED"
+    );
     let mut e = begin_memory(db, "Мария отвечает за дизайн главной", &ws);
     assert!(!e.memory.required);
     assert_eq!(

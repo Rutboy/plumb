@@ -226,7 +226,7 @@ async fn mock(body: &'static str) -> (Result<Value>, String) {
         .await
         .unwrap();
     let mut visible = String::new();
-    let result = provider::read(res, "secret-token", false, |text| {
+    let result = provider::read(res, "secret-token", false, false, |text| {
         visible = text.into();
         Ok(())
     })

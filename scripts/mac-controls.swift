@@ -57,7 +57,7 @@ if action == "ai" {
     let target = CommandLine.arguments[2]
     let labels = CommandLine.arguments[3].components(separatedBy: "|")
     print("Checking",target,labels)
-    let deadline = Date().addingTimeInterval(12)
+    let deadline = Date().addingTimeInterval(target == "option" ? 3 : 12)
     while Date() < deadline {
         Thread.sleep(forTimeInterval:0.25)
         guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "app.plumb.desktop" else {continue}
@@ -79,6 +79,7 @@ if action == "ai" {
             return attributes.contains { labels.contains(string(el,$0)) } && !rect(el).isEmpty
         }
         guard let el = match else {continue}
+        print("Matched",target,string(el,"AXRole"),rect(el))
         if target == "expect" { exit(0) }
         let box = rect(el)
         guard !box.isEmpty && NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "app.plumb.desktop" else {continue}
@@ -86,6 +87,40 @@ if action == "ai" {
         send(.mouseMoved,point,0.2)
         send(.leftMouseDown,point,0.08)
         send(.leftMouseUp,point,0.6)
+        exit(0)
+    }
+    if target == "option" {
+        // Radix portals are not always exposed as children of AXWindows
+        // in WKWebView. Exercise the same list via its keyboard contract.
+        // The script must still observe the chosen label AND the form state.
+        let index: Int
+        switch labels.first {
+        case "None": index = 0
+        case "OpenAI": index = 1
+        case "OpenRouter": index = 2
+        default: exit(4)
+        }
+        guard let focus = read(plumb, "AXFocusedUIElement") else { exit(3) }
+        let control = focus as! AXUIElement
+        let role = string(control,"AXRole")
+        let windows = read(plumb,"AXWindows") as? [AXUIElement] ?? []
+        let tree = windows.flatMap { elements($0) }
+        let list = tree.contains { string($0,"AXRole") == "AXList" || string($0,"AXRole") == "AXListBox" }
+        print("Option absent from AX tree. Focus",role,"list visible",list)
+        guard !["AXTextField","AXTextArea"].contains(role) else { exit(3) }
+        func press(_ code: CGKeyCode) {
+            guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "app.plumb.desktop" else {exit(3)}
+            for down in [true,false] {
+                CGEvent(keyboardEventSource:nil, virtualKey:code, keyDown:down)?.post(tap:.cghidEventTap)
+            }
+            Thread.sleep(forTimeInterval:0.25)
+        }
+        if string(control,"AXDOMIdentifier") == "ai-provider" && !list {
+            press(49) // Space opens a closed, focused trigger.
+        }
+        press(115) // Home
+        for _ in 0..<index { press(125) } // Down
+        press(36) // Return
         exit(0)
     }
     print("Timed out waiting for Plumb control",target,labels)

@@ -102,6 +102,7 @@ impl Run<'_> {
 #[derive(Default)]
 pub struct Evidence {
     pub memory: memory::Session,
+    pub catalogue: Vec<files::Key>,
     pub files: Vec<files::Key>,
     pub media: Vec<(String, String, String, String)>,
     pub historical: Vec<String>,
