@@ -120,7 +120,24 @@ fn build(
             .iter()
             .any(|v| v["media"] == name.ends_with("_media"))
         {
-            tools.push(documents::schema(name))
+            let mut tool = documents::schema(name);
+            let mut ids = Vec::new();
+            let mut versions = Vec::new();
+            for row in catalog
+                .iter()
+                .filter(|v| v["media"] == name.ends_with("_media"))
+            {
+                ids.push(row["attachmentId"].clone());
+                versions.push(row["version"].clone());
+            }
+            let fields = &mut tool["parameters"]["properties"];
+            fields["attachmentId"]["enum"] = json!(ids);
+            fields["version"]["enum"] = json!(versions);
+            if let Some(also) = fields.get_mut("also") {
+                also["items"]["properties"]["attachmentId"]["enum"] = json!(ids);
+                also["items"]["properties"]["version"]["enum"] = json!(versions);
+            }
+            tools.push(tool)
         }
     }
     if web {
@@ -648,6 +665,7 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
     let mut total = 0;
     let mut invalid = 0;
     let mut remaining_documents = 12;
+    let mut document_repair = false;
     let mut step = "answer".to_string();
     for index in 0..8 {
         budget(&mut total, &body)?;
@@ -913,8 +931,20 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
         if args.to_string().len() > 8192 && documents::NAMES.contains(&name) {
             return Err(BAD);
         }
+        let mut bad_selection = false;
         if documents::NAMES.contains(&name) || name == "web_search" {
-            documents::expand_versions(&mut args, &evidence.catalogue)?;
+            if let Err(error) = documents::expand_versions(&mut args, &evidence.catalogue) {
+                // Only repair an invalid model selection before any read.
+                // Live file changes in resolve() remain terminal.
+                if !matches!(name, "read_document" | "analyze_table")
+                    || document_repair
+                    || index >= 5
+                {
+                    return Err(error);
+                }
+                bad_selection = true;
+                document_repair = true;
+            }
         }
         if !resumed {
             if let Some(key) = route.filter(|_| {
@@ -929,7 +959,10 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
         }
         let repeated = calls.entry(format!("{name}{args}")).or_insert(0);
         *repeated += 1;
-        let output = if name == "memory" {
+        let output = if bad_selection {
+            invalid += 1;
+            json!({"status":"invalid_arguments","complete":false,"message":"No file read. Select the exact attachmentId and its paired version from the supplied catalogue. Correct once or state the limitation."})
+        } else if name == "memory" {
             evidence.memory.called = true;
             let outcome = match run.guarded(|db| memory::handle(db, &mut evidence, &args, call)) {
                 Ok(receipt) => receipt,

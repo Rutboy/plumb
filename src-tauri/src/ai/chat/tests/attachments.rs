@@ -962,3 +962,68 @@ async fn complete_table_and_brief_render_independent_proven_blocks() {
         assert!(!text.contains(bad))
     }
 }
+
+#[tokio::test]
+async fn invalid_document_pair_gets_one_correction_and_fenced_selections_are_never_published() {
+    let (dir, live) = library();
+    let db = &live.db;
+    let memo = attach(
+        db,
+        "brief.txt",
+        "Проект «Маяк». Макеты готовит Ирина.".as_bytes(),
+        2,
+    );
+    let sheet=attach(db,"prices.csv","project,item,quantity,unit_price\nМаяк,макет,3,140\nМаяк,проверка,2,70\nВолна,макет,4,50\n".as_bytes(),4);
+    let run = Uuid::new_v4();
+    let mut cmd = send(run, false);
+    if let Command::Send { files, text, .. } = &mut cmd {
+        *files = vec![memo.clone(), sheet.clone()];
+        *text = "Сколько стоит только Маяк? Назови строки и исполнителя.".into();
+    }
+    let p = Provider::OpenAI;
+    let id = admit(db, cmd, p).unwrap();
+    let store = std::sync::Mutex::new(live);
+    let script = vec![
+        tool_call(
+            "analyze_table",
+            json!({"attachmentId":sheet.id,"version":"v1"}),
+        ),
+        tool_call(
+            "analyze_table",
+            json!({"attachmentId":sheet.id,"version":"v2"}),
+        ),
+        tool_call(
+            "read_document",
+            json!({"attachmentId":memo.id,"version":"v1"}),
+        ),
+        assistant(
+            r#"```json
+{"blocks":[{"kind":"sum","citationId":"c33","factors":["quantity","unit_price"],"filters":[{"column":"project","equals":"Маяк"}]},{"kind":"sourced","support":[{"citationId":"c33","quote":"Маяк | макет | 3 | 140"},{"citationId":"c33","quote":"Маяк | проверка | 2 | 70"}]},{"kind":"sourced","support":[{"citationId":"c34","quote":"Макеты готовит Ирина."}]}]}
+```"#,
+        ),
+    ];
+    let wire = scripted_run(&store, &configured(&dir, p).await, run, script).await;
+    assert_eq!(wire.len(), 4);
+    let schema = wire[0]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "analyze_table")
+        .unwrap();
+    let fields = &schema["parameters"]["properties"];
+    assert_eq!(fields["attachmentId"]["enum"], json!([memo.id, sheet.id]));
+    assert_eq!(fields["version"]["enum"], json!(["v1", "v2"]));
+    assert!(wire[1].to_string().contains("invalid_arguments"));
+    assert!(!wire[1].to_string().contains("Ирина"));
+    let db = &store.lock().unwrap().db;
+    let row = &rows(db, &id, i64::MAX).unwrap()[0];
+    let text = row["answer"].as_str().unwrap();
+    assert_eq!(row["sources"].as_array().unwrap().len(), 2, "{row}");
+    assert!(
+        text.contains("Ирина")
+            && text.contains("560")
+            && !text.contains("citationId")
+            && !text.contains("blocks"),
+        "{text}"
+    );
+}

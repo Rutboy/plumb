@@ -346,8 +346,28 @@ fn document_excerpt(record: &Value, ru: bool) -> Option<String> {
 }
 
 pub(super) fn selections(text: &str, e: &Evidence, ru: bool) -> Option<String> {
-    let data: Value = serde_json::from_str(text).ok()?;
-    let claims = data.get("blocks")?.as_array()?;
+    // Normalize only an envelope around the entire response. Never
+    // splice a JSON fragment out of arbitrary prose or trust its Markdown.
+    let text = text.trim();
+    let candidate = text
+        .strip_prefix("```")
+        .and_then(|s| s.split_once('\n'))
+        .filter(|(label, _)| label.trim().is_empty() || label.trim().eq_ignore_ascii_case("json"))
+        .and_then(|(_, body)| body.strip_suffix("```"))
+        .unwrap_or(text)
+        .trim();
+    let data = serde_json::from_str::<Value>(candidate).ok();
+    let Some(claims) = data
+        .as_ref()
+        .and_then(|v| v.get("blocks"))
+        .and_then(Value::as_array)
+    else {
+        // A broken internal envelope must never reach the Markdown view.
+        if candidate.starts_with('{') && candidate.contains("\"blocks\"") {
+            return Some(excerpts(e, "", ru, true).unwrap_or_else(|| limitation(ru).into()));
+        }
+        return None;
+    };
     let mut accepted = Vec::new();
     let mut missing = claims.is_empty() || claims.len() > 12;
     let mut calculated = false;
