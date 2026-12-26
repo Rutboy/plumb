@@ -275,6 +275,37 @@ fn execute(
     Ok(())
 }
 
+// A proposal card has no free-text factual claim. The independent
+// decision covers the exact batch only. It cannot grant local authority.
+pub(super) fn authorization_format() -> Value {
+    json!({"name":"action_authorization","type":"json_schema","strict":true,
+        "schema":{"type":"object","additionalProperties":false,
+        "properties":{"exactUserRequest":{"type":"boolean"}},"required":["exactUserRequest"]}})
+}
+
+pub(super) fn confirmed_intent(raw: &str) -> bool {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields, rename_all = "camelCase")]
+    struct Decision {
+        exact_user_request: bool,
+    }
+    serde_json::from_str::<Decision>(raw).is_ok_and(|d| d.exact_user_request)
+}
+
+#[test]
+fn intent_requires_a_single_unambiguous_decision() {
+    assert!(confirmed_intent(r#"{"exactUserRequest":true}"#));
+    for raw in [
+        "{}",
+        r#"{"exactUserRequest":false}"#,
+        r#"{"exactUserRequest":"true"}"#,
+        r#"{"exactUserRequest":true,"other":true}"#,
+        r#"{"exactUserRequest":false,"exactUserRequest":true}"#,
+    ] {
+        assert!(!confirmed_intent(raw));
+    }
+}
+
 // A scoped browse can return exactly one workspace even under ALL_SPACES.
 // Only admission metadata records an explicit choice in the composer.
 pub(super) fn composer_scope(db: &Connection, run: &str) -> Result<Value> {

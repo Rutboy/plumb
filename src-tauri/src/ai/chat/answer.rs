@@ -205,6 +205,25 @@ pub(super) fn cell_proof_sum(
 ) -> Option<String> {
     let columns = table["columns"].as_array()?;
     let rows = table["rows"].as_array()?;
+    if !draft.contains(['×', '*']) {
+        return None;
+    }
+    let mut selected = Vec::new();
+    let mut cells = Vec::new();
+    for proof in proofs
+        .iter()
+        .filter(|p| p["citationId"] == table["citationId"])
+    {
+        let quote = proof["quote"].as_str()?;
+        if let Ok(row @ Value::Array(_)) = serde_json::from_str::<Value>(quote) {
+            if !rows.contains(&row) {
+                return None;
+            }
+            selected.push(row);
+        } else {
+            cells.push(quote);
+        }
+    }
     let mut factors = Vec::new();
     let mut filters = Vec::new();
     for (i, column) in columns.iter().enumerate() {
@@ -214,13 +233,12 @@ pub(super) fn cell_proof_sum(
             continue;
         }
         let mut values = Vec::new();
-        for proof in proofs
-            .iter()
-            .filter(|p| p["citationId"] == table["citationId"])
-        {
-            let label = &proof["quote"];
-            if rows.iter().any(|r| r[i] == *label) && !values.contains(label) {
-                values.push(label.clone())
+        for row in rows {
+            let value = &row[i];
+            if (value.as_str().is_some_and(|s| cells.contains(&s)) || selected.contains(row))
+                && !values.contains(value)
+            {
+                values.push(value.clone());
             }
         }
         if values.len() == 1 {
@@ -230,8 +248,31 @@ pub(super) fn cell_proof_sum(
             });
         }
     }
-    if filters.len() != 1 || factors.len() != 2 || !draft.contains(['×', '*']) {
+    // A row proof binds the complete selection, not just its individual
+    // values. Reject any missing matching row, duplicate or extra row.
+    if !selected.is_empty() {
+        if selected.len() == 1 && filters.len() != 1 {
+            return None;
+        }
+        filters.retain(|filter| {
+            let Some(i) = columns.iter().position(|c| c["name"] == filter.column) else {
+                return false;
+            };
+            let mut remaining = selected.clone();
+            for row in rows.iter().filter(|r| r[i] == filter.equals) {
+                let Some(idx) = remaining.iter().position(|v| v == row) else {
+                    return false;
+                };
+                remaining.swap_remove(idx);
+            }
+            remaining.is_empty()
+        });
+    }
+    if factors.len() != 2 || filters.len() != 1 {
         return None;
+    }
+    if !selected.is_empty() {
+        return sum(table, &factors, &filters, ru);
     }
     let label = columns
         .iter()
@@ -519,4 +560,26 @@ fn a_rejected_document_claim_does_not_hide_the_original_text_or_checked_sum() {
     e.records[0]["textOffset"] = json!(30);
     let partial = selections(&request.to_string(), &e, false).unwrap();
     assert!(!partial.contains("Ada"));
+}
+
+#[test]
+fn reviewed_rows_must_equal_the_filter_even_if_all_operands_exist() {
+    use serde_json::json;
+    let table = json!({"citationId":"c34","complete":true,"truncated":false,"rowOffset":2,"columnOffset":1,
+        "columns":[{"name":"material","type":"string"},{"name":"price","type":"number"},{"name":"sku","type":"string"},{"name":"qty","type":"number"}],
+        "rows":[["birch",83,"a",7],["beech",150,"b",5],["birch",46,"c",3]],"totalRows":3,"totalColumns":4,
+        "cellTypes":[["string","number","string","number"],["string","number","string","number"],["string","number","string","number"]]});
+    let proof = |i: usize| json!({"citationId":"c34","quote":table["rows"][i].to_string()});
+    let compute =
+        |proofs: &[Value]| cell_proof_sum(&table, proofs, "7 × 83 + 3 × 46 = 9999", false);
+    let value = compute(&[proof(2), proof(0)]).unwrap();
+    assert!(value.contains("719") && !value.contains("9999") && !value.contains("beech"));
+    for rows in [
+        vec![proof(0)],
+        vec![proof(2), proof(0), proof(0)],
+        vec![proof(1), proof(2)],
+    ] {
+        assert!(compute(&rows).is_none());
+    }
+    assert!(cell_proof_sum(&table, &[proof(0), proof(2)], "How many items?", false).is_none());
 }

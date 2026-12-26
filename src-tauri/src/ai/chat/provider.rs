@@ -708,7 +708,8 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
                 };
                 // Review what can actually reach the user. For a proposal
                 // without sourced prose the UI renders the host status only.
-                let blocks = if authorization && !text.contains("](#citation-") {
+                let intent_only = authorization && !text.contains("](#citation-");
+                let blocks = if intent_only {
                     vec![proposal_status(ru, true)]
                 } else {
                     review_blocks(text)
@@ -753,13 +754,18 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
                     .filter(|(_,source)|source["kind"]=="document")
                     .map(|(i,source)|json!({"citationId":format!("c{}",33+i),"label":source["title"]}))
                     .collect::<Vec<_>>();
-                let audit = json!({"purpose":route.purpose(),"composerScope":composer_scope,"memory":evidence.memory.frames,"question":question,"plannedChanges":changes,"blocks":indexed,"tools":tools,"documentLabels":documents,"today":scope.today,"timeZone":scope.zone});
+                let mut audit = json!({"purpose":route.purpose(),"composerScope":composer_scope,"memory":evidence.memory.frames,"question":question,"plannedChanges":changes,"blocks":indexed,"tools":tools,"documentLabels":documents,"today":scope.today,"timeZone":scope.zone});
+                if intent_only {
+                    audit.as_object_mut().unwrap().remove("blocks");
+                }
                 let mut review = base(
                     p,
                     vec![json!({"role":"user","content":audit.to_string()})],
                     8192,
                 );
-                review["instructions"] = if authorization {
+                review["instructions"] = if intent_only {
+                    json!(include_str!("authorization.txt"))
+                } else if authorization {
                     json!(format!(
                         "{}\n{}",
                         include_str!("review.txt"),
@@ -769,14 +775,26 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
                     json!(include_str!("review.txt"))
                 };
                 if p == Provider::OpenAI {
-                    review["text"] = json!({"format":review_format(blocks.len())});
+                    let format = if intent_only {
+                        super::actions::authorization_format()
+                    } else {
+                        review_format(blocks.len())
+                    };
+                    review["text"] = json!({"format":format});
                 }
                 if budget(&mut total, &review).is_ok() {
                     let result = submit(run, "review", &review, &evidence).await;
                     match result {
                         Ok(verdict) if plan(&verdict)?.is_none() => {
                             let raw = verdict["visible"].as_str().ok_or(BAD)?;
-                            (answer, reviewed) = verify(&blocks, raw, &evidence.records, &fresh);
+                            if intent_only && super::actions::confirmed_intent(raw) {
+                                reviewed = true;
+                            } else {
+                                // Combined reviews (including legacy Responses fixtures)
+                                // retain their stricter block and proof vetoes.
+                                (answer, reviewed) =
+                                    verify(&blocks, raw, &evidence.records, &fresh);
+                            }
                         }
                         Ok(_) => {}
                         Err(

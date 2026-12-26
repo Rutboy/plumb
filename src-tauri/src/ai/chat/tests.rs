@@ -1117,6 +1117,13 @@ async fn proposals_through_real_orchestration_and_channel() {
         assert_eq!(audit["composerScope"]["mode"], "ALL_SPACES");
         assert!(audit["composerScope"]["spaceId"].is_null());
         assert_eq!(audit["purpose"], "action_authorization");
+        assert!(audit.get("blocks").is_none());
+        if provider == Provider::OpenAI {
+            assert_eq!(
+                requests[3]["text"]["format"]["name"],
+                "action_authorization"
+            );
+        }
         let db = &store.lock().unwrap().db;
         let row = &rows(db, &id, i64::MAX).unwrap()[0];
         assert_eq!(row["actions"][0]["state"], "applied", "{row}");
