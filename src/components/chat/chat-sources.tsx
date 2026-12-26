@@ -2,9 +2,10 @@ import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "@/comp
 import { chatRequest } from "@/platform";
 import type { ChatTarget } from "@/lib/client/ai-chat";
 import { useEffect, useState, useRef } from "react";
-import { BookOpen, ExternalLink, Lock } from "lucide-react";
-import { editorText as t } from "@/i18n";
+import { BookOpen, ArrowUpRight, Lock } from "lucide-react";
+import { getLanguage, editorText as t } from "@/i18n";
 import { Button } from "@/components/ui/button";
+import { Item, ItemContent, ItemDescription, ItemGroup, ItemSeparator, ItemTitle } from "@/components/ui/item";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogTrigger, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -58,8 +59,8 @@ const preferenceLabels: Record<string, string> = {
   PROSE: "Ответы связным текстом",
 };
 
-type MemoryCitation = Extract<ChatCitationDTO, { run: string }>;
-function useMemorySource(source: MemoryCitation) {
+type LocalSourceReference = Extract<ChatCitationDTO, { run: string }>;
+function useLiveSource(source: LocalSourceReference) {
   const [target, setTarget] = useState<ChatTarget | null>();
   const { run, index } = source;
   useEffect(() => {
@@ -76,11 +77,16 @@ function useMemorySource(source: MemoryCitation) {
         });
     }
     load();
+    const recheck = () => {
+      if (document.visibilityState === "visible") load();
+    };
+    document.addEventListener("visibilitychange", recheck);
     window.addEventListener("memory-change", load);
     window.addEventListener("chat-commit", load);
     window.addEventListener("focus", load);
     return () => {
       seq++;
+      document.removeEventListener("visibilitychange", recheck);
       window.removeEventListener("memory-change", load);
       window.removeEventListener("chat-commit", load);
       window.removeEventListener("focus", load);
@@ -114,37 +120,121 @@ function LockedMemory({ id }: { id?: string }) {
   );
 }
 
-function MemoryAnchor({ source, sources, open }: { source: MemoryCitation; sources: ChatCitationDTO[]; open?: Open }) {
-  const target = useMemorySource(source);
+function MemoryAnchor({
+  source,
+  sources,
+  open,
+}: {
+  source: LocalSourceReference;
+  sources: ChatCitationDTO[];
+  open?: Open;
+}) {
+  const target = useLiveSource(source);
   if (target === null) return <LockedMemory id={source.id} />;
   return <ChatSourcesDialog sources={sources} open={open} trigger={source.id} />;
 }
 
-function MemorySource({ source, open }: { source: MemoryCitation; open?: Open }) {
-  const target = useMemorySource(source);
-  const data = target?.memory;
-  if (!data) return target === undefined ? <p role="status">{t("Загрузка…")}</p> : <LockedMemory />;
-  return (
-    <div className="grid min-w-0 gap-2 py-2">
-      <div className="flex flex-wrap items-center gap-2">
-        {target?.note ? (
-          <Button className="justify-self-start" variant="link" size="compact" onClick={() => open?.(source)}>
-            {t("Память")}
-            <ExternalLink aria-hidden />
-          </Button>
-        ) : (
-          <span>{t("Память")}</span>
-        )}
-        <span className="ui-meta text-muted-foreground">
-          {new Date(data.updated * 1000).toLocaleDateString(document.documentElement.lang || "en")}
-        </span>
-      </div>
-      <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
-        {data.preference ? t(preferenceLabels[data.preference]) : data.text}
-      </p>
-      {!target?.note && <span className="ui-meta text-muted-foreground">{t("Из вашего сообщения")}</span>}
-    </div>
+// The reference list uses one Item layout. Resolve memory at display time
+// so a retired excerpt cannot be reconstructed from chat history.
+function SourceItem({
+  source,
+  open,
+  target,
+  spaceLabel,
+}: {
+  source: ChatCitationDTO;
+  open?: Open;
+  target?: ChatTarget;
+  spaceLabel?: string;
+}) {
+  const memory = target?.memory;
+  const web = source.kind === "web-page";
+  const url = web ? verifiedWebUrl(source.url) : undefined;
+  const navigable = web
+    ? !!url
+    : source.kind === "memory"
+      ? !!target?.note
+      : !["aggregate", "space"].includes(source.kind);
+  const date =
+    memory && Number.isFinite(new Date(memory.updated * 1000).getTime())
+      ? new Intl.DateTimeFormat(getLanguage() === "ru" ? "ru-RU" : "en-US", { day: "numeric", month: "long" }).format(
+          new Date(memory.updated * 1000),
+        )
+      : "";
+  const content = (
+    <ItemContent className="min-w-0">
+      <ItemTitle>
+        <span className="min-w-0 break-words">{memory ? t("Память") : source.title}</span>
+        {navigable && <ArrowUpRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
+      </ItemTitle>
+      {memory ? (
+        <>
+          <p className="ui-meta break-words">
+            <span>{target?.note ? t("Из заметки") : t("Из вашего сообщения")}</span>
+            {" · "}
+            {source.kind === "memory" && Number(source.revision ?? 1) > 1 ? t("Обновлено") : t("Сохранено")} {date}
+          </p>
+          <ItemDescription className="line-clamp-none">
+            {memory.preference ? t(preferenceLabels[memory.preference]) : memory.text}
+          </ItemDescription>
+        </>
+      ) : (
+        (url || spaceLabel) && <p className="ui-meta break-words">{url ?? spaceLabel}</p>
+      )}
+    </ItemContent>
   );
+  if (!navigable) return <Item className="min-h-control">{content}</Item>;
+  return (
+    <Item asChild className="min-h-control">
+      {url ? (
+        <a href={url} rel="noreferrer noopener">
+          {content}
+        </a>
+      ) : (
+        <Button
+          variant="ghost"
+          className="h-auto justify-start whitespace-normal text-left"
+          aria-label={memory ? t("Память") : source.title}
+          onClick={() => open?.(source)}
+        >
+          {content}
+        </Button>
+      )}
+    </Item>
+  );
+}
+function CheckedSource({
+  source,
+  open,
+  spaceLabel,
+}: {
+  source: LocalSourceReference;
+  open?: Open;
+  spaceLabel?: string;
+}) {
+  const target = useLiveSource(source);
+  if (target === undefined)
+    return (
+      <Item className="min-h-control" aria-busy="true">
+        <ItemContent>
+          <ItemTitle>{source.title}</ItemTitle>
+        </ItemContent>
+      </Item>
+    );
+  if (!target || (source.kind === "memory" && !target.memory))
+    return source.kind === "memory" ? (
+      <LockedMemory />
+    ) : (
+      <Item className="min-h-control">
+        <ItemContent>
+          <ItemTitle className="w-full overflow-visible">
+            <Lock className="size-4" aria-hidden="true" />
+            {t("Источник недоступен")}
+          </ItemTitle>
+        </ItemContent>
+      </Item>
+    );
+  return <SourceItem source={source} open={open} target={target} spaceLabel={spaceLabel} />;
 }
 function LocalCitation({ source, open }: { source: ChatCitationDTO; open?: Open }) {
   if (source.kind === "aggregate" || source.kind === "space")
@@ -192,14 +282,22 @@ export function ChatSourcesDialog({
   sources,
   open,
   trigger,
+  spaces = [],
 }: {
+  spaces?: readonly { id: string; name: string }[];
   sources: ChatCitationDTO[];
   open?: Open;
   trigger?: string;
 }) {
   const [query, setQuery] = useState("");
   const list = useRef<HTMLDivElement>(null);
-  const visible = sources.filter((s) => (s.title + " " + s.url).toLowerCase().includes(query.toLowerCase()));
+  const spaceLabel = (source: ChatCitationDTO) =>
+    source.kind !== "web-page" && source.kind !== "memory"
+      ? spaces.find((s) => s.id === source.spaceId)?.name
+      : undefined;
+  const visible = sources.filter((s) =>
+    [s.title, spaceLabel(s), s.url].filter(Boolean).join(" ").toLocaleLowerCase().includes(query.toLocaleLowerCase()),
+  );
   return (
     <Dialog
       onOpenChange={(open) => {
@@ -234,40 +332,30 @@ export function ChatSourcesDialog({
         {sources.length > 8 && (
           <Input
             aria-label={t("Найти источник")}
-            placeholder={t("Название или сайт")}
+            placeholder={t("Название, пространство или сайт")}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
         )}
         <ScrollArea className="chat-source-scroll min-h-0">
           <div ref={list} role="region" tabIndex={0} aria-label={t("Список источников")}>
-            {visible.map((source) =>
-              source.kind === "memory" ? (
-                <div key={source.id} data-source={source.id}>
-                  <MemorySource source={source} open={open} />
+            <ItemGroup className="gap-0">
+              {visible.map((source, index) => (
+                <div key={source.id} data-source={source.id} role="listitem">
+                  {index > 0 && <ItemSeparator className="my-0" />}
+                  {source.kind !== "web-page" && source.kind !== "aggregate" && source.kind !== "space" ? (
+                    <CheckedSource source={source} open={open} spaceLabel={spaceLabel(source)} />
+                  ) : (
+                    <SourceItem source={source} open={open} spaceLabel={spaceLabel(source)} />
+                  )}
                 </div>
-              ) : source.kind !== "web-page" ? (
-                <div key={source.id}>
-                  <LocalCitation source={source} open={open} />
-                </div>
-              ) : (
-                <Button
-                  asChild
-                  key={source.id}
-                  variant="ghost"
-                  className="h-auto min-h-control w-full justify-start whitespace-normal py-2"
-                >
-                  <a href={source.url} rel="noreferrer noopener">
-                    <span className="grid min-w-0 flex-1 gap-1 text-left">
-                      <span className="break-words">{source.title}</span>
-                      <span className="ui-meta truncate text-muted-foreground">{source.url}</span>
-                    </span>
-                    <ExternalLink aria-hidden />
-                  </a>
-                </Button>
-              ),
+              ))}
+            </ItemGroup>
+            {!visible.length && (
+              <p className="ui-body p-3 text-muted-foreground" role="status">
+                {t("Источников с таким названием нет.")}
+              </p>
             )}
-            {!visible.length && <p role="status">{t("Источники не найдены.")}</p>}
           </div>
         </ScrollArea>
       </DialogContent>

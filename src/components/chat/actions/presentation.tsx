@@ -39,7 +39,7 @@ type Controls = {
 };
 
 function TargetLocation({ proposal: p }: { proposal: Proposal }) {
-  const source = p.kind === "create" && !p.createsEntry ? p.location : (p.sourceTitle ?? p.title);
+  const source = p.kind === "create" && !p.createsEntry ? p.location || t("Без папки") : (p.sourceTitle ?? p.title);
   return (
     <p className={styles.location}>
       {[p.space, p.sourcePath, source, p.section].filter(Boolean).join(" / ")}

@@ -15,6 +15,7 @@ export const CHAT_MAX_MESSAGE_CHARS = 100_000;
 export type ChatConversationDTO = { id: string; title: string; updatedAt: string };
 export type WebSource = { url: string; title: string; accessedAt: string };
 export type LocalSource = {
+  revision?: number | string;
   kind: "memory" | "document" | "task" | "note" | "journal" | "meeting" | "folder" | "board" | "space" | "aggregate";
   id: string | null;
   title: string;

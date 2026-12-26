@@ -51,6 +51,11 @@ export const workspaceTranslations: Record<string, string> = {
   "Результат неизвестен. Изменение не повторяется автоматически.":
     "The result is unknown. The change will not be repeated automatically.",
   "Проверить результат": "Check result",
+  "Название, пространство или сайт": "Title, workspace or website",
+  "Источников с таким названием нет.": "No sources match that name.",
+  "Из заметки": "From a note",
+  Обновлено: "Updated",
+  Сохранено: "Saved",
   "Из вашего сообщения": "From your message",
   "Короткие ответы": "Short answers",
   "Подробные ответы": "Detailed answers",

@@ -59,7 +59,7 @@ export function ChatMessage({
   onRetry?: () => void;
   settings(): void;
 }) {
-  const { openSource, conversationId } = useChatSession();
+  const { openSource, conversationId, spaces } = useChatSession();
   const text = user ? row.text : row.answer;
   const sources = useMemo(() => (user ? [] : citations(row)), [row, user]);
   const streaming = !user && isActive(row);
@@ -167,7 +167,7 @@ export function ChatMessage({
                   label={user ? t("Копировать вопрос") : t("Копировать ответ")}
                 />
               )}
-              {sources.length > 0 && <ChatSourcesDialog sources={sources} open={openSource} />}
+              {sources.length > 0 && <ChatSourcesDialog sources={sources} open={openSource} spaces={spaces} />}
               {hasText && onSave && (
                 <Button
                   variant="ghost"
