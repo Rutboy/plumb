@@ -28,7 +28,7 @@ pub fn extract(bytes: &[u8], xlsx: bool) -> Result<Value> {
     let mut remaining = 32 * 1024 * 1024;
     for i in 0..zip.len() {
         let f = zip.by_index(i).map_err(|_| BAD)?;
-        let name = f.name().to_owned();
+        let name = f.name().map_err(|_| BAD)?.into_owned();
         let lower = name.to_ascii_lowercase();
         if f.enclosed_name().is_none()
             || !matches!(

@@ -44,5 +44,5 @@ webview2-com = "=0.39.1"
 windows-core = "0.62"
 
 [dev-dependencies]
-zip = { version = "4.6", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 tempfile = "3"

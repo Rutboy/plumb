@@ -543,7 +543,7 @@ xmlchars@2.2.0 | MIT | Development | https://registry.npmjs.org/xmlchars/-/xmlch
 zod@4.6.7 | MIT | Frontend runtime | https://registry.npmjs.org/zod/-/zod-4.6.7.tgz | node_modules/zod
 zwitch@2.0.4 | MIT | Frontend runtime | https://registry.npmjs.org/zwitch/-/zwitch-2.0.4.tgz | node_modules/zwitch
 
-# src-tauri/Cargo.lock SHA-256 7969ddd2d7690782503bec84ad719b5cb12af87c5acc07a4ad1ca50510db3065
+# src-tauri/Cargo.lock SHA-256 33995a15d74c7453740587eaee58880c7267f2fe8adbbe2caab26c01d4277242
 # Package | Declared license | Scope | Source | npm lockfile location
 adler2@2.0.1 | 0BSD OR MIT OR Apache-2.0 | macOS arm64, macOS x64, Embedded document extractor | https://crates.io/api/v1/crates/adler2/2.0.1/download
 aes@0.8.4 | MIT OR Apache-2.0 | Embedded document extractor | https://crates.io/api/v1/crates/aes/0.8.4/download
@@ -551,7 +551,6 @@ aho-corasick@1.1.5 | Unlicense OR MIT | Windows x64, macOS arm64, macOS x64 | ht
 alloc-no-stdlib@3.0.0 | BSD-3-Clause | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/alloc-no-stdlib/3.0.0/download
 alloc-stdlib@0.3.0 | BSD-3-Clause | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/alloc-stdlib/0.3.0/download
 anyhow@1.0.105 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/anyhow/1.0.105/download
-arbitrary@1.5.0 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/arbitrary/1.5.0/download
 async-broadcast@0.7.2 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/async-broadcast/0.7.2/download
 async-channel@2.5.0 | Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/async-channel/2.5.0/download
 async-executor@1.14.1 | Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/async-executor/1.14.1/download
@@ -598,11 +597,13 @@ cesu8@1.1.0 | Apache-2.0/MIT | Build, test or other target | https://crates.io/a
 cfb@0.14.0 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/cfb/0.14.0/download
 cfg-expr@0.20.11 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/cfg-expr/0.20.11/download
 cfg-if@1.0.5 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64, Embedded document extractor | https://crates.io/api/v1/crates/cfg-if/1.0.5/download
+cfg_aliases@0.2.2 | MIT | Build, test or other target | https://crates.io/api/v1/crates/cfg_aliases/0.2.2/download
 chacha20@0.10.2 | MIT OR Apache-2.0 | Embedded document extractor | https://crates.io/api/v1/crates/chacha20/0.10.2/download
 cipher@0.4.4 | MIT OR Apache-2.0 | Embedded document extractor | https://crates.io/api/v1/crates/cipher/0.4.4/download
 combine@4.6.10 | MIT | Build, test or other target | https://crates.io/api/v1/crates/combine/4.6.10/download
 concurrent-queue@2.5.0 | Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/concurrent-queue/2.5.0/download
 const-oid@0.10.3 | Apache-2.0 OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/const-oid/0.10.3/download
+constant_time_eq@0.6.2 | CC0-1.0 OR MIT-0 OR Apache-2.0 | Embedded document extractor | https://crates.io/api/v1/crates/constant_time_eq/0.6.2/download
 cookie@0.18.4 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/cookie/0.18.4/download
 core-foundation-sys@0.8.7 | MIT OR Apache-2.0 | macOS arm64, macOS x64 | https://crates.io/api/v1/crates/core-foundation-sys/0.8.7/download
 core-foundation@0.10.1 | MIT OR Apache-2.0 | macOS arm64, macOS x64 | https://crates.io/api/v1/crates/core-foundation/0.10.1/download
@@ -625,7 +626,6 @@ darling_core@0.24.1 | MIT | Build, test or other target | https://crates.io/api/
 darling_macro@0.24.1 | MIT | Build, test or other target | https://crates.io/api/v1/crates/darling_macro/0.24.1/download
 dbus@0.9.12 | Apache-2.0/MIT | Build, test or other target | https://crates.io/api/v1/crates/dbus/0.9.12/download
 deranged@0.5.9 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/deranged/0.5.9/download
-derive_arbitrary@1.5.0 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/derive_arbitrary/1.5.0/download
 derive_more-impl@2.1.1 | MIT | Build, test or other target | https://crates.io/api/v1/crates/derive_more-impl/2.1.1/download
 derive_more@2.1.1 | MIT | Build, test or other target | https://crates.io/api/v1/crates/derive_more/2.1.1/download
 digest@0.10.7 | MIT OR Apache-2.0 | Embedded document extractor | https://crates.io/api/v1/crates/digest/0.10.7/download
@@ -778,6 +778,7 @@ ndk-context@0.1.1 | MIT OR Apache-2.0 | Build, test or other target | https://cr
 ndk-sys@0.6.0+11769913 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/ndk-sys/0.6.0+11769913/download
 ndk@0.9.0 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/ndk/0.9.0/download
 new_debug_unreachable@1.0.6 | MIT | Build, test or other target | https://crates.io/api/v1/crates/new_debug_unreachable/1.0.6/download
+nix@0.32.0 | MIT | Build, test or other target | https://crates.io/api/v1/crates/nix/0.32.0/download
 nom@8.0.0 | MIT | Embedded document extractor | https://crates.io/api/v1/crates/nom/8.0.0/download
 num-complex@0.4.6 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/num-complex/0.4.6/download
 num-conv@0.2.2 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/num-conv/0.2.2/download
@@ -976,12 +977,13 @@ transpose@0.2.3 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | http
 tray-icon@0.27.0 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/tray-icon/0.27.0/download
 try-lock@0.2.5 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/try-lock/0.2.5/download
 ttf-parser@0.25.1 | MIT OR Apache-2.0 | Embedded document extractor | https://crates.io/api/v1/crates/ttf-parser/0.25.1/download
+typed-path@0.13.0 | MIT OR Apache-2.0 | Embedded document extractor | https://crates.io/api/v1/crates/typed-path/0.13.0/download
 typeid@1.0.3 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/typeid/1.0.3/download
 typenum@1.20.1 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64, Embedded document extractor | https://crates.io/api/v1/crates/typenum/1.20.1/download
 uds_windows@1.2.1 | MIT | Build, test or other target | https://crates.io/api/v1/crates/uds_windows/1.2.1/download
 unicase@2.10.0 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/unicase/2.10.0/download
 unicode-bidi@0.3.18 | MIT OR Apache-2.0 | Embedded document extractor | https://crates.io/api/v1/crates/unicode-bidi/0.3.18/download
-unicode-ident@1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | Build, test or other target | https://crates.io/api/v1/crates/unicode-ident/1.0.27/download
+unicode-ident@1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | Embedded document extractor | https://crates.io/api/v1/crates/unicode-ident/1.0.27/download
 unicode-normalization@0.1.26 | (MIT OR Apache-2.0) AND Unicode-3.0 | Embedded document extractor | https://crates.io/api/v1/crates/unicode-normalization/0.1.26/download
 unicode-properties@0.1.5 | (MIT OR Apache-2.0) AND Unicode-3.0 | Embedded document extractor | https://crates.io/api/v1/crates/unicode-properties/0.1.5/download
 unicode-segmentation@1.14.0 | MIT OR Apache-2.0 | Windows x64 | https://crates.io/api/v1/crates/unicode-segmentation/1.14.0/download
@@ -1002,8 +1004,8 @@ wasip2@1.0.4+wasi-0.2.12 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 wasm-bindgen-futures@0.4.80 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/wasm-bindgen-futures/0.4.80/download
 wasm-bindgen-macro-support@0.2.130 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/wasm-bindgen-macro-support/0.2.130/download
 wasm-bindgen-macro@0.2.130 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/wasm-bindgen-macro/0.2.130/download
-wasm-bindgen-shared@0.2.130 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/wasm-bindgen-shared/0.2.130/download
-wasm-bindgen@0.2.130 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/wasm-bindgen/0.2.130/download
+wasm-bindgen-shared@0.2.130 | MIT OR Apache-2.0 | Embedded document extractor | https://crates.io/api/v1/crates/wasm-bindgen-shared/0.2.130/download
+wasm-bindgen@0.2.130 | MIT OR Apache-2.0 | Embedded document extractor | https://crates.io/api/v1/crates/wasm-bindgen/0.2.130/download
 wasm-streams@0.5.0 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/wasm-streams/0.5.0/download
 wasmi@1.1.0 | MIT/Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/wasmi/1.1.0/download
 wasmi_collections@1.1.0 | MIT/Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/wasmi_collections/1.1.0/download
@@ -1073,11 +1075,12 @@ zbus_names@4.3.5 | MIT | Build, test or other target | https://crates.io/api/v1/
 zcheapstr@1.4.0 | MIT | Build, test or other target | https://crates.io/api/v1/crates/zcheapstr/1.4.0/download
 zerofrom-derive@0.1.8 | Unicode-3.0 | Build, test or other target | https://crates.io/api/v1/crates/zerofrom-derive/0.1.8/download
 zerofrom@0.1.8 | Unicode-3.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/zerofrom/0.1.8/download
-zeroize@1.9.2 | Apache-2.0 OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/zeroize/1.9.2/download
+zeroize@1.9.2 | Apache-2.0 OR MIT | Windows x64, macOS arm64, macOS x64, Embedded document extractor | https://crates.io/api/v1/crates/zeroize/1.9.2/download
+zeroize_derive@1.5.0 | Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/zeroize_derive/1.5.0/download
 zerotrie@0.2.5 | Unicode-3.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/zerotrie/0.2.5/download
 zerovec-derive@0.11.7 | Unicode-3.0 | Build, test or other target | https://crates.io/api/v1/crates/zerovec-derive/0.11.7/download
 zerovec@0.11.9 | Unicode-3.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/zerovec/0.11.9/download
-zip@4.6.1 | MIT | Embedded document extractor | https://crates.io/api/v1/crates/zip/4.6.1/download
+zip@9.10.1 | MIT | Embedded document extractor | https://crates.io/api/v1/crates/zip/9.10.1/download
 zlib-rs@0.6.10 | Zlib | Embedded document extractor | https://crates.io/api/v1/crates/zlib-rs/0.6.10/download
 zmij@1.0.23 | MIT | Windows x64, macOS arm64, macOS x64, Embedded document extractor | https://crates.io/api/v1/crates/zmij/1.0.23/download
 zvariant@5.15.1 | MIT | Build, test or other target | https://crates.io/api/v1/crates/zvariant/5.15.1/download

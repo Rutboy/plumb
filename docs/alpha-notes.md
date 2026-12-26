@@ -15,6 +15,7 @@ Plumb is a local desktop workspace for Markdown notes, a daily journal, tasks an
 - **Local history and memory.** Chat history, drafts, saved replies and library memory are stored alongside your notes in the local SQLite library. Review, disable or clear memory in Settings. Provider credentials live in the operating system's credential store.
 - **Provider and search controls.** AI requests use the provider you select. Requests may send the text, files, audio or relevant workspace context needed for that operation. Web search is optional and asks for permission. AI features require internet access and provider requests may incur charges. Core notes, tasks, meetings and backups work offline.
 - **Library upgrade.** The app brings existing libraries to SQLite schema 18 on opening. Save your changes, create a complete backup in **Settings → Storage**, and quit Plumb before running the new Windows installer or replacing the app in **Applications** on macOS. Check your library after reopening.
+- **Document processing.** The embedded document extractor uses the updated ZIP library with upstream security fixes.
 
 ## Changes in 0.2.9
 

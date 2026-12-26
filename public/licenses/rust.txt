@@ -28,6 +28,7 @@ cfg-if@1.0.5 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64, Embedded
 chacha20@0.10.2 | MIT OR Apache-2.0 | Embedded document extractor | https://crates.io/api/v1/crates/chacha20/0.10.2/download | LICENSE-APACHE, LICENSE-MIT
 cipher@0.4.4 | MIT OR Apache-2.0 | Embedded document extractor | https://crates.io/api/v1/crates/cipher/0.4.4/download | LICENSE-APACHE, LICENSE-MIT
 const-oid@0.10.3 | Apache-2.0 OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/const-oid/0.10.3/download | LICENSE-APACHE, LICENSE-MIT
+constant_time_eq@0.6.2 | CC0-1.0 OR MIT-0 OR Apache-2.0 | Embedded document extractor | https://crates.io/api/v1/crates/constant_time_eq/0.6.2/download | LICENSE-APACHE, LICENSE-CC0, LICENSE-MIT0
 cookie@0.18.4 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/cookie/0.18.4/download | LICENSE-APACHE, LICENSE-MIT
 core-foundation-sys@0.8.7 | MIT OR Apache-2.0 | macOS arm64, macOS x64 | https://crates.io/api/v1/crates/core-foundation-sys/0.8.7/download | LICENSE-APACHE, LICENSE-MIT
 core-foundation@0.10.1 | MIT OR Apache-2.0 | macOS arm64, macOS x64 | https://crates.io/api/v1/crates/core-foundation/0.10.1/download | LICENSE-APACHE, LICENSE-MIT
@@ -249,10 +250,12 @@ tracing@0.1.45 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/a
 transpose@0.2.3 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/transpose/0.2.3/download | LICENSE-APACHE, LICENSE-MIT
 try-lock@0.2.5 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/try-lock/0.2.5/download | LICENSE
 ttf-parser@0.25.1 | MIT OR Apache-2.0 | Embedded document extractor | https://crates.io/api/v1/crates/ttf-parser/0.25.1/download | LICENSE-APACHE, LICENSE-MIT
+typed-path@0.13.0 | MIT OR Apache-2.0 | Embedded document extractor | https://crates.io/api/v1/crates/typed-path/0.13.0/download | LICENSE-APACHE, LICENSE-MIT
 typeid@1.0.3 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/typeid/1.0.3/download | LICENSE-APACHE, LICENSE-MIT
 typenum@1.20.1 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64, Embedded document extractor | https://crates.io/api/v1/crates/typenum/1.20.1/download | LICENSE, LICENSE-APACHE, LICENSE-MIT
 unicase@2.10.0 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/unicase/2.10.0/download | LICENSE-APACHE, LICENSE-MIT
 unicode-bidi@0.3.18 | MIT OR Apache-2.0 | Embedded document extractor | https://crates.io/api/v1/crates/unicode-bidi/0.3.18/download | AUTHORS, COPYRIGHT, LICENSE-APACHE, LICENSE-MIT
+unicode-ident@1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | Embedded document extractor | https://crates.io/api/v1/crates/unicode-ident/1.0.27/download | LICENSE-APACHE, LICENSE-MIT, LICENSE-UNICODE
 unicode-normalization@0.1.26 | (MIT OR Apache-2.0) AND Unicode-3.0 | Embedded document extractor | https://crates.io/api/v1/crates/unicode-normalization/0.1.26/download | COPYRIGHT, LICENSE-APACHE, LICENSE-MIT, LICENSE-UNICODE
 unicode-properties@0.1.5 | (MIT OR Apache-2.0) AND Unicode-3.0 | Embedded document extractor | https://crates.io/api/v1/crates/unicode-properties/0.1.5/download | COPYRIGHT, LICENSE-APACHE, LICENSE-MIT, LICENSE-UNICODE
 unicode-segmentation@1.14.0 | MIT OR Apache-2.0 | Windows x64 | https://crates.io/api/v1/crates/unicode-segmentation/1.14.0/download | COPYRIGHT, LICENSE-APACHE, LICENSE-MIT
@@ -263,6 +266,8 @@ utf_types@1.0.0 | Apache-2.0 OR MIT | Windows x64, macOS arm64, macOS x64 | http
 uuid@1.29.3 | Apache-2.0 OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/uuid/1.29.3/download | LICENSE-APACHE, LICENSE-MIT
 walkdir@2.5.1 | Unlicense/MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/walkdir/2.5.1/download | COPYING, LICENSE-MIT, UNLICENSE
 want@0.3.2 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/want/0.3.2/download | LICENSE
+wasm-bindgen-shared@0.2.130 | MIT OR Apache-2.0 | Embedded document extractor | https://crates.io/api/v1/crates/wasm-bindgen-shared/0.2.130/download | LICENSE-APACHE, LICENSE-MIT
+wasm-bindgen@0.2.130 | MIT OR Apache-2.0 | Embedded document extractor | https://crates.io/api/v1/crates/wasm-bindgen/0.2.130/download | LICENSE-APACHE, LICENSE-MIT
 wasmi@1.1.0 | MIT/Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/wasmi/1.1.0/download | upstream wasmi-APACHE.txt (https://github.com/wasmi-labs/wasmi/blob/8273dfb09d493971b7bb12fe614d740cdc857175/LICENSE-APACHE)
   Distribution terms used: Apache-2.0
 wasmi_collections@1.1.0 | MIT/Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/wasmi_collections/1.1.0/download | upstream wasmi-APACHE.txt (https://github.com/wasmi-labs/wasmi/blob/8273dfb09d493971b7bb12fe614d740cdc857175/LICENSE-APACHE)
@@ -300,10 +305,10 @@ writeable@0.6.4 | Unicode-3.0 | Windows x64, macOS arm64, macOS x64 | https://cr
 wry@0.58.2 | Apache-2.0 OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/wry/0.58.2/download | LICENSE-APACHE, LICENSE-MIT, LICENSE.spdx
 yoke@0.8.4 | Unicode-3.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/yoke/0.8.4/download | LICENSE
 zerofrom@0.1.8 | Unicode-3.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/zerofrom/0.1.8/download | LICENSE
-zeroize@1.9.2 | Apache-2.0 OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/zeroize/1.9.2/download | LICENSE-APACHE, LICENSE-MIT
+zeroize@1.9.2 | Apache-2.0 OR MIT | Windows x64, macOS arm64, macOS x64, Embedded document extractor | https://crates.io/api/v1/crates/zeroize/1.9.2/download | LICENSE-APACHE, LICENSE-MIT
 zerotrie@0.2.5 | Unicode-3.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/zerotrie/0.2.5/download | LICENSE
 zerovec@0.11.9 | Unicode-3.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/zerovec/0.11.9/download | LICENSE
-zip@4.6.1 | MIT | Embedded document extractor | https://crates.io/api/v1/crates/zip/4.6.1/download | LICENSE
+zip@9.10.1 | MIT | Embedded document extractor | https://crates.io/api/v1/crates/zip/9.10.1/download | LICENSE
 zlib-rs@0.6.10 | Zlib | Embedded document extractor | https://crates.io/api/v1/crates/zlib-rs/0.6.10/download | LICENSE
 zmij@1.0.23 | MIT | Windows x64, macOS arm64, macOS x64, Embedded document extractor | https://crates.io/api/v1/crates/zmij/1.0.23/download | LICENSE-MIT, upstream zmij-cpp-LICENSE.txt (https://github.com/vitaut/zmij/blob/21b64ce7626dbef941eb6c2808b6e5a831bf28ae/LICENSE)
 
@@ -543,7 +548,9 @@ serde@1.0.230 / LICENSE-MIT
 serde_core@1.0.230 / LICENSE-MIT
 serde_json@1.0.157 / LICENSE-MIT
 thiserror@2.0.21 / LICENSE-MIT
+typed-path@0.13.0 / LICENSE-MIT
 typeid@1.0.3 / LICENSE-MIT
+unicode-ident@1.0.27 / LICENSE-MIT
 zmij@1.0.23 / LICENSE-MIT
 
 Permission is hereby granted, free of charge, to any
@@ -908,6 +915,7 @@ Redistribution and use in source and binary forms, with or without modification,
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 anyhow@1.0.105 / LICENSE-APACHE
+constant_time_eq@0.6.2 / LICENSE-APACHE
 erased-serde@0.4.12 / LICENSE-APACHE
 itoa@1.0.19 / LICENSE-APACHE
 libc@0.2.191 / LICENSE-APACHE
@@ -918,7 +926,9 @@ serde@1.0.230 / LICENSE-APACHE
 serde_core@1.0.230 / LICENSE-APACHE
 serde_json@1.0.157 / LICENSE-APACHE
 thiserror@2.0.21 / LICENSE-APACHE
+typed-path@0.13.0 / LICENSE-APACHE
 typeid@1.0.3 / LICENSE-APACHE
+unicode-ident@1.0.27 / LICENSE-APACHE
 
 Apache License
                         Version 2.0, January 2004
@@ -1159,6 +1169,8 @@ unicode-properties@0.1.5 / LICENSE-APACHE
 unicode-segmentation@1.14.0 / LICENSE-APACHE
 url@2.5.9 / LICENSE-APACHE
 uuid@1.29.3 / LICENSE-APACHE
+wasm-bindgen-shared@0.2.130 / LICENSE-APACHE
+wasm-bindgen@0.2.130 / LICENSE-APACHE
 wasmparser@0.239.0 / upstream wasm-tools-APACHE.txt (https://github.com/bytecodealliance/wasm-tools/blob/35f8671bce74190ef0b00ce36c399b053b490374/LICENSE-APACHE)
 weezl@0.1.12 / LICENSE-APACHE
 window-vibrancy@0.8.1 / LICENSE-APACHE
@@ -2107,6 +2119,8 @@ SOFTWARE.
 
 cfg-if@1.0.5 / LICENSE-MIT
 socket2@0.6.7 / LICENSE-MIT
+wasm-bindgen-shared@0.2.130 / LICENSE-MIT
+wasm-bindgen@0.2.130 / LICENSE-MIT
 
 Copyright (c) 2014 Alex Crichton
 
@@ -2218,6 +2232,148 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+
+constant_time_eq@0.6.2 / LICENSE-CC0
+dunce@1.0.5 / LICENSE
+
+Creative Commons Legal Code
+
+CC0 1.0 Universal
+
+    CREATIVE COMMONS CORPORATION IS NOT A LAW FIRM AND DOES NOT PROVIDE
+    LEGAL SERVICES. DISTRIBUTION OF THIS DOCUMENT DOES NOT CREATE AN
+    ATTORNEY-CLIENT RELATIONSHIP. CREATIVE COMMONS PROVIDES THIS
+    INFORMATION ON AN "AS-IS" BASIS. CREATIVE COMMONS MAKES NO WARRANTIES
+    REGARDING THE USE OF THIS DOCUMENT OR THE INFORMATION OR WORKS
+    PROVIDED HEREUNDER, AND DISCLAIMS LIABILITY FOR DAMAGES RESULTING FROM
+    THE USE OF THIS DOCUMENT OR THE INFORMATION OR WORKS PROVIDED
+    HEREUNDER.
+
+Statement of Purpose
+
+The laws of most jurisdictions throughout the world automatically confer
+exclusive Copyright and Related Rights (defined below) upon the creator
+and subsequent owner(s) (each and all, an "owner") of an original work of
+authorship and/or a database (each, a "Work").
+
+Certain owners wish to permanently relinquish those rights to a Work for
+the purpose of contributing to a commons of creative, cultural and
+scientific works ("Commons") that the public can reliably and without fear
+of later claims of infringement build upon, modify, incorporate in other
+works, reuse and redistribute as freely as possible in any form whatsoever
+and for any purposes, including without limitation commercial purposes.
+These owners may contribute to the Commons to promote the ideal of a free
+culture and the further production of creative, cultural and scientific
+works, or to gain reputation or greater distribution for their Work in
+part through the use and efforts of others.
+
+For these and/or other purposes and motivations, and without any
+expectation of additional consideration or compensation, the person
+associating CC0 with a Work (the "Affirmer"), to the extent that he or she
+is an owner of Copyright and Related Rights in the Work, voluntarily
+elects to apply CC0 to the Work and publicly distribute the Work under its
+terms, with knowledge of his or her Copyright and Related Rights in the
+Work and the meaning and intended legal effect of CC0 on those rights.
+
+1. Copyright and Related Rights. A Work made available under CC0 may be
+protected by copyright and related or neighboring rights ("Copyright and
+Related Rights"). Copyright and Related Rights include, but are not
+limited to, the following:
+
+  i. the right to reproduce, adapt, distribute, perform, display,
+     communicate, and translate a Work;
+ ii. moral rights retained by the original author(s) and/or performer(s);
+iii. publicity and privacy rights pertaining to a person's image or
+     likeness depicted in a Work;
+ iv. rights protecting against unfair competition in regards to a Work,
+     subject to the limitations in paragraph 4(a), below;
+  v. rights protecting the extraction, dissemination, use and reuse of data
+     in a Work;
+ vi. database rights (such as those arising under Directive 96/9/EC of the
+     European Parliament and of the Council of 11 March 1996 on the legal
+     protection of databases, and under any national implementation
+     thereof, including any amended or successor version of such
+     directive); and
+vii. other similar, equivalent or corresponding rights throughout the
+     world based on applicable law or treaty, and any national
+     implementations thereof.
+
+2. Waiver. To the greatest extent permitted by, but not in contravention
+of, applicable law, Affirmer hereby overtly, fully, permanently,
+irrevocably and unconditionally waives, abandons, and surrenders all of
+Affirmer's Copyright and Related Rights and associated claims and causes
+of action, whether now known or unknown (including existing as well as
+future claims and causes of action), in the Work (i) in all territories
+worldwide, (ii) for the maximum duration provided by applicable law or
+treaty (including future time extensions), (iii) in any current or future
+medium and for any number of copies, and (iv) for any purpose whatsoever,
+including without limitation commercial, advertising or promotional
+purposes (the "Waiver"). Affirmer makes the Waiver for the benefit of each
+member of the public at large and to the detriment of Affirmer's heirs and
+successors, fully intending that such Waiver shall not be subject to
+revocation, rescission, cancellation, termination, or any other legal or
+equitable action to disrupt the quiet enjoyment of the Work by the public
+as contemplated by Affirmer's express Statement of Purpose.
+
+3. Public License Fallback. Should any part of the Waiver for any reason
+be judged legally invalid or ineffective under applicable law, then the
+Waiver shall be preserved to the maximum extent permitted taking into
+account Affirmer's express Statement of Purpose. In addition, to the
+extent the Waiver is so judged Affirmer hereby grants to each affected
+person a royalty-free, non transferable, non sublicensable, non exclusive,
+irrevocable and unconditional license to exercise Affirmer's Copyright and
+Related Rights in the Work (i) in all territories worldwide, (ii) for the
+maximum duration provided by applicable law or treaty (including future
+time extensions), (iii) in any current or future medium and for any number
+of copies, and (iv) for any purpose whatsoever, including without
+limitation commercial, advertising or promotional purposes (the
+"License"). The License shall be deemed effective as of the date CC0 was
+applied by Affirmer to the Work. Should any part of the License for any
+reason be judged legally invalid or ineffective under applicable law, such
+partial invalidity or ineffectiveness shall not invalidate the remainder
+of the License, and in such case Affirmer hereby affirms that he or she
+will not (i) exercise any of his or her remaining Copyright and Related
+Rights in the Work or (ii) assert any associated claims and causes of
+action with respect to the Work, in either case contrary to Affirmer's
+express Statement of Purpose.
+
+4. Limitations and Disclaimers.
+
+ a. No trademark or patent rights held by Affirmer are waived, abandoned,
+    surrendered, licensed or otherwise affected by this document.
+ b. Affirmer offers the Work as-is and makes no representations or
+    warranties of any kind concerning the Work, express, implied,
+    statutory or otherwise, including without limitation warranties of
+    title, merchantability, fitness for a particular purpose, non
+    infringement, or the absence of latent or other defects, accuracy, or
+    the present or absence of errors, whether or not discoverable, all to
+    the greatest extent permissible under applicable law.
+ c. Affirmer disclaims responsibility for clearing rights of other persons
+    that may apply to the Work or any use thereof, including without
+    limitation any person's Copyright and Related Rights in the Work.
+    Further, Affirmer disclaims responsibility for obtaining any necessary
+    consents, permissions or other rights required for any use of the
+    Work.
+ d. Affirmer understands and acknowledges that Creative Commons is not a
+    party to this document and has no duty or obligation with respect to
+    this CC0 or use of the Work.
+
+constant_time_eq@0.6.2 / LICENSE-MIT0
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 cookie@0.18.4 / LICENSE-APACHE
 
@@ -3961,130 +4117,6 @@ Copyright © 2017-2018 Arm Limited
 and labelled as such in comments in the individual source files. All
 have been licensed under extremely permissive terms.
 ------------------------------------------------------------------------------
-
-dunce@1.0.5 / LICENSE
-
-Creative Commons Legal Code
-
-CC0 1.0 Universal
-
-    CREATIVE COMMONS CORPORATION IS NOT A LAW FIRM AND DOES NOT PROVIDE
-    LEGAL SERVICES. DISTRIBUTION OF THIS DOCUMENT DOES NOT CREATE AN
-    ATTORNEY-CLIENT RELATIONSHIP. CREATIVE COMMONS PROVIDES THIS
-    INFORMATION ON AN "AS-IS" BASIS. CREATIVE COMMONS MAKES NO WARRANTIES
-    REGARDING THE USE OF THIS DOCUMENT OR THE INFORMATION OR WORKS
-    PROVIDED HEREUNDER, AND DISCLAIMS LIABILITY FOR DAMAGES RESULTING FROM
-    THE USE OF THIS DOCUMENT OR THE INFORMATION OR WORKS PROVIDED
-    HEREUNDER.
-
-Statement of Purpose
-
-The laws of most jurisdictions throughout the world automatically confer
-exclusive Copyright and Related Rights (defined below) upon the creator
-and subsequent owner(s) (each and all, an "owner") of an original work of
-authorship and/or a database (each, a "Work").
-
-Certain owners wish to permanently relinquish those rights to a Work for
-the purpose of contributing to a commons of creative, cultural and
-scientific works ("Commons") that the public can reliably and without fear
-of later claims of infringement build upon, modify, incorporate in other
-works, reuse and redistribute as freely as possible in any form whatsoever
-and for any purposes, including without limitation commercial purposes.
-These owners may contribute to the Commons to promote the ideal of a free
-culture and the further production of creative, cultural and scientific
-works, or to gain reputation or greater distribution for their Work in
-part through the use and efforts of others.
-
-For these and/or other purposes and motivations, and without any
-expectation of additional consideration or compensation, the person
-associating CC0 with a Work (the "Affirmer"), to the extent that he or she
-is an owner of Copyright and Related Rights in the Work, voluntarily
-elects to apply CC0 to the Work and publicly distribute the Work under its
-terms, with knowledge of his or her Copyright and Related Rights in the
-Work and the meaning and intended legal effect of CC0 on those rights.
-
-1. Copyright and Related Rights. A Work made available under CC0 may be
-protected by copyright and related or neighboring rights ("Copyright and
-Related Rights"). Copyright and Related Rights include, but are not
-limited to, the following:
-
-  i. the right to reproduce, adapt, distribute, perform, display,
-     communicate, and translate a Work;
- ii. moral rights retained by the original author(s) and/or performer(s);
-iii. publicity and privacy rights pertaining to a person's image or
-     likeness depicted in a Work;
- iv. rights protecting against unfair competition in regards to a Work,
-     subject to the limitations in paragraph 4(a), below;
-  v. rights protecting the extraction, dissemination, use and reuse of data
-     in a Work;
- vi. database rights (such as those arising under Directive 96/9/EC of the
-     European Parliament and of the Council of 11 March 1996 on the legal
-     protection of databases, and under any national implementation
-     thereof, including any amended or successor version of such
-     directive); and
-vii. other similar, equivalent or corresponding rights throughout the
-     world based on applicable law or treaty, and any national
-     implementations thereof.
-
-2. Waiver. To the greatest extent permitted by, but not in contravention
-of, applicable law, Affirmer hereby overtly, fully, permanently,
-irrevocably and unconditionally waives, abandons, and surrenders all of
-Affirmer's Copyright and Related Rights and associated claims and causes
-of action, whether now known or unknown (including existing as well as
-future claims and causes of action), in the Work (i) in all territories
-worldwide, (ii) for the maximum duration provided by applicable law or
-treaty (including future time extensions), (iii) in any current or future
-medium and for any number of copies, and (iv) for any purpose whatsoever,
-including without limitation commercial, advertising or promotional
-purposes (the "Waiver"). Affirmer makes the Waiver for the benefit of each
-member of the public at large and to the detriment of Affirmer's heirs and
-successors, fully intending that such Waiver shall not be subject to
-revocation, rescission, cancellation, termination, or any other legal or
-equitable action to disrupt the quiet enjoyment of the Work by the public
-as contemplated by Affirmer's express Statement of Purpose.
-
-3. Public License Fallback. Should any part of the Waiver for any reason
-be judged legally invalid or ineffective under applicable law, then the
-Waiver shall be preserved to the maximum extent permitted taking into
-account Affirmer's express Statement of Purpose. In addition, to the
-extent the Waiver is so judged Affirmer hereby grants to each affected
-person a royalty-free, non transferable, non sublicensable, non exclusive,
-irrevocable and unconditional license to exercise Affirmer's Copyright and
-Related Rights in the Work (i) in all territories worldwide, (ii) for the
-maximum duration provided by applicable law or treaty (including future
-time extensions), (iii) in any current or future medium and for any number
-of copies, and (iv) for any purpose whatsoever, including without
-limitation commercial, advertising or promotional purposes (the
-"License"). The License shall be deemed effective as of the date CC0 was
-applied by Affirmer to the Work. Should any part of the License for any
-reason be judged legally invalid or ineffective under applicable law, such
-partial invalidity or ineffectiveness shall not invalidate the remainder
-of the License, and in such case Affirmer hereby affirms that he or she
-will not (i) exercise any of his or her remaining Copyright and Related
-Rights in the Work or (ii) assert any associated claims and causes of
-action with respect to the Work, in either case contrary to Affirmer's
-express Statement of Purpose.
-
-4. Limitations and Disclaimers.
-
- a. No trademark or patent rights held by Affirmer are waived, abandoned,
-    surrendered, licensed or otherwise affected by this document.
- b. Affirmer offers the Work as-is and makes no representations or
-    warranties of any kind concerning the Work, express, implied,
-    statutory or otherwise, including without limitation warranties of
-    title, merchantability, fitness for a particular purpose, non
-    infringement, or the absence of latent or other defects, accuracy, or
-    the present or absence of errors, whether or not discoverable, all to
-    the greatest extent permissible under applicable law.
- c. Affirmer disclaims responsibility for clearing rights of other persons
-    that may apply to the Work or any use thereof, including without
-    limitation any person's Copyright and Related Rights in the Work.
-    Further, Affirmer disclaims responsibility for obtaining any necessary
-    consents, permissions or other rights required for any use of the
-    Work.
- d. Affirmer understands and acknowledges that Creative Commons is not a
-    party to this document and has no duty or obligation with respect to
-    this CC0 or use of the Work.
 
 ecb@0.1.2 / LICENSE
 
@@ -10356,6 +10388,7 @@ DEALINGS IN THE SOFTWARE.
 
 spin@0.9.9 / LICENSE
 tracing-core@0.1.37 / src/spin/LICENSE
+zip@9.10.1 / LICENSE
 
 The MIT License (MIT)
 
@@ -11689,18 +11722,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-unicode-normalization@0.1.26 / COPYRIGHT
-unicode-properties@0.1.5 / COPYRIGHT
-unicode-segmentation@1.14.0 / COPYRIGHT
-
-Licensed under the Apache License, Version 2.0
-<LICENSE-APACHE or
-http://www.apache.org/licenses/LICENSE-2.0> or the MIT
-license <LICENSE-MIT or http://opensource.org/licenses/MIT>,
-at your option. All files in the project carrying such
-notice may not be copied, modified, or distributed except
-according to those terms.
-
+unicode-ident@1.0.27 / LICENSE-UNICODE
 unicode-normalization@0.1.26 / LICENSE-UNICODE
 
 UNICODE LICENSE V3
@@ -11742,6 +11764,18 @@ Except as contained in this notice, the name of a copyright holder shall
 not be used in advertising or otherwise to promote the sale, use or other
 dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
+
+unicode-normalization@0.1.26 / COPYRIGHT
+unicode-properties@0.1.5 / COPYRIGHT
+unicode-segmentation@1.14.0 / COPYRIGHT
+
+Licensed under the Apache License, Version 2.0
+<LICENSE-APACHE or
+http://www.apache.org/licenses/LICENSE-2.0> or the MIT
+license <LICENSE-MIT or http://opensource.org/licenses/MIT>,
+at your option. All files in the project carrying such
+notice may not be copied, modified, or distributed except
+according to those terms.
 
 unicode-properties@0.1.5 / LICENSE-UNICODE
 
@@ -12929,33 +12963,6 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
-
-zip@4.6.1 / LICENSE
-
-The MIT License (MIT)
-
-Copyright (c) 2014 Mathijs van de Nes
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-Some files in the "tests/data" subdirectory of this repository are under other
-licences; see files named LICENSE.*.txt for details.
 
 zlib-rs@0.6.10 / LICENSE
 
