@@ -1,14 +1,116 @@
 use super::*;
 
-// A lexical page can omit other eligible work (including other languages).
-// Count within the frozen scope without sending unrelated facts to the model.
-pub(super) fn multiple_work(db: &Connection, spaces: &[String]) -> Result<bool> {
-    Ok(db
-        .prepare(
-            "SELECT 1 FROM memory_facts WHERE category='WORK'
-        AND space IN (SELECT value FROM json_each(?)) LIMIT 1 OFFSET 1",
-        )?
-        .exists([json!(spaces).to_string()])?)
+// Argument binding and scope validation are separate from discovery. Never
+// let an OR search or its rank narrow the set used to check uniqueness.
+enum Resolution {
+    Missing,
+    Unique(Value),
+    Ambiguous(Vec<Value>),
+}
+
+fn resolve(db: &Connection, m: &Session, a: &Value) -> Result<Resolution> {
+    if let Some(selected) = &m.selected {
+        return Ok(if eligible(m, selected, a).is_some() {
+            Resolution::Unique(selected.clone())
+        } else {
+            Resolution::Missing
+        });
+    }
+    if m.truncated {
+        return Ok(Resolution::Ambiguous(vec![]));
+    }
+    let spaces = context::load(db, &m.run)?.spaces;
+    let forget = m.intent == "forget";
+    // Stream preimages, retain at most 12 clarification references, and
+    // resolve canonical dependencies only for plausible candidates. A second
+    // matching identity is sufficient to block mutation.
+    let scope = json!(spaces).to_string();
+    let multiple=db.prepare("SELECT 1 FROM memory_facts WHERE space IN (SELECT value FROM json_each(?)) LIMIT 1 OFFSET 1")?.exists([&scope])?;
+    let mut query = db.prepare(
+        "SELECT id,body,attributes FROM memory_facts
+        WHERE space IN (SELECT value FROM json_each(?)) ORDER BY id",
+    )?;
+    let mut matches = Vec::new();
+    let mut possible = Vec::new();
+    let mut consider = |f: &Value| {
+        let Some((q, deadline_only)) = eligible(m, f, a) else {
+            return;
+        };
+        if possible.len() <= 12 {
+            possible.push(reference(f, forget))
+        }
+        if matches.len() < 2 && matches_target(m, f, a, multiple, &q, deadline_only) {
+            matches.push(f.clone());
+        }
+    };
+    let mut rows = query.query([&scope])?;
+    while let Some(row) = rows.next()? {
+        let text: String = row.get(1)?;
+        let attrs: String = row.get(2)?;
+        if score(&json!({"text":text,"attributes":attrs}), &m.request) == 0 {
+            continue;
+        }
+        if let Some(f) = fact(db, &row.get::<_, String>(0)?, &spaces)? {
+            consider(&f)
+        }
+    }
+    if forget {
+        for f in m
+            .candidates
+            .iter()
+            .filter(|v| v["preference"].is_string() && score(v, &m.request) > 0)
+        {
+            consider(f)
+        }
+    }
+    Ok(match matches.len() {
+        0 if possible.is_empty() => Resolution::Missing,
+        1 => Resolution::Unique(matches.pop().unwrap()),
+        _ => Resolution::Ambiguous(possible),
+    })
+}
+
+pub(super) fn choices(db: &Connection, m: &Session, a: &Value) -> Result<Option<String>> {
+    if m.selected.is_some() || !(m.intent == "forget" || update_request(&m.request)) {
+        return Ok(None);
+    }
+    let refs = match resolve(db, m, a)? {
+        Resolution::Missing => return Ok(None),
+        Resolution::Unique(f) => {
+            let mut r = reference(&f, m.intent == "forget");
+            r["identified"] = json!(true);
+            vec![r]
+        }
+        Resolution::Ambiguous(refs) => refs,
+    };
+    Ok((!refs.is_empty() && refs.len() <= 12).then(|| json!(refs).to_string()))
+}
+
+pub(super) fn off_target(db: &Connection, m: &Session) -> Result<Option<Value>> {
+    let Resolution::Unique(f) = resolve(db, m, &Value::Null)? else {
+        return Ok(None);
+    };
+    Ok(m.candidates
+        .iter()
+        .find(|v| v["id"] == f["id"] && v["revision"] == f["revision"])
+        .map(|v| v["frame"]["citationId"].clone()))
+}
+
+fn authorize_target(
+    db: &Connection,
+    m: &Session,
+    a: &Value,
+    f: &Value,
+) -> Result<Option<&'static str>> {
+    Ok(match resolve(db, m, a)? {
+        Resolution::Missing => Some("NOT_FOUND"),
+        Resolution::Unique(bound)
+            if bound["id"] == f["id"] && bound["revision"] == f["revision"] =>
+        {
+            None
+        }
+        _ => Some("AMBIGUOUS"),
+    })
 }
 
 // A model may have recorded just the head noun as the subject. For a
@@ -58,19 +160,16 @@ fn simple_assignment(f: &Value) -> bool {
         })
 }
 
-pub(super) fn matches_target(m: &Session, f: &Value, a: &Value, multiple: bool) -> bool {
+fn eligible(m: &Session, f: &Value, a: &Value) -> Option<(String, bool)> {
     // Never edit or erase a jointly stated agreement by selecting one party.
     let body = norm(string(f, "text"));
     if has(&body, &[" and ", " и "]) && ["both", "оба", "обе"].iter().any(|w| whole(&body, w))
     {
-        return false;
-    }
-    if let Some(selected) = &m.selected {
-        return selected["id"] == f["id"] && selected["revision"] == f["revision"];
+        return None;
     }
     let mut q = norm(&m.request);
     if q.chars().count() > 500 || terms(&q).len() == 24 {
-        return false;
+        return None;
     }
     let deadline_only = m.intent != "forget"
         && a["attributes"]
@@ -94,27 +193,23 @@ pub(super) fn matches_target(m: &Session, f: &Value, a: &Value, multiple: bool) 
             .collect::<Vec<_>>()
             .join(". ");
     }
-    if has(
-        &q,
-        &[
-            "кроме",
-            "оставь",
-            "не трогай",
-            "except",
-            "keep ",
-            " not ",
-            "не удаляй",
-            "а не ",
-            "не забудь",
-            "don't",
-            "do not ",
-            "кроме ",
-            "except ",
-            "instead of deleting",
-        ],
-    ) || m.truncated
+    if ["не", "not", "never"].iter().any(|w| whole(&q, w))
+        || has(
+            &q,
+            &[
+                "кроме",
+                "оставь",
+                "не трогай",
+                "except",
+                "keep ",
+                "don’t",
+                "don't",
+                "instead of deleting",
+            ],
+        )
+        || m.truncated
     {
-        return false;
+        return None;
     }
     if m.intent == "forget"
         && f["preference"].is_string()
@@ -130,7 +225,7 @@ pub(super) fn matches_target(m: &Session, f: &Value, a: &Value, multiple: bool) 
             ],
         )
     {
-        return false;
+        return None;
     }
     // A named project is an identity constraint even when a short label
     // disappears from FTS or another fact matches every generic word.
@@ -166,7 +261,7 @@ pub(super) fn matches_target(m: &Session, f: &Value, a: &Value, multiple: bool) 
                     | "deadline"
             ) && !whole(&text, pair[1])
             {
-                return false;
+                return None;
             }
         }
     }
@@ -187,14 +282,24 @@ pub(super) fn matches_target(m: &Session, f: &Value, a: &Value, multiple: bool) 
                 )
                 && !whole(string(f, "text"), name)
             {
-                return false;
+                return None;
             }
         }
     }
+    Some((q, deadline_only))
+}
+fn matches_target(
+    m: &Session,
+    f: &Value,
+    a: &Value,
+    multiple: bool,
+    q: &str,
+    deadline_only: bool,
+) -> bool {
     if f["preference"].is_null() {
         // Search is disjunctive. Mutation authority is conjunctive: all
         // substantive words must match, apart from the supplied new values.
-        let mut identity = q.clone();
+        let mut identity = q.to_owned();
         if deadline_only {
             // Relative descriptions are never evidence for a new date.
             // patch() separately checks the absolute date in the USER span.
@@ -228,7 +333,7 @@ pub(super) fn matches_target(m: &Session, f: &Value, a: &Value, multiple: bool) 
                 }
             }
         }
-        let text = norm(&format!("{} {}", string(f, "text"), f["attributes"]));
+        let text = norm(string(f, "text"));
         let mut matched = Vec::new();
         for w in terms(&identity) {
             if deadline_only && matches!(w.as_str(), "сдаем" | "сдвиг" | "due") {
@@ -316,22 +421,14 @@ pub(super) fn matches_target(m: &Session, f: &Value, a: &Value, multiple: bool) 
             if !named && !identified {
                 return false;
             }
-            let identity_score = score(f, &identity);
-            if identity_score == 0
-                || m.candidates
-                    .iter()
-                    .any(|v| v["id"] != f["id"] && score(v, &identity) >= identity_score)
-            {
-                return false;
-            }
+        }
+        // A date or action verb shared by unrelated records is not a
+        // subject. An unqualified patch may use the sole existing deadline.
+        if matched.is_empty() {
+            return !multiple && deadline_only && f["attributes"]["deadline"].is_string();
         }
     }
-    let score = score(f, &q);
-    score > 0
-        && !m
-            .candidates
-            .iter()
-            .any(|v| v["id"] != f["id"] && super::score(v, &q) >= score)
+    true
 }
 fn target<'a>(m: &'a Session, a: &Value) -> Option<&'a Value> {
     let handle = string(a, "targetCitation").trim_start_matches("#citation-");
@@ -427,6 +524,9 @@ fn patch(db: &Connection, a: &Value, proof: &str, f: &mut Value, new: bool) -> b
             };
             if !new && old != next {
                 if old.is_empty() {
+                    if k == "deadline" && contains_date_hint(&body) {
+                        return false;
+                    }
                     additions.push_str(&format!(" · {k} {next}"))
                 } else {
                     let Some(range) = unique_span(&body, old, k) else {
@@ -480,8 +580,8 @@ fn mutate(db: &Connection, e: &Evidence, a: &Value, action: &str) -> Result<Outc
         let Some(f) = t else {
             return failed("TARGET_REQUIRED");
         };
-        if !matches_target(m, f, a, multiple_work(db, &spaces)?) {
-            return failed("AMBIGUOUS");
+        if let Some(reason) = authorize_target(db, m, a, f)? {
+            return failed(reason);
         }
         if db.execute(
             "DELETE FROM memory_facts WHERE id=? AND revision=?",
@@ -558,7 +658,15 @@ fn mutate(db: &Connection, e: &Evidence, a: &Value, action: &str) -> Result<Outc
         f["text"] = json!(value);
         f["preference"] = json!(value);
     } else {
-        let quote = string(a, "quote").trim();
+        let proposed = string(a, "quote").trim();
+        // KakDela binds a reconstructed update to the literal current USER.
+        // Never store its paraphrase. Every changed field must still pass patch.
+        let quote = if t.is_some() && a["sourceCitation"].is_null() && !whole(&m.request, proposed)
+        {
+            ""
+        } else {
+            proposed
+        };
         if (t.is_none() || !quote.is_empty())
             && (!(5..=2000).contains(&quote.chars().count())
                 || quote.contains('\0')
@@ -603,22 +711,7 @@ fn mutate(db: &Connection, e: &Evidence, a: &Value, action: &str) -> Result<Outc
             || (t.is_some() && user.trim_end().ends_with('?'))
             || (!explicit
                 && !grounded(&m.request, quote)
-                && !(t.is_some()
-                    && !risky(&m.request)
-                    && has(
-                        &norm(&m.request),
-                        &[
-                            "перенес",
-                            "перенос",
-                            "перенеси",
-                            "измени",
-                            "теперь",
-                            "обнови",
-                            "changed",
-                            "moved",
-                            "update ",
-                        ],
-                    )))
+                && !(t.is_some() && update_request(&m.request)))
         {
             return failed("UNSUPPORTED");
         }
@@ -648,7 +741,19 @@ fn mutate(db: &Connection, e: &Evidence, a: &Value, action: &str) -> Result<Outc
         if !quote.is_empty() && !whole(proof, quote) {
             return failed("NO_EVIDENCE");
         }
-        let evidence = if quote.is_empty() { proof } else { quote };
+        let evidence = if let Some(reply) = m.reply_date.as_deref() {
+            if a["attributes"]
+                .as_object()
+                .is_none_or(|fields| fields.len() != 1 || !fields.contains_key("deadline"))
+            {
+                return failed("PATCH_UNCLEAR");
+            }
+            reply
+        } else if quote.is_empty() {
+            proof
+        } else {
+            quote
+        };
         if t.is_none()
             && a["attributes"]["deadline"].is_string()
             && has(&norm(quote), &[" and ", " и "])
@@ -657,10 +762,11 @@ fn mutate(db: &Connection, e: &Evidence, a: &Value, action: &str) -> Result<Outc
             return failed("AMBIGUOUS");
         }
         if let Some(old) = t {
-            if !old["preference"].is_null()
-                || !matches_target(m, old, a, multiple_work(db, &spaces)?)
-            {
+            if !old["preference"].is_null() {
                 return failed("AMBIGUOUS");
+            }
+            if let Some(reason) = authorize_target(db, m, a, old)? {
+                return failed(reason);
             }
             if !a["attributes"].as_object().is_some_and(|o| !o.is_empty()) && old["text"] != quote {
                 return failed("ATTRIBUTES_REQUIRED");
@@ -912,18 +1018,14 @@ pub fn handle(db: &Connection, e: &mut Evidence, args: &Value, call: &str) -> Re
         ],
     )?;
     let m = &mut e.memory;
-    let allowed = m
-        .candidates
-        .iter()
-        .filter(|v| v["frame"]["citationId"].is_string() && score(v, &m.request) > 0)
-        .map(|v| reference(v, m.intent == "forget"))
-        .collect::<Vec<_>>();
-    let choices =
-        if matches!(code, "AMBIGUOUS" | "TARGET_REQUIRED") && allowed.len() > 1 && !m.truncated {
-            Some(json!(allowed).to_string())
-        } else {
-            None
-        };
+    let choices = if matches!(
+        code,
+        "AMBIGUOUS" | "TARGET_REQUIRED" | "PATCH_UNCLEAR" | "ATTRIBUTES_REQUIRED"
+    ) {
+        choices(&tx, m, &a)?
+    } else {
+        None
+    };
     tx.execute(
         "UPDATE memory_runs SET decision=NULL,choices=? WHERE run=?",
         params![choices, run],

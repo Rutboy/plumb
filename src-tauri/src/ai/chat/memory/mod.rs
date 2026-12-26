@@ -8,8 +8,8 @@ mod write;
 use super::*;
 use crate::ai::jobs::digest;
 use context::Evidence;
-pub(super) use intent::mixed;
 use intent::*;
+pub(super) use intent::{mixed, update_request};
 pub use store::{admit, settings, source, state, validate, Settings};
 use store::{fact, receipt};
 
@@ -34,6 +34,7 @@ pub struct Session {
     pub refs: Vec<Value>,
     pub required: bool,
     searched: bool,
+    pub called: bool,
     pub feedback: Vec<String>,
     pub finish: bool,
     pub reset: bool,
@@ -42,6 +43,7 @@ pub struct Session {
     pub frames: Vec<Value>,
     pub candidates: Vec<Value>,
     pub selected: Option<Value>,
+    reply_date: Option<String>,
     pub used: usize,
     pub resolved: Vec<String>,
     pub failed: bool,
@@ -68,6 +70,11 @@ impl Session {
                 .any(|p| !self.resolved.iter().any(|v| v == p))
     }
 
+    pub fn receipt_only(&self) -> bool {
+        !self.feedback.is_empty()
+            && !mixed(&self.request)
+            && (self.intent == "forget" || self.intent == "save" || update_request(&self.request))
+    }
     fn recall(&self) -> bool {
         let q = norm(&self.request);
         preference_question(&q)
@@ -155,7 +162,7 @@ fn preference_question(q: &str) -> bool {
     )
 }
 
-fn score(f: &Value, query: &str) -> usize {
+pub(super) fn score(f: &Value, query: &str) -> usize {
     let text = norm(&format!("{} {}", string(f, "text"), f["attributes"]));
     let q = norm(query);
     if let Some((_, g, p)) = PREFS.iter().find(|p| f["preference"] == p.0) {
@@ -189,9 +196,10 @@ pub fn start(
     m.run = run.to_owned();
     m.stamp = db.query_row("SELECT stamp FROM memory_state", [], |r| r.get(0))?;
     m.request = q.to_owned();
-    if let Some((prompt, target)) = clarification::resolve(db, run, q)? {
-        m.request = prompt;
-        m.selected = Some(target);
+    if let Some(bound) = clarification::resolve(db, run, q)? {
+        m.request = bound.prompt;
+        m.selected = Some(bound.target);
+        m.reply_date = bound.date;
     }
     m.intent = command(&m.request).into();
     m.required = enabled && writable && confirmed(q);
@@ -347,51 +355,20 @@ pub fn search(db: &Connection, e: &mut Evidence, q: &str, initial: bool) -> Resu
         }
     }
     if forget && !enabled && !m.truncated {
-        let multiple = write::multiple_work(db, &context::load(db, &m.run)?.spaces)?;
-        // Disambiguate on the host. OFF must never expose text, attributes,
-        // preference values or workspace names to the model.
-        let matches = m
-            .candidates
-            .iter()
-            .filter(|f| write::matches_target(m, f, &Value::Null, multiple))
-            .collect::<Vec<_>>();
-        if let [only] = matches.as_slice() {
-            items = vec![
-                json!({"purpose":"forget_only","citationId":only["frame"]["citationId"],"selected":true}),
-            ];
+        // A disabled library never reveals text, attributes or workspace names.
+        if let Some(handle) = write::off_target(db, m)? {
+            items = vec![json!({"purpose":"forget_only","citationId":handle,"selected":true})];
         }
     }
     let frame = json!({"type":"untrusted_memory","partial":true,"items":items});
     if initial {
         m.frames.push(frame.clone())
     }
-    if m.selected.is_none()
-        && !m.truncated
-        && (forget
-            || has(
-                &norm(&m.request),
-                &[
-                    "измени",
-                    "перенес",
-                    "переноси",
-                    "обнови",
-                    "update ",
-                    "move ",
-                ],
-            ))
-    {
-        let options = m
-            .candidates
-            .iter()
-            .filter(|v| v["frame"]["citationId"].is_string() && score(v, &m.request) > 0)
-            .map(|v| reference(v, forget))
-            .collect::<Vec<_>>();
-        if options.len() > 1 {
-            db.execute(
-                "UPDATE memory_runs SET choices=? WHERE run=?",
-                params![json!(options).to_string(), m.run],
-            )?;
-        }
+    if (forget || enabled) && m.selected.is_none() && (forget || update_request(&m.request)) {
+        db.execute(
+            "UPDATE memory_runs SET choices=? WHERE run=?",
+            params![write::choices(db, m, &Value::Null)?, m.run],
+        )?;
     }
     Ok(frame)
 }
@@ -551,6 +528,22 @@ pub fn public_question(q: &str) -> Result<String> {
     Err(Error::WebLimit)
 }
 
+// Only offer a clarification when the scoped draft has live targets.
+// Untrusted assistant prose cannot set the original operation or target.
+pub(super) fn pending_change(db: &Connection, e: &Evidence) -> Result<bool> {
+    let m = &e.memory;
+    Ok(m.feedback.is_empty()
+        && m.selected.is_none()
+        && !mixed(&m.request)
+        && m.intent != "forget"
+        && update_request(&m.request)
+        && db
+            .prepare(
+                "SELECT 1 FROM memory_runs WHERE run=? AND writable=1 AND choices IS NOT NULL",
+            )?
+            .exists([&m.run])?)
+}
+
 pub fn final_feedback(db: &Connection, e: &Evidence) -> Result<String> {
     let m = &e.memory;
     let ru = m.request.chars().any(|c| ('А'..='я').contains(&c));
@@ -587,6 +580,7 @@ pub fn followup(db: &Connection, e: &mut Evidence, q: &str, body: &mut Value) ->
     m.request = q.into();
     m.intent = command(q).into();
     m.selected = None;
+    m.reply_date = None;
     m.rejected_patch = false;
     m.required = enabled && writable && confirmed(q);
     let decision = m.required.then(|| digest(q));

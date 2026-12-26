@@ -57,6 +57,7 @@ fn build(
     let mut input = vec![];
     let mut bytes = 0;
     let history = web::history(db, id)?;
+    evidence.web_history = !history.is_empty();
     if !history.is_empty() {
         let catalog=history.iter().enumerate().map(|(i,s)|json!({"url":s["url"],"title":s["title"],"accessedAt":s["accessedAt"],"citationId":format!("c{}",17+i)})).collect::<Vec<_>>();
         input.push(json!({"role":"user","content":json!({"type":"untrusted_historical_web_evidence","sources":catalog}).to_string()}));
@@ -675,10 +676,26 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
                 return Err(BAD);
             }
             let raw_text = result["visible"].as_str().ok_or(BAD)?;
-            let filtered = memory::filtered(raw_text, &evidence.memory);
+            let filtered = if evidence.memory.receipt_only()
+                && (evidence.reads.is_empty() || evidence.memory.intent != "save")
+                && !attempted
+                && evidence.files.is_empty()
+                && fresh.is_empty()
+            {
+                String::new()
+            } else {
+                memory::filtered(raw_text, &evidence.memory)
+            };
             let text = filtered.as_str();
-            let mut answer = text.to_string();
-            if !text.trim().is_empty() && evidence.needs_review(text) {
+            let ru = question.chars().any(|c| ('А'..='я').contains(&c));
+            let clarification = evidence.prepared.plans.is_empty()
+                && evidence.files.is_empty()
+                && run.guarded(|db| memory::pending_change(db, &evidence))?;
+            let route = super::answer::route(&evidence, text, ru, web, clarification);
+            let mut answer = String::new();
+            if let super::answer::Route::Local(rendered) = route {
+                answer = rendered;
+            } else {
                 if index >= 7 {
                     return Err(Error::ContextLimit);
                 }
@@ -724,7 +741,7 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
                     .filter(|(_,source)|source["kind"]=="document")
                     .map(|(i,source)|json!({"citationId":format!("c{}",33+i),"label":source["title"]}))
                     .collect::<Vec<_>>();
-                let audit = json!({"memory":evidence.memory.frames,"question":question,"plannedChanges":changes,"blocks":indexed,"tools":tools,"documentLabels":documents,"today":scope.today,"timeZone":scope.zone});
+                let audit = json!({"purpose":route.purpose(),"memory":evidence.memory.frames,"question":question,"plannedChanges":changes,"blocks":indexed,"tools":tools,"documentLabels":documents,"today":scope.today,"timeZone":scope.zone});
                 let mut review = base(
                     p,
                     vec![json!({"role":"user","content":audit.to_string()})],
@@ -734,13 +751,39 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
                 if p == Provider::OpenAI {
                     review["text"] = json!({"format":review_format(blocks.len())});
                 }
-                budget(&mut total, &review)?;
-                let verdict = submit(run, "review", &review, &evidence).await?;
-                if plan(&verdict)?.is_some() {
-                    return Err(BAD);
+                if budget(&mut total, &review).is_ok() {
+                    let result = submit(run, "review", &review, &evidence).await;
+                    match result {
+                        Ok(verdict) if plan(&verdict)?.is_none() => {
+                            let raw = verdict["visible"].as_str().ok_or(BAD)?;
+                            (answer, reviewed) = verify(&blocks, raw, &evidence.records, &fresh);
+                        }
+                        Ok(_) => {}
+                        Err(
+                            Error::InvalidResponse
+                            | Error::OutputLimit
+                            | Error::ContextLimit
+                            | Error::Timeout
+                            | Error::Unavailable,
+                        ) => {
+                            run.guarded(|db|{
+                                db.execute("UPDATE chat_receipts SET outcome='unknown' WHERE run=? AND step='review' AND outcome='submitted'",[&run.id])?;
+                                Ok(())
+                            })?;
+                        }
+                        Err(err) => return Err(err),
+                    }
                 }
-                let raw = verdict["visible"].as_str().ok_or(BAD)?;
-                (answer, reviewed) = verify(&blocks, raw, &evidence.records, &fresh);
+                if !answer.is_empty() && review_blocks(&answer).len() < blocks.len() {
+                    answer.push_str("\n\n");
+                    answer.push_str(super::answer::limitation(ru));
+                }
+                if answer.is_empty()
+                    && evidence.prepared.plans.is_empty()
+                    && evidence.memory.feedback.is_empty()
+                {
+                    answer = super::answer::excerpts(&evidence, text, ru, true).unwrap_or_default();
+                }
             }
             if !reviewed && !evidence.prepared.replace.is_empty() {
                 evidence.prepared.plans.clear();
@@ -759,6 +802,23 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
                         .unwrap_or(Value::Null)
                         == true;
                 }
+            }
+            // The action cards resolve execution from local receipts. The
+            // model never announces a commit before the transaction.
+            if attempted {
+                let status = match (ru, evidence.prepared.plans.is_empty()) {
+                    (true, false) => "Изменения подготовлены.",
+                    (false, false) => "Changes prepared.",
+                    (true, true) => "Не удалось подготовить изменения.",
+                    (false, true) => "Could not prepare changes.",
+                };
+                // Preserve independently sourced read results of mixed turns.
+                let sourced = review_blocks(&answer)
+                    .into_iter()
+                    .filter(|block| block.contains("](#citation-"))
+                    .collect::<Vec<_>>()
+                    .join("\n\n");
+                answer = format!("{sourced}\n\n{status}").trim().to_owned();
             }
             let feedback = run.guarded(|db| memory::final_feedback(db, &evidence))?;
             if answer.trim().is_empty() && (feedback.is_empty() || !text.trim().is_empty()) {
@@ -837,7 +897,15 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
         let repeated = calls.entry(format!("{name}{args}")).or_insert(0);
         *repeated += 1;
         let output = if name == "memory" {
-            let outcome = run.guarded(|db| memory::handle(db, &mut evidence, &args, call))?;
+            evidence.memory.called = true;
+            let outcome = match run.guarded(|db| memory::handle(db, &mut evidence, &args, call)) {
+                Ok(receipt) => receipt,
+                Err(Error::InvalidRequest) if invalid == 0 => {
+                    invalid += 1;
+                    json!({"status":"invalid_arguments","retryAllowed":true,"message":"No operation submitted. Correct requestJson once using exact current evidence, or skip."})
+                }
+                Err(err) => return Err(err),
+            };
             if index < 5
                 && evidence.sources.len() < 48
                 && !attempted
@@ -852,7 +920,12 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
             } else if !evidence.memory.required {
                 body["tool_choice"] = json!("auto")
             }
-            if evidence.memory.finish && intents.is_empty() {
+            if evidence.memory.finish
+                && intents.is_empty()
+                && evidence.reads.is_empty()
+                && evidence.files.is_empty()
+                && fresh.is_empty()
+            {
                 return run.guarded(|db| {
                     if super::recordings::instructions(db, &run.id)? != question {
                         return Err(Error::Changed);
@@ -1037,28 +1110,9 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
 
 // Never publish a rejected draft, even if it might have been a question.
 // Ask for a target without quoting any of the unverified candidates.
-fn unverified_answer(question: &str, can_clarify: bool) -> &'static str {
+pub(super) fn unverified_answer(question: &str, can_clarify: bool) -> &'static str {
     let ru = question.chars().any(|c| ('А'..='я').contains(&c));
-    if can_clarify
-        && matches!(
-            question
-                .split_whitespace()
-                .next()
-                .unwrap_or("")
-                .to_lowercase()
-                .as_str(),
-            "перенеси"
-                | "перенесите"
-                | "измени"
-                | "измените"
-                | "обнови"
-                | "обновите"
-                | "move"
-                | "change"
-                | "update"
-                | "reschedule"
-        )
-    {
+    if can_clarify && memory::update_request(question) {
         return if ru {
             "Уточните, какую договорённость нужно изменить и какое значение установить?"
         } else {
@@ -1191,17 +1245,25 @@ fn verify(blocks: &[&str], raw: &str, records: &[Value], web: &[Value]) -> (Stri
     let Ok(data) = serde_json::from_str::<Value>(raw) else {
         return Default::default();
     };
-    let Some(verdicts) = data["verdicts"]
-        .as_array()
-        .filter(|v| v.len() == blocks.len())
-    else {
+    let Some(verdicts) = data["verdicts"].as_array() else {
         return Default::default();
     };
     let mut accepted = vec![];
-    for (i, (block, v)) in blocks.iter().zip(verdicts).enumerate() {
-        if v["blockIndex"] != i {
-            return Default::default();
+    let mut by_index = vec![None; blocks.len()];
+    let mut duplicate = vec![false; blocks.len()];
+    for verdict in verdicts {
+        if let Some(index) = verdict["blockIndex"]
+            .as_u64()
+            .and_then(|n| usize::try_from(n).ok())
+            .filter(|&n| n < blocks.len())
+        {
+            duplicate[index] |= by_index[index].replace(verdict).is_some();
         }
+    }
+    for (i, block) in blocks.iter().enumerate() {
+        let Some(v) = by_index[i].filter(|_| !duplicate[i]) else {
+            continue;
+        };
         let Some(proofs) = v["support"].as_array() else {
             continue;
         };
@@ -1235,6 +1297,44 @@ fn verify(blocks: &[&str], raw: &str, records: &[Value], web: &[Value]) -> (Stri
                 if !valid {
                     continue;
                 }
+                if rendered.contains(['×', '*', '=', '÷', '+'])
+                    && rendered.chars().any(|c| c.is_ascii_digit())
+                {
+                    let mut tables = records.iter().filter(|r| {
+                        r["rows"].is_array() && ids.iter().any(|id| r["citationId"] == *id)
+                    });
+                    if let Some(table) = tables.next() {
+                        let ru = rendered.chars().any(|c| ('А'..='я').contains(&c));
+                        let Some(formula) =
+                            super::answer::cell_proof_sum(table, proofs, &rendered, ru)
+                        else {
+                            continue;
+                        };
+                        if tables.next().is_some() {
+                            continue;
+                        }
+                        let mut parts = Vec::new();
+                        for r in records.iter().filter(|r| {
+                            r["text"].is_string() && ids.iter().any(|id| r["citationId"] == *id)
+                        }) {
+                            if let Some(quote) = proofs
+                                .iter()
+                                .find(|p| p["citationId"] == r["citationId"])
+                                .and_then(|p| p["quote"].as_str())
+                            {
+                                if let Some(excerpt) = super::answer::extract(r, quote, ru) {
+                                    parts.push(format!(
+                                        "{excerpt} [source](#citation-{})",
+                                        r["citationId"].as_str().unwrap()
+                                    ));
+                                }
+                            }
+                        }
+                        parts.push(formula);
+                        rendered = parts.join("\n\n");
+                        ids.retain(|id| table["citationId"] == *id);
+                    }
+                }
                 // Keep citations outside a closing fence or final table row.
                 if matches!(
                     pulldown_cmark::Parser::new_ext(
@@ -1258,8 +1358,10 @@ fn verify(blocks: &[&str], raw: &str, records: &[Value], web: &[Value]) -> (Stri
             accepted.push(rendered)
         }
     }
-    let exact =
-        data["exactUserRequest"] == true && !blocks.is_empty() && accepted.len() == blocks.len();
+    let exact = data["exactUserRequest"] == true
+        && verdicts.len() == blocks.len()
+        && !blocks.is_empty()
+        && accepted.len() == blocks.len();
     (accepted.join("\n\n"), exact)
 }
 

@@ -1,0 +1,452 @@
+//! Terminal selections over this run's evidence. No model-supplied result,
+//! Markdown, alias, formula, or row list crosses this rendering boundary.
+use super::{context::Evidence, memory, web};
+use serde::Deserialize;
+use serde_json::Value;
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum Claim {
+    Sourced {
+        support: Vec<Proof>,
+    },
+    Sum {
+        #[serde(rename = "citationId")]
+        id: String,
+        factors: Vec<String>,
+        filters: Vec<Filter>,
+    },
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Proof {
+    #[serde(rename = "citationId")]
+    id: String,
+    quote: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Filter {
+    column: String,
+    equals: Value,
+}
+
+// Keep the display inert even for hostile filenames, Markdown, HTML and
+// citation anchors. The only active link is appended by the host.
+fn literal(text: &str) -> String {
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let fence = "\x60".repeat(line.split(|c| c != '\x60').map(str::len).max().unwrap_or(0) + 1);
+    format!("{fence} {line} {fence}")
+}
+
+pub(super) fn extract(r: &Value, needle: &str, ru: bool) -> Option<String> {
+    let body = r["text"].as_str().or_else(|| r["title"].as_str())?;
+    if needle.trim().is_empty() || needle.len() > 9600 || !body.contains(needle) {
+        return None;
+    }
+    // A selected fragment can omit a negation. Include the surrounding
+    // source line, or the whole agreement, never a reconstructed sentence.
+    let excerpt = if body.chars().count() <= 2000 {
+        body
+    } else {
+        let start = body.find(needle)?;
+        let lo = body[..start].rfind('\n').map_or(0, |i| i + 1);
+        let end = start + needle.len();
+        let hi = body[end..].find('\n').map_or(body.len(), |i| end + i);
+        &body[lo..hi]
+    };
+    if excerpt.len() > 12000 {
+        return None;
+    }
+    let label = match (ru, r["kind"] == "memory") {
+        (true, true) => "Из памяти",
+        (false, true) => "From memory",
+        (true, false) => "Из источника",
+        (false, false) => "Source excerpt",
+    };
+    Some(format!("{label} — {}", literal(excerpt)))
+}
+
+// Checked fixed-point arithmetic on the extracted numeric values. At most
+// six fractional digits per operand, two operands per row. No float sums.
+const SCALE: i128 = 1_000_000;
+fn decimal(cell: &Value) -> Option<i128> {
+    let s = cell.as_number()?.to_string();
+    let unsigned = s.strip_prefix('-').unwrap_or(&s);
+    let (a, b) = unsigned.split_once('.').unwrap_or((unsigned, ""));
+    if b.len() > 6 || !unsigned.bytes().all(|c| c.is_ascii_digit() || c == b'.') {
+        return None;
+    }
+    let n = format!("{a}{b}")
+        .parse::<i128>()
+        .ok()?
+        .checked_mul(10i128.pow(6 - b.len() as u32))?;
+    if s.starts_with('-') {
+        n.checked_neg()
+    } else {
+        Some(n)
+    }
+}
+fn display(n: i128) -> String {
+    let magnitude = n.unsigned_abs();
+    let unit = (SCALE * SCALE) as u128;
+    format!(
+        "{}{}.{:012}",
+        if n < 0 { "-" } else { "" },
+        magnitude / unit,
+        magnitude % unit
+    )
+    .trim_end_matches('0')
+    .trim_end_matches('.')
+    .into()
+}
+
+fn sum(table: &Value, factors: &[String], filters: &[Filter], ru: bool) -> Option<String> {
+    let rows = table["rows"].as_array()?;
+    let cols = table["columns"].as_array()?;
+    if table["complete"] != true
+        || table["truncated"] != false
+        || table["missingFormulaCache"] == true
+        || table["rowOffset"] != 2
+        || table["columnOffset"] != 1
+        || table["totalRows"] != rows.len()
+        || table["totalColumns"] != cols.len()
+        || !(1..=2).contains(&factors.len())
+        || filters.len() > 4
+    {
+        return None;
+    }
+    let column = |key: &str| {
+        let mut found = cols.iter().enumerate().filter(|(_, c)| c["name"] == key);
+        let (index, _) = found.next()?;
+        (found.next().is_none() && !key.trim().is_empty() && key.len() <= 256).then_some(index)
+    };
+    let mut operands = Vec::new();
+    for key in factors {
+        let i = column(key)?;
+        if operands.contains(&i) {
+            return None;
+        }
+        operands.push(i);
+    }
+    let mut predicates = Vec::new();
+    let mut labels = Vec::new();
+    for filter in filters {
+        let i = column(&filter.column)?;
+        let value = &filter.equals;
+        if !(value.is_boolean() || value.is_number() || value.is_string())
+            || value.to_string().len() > 256
+        {
+            return None;
+        }
+        predicates.push((i, value));
+        labels.push(format!("{} = {}", filter.column, value));
+    }
+    let mut total = 0i128;
+    let mut lines = Vec::new();
+    for (index, row) in rows.iter().enumerate() {
+        let cells = row.as_array()?;
+        if cells.len() != cols.len() {
+            return None;
+        }
+        if !predicates.iter().all(|&(i, value)| &cells[i] == value) {
+            continue;
+        }
+        let mut parts = Vec::new();
+        let mut product = 1i128;
+        for &i in &operands {
+            if table["cellTypes"][index][i] != "number" {
+                return None;
+            }
+            product = product.checked_mul(decimal(&cells[i])?)?;
+            parts.push(cells[i].to_string());
+        }
+        if operands.len() == 1 {
+            product = product.checked_mul(SCALE)?
+        }
+        total = total.checked_add(product)?;
+        let row_labels = cells
+            .iter()
+            .filter_map(Value::as_str)
+            .filter(|s| s.len() <= 96)
+            .take(2)
+            .collect::<Vec<_>>()
+            .join(", ");
+        let label = if row_labels.is_empty() {
+            String::new()
+        } else {
+            literal(&row_labels)
+        };
+        lines.push(format!("R{} {label} · {}", index + 2, parts.join(" × ")));
+    }
+    if lines.is_empty() {
+        return None;
+    }
+    let label = if ru { "Расчёт" } else { "Calculation" };
+    labels.push(factors.join(" × "));
+    Some(format!(
+        "{label} ({}) — {} = **{}**",
+        literal(&labels.join(", ")),
+        lines.join(" + "),
+        display(total)
+    ))
+}
+
+// A legacy prose draft may come with individual cell proofs. Only
+// recover arithmetic where a unique literal filter and every numeric
+// column are identified. Render the checked formula in place of prose.
+pub(super) fn cell_proof_sum(
+    table: &Value,
+    proofs: &[Value],
+    draft: &str,
+    ru: bool,
+) -> Option<String> {
+    let columns = table["columns"].as_array()?;
+    let rows = table["rows"].as_array()?;
+    let mut factors = Vec::new();
+    let mut filters = Vec::new();
+    for (i, column) in columns.iter().enumerate() {
+        let key = column["name"].as_str()?;
+        if column["type"] == "number" {
+            factors.push(key.to_owned());
+            continue;
+        }
+        let mut values = Vec::new();
+        for proof in proofs
+            .iter()
+            .filter(|p| p["citationId"] == table["citationId"])
+        {
+            let label = &proof["quote"];
+            if rows.iter().any(|r| r[i] == *label) && !values.contains(label) {
+                values.push(label.clone())
+            }
+        }
+        if values.len() == 1 {
+            filters.push(Filter {
+                column: key.into(),
+                equals: values.pop()?,
+            });
+        }
+    }
+    if filters.len() != 1 || factors.len() != 2 || !draft.contains(['×', '*']) {
+        return None;
+    }
+    let label = columns
+        .iter()
+        .position(|c| c["name"] == filters[0].column)?;
+    for row in rows.iter().filter(|r| r[label] == filters[0].equals) {
+        for key in &factors {
+            let i = columns.iter().position(|c| c["name"] == *key)?;
+            let n = row[i].to_string();
+            if !proofs
+                .iter()
+                .any(|p| p["citationId"] == table["citationId"] && p["quote"] == n)
+            {
+                return None;
+            }
+        }
+    }
+    sum(table, &factors, &filters, ru)
+}
+
+fn render(claim: Claim, records: &[Value], ru: bool) -> Option<String> {
+    let lookup = |id: &str| records.iter().find(|r| r["citationId"] == id);
+    match claim {
+        Claim::Sourced { support } if (1..=8).contains(&support.len()) => {
+            let mut lines = Vec::new();
+            for Proof { id, quote } in support {
+                let value = extract(lookup(&id)?, &quote, ru)?;
+                let line = format!("{value} [source](#citation-{id})");
+                if !lines.contains(&line) {
+                    lines.push(line)
+                }
+            }
+            Some(lines.join("\n\n"))
+        }
+        Claim::Sum {
+            id,
+            factors,
+            filters,
+        } => {
+            let value = sum(lookup(&id)?, &factors, &filters, ru)?;
+            Some(format!("{value} [source](#citation-{id})"))
+        }
+        _ => None,
+    }
+}
+
+pub(super) fn limitation(ru: bool) -> &'static str {
+    if ru {
+        "Часть ответа не удалось подтвердить по доступным данным."
+    } else {
+        "Some of the answer could not be verified from the available evidence."
+    }
+}
+
+pub(super) fn selections(text: &str, e: &Evidence, ru: bool) -> Option<String> {
+    let data: Value = serde_json::from_str(text).ok()?;
+    let claims = data.get("blocks")?.as_array()?;
+    let mut accepted = Vec::new();
+    let mut missing = claims.is_empty() || claims.len() > 12;
+    for raw in claims.iter().take(12) {
+        let Some(line) = serde_json::from_value(raw.clone())
+            .ok()
+            .and_then(|c| render(c, &e.records, ru))
+        else {
+            missing = true;
+            continue;
+        };
+        if !accepted.contains(&line) {
+            if accepted.iter().map(String::len).sum::<usize>() + line.len() > 120000 {
+                missing = true;
+                break;
+            }
+            accepted.push(line)
+        }
+    }
+    if accepted.is_empty() {
+        return excerpts(e, "", ru, true).or_else(|| Some(limitation(ru).into()));
+    }
+    if missing {
+        accepted.push(limitation(ru).into())
+    }
+    Some(accepted.join("\n\n"))
+}
+
+// A citation in free prose selects the source, never certifies that prose.
+// Without a selection, use only a relevant agreement or a document actually
+// read for this turn. Never dump a recent-memory page or deletion handles.
+pub(super) fn excerpts(e: &Evidence, draft: &str, ru: bool, fallback: bool) -> Option<String> {
+    let (_, used) = web::cited(draft, &[], &[], &e.sources, true, false);
+    let mut lines = Vec::new();
+    for r in &e.records {
+        let id = r["citationId"].as_str()?;
+        let i = id
+            .strip_prefix('c')?
+            .parse::<usize>()
+            .ok()?
+            .checked_sub(33)?;
+        let source = e.sources.get(i)?;
+        let selected = used.contains(source);
+        let relevant =
+            match source["kind"].as_str() {
+                Some("memory") => e.memory.candidates.iter().any(|f| {
+                    f["frame"]["citationId"] == id && memory::score(f, &e.memory.request) > 0
+                }),
+                Some("document") => e.records.iter().any(|t| t["rows"].is_array()),
+                _ => false,
+            };
+        if !(selected || fallback && relevant) {
+            continue;
+        }
+        let Some(body) = r["text"].as_str().filter(|s| !s.trim().is_empty()) else {
+            continue;
+        };
+        if let Some(excerpt) = extract(r, body.lines().find(|line| !line.trim().is_empty())?, ru) {
+            lines.push(format!("{excerpt} [source](#citation-{id})"));
+        }
+        if lines.len() == 4 {
+            break;
+        }
+    }
+    if lines.is_empty() {
+        return None;
+    }
+    if fallback {
+        lines.push(limitation(ru).into())
+    }
+    Some(lines.join("\n\n"))
+}
+
+// Only original private research enters the general evidence review. A
+// proposal needs an independent intent check. A paraphrase with no local
+// proof has one bounded opportunity to bind its predicates to real data.
+pub(super) enum Route {
+    Local(String),
+    Research,
+    Authorization,
+    BindProse,
+}
+impl Route {
+    pub fn purpose(&self) -> &'static str {
+        match self {
+            Self::Research => "private_research",
+            Self::Authorization => "action_authorization",
+            Self::BindProse => "bind_unverified_prose",
+            Self::Local(_) => unreachable!(),
+        }
+    }
+}
+
+pub(super) fn route(
+    e: &Evidence,
+    text: &str,
+    ru: bool,
+    web_enabled: bool,
+    clarification: bool,
+) -> Route {
+    if !e.prepared.plans.is_empty() {
+        return Route::Authorization;
+    }
+    if clarification {
+        return Route::Local(super::provider::unverified_answer(&e.memory.request, true).into());
+    }
+    if text.trim().is_empty() {
+        return Route::Local(String::new());
+    }
+    if e.private() {
+        if let Some(answer) = selections(text, e, ru) {
+            return Route::Local(answer);
+        }
+    }
+    if e.research_review(web_enabled) {
+        return Route::Research;
+    }
+    if !web_enabled
+        && e.media.is_empty()
+        && e.reads.is_empty()
+        && !e.records.iter().any(|r| r["rows"].is_array())
+    {
+        if let Some(answer) = excerpts(e, text, ru, false) {
+            return Route::Local(answer);
+        }
+    }
+    if !e.files.is_empty() || !e.reads.is_empty() || e.private() && e.memory.requires_support(text)
+    {
+        return Route::BindProse;
+    }
+    Route::Local(text.into())
+}
+
+#[test]
+fn arithmetic_rejects_partial_untyped_or_ambiguous_evidence() {
+    use serde_json::json;
+    let table = json!({"citationId":"c33","complete":true,"truncated":false,"rowOffset":2,"columnOffset":1,"columns":[{"name":"Q"},{"name":"P"},{"name":"group"}],"rows":[[5,0.12,"blue"],[12,0.1,"blue"],[2,99,"grey"]],"missingFormulaCache":false,"totalRows":3,"totalColumns":3,"cellTypes":[["number","number","string"],["number","number","string"],["number","number","string"]]});
+    let compute = |r: &Value| {
+        sum(
+            r,
+            &["Q".into(), "P".into()],
+            &[Filter {
+                column: "group".into(),
+                equals: json!("blue"),
+            }],
+            false,
+        )
+    };
+    assert!(compute(&table).unwrap().ends_with("**1.8**"));
+    for (path, value) in [
+        ("/complete", json!(false)),
+        ("/totalRows", json!(90)),
+        ("/columns/2/name", json!("Q")),
+        ("/cellTypes/1/1", json!("date")),
+        ("/rows/1/1", json!("1")),
+        ("/rows/0/1", json!(1e80)),
+        ("/missingFormulaCache", json!(true)),
+    ] {
+        let mut changed = table.clone();
+        *changed.pointer_mut(path).unwrap() = value;
+        assert!(compute(&changed).is_none(), "{path}");
+    }
+}

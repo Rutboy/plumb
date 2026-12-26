@@ -200,10 +200,15 @@ fn matches_name(f: &Value, name: &str) -> bool {
         })
 }
 
-pub(super) fn resolve(db: &Connection, run: &str, reply: &str) -> Result<Option<(String, Value)>> {
-    let Some(choice) = selection(reply) else {
+pub(super) struct Bound {
+    pub prompt: String,
+    pub target: Value,
+    pub date: Option<String>,
+}
+pub(super) fn resolve(db: &Connection, run: &str, reply: &str) -> Result<Option<Bound>> {
+    if risky(reply) || reply.len() > 2000 || reply.contains(['?', '？', '\n', '\r']) {
         return Ok(None);
-    };
+    }
     let previous: Option<(String, String, String)> = db
         .query_row(
             "SELECT t.prompt,m.choices,old.answer
@@ -228,6 +233,24 @@ pub(super) fn resolve(db: &Connection, run: &str, reply: &str) -> Result<Option<
     if refs.is_empty() || refs.len() > 12 || validate(db, run, &refs).is_err() {
         return Ok(None);
     }
+    // As in loadMemoryClarification, bind a parameter reply to the
+    // preceding intent. Keep the date literal for independent patch proof.
+    let mut selector = reply;
+    let mut new_date = None;
+    if update_request(&prompt) && command(&prompt) != "forget" {
+        let reply = reply.trim_end_matches(['.', ' ']);
+        for (start, _) in reply
+            .char_indices()
+            .filter(|(i, _)| *i == 0 || reply[..*i].ends_with(' '))
+        {
+            let suffix = &reply[start..];
+            if date(suffix).is_some() && deadline(db, suffix, suffix, "").is_some() {
+                selector = reply[..start].trim_end_matches([' ', ',', '—', '-']);
+                new_date = Some(suffix.to_owned());
+                break;
+            }
+        }
+    }
     let spaces = context::load(db, run)?.spaces;
     let mut candidates = Vec::new();
     for item in &refs {
@@ -243,6 +266,17 @@ pub(super) fn resolve(db: &Connection, run: &str, reply: &str) -> Result<Option<
         }
         candidates.push(f);
     }
+    if selector.is_empty() && new_date.is_some() && refs.len() == 1 && refs[0]["identified"] == true
+    {
+        return Ok(Some(Bound {
+            prompt,
+            target: candidates.pop().unwrap(),
+            date: new_date,
+        }));
+    }
+    let Some(choice) = selection(selector) else {
+        return Ok(None);
+    };
     // Never use FTS rank as the order displayed to the user. For an
     // ordinal we require a matching enumerated line in the actual answer.
     let mut name = choice.positive;
@@ -266,7 +300,11 @@ pub(super) fn resolve(db: &Connection, run: &str, reply: &str) -> Result<Option<
     let Some(found) = matched.next() else {
         return Ok(None);
     };
-    Ok(matched.next().is_none().then_some((prompt, found)))
+    Ok(matched.next().is_none().then_some(Bound {
+        prompt,
+        target: found,
+        date: new_date,
+    }))
 }
 
 #[test]

@@ -1962,3 +1962,32 @@ fn projection_channel(service: &Service) -> tauri::ipc::Channel<Value> {
         Ok(())
     })
 }
+
+#[test]
+fn private_research_eligibility_follows_the_current_transcript() {
+    let (_dir, live) = library();
+    let db = &live.db;
+    let id = begin(db, actions::Policy::Ask);
+    let scope = context::load(db, &id).unwrap();
+    let mut evidence = context::Evidence::default();
+    assert!(!evidence.research_review(false));
+    let query = work::Query::parse(db, &scope, "search_notes", json!({"query":"missing"})).unwrap();
+    evidence.reads.push((query, String::new()));
+    assert!(evidence.research_review(false));
+    assert!(!evidence.research_review(true));
+    evidence.memory.called = true;
+    assert!(!evidence.research_review(false));
+    evidence.memory.called = false;
+    evidence.catalogue.push(files::Key {
+        id: Uuid::new_v4(),
+        version: "v1".into(),
+    });
+    assert!(!evidence.research_review(false));
+    evidence.catalogue.clear();
+    evidence.prepared.plans.push(json!({}));
+    assert!(!evidence.research_review(false));
+    assert!(matches!(
+        answer::route(&evidence, "OK", false, false, false),
+        answer::Route::Authorization
+    ));
+}

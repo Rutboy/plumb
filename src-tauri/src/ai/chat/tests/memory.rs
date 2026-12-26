@@ -1678,3 +1678,259 @@ fn shared_words_or_repeated_dates_never_select_a_different_fact_or_field() {
         assert_eq!(count(db, "memory_changes"), 1);
     }
 }
+
+#[tokio::test]
+async fn memory_recall_binds_evans_record_even_if_prose_is_rejected() {
+    let (dir, live) = library();
+    let ws = workspace(&live.db);
+    let fact = "Evan owns the indexing review until June 12, 2028";
+    save(&live.db, fact, &ws);
+    let p = Provider::OpenAI;
+    let q="Who is responsible for the indexing review and what is the deadline? Please cite your source.";
+    let store = Mutex::new(live);
+    for direct in [true, false] {
+        let id = create_run(&store.lock().unwrap().db, q, &ws, p);
+        let script = if direct {
+            vec![assistant(&json!({"blocks":[{"kind":"sourced","support":[{"citationId":"c33","quote":"indexing review"}]}]}).to_string())]
+        } else {
+            vec![
+                assistant("Unknown owner."),
+                assistant(
+                    &json!({"verdicts":[{"blockIndex":0,"status":"unsupported","support":[]}]})
+                        .to_string(),
+                ),
+            ]
+        };
+        let wire = scripted_run(&store, &configured(&dir, p).await, id, script).await;
+        assert_eq!(wire.len(), if direct { 1 } else { 2 });
+        let db = &store.lock().unwrap().db;
+        let answer = rows(db, &id.to_string(), i64::MAX).unwrap()[0]["answer"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(
+            answer.contains(fact) && !answer.contains("Unknown"),
+            "{answer}"
+        );
+        assert_eq!(
+            change(db, Command::Source { run: id, index: 0 }).unwrap()["memory"]["text"],
+            fact
+        );
+    }
+}
+
+#[tokio::test]
+async fn question_without_write_binds_the_next_selection_and_its_date() {
+    let (dir, live) = library();
+    let ws = workspace(&live.db);
+    let p = Provider::OpenAI;
+    let service = configured(&dir, p).await;
+    for (actor, subject) in [
+        ("Галина", "проверку вентиляции"),
+        ("Олег", "проверку крыши"),
+    ] {
+        let text = format!("{actor} отвечает за {subject} до 3 апреля 2029 года");
+        let mut e = begin_memory(&live.db, &format!("Запомни: {text}"), &ws);
+        assert_eq!(
+            op(
+                &live.db,
+                &mut e,
+                "start",
+                json!({"action":"save","quote":text,"attributes":{"subject":subject,"actor":actor,"deadline":"2029-04-03"}})
+            )["code"],
+            "SAVED"
+        );
+    }
+    let id = create_run(
+        &live.db,
+        "Перенеси проверку на следующий понедельник.",
+        "ALL_SPACES",
+        p,
+    );
+    let store = Mutex::new(live);
+    let script = vec![
+        tool("lookup", json!({"action":"search","query":"проверка"})),
+        assistant("Изменено."),
+    ];
+    let wire = scripted_run(&store, &service, id, script).await;
+    assert_eq!(wire.len(), 2);
+    let next = Uuid::new_v4();
+    {
+        let db = &store.lock().unwrap().db;
+        assert_eq!(count(db, "memory_changes"), 2);
+        let row = &rows(db, &id.to_string(), i64::MAX).unwrap()[0];
+        assert!(
+            row["answer"].as_str().unwrap().contains("Уточните"),
+            "{row}"
+        );
+        admit(
+            db,
+            next_turn(id, id, next, "Проверку крыши, 6 апреля 2029 года", false),
+            p,
+        )
+        .unwrap();
+    }
+    scripted_run(&store,&service,next,vec![tool("patch",json!({"action":"save","targetCitation":"c33","attributes":{"deadline":"2029-04-06"},"finish":true}))]).await;
+    let db = &store.lock().unwrap().db;
+    assert_eq!(count(db, "memory_changes"), 3);
+    assert!(db.prepare("SELECT 1 FROM memory_facts WHERE revision=2 AND attributes->>'actor'='Олег' AND attributes->>'deadline'='2029-04-06'").unwrap().exists([]).unwrap());
+}
+
+#[test]
+fn fresh_user_preference_after_clear_does_not_restore_the_deleted_fact() {
+    let (_dir, live) = library();
+    let db = &live.db;
+    let ws = workspace(db);
+    let pref = json!({"action":"set_preference","value":"LISTS"});
+    let mut first = begin_memory(db, "Я предпочитаю ответы списком.", &ws);
+    let saved = op(db, &mut first, "style", pref.clone());
+    assert_eq!(saved["code"], "SAVED");
+    memory::settings(
+        db,
+        Settings::Clear {
+            id: Uuid::new_v4(),
+            stamp: stamp(db),
+        },
+    )
+    .unwrap();
+    assert!(first.check(db).is_err());
+    // Simulate the legacy preference content marker from a v17 backup.
+    db.execute(
+        "INSERT OR IGNORE INTO memory_suppression VALUES(?)",
+        [crate::ai::jobs::digest(
+            json!(["content", null, "lists"]).to_string(),
+        )],
+    )
+    .unwrap();
+    let markers = count(db, "memory_suppression");
+    for q in [
+        "What was my preference?",
+        "Разбери фразу «Я предпочитаю ответы списком.»",
+    ] {
+        let mut e = begin_memory(db, q, &ws);
+        assert_eq!(op(db, &mut e, "bad", pref.clone())["status"], "FAILED");
+    }
+    let text = "Галина отвечает за проверку вентиляции до 3 апреля 2029 года";
+    let mut e = begin_memory(db, &format!("Запомни, что {text}."), &ws);
+    let g = op(
+        db,
+        &mut e,
+        "work",
+        json!({"action":"save","quote":text,"attributes":{"subject":"проверку вентиляции","actor":"Галина","deadline":"2029-04-03"}}),
+    );
+    let owen = save(
+        db,
+        "Owen owns the lighting inspection until August 16, 2029",
+        &ws,
+    );
+    let mut e = begin_memory(
+        db,
+        "Проверку вентиляции перенесли на 6 апреля 2029 года. Я предпочитаю ответы списком.",
+        &ws,
+    );
+    let update = op(
+        db,
+        &mut e,
+        "patch",
+        json!({"action":"save","targetCitation":"c33","attributes":{"deadline":"2029-04-06"}}),
+    );
+    assert_eq!(update["fact"], g["fact"], "{update}");
+    assert_eq!(update["revision"], 2);
+    let renewed = op(db, &mut e, "renew", pref);
+    assert_eq!(renewed["code"], "SAVED");
+    assert_ne!(renewed["fact"], saved["fact"]);
+    assert_eq!(count(db, "memory_suppression"), markers);
+    assert!(db
+        .prepare("SELECT 1 FROM memory_facts WHERE id=? AND revision=1")
+        .unwrap()
+        .exists([owen["fact"].as_str()])
+        .unwrap());
+}
+
+#[test]
+fn refusal_is_not_a_new_authorization_after_clarification() {
+    for (fact, q) in [
+        ("Оба, Иван и Игорь, ведут аудит", "Забудь аудит"),
+        ("Проект Сад ведёт Павел", "Забудь проект кроме Сад"),
+        (
+            "Павел ведёт аудит до 2029-04-04",
+            "Не изменяй срок аудита на 2029-04-06",
+        ),
+    ] {
+        let (_dir, live) = library();
+        let db = &live.db;
+        let ws = workspace(db);
+        save(db, fact, &ws);
+        let mut e = begin_memory(db, q, &ws);
+        let args = if q.starts_with("Забудь") {
+            json!({"action":"forget","targetCitation":"f1"})
+        } else {
+            json!({"action":"save","targetCitation":"c33","attributes":{"deadline":"2029-04-06"}})
+        };
+        assert_eq!(op(db, &mut e, "no", args)["status"], "FAILED");
+        assert!(db
+            .prepare("SELECT 1 FROM memory_runs WHERE run=? AND choices IS NULL")
+            .unwrap()
+            .exists([&e.memory.run])
+            .unwrap());
+        assert_eq!(count(db, "memory_changes"), 1);
+    }
+}
+
+#[test]
+fn parameter_reply_requires_one_identified_target() {
+    for ambiguous in [false, true] {
+        let (_dir, live) = library();
+        let db = &live.db;
+        let ws = workspace(db);
+        for subject in ["смету склада", "смету цеха"] {
+            let text = format!("Нина сдаёт {subject} к 10 ноября");
+            let mut initial = begin_memory(db, &format!("Запомни: {text}"), &ws);
+            assert_eq!(
+                op(
+                    db,
+                    &mut initial,
+                    "save",
+                    json!({"action":"save","quote":text,"attributes":{"subject":subject,"actor":"Нина","deadline":"10 ноября"}})
+                )["code"],
+                "SAVED"
+            );
+        }
+        let q = if ambiguous {
+            "Измени смету"
+        } else {
+            "Измени смету склада"
+        };
+        let e = begin_memory(db, q, "ALL_SPACES");
+        let run = Uuid::parse_str(&e.memory.run).unwrap();
+        provider::complete(db, &e.memory.run, "Какую дату установить?").unwrap();
+        let next = Uuid::new_v4();
+        admit(
+            db,
+            next_turn(run, run, next, "21 ноября", false),
+            Provider::OpenAI,
+        )
+        .unwrap();
+        let mut reply = context::Evidence {
+            conversation: e.memory.run,
+            ..Default::default()
+        };
+        memory::start(
+            db,
+            &next.to_string(),
+            "21 ноября",
+            &mut reply,
+            &mut json!({"input":[]}),
+        )
+        .unwrap();
+        assert_eq!(reply.memory.selected.is_none(), ambiguous);
+        let r = op(
+            db,
+            &mut reply,
+            "update",
+            json!({"action":"save","targetCitation":"c33","attributes":{"deadline":"21 ноября"}}),
+        );
+        assert_eq!(r["status"] == "SUCCEEDED", !ambiguous, "{r}");
+        assert_eq!(count(db, "memory_changes"), if ambiguous { 2 } else { 3 });
+    }
+}

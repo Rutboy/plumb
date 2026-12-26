@@ -173,7 +173,12 @@ pub fn save(
     let body = f["text"].as_str().ok_or(Error::Changed)?;
     let key = content(&f["spaceId"], body);
     let mut markers = markers.to_vec();
-    markers.push(key.clone());
+    // KakDela service.ts suppresses repeated origins for both categories.
+    // Only WORK has a content tombstone. A closed preference value can be
+    // requested again by a different, current USER after clear.
+    if f["preference"].is_null() {
+        markers.push(key.clone());
+    }
     if !explicit
         && db
             .prepare(

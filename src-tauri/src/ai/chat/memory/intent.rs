@@ -730,7 +730,7 @@ const EN_MONTHS: [&str; 12] = [
     "november",
     "december",
 ];
-fn date(s: &str) -> Option<(String, String, String)> {
+pub(super) fn date(s: &str) -> Option<(String, String, String)> {
     let x = norm(s);
     let mut parts = x.trim_end_matches(" года").split([' ', '-']);
     let a = parts.next()?;
@@ -770,6 +770,37 @@ pub fn date_forms(s: &str) -> Vec<String> {
             format!("{en} {year}"),
         ]
     }
+}
+// Equivalent to memoryUpdateRequest. Routing never grants a write.
+pub(crate) fn update_request(s: &str) -> bool {
+    let q = norm(&unquoted(s));
+    !risky(s)
+        && !q.contains('?')
+        && has(
+            &q,
+            &[
+                "обнов",
+                "перенес",
+                "перенос",
+                "измен",
+                "теперь",
+                "вместо",
+                "передал",
+                "отмен",
+                "update ",
+                "move ",
+                "change ",
+                "reschedule ",
+                "moved ",
+                "changed",
+            ],
+        )
+}
+pub(super) fn contains_date_hint(s: &str) -> bool {
+    let text = norm(s);
+    text.chars().any(|c| c.is_ascii_digit())
+        || has(&text, &MONTHS)
+        || EN_MONTHS.iter().any(|m| whole(&text, m))
 }
 pub fn deadline(db: &Connection, s: &str, proof: &str, old: &str) -> Option<String> {
     let Some((mut year, md, literal)) = date(s) else {

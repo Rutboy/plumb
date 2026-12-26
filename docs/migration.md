@@ -140,7 +140,7 @@ KakDela 3.1.1 at `3352679a0c42151764ebebb6d788dff994d4bc78` supplied the impleme
 | --- | --- | --- |
 | `components/chat/{chat-composer,chat-message,chat-sources,chat-page}.tsx`, `chat.css`, `use-chat-controller.ts`, `use-chat-source-return.ts` | Same components under `src/components/chat/`, `src/components/meetings/meetings-session.tsx` | Reuse the scope menu and activity. The desktop router, SQLite source resolution and a return action replace browser history and account routes. |
 | `lib/knowledge/{chunking,indexing,retrieval,search,sources}.ts`, `lib/tools/{find-entities,structure,tasks,meetings,work-aggregate,work-context}.ts` and their contracts | `src-tauri/src/store/{work,meetings}.rs`, `src/lib/client/chat-projection.ts` | Local FTS and live joins replace PostgreSQL and asynchronous indexing. Typed fields are flattened, cursors are bounded offsets, and windows use the existing calendar limit. No external calendar access. |
-| `lib/ai/chat/{orchestrator,tool-scope,tool-budget,evidence-review,claim-support,sources}.ts` | `src-tauri/src/ai/chat/{provider,context,web}.rs`, `routing.txt`, `review.txt`, migration 14 | Native Responses loop, single tool per round, terminal review and local receipts. No server leases, follow-up queue or paid retries. |
+| `lib/ai/chat/{orchestrator,tool-scope,tool-budget,evidence-review,claim-support,sources}.ts` | `src-tauri/src/ai/chat/{provider,context,web}.rs`, `routing.txt`, `review.txt`, migration 14 | Native Responses loop, single tool per round, conditional review and local receipts. No server leases, follow-up queue or paid retries. |
 | `lib/tools/actions/{domain,contracts}.ts`, `lib/ai/chat/{actions,actions-sources}.ts` | `src-tauri/src/store/actions.rs`, `src-tauri/src/ai/chat/actions.{rs,txt}`, migration 15, `src/lib/client/{tasks,chat-projection,chat-fence}.ts` | SQLite savepoints replace cross-service operation tracking. The existing checklist planner proposes changes. Rust validates and commits. Protected task and media edits fail closed. Auto falls back to an explicit decision when the editor could have pending changes. |
 | `components/chat/actions/{approval-policy,chat-actions,diff-preview,note-preview,presentation}.tsx`, `types.ts`, `presentation-state.ts`, `actions.module.css` | Same paths under `src/`, `src/lib/client/ai-chat.ts`, `src/platform.ts` | Keep icon menu, inline changes, destination controls, confirmation and Undo. Use existing Plumb controls, translations and typed IPC in place of server fetch and resource polling. |
 | Chunk, scope, routing, claim, action and source regression cases | `src-tauri/src/ai/chat/tests.rs`, `src-tauri/src/tests/reliability.rs`, `src/lib/client/chat-projection.test.ts`, `src/components/chat/chat-markdown.test.tsx`, `tests/calendar-view.test.tsx`, `scripts/chat-smoke.mjs` | Loopback mock providers and disposable SQLite libraries. Account privileges, payments and cloud recovery do not run in desktop tests. |
@@ -174,6 +174,18 @@ The reference is KakDela 3.1.1 at `3352679a0c42151764ebebb6d788dff994d4bc78`. Pl
 | `components/settings/{memory-section.tsx,use-memory-settings.ts,ai-section.tsx}`, `components/chat/chat-sources.tsx` | Same components under `src/`, `src/platform.ts`, `src/lib/client/ai-chat.ts`, `src/workspace-translations.ts` | R16 grouped UI, localized library terminology, restore warning and typed IPC replace account fetch and web routes. |
 | Memory service, clarification, decision, durable operation, chat integration and settings tests | `src-tauri/src/ai/chat/memory/intent_cases.rs`, `src-tauri/src/ai/chat/tests/{memory,attachments}.rs`, `src-tauri/src/tests/reliability.rs`, settings and source component tests, `scripts/chat-smoke.mjs` | Synthetic SQLite and loopback provider fixtures. These tests do not establish live model quality. |
 
+### Chat verification and Memory V1 parity
+
+Rechecked KakDela 3.1.1 at `3352679a0c42151764ebebb6d788dff994d4bc78` against Plumb 0.8.2 at `0f7dec43d2d06c3a278039004e64264700f583c3`. The existing composer, sources, settings, approval cards and typed IPC remain the entry points.
+
+| KakDela source | Plumb destination under `src-tauri/src/ai/chat/` | Reason for the desktop adaptation |
+| --- | --- | --- |
+| `lib/ai/chat/{orchestrator,evidence-review,claim-support,structured-proof}.ts` | `context.rs`, `provider.rs`, `answer.rs`, `routing.txt`, `review.txt` | The original eligibility guard excludes document, memory, web and action turns. The previous unconditional Plumb review lost whole answers. Restore the guard and individual support checks. For direct reads render source excerpts from the local catalogue in place of trusting generated wording. Retain one proof pass for unbound private prose because a valid handle alone cannot establish a paraphrase. |
+| `lib/ai/chat/document-tools.ts` | `documents.rs`, `answer.rs` | Preserve the typed window, original cell types, coordinates and citation. The requested deterministic arithmetic extends sourced blocks over these exact rows inside Rust. The isolated Wasm parser and database remain unchanged. |
+| `lib/ai/chat/{memory,memory-decision,memory-feedback}.ts`, `lib/memory/{service,clarification,intent}.ts` | `memory/{mod,write,store,clarification,intent}.rs` | Restore separate origin and WORK suppression checks, current-user proof for a patch, and reply parameters for an identified target. Scoped SQLite preimages and existing generation and revision fences replace PostgreSQL search and leases. OR ranking can omit same-purpose facts in another language. It cannot grant an edit. |
+| `lib/ai/chat/{actions,action-policy}.ts` | `actions.rs`, `provider.rs` | Preserve proposal identity and policy epoch in the publication transaction. Local Auto additionally requires independent intent verification and the editor commit fence because desktop views can hold unsaved changes. Cards read execution receipts. |
+| `lib/ai/chat/{evidence-review,claim-verification,memory-clarification.integration}.test.ts` | `tests.rs`, `tests/{memory,attachments}.rs`, `answer.rs` | Exercise the eligibility exclusions, independent proofs, date reply, suppression, mixed instructions and file calculations with synthetic SQLite, actual document extraction and loopback Responses. |
+
 ### AI feature matrix
 
 | Function | Port status | Evidence or scope |
@@ -187,11 +199,11 @@ The reference is KakDela 3.1.1 at `3352679a0c42151764ebebb6d788dff994d4bc78`. Pl
 | Web search | Local adaptation | Isolated selected-provider request and bounded public evidence |
 | Save reply or selection | Ported | Existing selection, Markdown and destination flow |
 | Workspace retrieval and entity reads | Local adaptation | Scoped FTS5 and live SQLite joins |
-| Citations | Local adaptation | Live native destinations and inaccessible-source handling |
+| Citations | Local adaptation | Per-block native evidence, live destinations and inaccessible-source handling |
 | Proposals, Ask, Auto and Undo | Local adaptation | Local transactions and editor safety checks |
-| Documents and tables | Local adaptation | Bounded embedded Wasm extraction |
+| Documents and tables | Local adaptation | Bounded embedded Wasm extraction and checked complete-window sums |
 | Chat audio and video | Local adaptation | Local decoding, sound track only, continuous worker and explicit restart consent |
-| Memory and personalization | Partial | Local V1 data, tools, UI and deterministic cases from the reference. Compound commands and open-ended linguistic choices still need evaluation with the real providers. |
+| Memory and personalization | Partial | Scoped target resolution, clarification, current-user preference renewal, receipts and restore fences. Live model acceptance is tracked separately. |
 | Server accounts, entitlement checks, billing, provider routing beyond OpenAI/OpenRouter, object storage and deployment workers | Excluded | Outside the desktop product boundary |
 
 For execution and recovery details see [architecture](architecture.md#memory-v1) and [storage](storage.md#library-memory). A successful build or mock suite cannot establish answer relevance or provider-specific instruction following. Paid diagnostics and an independent holdout require a separately agreed budget.

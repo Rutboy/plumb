@@ -106,6 +106,7 @@ pub struct Evidence {
     pub files: Vec<files::Key>,
     pub media: Vec<(String, String, String, String)>,
     pub historical: Vec<String>,
+    pub web_history: bool,
     pub conversation: String,
     pub prepared: super::actions::Prepared,
     pub reads: Vec<(Query, String)>,
@@ -118,18 +119,20 @@ impl Evidence {
             || !self.files.is_empty()
             || self.records.iter().any(|r| r["kind"] == "memory")
     }
-    pub fn needs_review(&self, answer: &str) -> bool {
-        if !self.reads.is_empty() || !self.files.is_empty() || !self.prepared.plans.is_empty() {
-            return true;
-        }
-        if !self.private() {
-            return false;
-        }
-        // As in the original runtime, a native memory citation is resolved
-        // locally. Do not buy a second response just to check an issued ID.
-        // Keep the existing evidence pass for an uncited recall.
-        let (_, used) = web::cited(answer, &[], &[], &self.sources, true, false);
-        !used.iter().any(|s| s["kind"] == "memory") && self.memory.requires_support(answer)
+    // KakDela evidenceReviewEligible and the conversation-level reviewAllowed
+    // fence. A tool call without a successful read does not qualify.
+    pub fn research_review(&self, web_enabled: bool) -> bool {
+        !self.reads.is_empty()
+            && !web_enabled
+            && self.catalogue.is_empty()
+            && self.files.is_empty()
+            && self.media.is_empty()
+            && self.prepared.plans.is_empty()
+            && self.prepared.catalogue.is_empty()
+            && !self.memory.called
+            && self.memory.refs.is_empty()
+            && self.memory.selected.is_none()
+            && !self.web_history
     }
     pub fn persist(&self, db: &Connection, run: &str) -> Result<()> {
         if !self.private() && self.historical.is_empty() && self.memory.refs.is_empty() {

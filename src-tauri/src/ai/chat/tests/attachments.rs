@@ -919,3 +919,46 @@ async fn file_only_pdf_and_table_are_read_at_exact_coordinates_without_action_pe
     );
     assert_eq!(row["actions"], json!([]));
 }
+
+#[tokio::test]
+async fn complete_table_and_brief_render_independent_proven_blocks() {
+    let (dir, live) = library();
+    let db = &live.db;
+    let memo=attach(db,"brief.txt","Проект «Маяк». Макеты готовит Ирина. Согласовано три макета и две проверки. Дата запуска ещё не выбрана.".as_bytes(),2);
+    let sheet=attach(db,"prices.csv","project,item,quantity,unit_price\nМаяк,макет,3,140\nМаяк,проверка,2,70\nВолна,макет,4,50\n".as_bytes(),4);
+    let run = Uuid::new_v4();
+    let mut cmd = send(run, false);
+    if let Command::Send { files, text, .. } = &mut cmd {
+        *files = vec![memo.clone(), sheet.clone()];
+        *text = "Сколько стоит только Маяк? Назови строки и исполнителя.".into();
+    }
+    let p = Provider::OpenAI;
+    let id = admit(db, cmd, p).unwrap();
+    let store = std::sync::Mutex::new(live);
+    let script=vec![
+        tool_call("read_document",json!({"attachmentId":memo.id,"version":"v1"})),
+        tool_call("analyze_table",json!({"attachmentId":sheet.id,"version":"v2"})),
+        assistant(&json!({"blocks":[
+            {"kind":"sourced","support":[{"citationId":"c33","quote":"Макеты готовит Ирина"}]},
+            {"kind":"sum","citationId":"c34","factors":["quantity","unit_price"],"filters":[{"column":"project","equals":"Маяк"}]},
+            {"kind":"sourced","support":[{"citationId":"c99","quote":"Invented"}]}
+        ]}).to_string())];
+    let wire = scripted_run(&store, &configured(&dir, p).await, run, script).await;
+    assert_eq!(wire.len(), 3);
+    let db = &store.lock().unwrap().db;
+    let row = &rows(db, &id, i64::MAX).unwrap()[0];
+    let text = row["answer"].as_str().unwrap();
+    assert_eq!(row["sources"].as_array().unwrap().len(), 2, "{row}");
+    for expected in [
+        "Ирина",
+        "3 × 140",
+        "2 × 70",
+        "560",
+        "не удалось подтвердить",
+    ] {
+        assert!(text.contains(expected), "{text}")
+    }
+    for bad in ["Invented", "Волна", "4 × 50"] {
+        assert!(!text.contains(bad))
+    }
+}
