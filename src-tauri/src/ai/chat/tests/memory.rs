@@ -1985,3 +1985,48 @@ fn unchanged_fields_in_a_patch_are_not_new_values_or_identity_exclusions() {
         assert_eq!(count(db, "memory_changes"), 3);
     }
 }
+
+#[test]
+fn deadline_locator_cannot_rename_a_subject_or_substitute_the_neighbour() {
+    let (_dir, live) = library();
+    let db = &live.db;
+    let ws = workspace(db);
+    for subject in ["перевод справочника", "перевод каталога"] {
+        let text =
+            format!("Окончательно согласовали, что {subject} сдаёт Тамара к 22 мая 2028 года.");
+        let mut start = begin_memory(db, &text, &ws);
+        let r = op(
+            db,
+            &mut start,
+            "work",
+            json!({"action":"save","quote":text,"attributes":{"subject":subject,"actor":"Тамара","deadline":"2028-05-22"}}),
+        );
+        assert_eq!(r["code"], "SAVED");
+    }
+    for (selected, expected) in [
+        ("перевод каталога", "FAILED"),
+        ("перевод справочника", "SUCCEEDED"),
+    ] {
+        let mut e = begin_memory(
+            db,
+            "Перенеси срок перевода справочника на 27 мая 2028 года. Я предпочитаю ответы списком.",
+            &ws,
+        );
+        let handle = e
+            .memory
+            .candidates
+            .iter()
+            .find(|f| f["attributes"]["subject"] == selected)
+            .unwrap()["frame"]["citationId"]
+            .clone();
+        let r = op(
+            db,
+            &mut e,
+            "patch",
+            json!({"action":"save","targetCitation":handle,"attributes":{"subject":"перевода справочника","deadline":"27 мая 2028"}}),
+        );
+        assert_eq!(r["status"], expected, "{r}");
+    }
+    assert!(db.prepare("SELECT 1 FROM memory_facts WHERE revision=2 AND attributes->>'subject'='перевод справочника' AND attributes->>'deadline'='2028-05-27'").unwrap().exists([]).unwrap());
+    assert_eq!(count(db, "memory_changes"), 3);
+}

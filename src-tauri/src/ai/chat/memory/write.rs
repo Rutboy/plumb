@@ -476,7 +476,15 @@ fn unique_span(body: &str, old: &str, field: &str) -> Option<std::ops::Range<usi
 // Keep previous intact for conflict checks and fingerprint the original call.
 fn proposed_delta(a: &Value, old: &Value) -> Value {
     let mut delta = a.clone();
+    // In a deadline correction the subject locates the work. Its surface
+    // form in USER may differ from the stored one. Renaming it in the same
+    // patch requires a separate, checked previous subject. Never use a
+    // model-supplied subject to shorten the user's identity constraints.
+    let date_patch = a["attributes"]["deadline"].is_string() && a["previous"]["subject"].is_null();
     if let Some(fields) = delta["attributes"].as_object_mut() {
+        if date_patch {
+            fields.remove("subject");
+        }
         fields.retain(|key, value| {
             if !matches!(key.as_str(), "actor" | "subject" | "deadline" | "status") {
                 return true;
