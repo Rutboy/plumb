@@ -1,10 +1,47 @@
 # Plumb · release validation
 
-## Plumb 0.9.0 candidate
+## Plumb 0.9.0
 
-Use the [installed acceptance procedure](build.md#installed-acceptance) with a single installer build from `main`. Record the full build SHA, the four installed workflow runs, and the published asset digests here after release.
+The prerelease was published on 26 December 2026 UTC. Tag `v0.9.0` points to commit `5b08a55af0dbe37bbeb0253fbfab976cae733a7d` on `main`. The branch advanced by fast-forward and retains all commits from `codex/chat-core-083`. This validation record was committed after publication. [Release](https://github.com/Rutboy/plumb/releases/tag/v0.9.0) · [Tagged commit](https://github.com/Rutboy/plumb/commit/5b08a55af0dbe37bbeb0253fbfab976cae733a7d)
 
-The `latest` suite installs the original 0.2.9 packages on Windows x64, Apple Silicon and Intel, then upgrades those installations. The schema 17 regression in the Rust suite opens and restores a synthetic library with chat history, drafts and memory. These are separate checks. The `upgrades` suite covers the remaining versions in the installer matrix.
+All packages came from one installer build. The Windows and macOS artifacts have identical source ZIPs. The archive comment matches the full commit SHA and all 806 files match the Git tree. The NSIS installer and the macOS APP report version 0.9.0. CI verified the bundled license notices, the unsigned NSIS payload including offline WebView2, and the ad-hoc signature and signed audio-input entitlement on both Mac architectures in the DMG and APP ZIP. [Installer build](https://github.com/Rutboy/plumb/actions/runs/52000931891) · [Windows artifact](https://github.com/Rutboy/plumb/actions/runs/52000931891/artifacts/17934146116) · [macOS artifact](https://github.com/Rutboy/plumb/actions/runs/52000931891/artifacts/17935065896)
+
+| Published file | SHA-256 |
+| --- | --- |
+| `Plumb_0.9.0_x64-setup.exe` | `98c592eafcd32f1a092b8d776db4e5be995485e126584bd1f6fb8a9bf385841b` |
+| `Plumb_0.9.0_universal.dmg` | `897f7c0e1a959a0d66f83cea2caeba40e3fc89ac90686c9ffd6a906bfea2af29` |
+| `Plumb-universal.app.zip` | `1b92274a8eeed0a64d26b9dd0ae3c9007a55b7e08a94090278cad962412c54bf` |
+| `plumb-source.zip` | `6351141c2c33e9540f467979ca398e44a1adf3c00b0d4f34315e30f5c023a2bb` |
+| `SHA256SUMS` | `245c0e64ec6ad6b909aaa5bf26a6406cf039d5bb9906f522fa69720902d9de5e` |
+
+After publication, all five files downloaded without GitHub authentication using the direct links in the tagged README. Every downloaded file matched the accepted build and GitHub's published digest. The four payload files also matched the downloaded checksum manifest. [SHA256SUMS](https://github.com/Rutboy/plumb/releases/download/v0.9.0/SHA256SUMS)
+
+### Automated checks for 0.9.0
+
+| GitHub Actions run | Result |
+| --- | --- |
+| [CI on main](https://github.com/Rutboy/plumb/actions/runs/52000932548) | Frontend, TypeScript, lint, formatting, build, versioning, dependency licenses and secret scanning passed. Rust formatting, Clippy and native tests passed. Dependency Review runs on pull requests. |
+| [CodeQL](https://github.com/Rutboy/plumb/actions/runs/52000932310) | JavaScript and TypeScript, Rust and Actions analysis passed. |
+| [Installed acceptance](https://github.com/Rutboy/plumb/actions/runs/52006392065) | 11 of 11 passed, attempt 2. |
+| [Installed latest](https://github.com/Rutboy/plumb/actions/runs/52006394295) | 7 of 7 passed, attempt 3. |
+| [Installed upgrades](https://github.com/Rutboy/plumb/actions/runs/52006396227) | 10 of 10 passed, attempt 2. |
+| [Installed offline checks](https://github.com/Rutboy/plumb/actions/runs/52006398258) | 4 of 4 passed, attempt 1. |
+
+The repeated jobs had no hosted runner assigned on earlier attempts. All 32 installed checks used packages from the same installer build. They exercised notes, tasks, meetings, reopen and backup workflows. Installed Windows also covered Chat, drafts, memory and editor AI controls. The provider tests saved, replaced, reopened and deleted synthetic OpenAI and OpenRouter credentials. Inference and routing used test fixtures in the source suite.
+
+| Starting point | Windows x64 | macOS Apple Silicon | macOS Intel |
+| --- | --- | --- | --- |
+| Clean installation | Passed | Passed | Passed |
+| Published 0.2.9, original EXE or DMG | Passed | Passed | Passed |
+| Published 0.2.7, original EXE or DMG | Passed | Passed | Passed |
+| Rebuilt 0.2.8 and 0.2.5 fixtures | Passed | Passed | Passed |
+| Rebuilt 0.2.3 fixture | Passed | Outside installer matrix | Outside installer matrix |
+
+Installed upgrades used synthetic libraries and verified schema 18, matching records and matching attachment bytes. The native regression separately opened and restored synthetic libraries built from the historical migrations. It verified the upgrade from schema 17, including Chat history, drafts, search preference, receipts and memory, after reopening and restoring. The storage suite also checked SQLite integrity, foreign keys, backup recovery and a populated restore across 49 strict tables.
+
+The candidate uses ZIP 9.10.1 in the document extractor with regenerated dependency notices. The update resolves the open ZIP advisories reported at the start of release acceptance. [Dependency update](https://github.com/Rutboy/plumb/commit/5b08a55af0dbe37bbeb0253fbfab976cae733a7d)
+
+The available acceptance environment did not cover manual SmartScreen, browser quarantine and Gatekeeper checks, physical microphone testing, macOS 13 runtime testing, or installation on Windows without WebView2. CI assessed a synthetically quarantined Mac app and verified the signed microphone entitlement. The clean Windows runner already had WebView2. Paid provider inference was outside this acceptance run.
 
 ## Plumb 0.2.9
 
