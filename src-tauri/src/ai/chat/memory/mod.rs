@@ -33,6 +33,9 @@ pub struct Session {
     pub run: String,
     pub refs: Vec<Value>,
     pub required: bool,
+    // Set only by a committed USER decision, never by a retrieved fact or
+    // a provider assertion. Automatic decisions still continue inference.
+    automatic_saved: bool,
     searched: bool,
     pub called: bool,
     pub feedback: Vec<String>,
@@ -70,10 +73,14 @@ impl Session {
                 .any(|p| !self.resolved.iter().any(|v| v == p))
     }
 
-    pub fn receipt_only(&self) -> bool {
+    pub fn receipt_only(&self, has_reads: bool) -> bool {
         !self.feedback.is_empty()
             && !mixed(&self.request)
-            && (self.intent == "forget" || self.intent == "save" || update_request(&self.request))
+            && (!has_reads || self.intent != "save")
+            && (self.intent == "forget"
+                || self.intent == "save"
+                || update_request(&self.request)
+                || self.automatic_saved && !self.failed && !has_reads)
     }
     fn recall(&self) -> bool {
         let q = norm(&unquoted(&self.request));
@@ -586,6 +593,7 @@ pub fn followup(db: &Connection, e: &mut Evidence, q: &str, body: &mut Value) ->
     let m = &mut e.memory;
     let (enabled, writable) = state(db, &m.run)?;
     m.request = q.into();
+    m.automatic_saved = false;
     m.intent = command(q).into();
     m.selected = None;
     m.reply_date = None;

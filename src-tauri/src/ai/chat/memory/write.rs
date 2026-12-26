@@ -964,6 +964,29 @@ fn message(code: &str, ru: bool) -> &'static str {
     }
 }
 
+// This guard only selects the presentation after admission and commit.
+// A partial quote must leave room for a separate, possibly unfamiliar task.
+fn standalone_agreement(request: &str, saved: &str) -> bool {
+    let request = request.trim().trim_end_matches(['.', '!']);
+    if request.contains(['.', '!', '?', '\n', ';']) {
+        return false;
+    }
+    let whole = norm(request);
+    let fact = norm(saved.trim().trim_end_matches(['.', '!']));
+    !fact.is_empty()
+        && whole.strip_suffix(&fact).is_some_and(|prefix| {
+            matches!(
+                prefix.trim(),
+                "" | "we agreed that"
+                    | "we agreed"
+                    | "мы договорились, что"
+                    | "мы договорились"
+                    | "мы согласовали, что"
+                    | "окончательно согласовали, что"
+            )
+        })
+}
+
 pub fn handle(db: &Connection, e: &mut Evidence, args: &Value, call: &str) -> Result<Value> {
     let run = e.memory.run.clone();
     if args.as_object().is_none_or(|fields| fields.len() != 1)
@@ -1069,6 +1092,21 @@ pub fn handle(db: &Connection, e: &mut Evidence, args: &Value, call: &str) -> Re
     )?;
     tx.commit()?;
     let receipt = receipt(db, &id)?;
+    // A standalone agreement already has its answer in the operation
+    // receipt. Never substitute a search neighbour for an acknowledgement.
+    m.automatic_saved |= m.required
+        && m.intent.is_empty()
+        && action == "save"
+        && m.selected.is_none()
+        && a["targetCitation"].is_null()
+        && a["sourceCitation"].is_null()
+        && a["previous"].is_null()
+        && matches!(code, "SAVED" | "ALREADY_CURRENT")
+        && f.as_ref().is_some_and(|fact| {
+            fact["preference"].is_null()
+                && norm(string(fact, "text")) == norm(string(&a, "quote"))
+                && standalone_agreement(&m.request, string(fact, "text"))
+        });
     m.required = false;
     if f.is_some() {
         m.stamp = db.query_row("SELECT stamp FROM memory_state", [], |r| r.get(0))?;

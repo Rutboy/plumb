@@ -199,6 +199,8 @@ The comparison starts from Plumb `27c3f58910722b568d3128a1483b8ee31069d3fd` and 
 | `lib/ai/chat/{orchestrator,web-search-policy,evidence-review,claim-support,structured-proof}.ts` | `src-tauri/src/ai/chat/{provider,context,answer,structured_proof}.rs` | Isolated blocked plan, proof bounds, one owned record, typed nested fields, duplicate rejection and Markdown soft breaks. Strict local arithmetic and independent Auto checks remain. Tests are adjacent and in `tests/attachments.rs`. |
 | `lib/ai/chat/follow-ups.ts` and media workers | `src/components/chat/use-chat-controller.ts`, `src-tauri/src/ai/chat/{recordings,files,provider}.rs` | The operation and file versions commit together. Existing limits apply across one turn. Follow-ups are accepted while a native recording tool is active. The completion transaction closes intake before synthesis. See `recording_crosses_twenty_minutes_without_resubmission`. |
 
+For automatic saves, KakDela `lib/ai/chat/{memory-decision,memory-feedback,orchestrator}.ts` separates the decision, confirmed operation and remaining user task. Plumb `src-tauri/src/ai/chat/{memory/mod.rs,memory/write.rs,provider.rs}` suppresses unrelated fallback excerpts for a successful, standalone agreement. The guard handles presentation only. Regression cases in `tests/memory.rs` cover a shared year, a mixed instruction, a skipped decision and workspace reads.
+
 ### AI feature matrix
 
 | Function | Port status | Evidence or scope |

@@ -733,8 +733,7 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
                 return Err(BAD);
             }
             let raw_text = result["visible"].as_str().ok_or(BAD)?;
-            let filtered = if evidence.memory.receipt_only()
-                && (evidence.reads.is_empty() || evidence.memory.intent != "save")
+            let filtered = if evidence.memory.receipt_only(!evidence.reads.is_empty())
                 && !attempted
                 && evidence.files.is_empty()
                 && fresh.is_empty()

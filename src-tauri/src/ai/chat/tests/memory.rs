@@ -1680,6 +1680,122 @@ fn shared_words_or_repeated_dates_never_select_a_different_fact_or_field() {
 }
 
 #[tokio::test]
+async fn automatic_receipt_never_replaces_a_new_agreement_with_a_year_neighbour() {
+    for provider in [Provider::OpenAI, Provider::OpenRouter] {
+        let (dir, live) = library();
+        let db = &live.db;
+        let ws = workspace(db);
+        let neighbour = "Галина отвечает за проверку вентиляции до 3 апреля 2029 года.";
+        save(db, neighbour, &ws);
+        let request = "We agreed that Owen owns the lighting inspection until August 16, 2029.";
+        let run = create_run(db, request, &ws, provider);
+        let store = Mutex::new(live);
+        let reply =
+            json!({"blocks":[{"kind":"sourced","support":[{"citationId":"c33","quote":"Owen"}]}]});
+        let wire = scripted_run(
+            &store,
+            &configured(&dir, provider).await,
+            run,
+            vec![
+                tool(
+                    "save",
+                    json!({"action":"save","quote":request,"finish":false}),
+                ),
+                assistant(&reply.to_string()),
+            ],
+        )
+        .await;
+        assert_eq!(wire.len(), 2);
+        assert!(wire[0]["input"].to_string().contains(neighbour));
+        let db = &store.lock().unwrap().db;
+        let row = &rows(db, &run.to_string(), i64::MAX).unwrap()[0];
+        assert_eq!(row["status"], "completed");
+        assert_eq!(count(db, "memory_facts"), 2);
+        assert_eq!(row["answer"], "Remembered.");
+        assert_eq!(row["sources"], json!([]));
+        assert!(db
+            .prepare("SELECT 1 FROM memory_facts WHERE body LIKE '%Owen%' AND revision=1")
+            .unwrap()
+            .exists([])
+            .unwrap());
+    }
+}
+
+#[test]
+fn confirmation_requires_the_whole_standalone_fact_and_no_workspace_read() {
+    let (_dir, live) = library();
+    let db = &live.db;
+    let ws = workspace(db);
+    let mut automatic = begin_memory(db, "Мы договорились, что Ирина отвечает за встречу.", &ws);
+    let result = op(
+        db,
+        &mut automatic,
+        "a",
+        json!({"action":"save","quote":"Ирина отвечает за встречу"}),
+    );
+    assert_eq!(result["status"], "SUCCEEDED", "{result}");
+    assert!(automatic.memory.receipt_only(false));
+    assert!(!automatic.memory.receipt_only(true));
+    let mut extra = begin_memory(
+        db,
+        "Мы договорились, что Анна отвечает за свет. Перечисли риски.",
+        &ws,
+    );
+    let result = op(
+        db,
+        &mut extra,
+        "a",
+        json!({"action":"save","quote":"Анна отвечает за свет"}),
+    );
+    assert_eq!(result["status"], "SUCCEEDED", "{result}");
+    assert!(!extra.memory.receipt_only(false));
+    let mut explicit = begin_memory(db, "Запомни, что теперь Олег отвечает за график.", &ws);
+    op(
+        db,
+        &mut explicit,
+        "a",
+        json!({"action":"save","quote":"теперь Олег отвечает за график"}),
+    );
+    assert!(!explicit.memory.receipt_only(true));
+}
+
+#[tokio::test]
+async fn automatic_receipt_preserves_a_separate_request_and_ignores_skip() {
+    let (dir, live) = library();
+    let ws = workspace(&live.db);
+    let provider = Provider::OpenAI;
+    let service = configured(&dir, provider).await;
+    let store = Mutex::new(live);
+    for (request, operation, reply) in [
+        (
+            "We agreed that Owen owns the lighting inspection. List possible risks.",
+            json!({"action":"save","quote":"Owen owns the lighting inspection","finish":false}),
+            "Limited access to fixtures.",
+        ),
+        (
+            "We agreed that this example is hypothetical.",
+            json!({"action":"skip"}),
+            "No agreement recorded.",
+        ),
+    ] {
+        let run = create_run(&store.lock().unwrap().db, request, &ws, provider);
+        scripted_run(
+            &store,
+            &service,
+            run,
+            vec![tool("a", operation.clone()), assistant(reply)],
+        )
+        .await;
+        let db = &store.lock().unwrap().db;
+        let row = &rows(db, &run.to_string(), i64::MAX).unwrap()[0];
+        let text = row["answer"].as_str().unwrap();
+        assert!(text.contains(reply), "{row}");
+        assert_eq!(text.contains("Remembered."), operation["action"] == "save");
+        assert_eq!(count(db, "memory_facts"), 1);
+    }
+}
+
+#[tokio::test]
 async fn memory_recall_binds_evans_record_even_if_prose_is_rejected() {
     let (dir, live) = library();
     let ws = workspace(&live.db);
