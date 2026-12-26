@@ -278,7 +278,7 @@ if (process.argv.includes("--chat")) {
   assert.deepEqual(network, []);
   assert.deepEqual(failures, []);
   console.log("Windows audio recovery smoke passed");
-} else if (process.argv.includes("--ai")) {
+} else if (process.argv.includes("--ai") || process.argv.includes("--ci-ai")) {
   const { aiSmoke } = await import("./ai-smoke.mjs");
   await aiSmoke(run, ipc, scratch, fixture);
   assert.deepEqual(network, []);

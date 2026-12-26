@@ -10,19 +10,45 @@ export const noteId = (n) => id(10000 + n);
 const folder = (n) => id(1000 + n);
 const day = (n) => new Date(Date.UTC(2026, 11, 21 - n)).toISOString().slice(0, 10);
 
-// Use the checked-in migrations and triggers. Never populate a pre-existing directory.
-export function generate(library, count) {
+const migrations = readdirSync("src-tauri/migrations")
+  .filter((name) => name.endsWith(".sql"))
+  .sort();
+for (const [i, name] of migrations.entries()) assert(name.startsWith(String(i + 1).padStart(3, "0") + "_"));
+export const currentSchema = migrations.length;
+
+export function fixtureSchema(source) {
+  switch (source) {
+    case "0.2.3":
+      return 10;
+    case "0.2.5":
+    case "0.2.7":
+    case "0.2.8":
+    case "0.2.9":
+      return 11;
+    case "clean":
+    case "current":
+      return currentSchema;
+    default:
+      throw new Error("Unknown library fixture: " + source);
+  }
+}
+
+// Use only the migrations the requested application could have applied.
+// Never populate a pre-existing directory.
+export function generate(library, count, source = "current") {
   assert([100, 1000, 10000].includes(count));
+  const schema = fixtureSchema(source);
+  assert(schema >= 10 && schema <= currentSchema);
   mkdirSync(library);
   mkdirSync(join(library, "media"));
   const db = new DatabaseSync(join(library, "plumb.sqlite3"));
   try {
     db.exec("PRAGMA foreign_keys=ON; BEGIN IMMEDIATE");
-    const migrations = readdirSync("src-tauri/migrations")
-      .filter((n) => n.endsWith(".sql"))
-      .sort();
-    for (const file of migrations) db.exec(readFileSync(join("src-tauri/migrations", file), "utf8"));
-    db.exec("PRAGMA user_version=" + migrations.length + "; UPDATE settings SET language='ru'");
+    for (const [i, file] of migrations.slice(0, schema).entries()) {
+      db.exec(readFileSync(join("src-tauri/migrations", file), "utf8"));
+      db.exec("PRAGMA user_version=" + (i + 1));
+    }
+    db.exec("UPDATE settings SET language='ru'");
     const insert = (table, columns) => {
       const statement = db.prepare(
         "INSERT INTO " +
@@ -61,13 +87,13 @@ export function generate(library, count) {
       );
       const key = id(100 + i);
       writeFileSync(join(library, "media", key + ".png"), bytes);
-      insert("attachments", "id,name,filename,kind,size,sha256")(
+      insert("attachments", schema < 11 ? "id,name,filename,kind,size" : "id,name,filename,kind,size,sha256")(
         key,
         "Image " + i + ".png",
         key + ".png",
         "image",
         bytes.length,
-        createHash("sha256").update(bytes).digest("hex"),
+        ...(schema < 11 ? [] : [createHash("sha256").update(bytes).digest("hex")]),
       );
       media.push("![Image " + i + "](/api/images/" + key + ")");
     }

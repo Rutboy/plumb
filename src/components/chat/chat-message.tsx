@@ -114,13 +114,16 @@ export function ChatMessage({
           {!user && !streaming && row.status !== "completed" && (
             <div className="chat-message-feedback">
               <p className="chat-incomplete" role="status">
-                {row.uncertain
-                  ? t("Результат не подтверждён. Провайдер мог списать средства. Проверьте ответ перед повтором.")
-                  : row.status === "stopped"
-                    ? t("Генерация остановлена.")
-                    : row.status === "interrupted"
-                      ? t("Запрос прерван. Провайдер мог списать средства.")
-                      : failure(row.error)}
+                {row.status === "stopped"
+                  ? t("Генерация остановлена.")
+                  : row.status === "interrupted"
+                    ? t("Запрос прерван. Провайдер мог списать средства.")
+                    : failure(row.error)}
+                {row.uncertain &&
+                  " " +
+                    (row.status === "interrupted" || row.error === "TIMEOUT" || row.error === "UNAVAILABLE"
+                      ? t("Проверьте ответ перед повтором.")
+                      : t("Результат не подтверждён. Провайдер мог списать средства. Проверьте ответ перед повтором."))}
               </p>
               {onRetry && (
                 <Button variant="ghost" size="icon" aria-label={t("Повторить генерацию")} onClick={onRetry}>

@@ -5,7 +5,7 @@ use crate::ai::{
     jobs::{self, digest},
     speech, transport, Operation as TextOperation,
 };
-use std::{io::Cursor, time::Instant};
+use std::{cell::Cell, io::Cursor, time::Instant};
 
 const LIMIT: Error = Error::ContextLimit;
 const BAD: Error = Error::InvalidRequest;
@@ -24,8 +24,11 @@ pub(super) fn inspect(
         false,
         Some(ext),
         || {
-            if !active() || Instant::now() > deadline {
+            if !active() {
                 return Err(Error::Cancelled);
+            }
+            if Instant::now() >= deadline {
+                return Err(Error::Timeout);
             }
             Ok(())
         },
@@ -35,7 +38,11 @@ pub(super) fn inspect(
             Ok(())
         },
     )
-    .map_err(|_| "MEDIA")?;
+    .map_err(|error| match error {
+        Error::Cancelled => "INTERRUPTED",
+        Error::Timeout => "TIMEOUT",
+        _ => "MEDIA",
+    })?;
     Ok(json!({"schemaVersion":1,"container":ext,"hasAudio":audio,"samples":frames,"hashes":hashes}).to_string())
 }
 
@@ -168,6 +175,34 @@ fn account_text(total: &mut usize, text: &str) -> Result<()> {
     Ok(())
 }
 
+// The consumer waits for STT before taking another part. Time blocked on
+// the bounded channel belongs to the request and run deadlines, not decoding.
+fn stream_parts(
+    bytes: Vec<u8>,
+    closed: impl Fn() -> bool,
+    mut send: impl FnMut(Vec<u8>) -> Result<()>,
+    now: impl Fn() -> Instant,
+) -> Result<()> {
+    let deadline = Cell::new(now() + Duration::from_secs(1200));
+    let check = || {
+        if closed() {
+            Err(Error::Cancelled)
+        } else if now() >= deadline.get() {
+            Err(Error::Timeout)
+        } else {
+            Ok(())
+        }
+    };
+    decode::decode(Box::new(Cursor::new(bytes)), false, check, |wav| {
+        check()?;
+        let start = now();
+        send(wav)?;
+        deadline.set(deadline.get() + now().duration_since(start));
+        Ok(())
+    })?;
+    check()
+}
+
 struct Recording<'a, 'b> {
     run: &'a Run<'b>,
     file: String,
@@ -278,22 +313,20 @@ impl Recording<'_, '_> {
             })?;
             let (tx, mut rx) = tokio::sync::mpsc::channel(1);
             let worker = tokio::task::spawn_blocking(move || {
-                let deadline = Instant::now() + Duration::from_secs(1200);
-                decode::decode(
-                    Box::new(Cursor::new(bytes)),
-                    false,
-                    || {
-                        if tx.is_closed() || Instant::now() > deadline {
-                            Err(Error::Cancelled)
-                        } else {
-                            Ok(())
-                        }
-                    },
+                stream_parts(
+                    bytes,
+                    || tx.is_closed(),
                     |wav| tx.blocking_send(wav).map_err(|_| Error::Cancelled),
+                    Instant::now,
                 )
             });
             for (i, step) in steps.iter().enumerate() {
-                let wav = rx.recv().await.ok_or(Error::Media)?;
+                let Some(wav) = rx.recv().await else {
+                    // Forward the actual worker failure before reporting a
+                    // mismatch between the inspected and decoded part count.
+                    worker.await.map_err(|_| Error::Storage)??;
+                    return Err(CLOSED);
+                };
                 if digest(&wav) != hashes[i] {
                     return Err(CLOSED);
                 }
@@ -307,7 +340,7 @@ impl Recording<'_, '_> {
             if rx.recv().await.is_some() {
                 return Err(CLOSED);
             }
-            worker.await.map_err(|_| Error::Media)??;
+            worker.await.map_err(|_| Error::Storage)??;
         }
         let text = parts
             .into_iter()
@@ -561,6 +594,58 @@ pub(super) async fn handle(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn interrupted_inspection_is_not_bad_media() {
+        let wav = decode::wav(&[1; 16000]);
+        assert_eq!(inspect(wav, "wav", || false), Err("INTERRUPTED"));
+        assert_eq!(inspect(vec![0; 128], "wav", || true), Err("MEDIA"));
+    }
+
+    #[test]
+    fn decoder_budget_excludes_backpressure_but_accumulates_work() {
+        let clock = Cell::new(Instant::now());
+        let advance = |secs| clock.set(clock.get() + Duration::from_secs(secs));
+        let wav = decode::wav(&vec![1; 60 * 16000 + 1]);
+        let mut parts = 0;
+        stream_parts(
+            wav.clone(),
+            || false,
+            |_| {
+                parts += 1;
+                advance(1201);
+                Ok(())
+            },
+            || clock.get(),
+        )
+        .unwrap();
+        assert_eq!(parts, 2);
+        assert_eq!(
+            stream_parts(
+                wav.clone(),
+                || true,
+                |_| panic!("sent after stop"),
+                Instant::now
+            ),
+            Err(Error::Cancelled)
+        );
+        let mut emitted = 0;
+        let result = stream_parts(
+            wav,
+            || false,
+            |_| {
+                emitted += 1;
+                advance(1201);
+                Ok(())
+            },
+            || {
+                advance(300);
+                clock.get()
+            },
+        );
+        assert_eq!(result, Err(Error::Timeout));
+        assert!(emitted < 2);
+    }
+
     #[test]
     #[ignore = "set PLUMB_SYNTHETIC_CLIPS to the generated fixture directory"]
     fn containers() {

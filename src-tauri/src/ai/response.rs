@@ -56,9 +56,17 @@ fn normalize(status: u16, payload: &Value) -> Error {
     }
 }
 
+pub(super) fn network_error(error: reqwest::Error) -> Error {
+    if error.is_timeout() {
+        Error::Timeout
+    } else {
+        Error::Unavailable
+    }
+}
+
 pub(super) async fn json_body(mut response: Response, limit: usize) -> Result<Value> {
     let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|_| Error::Unavailable)? {
+    while let Some(chunk) = response.chunk().await.map_err(network_error)? {
         if bytes.len() + chunk.len() > limit {
             return Err(INVALID);
         }
@@ -266,7 +274,7 @@ pub(super) async fn read(
     let mut line = Vec::new();
     let mut data = String::new();
     loop {
-        let chunk = response.chunk().await.map_err(|_| Error::Unavailable)?;
+        let chunk = response.chunk().await.map_err(network_error)?;
         // An EOF cannot complete a truncated Responses event.
         if chunk.is_none() && provider == Provider::OpenAI {
             return Err(INVALID);

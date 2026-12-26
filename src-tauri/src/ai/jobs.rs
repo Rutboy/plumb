@@ -743,7 +743,7 @@ pub(super) async fn infer_part(
     if limit == 0 {
         return speech::submit(request, key).await;
     }
-    let res = request.send().await.map_err(|_| Error::Unavailable)?;
+    let res = request.send().await.map_err(response::network_error)?;
     let status = res.status();
     if !status.is_success() {
         return Err(response::http_error(res, status.as_u16()).await);

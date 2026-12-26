@@ -211,11 +211,7 @@ pub(super) async fn read(
                     if !search && !text.is_empty() && !text.contains(key) {
                         publish(&text)?;
                     }
-                    return Err(if other.is_err() {
-                        Error::Unavailable
-                    } else {
-                        BAD
-                    });
+                    return Err(other.err().map_or(BAD, response::network_error));
                 }
             };
             total += chunk.len();
@@ -453,13 +449,7 @@ async fn submit(
     })?;
     let search = step == "search";
     let operation = async {
-        let res = req.send().await.map_err(|e| {
-            if e.is_timeout() {
-                Error::Timeout
-            } else {
-                Error::Unavailable
-            }
-        })?;
+        let res = req.send().await.map_err(response::network_error)?;
         read(res, &p.key, search, |text| {
             if evidence.private()
                 || !evidence.memory.refs.is_empty()

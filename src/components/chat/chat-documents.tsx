@@ -34,6 +34,8 @@ function problem(row: ChatDocumentDTO) {
       return t("Документ защищён паролем.");
     case "INTERRUPTED":
       return t("Подготовка прервана.");
+    case "TIMEOUT":
+      return t("Истекло время подготовки файла.");
     case "SANDBOX":
       return t("Защищённая обработка недоступна.");
     case "MEDIA":

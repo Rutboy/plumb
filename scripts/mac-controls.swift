@@ -53,6 +53,32 @@ let finder = action == "drag" || action == "wave"
 let owner = finder ? app("com.apple.finder") : plumb
 let win = read(owner,"AXFocusedWindow") as! AXUIElement
 let tree = elements(win)
+// Clean hosted account only. Never log editable values or put keys on the clipboard.
+if action == "ai" {
+    guard CommandLine.arguments.count == 4,
+          NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "app.plumb.desktop" else { exit(4) }
+    let target = CommandLine.arguments[2]
+    let labels = CommandLine.arguments[3].components(separatedBy: "|")
+    let match = tree.first { el in
+        let role = string(el,"AXRole")
+        guard !rect(el).isEmpty else { return false }
+        if target == "password" {
+            return string(el,"AXSubrole") == "AXSecureTextField" || string(el,"AXDOMIdentifier") == "ai-api-key"
+        }
+        if target == "provider" && string(el,"AXDOMIdentifier") == "ai-provider" { return true }
+        guard ["AXStaticText","AXButton","AXPopUpButton","AXRadioButton","AXTab","AXComboBox"].contains(role) else {return false}
+        return ["AXTitle","AXDescription","AXValue"].contains { labels.contains(string(el,$0)) }
+    }
+    guard let el = match else {print("Missing AI control",target,labels);exit(2)}
+    if target != "expect" {
+        let box = rect(el)
+        let point = CGPoint(x:box.midX,y:box.midY)
+        send(.mouseMoved,point,0.2)
+        send(.leftMouseDown,point,0.08)
+        send(.leftMouseUp,point,0.6)
+    }
+    exit(0)
+}
 print("Tree",action,tree.count,rect(win))
 let labels = ["settings":"Настройки","storage":"Хранилище","backup":"Создать копию","restore":"Восстановить копию","cancel":"Отмена","accept":"Восстановить","drag":"plumb-test.txt","wave":"sample.wav","play":"Воспроизвести аудио","pause":"Приостановить воспроизведение"]
 if action == "panel" {

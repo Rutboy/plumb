@@ -9,7 +9,7 @@ on:
       suite:
         description: Choose isolated tests
         type: choice
-        options: [acceptance, upgrades, memory]
+        options: [acceptance, latest, upgrades, memory]
         default: acceptance
 permissions:
   contents: read
@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: ${{ fromJSON(inputs.suite == 'memory' && '["soak","control"]' || inputs.suite == 'upgrades' && '["0.2.8","0.2.7","0.2.5","0.2.3"]' || '["clean","standard","scale","workspace","backups","crash","timing"]') }}
+        scenario: ${{ fromJSON(inputs.suite == 'memory' && '["soak","control"]' || inputs.suite == 'latest' && '["0.2.9","ai"]' || inputs.suite == 'upgrades' && '["0.2.8","0.2.7","0.2.5","0.2.3"]' || '["clean","standard","scale","workspace","backups","crash","timing"]') }}
     runs-on: ${{ matrix.scenario == 'clean' && 'windows-2025' || 'windows-2022' }}
     timeout-minutes: ${{ matrix.scenario == 'soak' && 155 || 45 }}
     steps:
@@ -49,6 +49,15 @@ jobs:
           npm run build:desktop -- --target x86_64-pc-windows-msvc --bundles nsis -- --locked
           mkdir installer-artifacts
           cp src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe installer-artifacts/
+      - name: Fetch the published Windows 0.2.9 fixture
+        if: matrix.scenario == '0.2.9'
+        shell: bash
+        run: |
+          mkdir -p previous/installer-artifacts
+          file=previous/installer-artifacts/Plumb_0.2.9_x64-setup.exe
+          curl --fail --silent --show-error --location --retry 3 \
+            --output "$file" https://github.com/Rutboy/plumb/releases/download/v0.2.9/Plumb_0.2.9_x64-setup.exe
+          echo "7a4ad7d57ef325a8b66e8fab0dc2d6db6f92a85a098f6aeea123484f987ef5cc  $file" | sha256sum --check
       - name: Fetch the published Windows 0.2.7 fixture
         if: matrix.scenario == '0.2.7'
         shell: bash
@@ -74,7 +83,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: [macos-15, macos-15-intel]
-        mode: ${{ fromJSON(inputs.suite == 'upgrades' && '["upgrade-0.2.8","upgrade-0.2.7","upgrade-0.2.5"]' || '["first","library"]') }}
+        mode: ${{ fromJSON(inputs.suite == 'latest' && '["upgrade-0.2.9","ai"]' || inputs.suite == 'upgrades' && '["upgrade-0.2.8","upgrade-0.2.7","upgrade-0.2.5"]' || '["first","library"]') }}
         edit: [bold]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
@@ -101,6 +110,13 @@ jobs:
         run: |
           npm ci
           npm run build:desktop -- --bundles app -- --locked
+      - name: Fetch the published macOS 0.2.9 fixture
+        if: matrix.mode == 'upgrade-0.2.9'
+        shell: bash
+        run: |
+          curl --fail --silent --show-error --location --retry 3 \
+            --output Plumb_0.2.9_universal.dmg https://github.com/Rutboy/plumb/releases/download/v0.2.9/Plumb_0.2.9_universal.dmg
+          echo '1e977bc4e9cb484d0513176e1f684cca7d7fe48c1609a4b3e3fbfc219bb9ce6c  Plumb_0.2.9_universal.dmg' | shasum -a 256 -c
       - name: Fetch the published macOS 0.2.7 fixture
         if: matrix.mode == 'upgrade-0.2.7'
         shell: bash
@@ -126,14 +142,14 @@ jobs:
             trap 'hdiutil detach "$mount"' EXIT
             ditto "$mount/Plumb.app" "$app"
           )
-          fixture=0.2.5
+          fixture=current
           if [[ "$MODE" == upgrade-* ]]; then fixture="${MODE#upgrade-}"; fi
-          if [[ "$MODE" != first ]]; then
+          if [[ "$MODE" != first && "$MODE" != ai ]]; then
             node scripts/installed-library.mjs generate "$fixture"
           fi
           if [[ "$MODE" == upgrade-* ]]; then
-            if [[ "$fixture" == 0.2.7 ]]; then
-              install_dmg Plumb_0.2.7_universal.dmg
+            if [[ "$fixture" == 0.2.7 || "$fixture" == 0.2.9 ]]; then
+              install_dmg "Plumb_${fixture}_universal.dmg"
             else
               ditto previous/src-tauri/target/release/bundle/macos/Plumb.app "$app"
             fi
@@ -152,6 +168,10 @@ jobs:
           install_dmg candidate/installer-artifacts/*.dmg
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$(node -p "require('./package.json').version")"
           bash scripts/verify-macos-app.sh "$app"
+          if [[ "$MODE" == ai ]]; then
+            bash scripts/mac-ai.sh
+            exit 0
+          fi
           if [[ "$MODE" == first ]]; then
             # Assess a separate quarantined copy. The Finder and Open Anyway flow is manual.
             quarantined="$(mktemp -d)/Plumb.app"
@@ -244,6 +264,6 @@ jobs:
             exit 1
           fi
       - run: bash scripts/mac-integrations.sh
-        if: matrix.mode != 'first'
+        if: matrix.mode != 'first' && matrix.mode != 'ai'
         env:
           ACCEPTANCE_HOST: ${{ runner.environment }}

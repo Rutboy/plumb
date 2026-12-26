@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { generate, noteId } from "./performance-library.mjs";
+import { currentSchema, fixtureSchema, generate, noteId } from "./performance-library.mjs";
 
 requireHosted("installed");
 const library = join(
@@ -12,8 +12,9 @@ const library = join(
   "app.plumb.desktop",
 );
 const [action, source] = process.argv.slice(2);
-const schema = source === "0.2.3" ? 10 : 11;
-if (action === "generate") generate(library, 100);
+assert(["generate", "ready", "before", "fresh", "compare"].includes(action));
+const schema = fixtureSchema(source);
+if (action === "generate") generate(library, 100, source);
 const db = new DatabaseSync(join(library, "plumb.sqlite3"), { readOnly: action !== "generate" });
 if (action === "ready") {
   const start = Date.now();
@@ -29,10 +30,14 @@ if (action === "ready") {
 if (action === "generate") {
   db.prepare("UPDATE notes SET deleted_at=updated_at WHERE id=?").run(noteId(9));
   db.exec("UPDATE settings SET theme='dark'");
-  if (schema === 10) db.exec("ALTER TABLE attachments DROP COLUMN sha256; PRAGMA user_version=10");
 }
 const rows = (sql) => db.prepare(sql).all();
-assert.equal(rows("PRAGMA user_version")[0].user_version, action === "generate" || action === "before" ? schema : 11);
+const expectedSchema = action === "generate" || action === "before" ? schema : currentSchema;
+assert.equal(rows("PRAGMA user_version")[0].user_version, expectedSchema);
+assert.equal(
+  rows("PRAGMA table_info(attachments)").some((column) => column.name === "sha256"),
+  expectedSchema >= 11,
+);
 assert.equal(rows("PRAGMA integrity_check")[0].integrity_check, "ok");
 assert.equal(rows("PRAGMA foreign_key_check").length, 0);
 const snapshot = {};
@@ -41,6 +46,11 @@ for (const table of [
   "workspaces",
   "notes",
   "folders",
+  "references_index",
+  "calendar_links",
+  "moved_wiki_links",
+  "boards",
+  "tasks",
   "note_versions",
   "events",
   "calendars",

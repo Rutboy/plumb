@@ -91,6 +91,8 @@ export const workspaceTranslations: Record<string, string> = {
   "Не удалось прочитать звуковую дорожку.": "Could not read the audio track.",
   "Защищённая обработка недоступна.": "Secure processing unavailable.",
   "Подготовка прервана.": "Preparation interrupted.",
+  "Истекло время подготовки файла.": "File preparation timed out.",
+  "Проверьте ответ перед повтором.": "Check the answer before retrying.",
   "Документ защищён паролем.": "Password-protected document.",
   "Нет текстового слоя.": "No text layer.",
   "Файл превышает лимит обработки.": "File exceeds processing limits.",

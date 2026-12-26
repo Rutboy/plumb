@@ -99,6 +99,68 @@ async fn recording_reuses_confirmed_speech_and_publishes_files_once() {
 }
 
 #[tokio::test]
+async fn retry_after_reopen_only_submits_the_unconfirmed_minute() {
+    let (dir, store) = library();
+    let p = Provider::OpenAI;
+    let service = configured(&dir, p).await;
+    let wav = crate::ai::decode::wav(&vec![1; 60 * 16000 + 16000]);
+    let key = attach(&store.db, "two-parts.wav", &wav, 6);
+    let args = json!({"attachmentId":key.id,"version":key.version});
+    let run = Uuid::new_v4();
+    let mut cmd = send(run, false);
+    if let Command::Send { files, text, .. } = &mut cmd {
+        *files = vec![key];
+        *text = "Transcribe".into();
+    }
+    let id = admit(&store.db, cmd, p).unwrap();
+    let store = std::sync::Mutex::new(store);
+    let requests = scripted_run(
+        &store,
+        &service,
+        run,
+        vec![
+            tool_call("transcribe_media", args),
+            json!({"speech":"first minute"}),
+            json!([]), // Invalid STT response after submission.
+        ],
+    )
+    .await;
+    assert_eq!(requests[1]["stage"], "speech");
+    assert_eq!(requests[2]["stage"], "speech");
+    drop(store);
+    let store = Store::open(dir.path().join("live")).unwrap();
+    let row = &rows(&store.db, &id, i64::MAX).unwrap()[0];
+    assert_eq!(row["status"], "failed");
+    assert_eq!(row["uncertain"], true);
+    let next = Uuid::new_v4();
+    let mut cmd = next_turn(run, run, next, "Transcribe", false);
+    if let Command::Send { retry, .. } = &mut cmd {
+        *retry = true;
+    }
+    admit(&store.db, cmd, p).unwrap();
+    let store = std::sync::Mutex::new(store);
+    let review = json!({"verdicts":[{"blockIndex":0,"status":"supported","support":[{"citationId":"c33","quote":"first minute"}]}]});
+    let requests = scripted_run(
+        &store,
+        &service,
+        next,
+        vec![
+            json!({"speech":"second part"}),
+            assistant("first minute"),
+            assistant(&review.to_string()),
+        ],
+    )
+    .await;
+    assert_eq!(
+        requests.iter().filter(|v| v["stage"] == "speech").count(),
+        1
+    );
+    assert!(requests[1].to_string().contains("first minute second part"));
+    let db = &store.lock().unwrap().db;
+    assert_eq!(rows(db, &id, i64::MAX).unwrap()[0]["status"], "completed");
+}
+
+#[tokio::test]
 async fn summary_failure_preserves_transcript_and_retry_reuses_confirmed_steps() {
     let (dir, store) = library();
     let provider = Provider::OpenAI;

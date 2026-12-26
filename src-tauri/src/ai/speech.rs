@@ -46,13 +46,7 @@ pub(super) fn request(
 }
 
 pub(super) async fn submit(request: reqwest::RequestBuilder, key: &str) -> Result<String> {
-    let res = request.send().await.map_err(|e| {
-        if e.is_timeout() {
-            Error::Timeout
-        } else {
-            Error::Unavailable
-        }
-    })?;
+    let res = request.send().await.map_err(response::network_error)?;
     let status = res.status();
     if !status.is_success() {
         return Err(response::http_error(res, status.as_u16()).await);
