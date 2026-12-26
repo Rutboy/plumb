@@ -126,6 +126,25 @@ fn historical(root: &Path, version: usize) -> (String, String, String) {
             _=>{}
         }
     }
+    if version >= 17 {
+        db.execute_batch(
+            "UPDATE chat_settings SET web=1,draft='Unsent prompt';
+             INSERT INTO chat_conversations VALUES
+               ('12345678-0000-4000-8000-000000000001','Topic','2026-01-02','Follow-up draft');
+             INSERT INTO chat_turns VALUES
+               ('12345678-0000-4000-8000-000000000002','12345678-0000-4000-8000-000000000001',1,'Question');
+             INSERT INTO chat_runs VALUES
+               ('12345678-0000-4000-8000-000000000003','12345678-0000-4000-8000-000000000002',
+                '12345678-0000-4000-8000-000000000004','OPENROUTER',0,'completed',NULL,'Answer','[]');
+             INSERT INTO chat_receipts SELECT id,'answer','completed' FROM chat_runs;
+             INSERT INTO memory_facts(id,category,preference,body,attributes,dependencies,fingerprint,revision)
+               VALUES('12345678-0000-4000-8000-000000000005','PREFERENCE','SHORT','SHORT','{}','[]',
+                      lower(hex(randomblob(32))),1);
+             INSERT INTO memory_changes SELECT id,revision,body,attributes,dependencies,updated FROM memory_facts;
+             INSERT INTO memory_origins SELECT id,lower(hex(randomblob(32))) FROM memory_facts;",
+        )
+        .unwrap();
+    }
     if version >= 11 {
         db.execute(
             "UPDATE attachments SET sha256=?",
@@ -168,6 +187,36 @@ fn verify(store: &Store) {
     }
 }
 
+fn verify_historical_chat(store: &Store) {
+    let rows: Vec<String> = store
+        .db
+        .query_row(
+            "SELECT CAST(s.web AS TEXT), s.draft, c.draft, t.prompt, r.answer, r.provider, receipt.outcome, f.body
+             FROM chat_settings s, chat_conversations c
+             JOIN chat_turns t ON t.conversation=c.id
+             JOIN chat_runs r ON r.turn=t.id
+             JOIN chat_receipts receipt ON receipt.run=r.id AND receipt.step='answer',
+             memory_facts f JOIN memory_changes v ON v.fact=f.id AND v.revision=f.revision
+             WHERE v.body=f.body",
+            [],
+            |r| (0..8).map(|column| r.get::<_, String>(column)).collect(),
+        )
+        .unwrap();
+    assert_eq!(
+        rows,
+        [
+            "1",
+            "Unsent prompt",
+            "Follow-up draft",
+            "Question",
+            "Answer",
+            "OPENROUTER",
+            "completed",
+            "SHORT"
+        ]
+    );
+}
+
 #[test]
 fn upgrade_and_restore_every_real_schema() {
     for version in 1..=MIGRATIONS.len() {
@@ -176,11 +225,20 @@ fn upgrade_and_restore_every_real_schema() {
         let (ws, note, file) = historical(&root, version);
         let mut next = Store::open(dir.path().join("next")).unwrap();
         if version >= 2 {
-            next.restore(&root).unwrap();
+            next.restore(&root)
+                .unwrap_or_else(|error| panic!("Restore of schema {version} failed: {error:?}"));
         } else {
             assert!(next.restore(&root).is_err());
         }
         let mut upgraded = Store::open(root.clone()).unwrap();
+        let current: i64 = upgraded
+            .db
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(current, MIGRATIONS.len() as i64);
+        if version >= 17 {
+            verify_historical_chat(&upgraded);
+        }
         let before = upgraded.snapshot(&ws).unwrap();
         let settings = upgraded.bootstrap("en").unwrap();
         assert_eq!(settings["settings"]["theme"], "dark");
@@ -197,7 +255,12 @@ fn upgrade_and_restore_every_real_schema() {
         verify(&upgraded);
         let backup = upgraded.backup(dir.path()).unwrap();
         drop(upgraded);
-        assert_eq!(Store::open(root).unwrap().snapshot(&ws).unwrap(), before);
+        let reopened = Store::open(root).unwrap();
+        assert_eq!(reopened.snapshot(&ws).unwrap(), before);
+        if version >= 17 {
+            verify_historical_chat(&reopened);
+        }
+        drop(reopened);
         for pass in 0..3 {
             if pass != 0 {
                 next.restore(&backup).unwrap();
@@ -206,6 +269,9 @@ fn upgrade_and_restore_every_real_schema() {
             }
             assert_eq!(next.snapshot(&ws).unwrap(), before, "schema {version}");
             assert_eq!(next.bootstrap("en").unwrap(), settings);
+            if version >= 17 {
+                verify_historical_chat(&next);
+            }
             assert_eq!(
                 next.history_snapshot(&ws, &note, 6).unwrap()["markdown"],
                 format!("History /api/note-files/{file}")

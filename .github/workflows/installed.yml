@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: ${{ fromJSON(inputs.suite == 'memory' && '["soak","control"]' || inputs.suite == 'latest' && '["0.2.9","ai"]' || inputs.suite == 'upgrades' && '["0.2.8","0.2.7","0.2.5","0.2.3"]' || '["clean","standard","scale","workspace","backups","crash","timing"]') }}
+        scenario: ${{ fromJSON(inputs.suite == 'memory' && '["soak","control"]' || inputs.suite == 'latest' && '["0.2.9","ai","chat"]' || inputs.suite == 'upgrades' && '["0.2.8","0.2.7","0.2.5","0.2.3"]' || '["clean","standard","scale","workspace","backups","crash","timing"]') }}
     runs-on: ${{ matrix.scenario == 'clean' && 'windows-2025' || 'windows-2022' }}
     timeout-minutes: ${{ matrix.scenario == 'soak' && 155 || 45 }}
     steps:

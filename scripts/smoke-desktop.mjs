@@ -266,7 +266,7 @@ async function checkGrip(page, pid) {
   await checkFileDrop(page, ipc, scratch, workspace, fixture);
 }
 
-if (process.argv.includes("--chat")) {
+if (process.argv.includes("--chat") || process.argv.includes("--ci-chat")) {
   const { chatSmoke } = await import("./chat-smoke.mjs");
   await chatSmoke(run, ipc, scratch, fixture, library);
   assert.deepEqual(network, []);

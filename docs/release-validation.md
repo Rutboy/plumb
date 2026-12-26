@@ -1,4 +1,12 @@
-# Plumb 0.2.9 · release validation
+# Plumb · release validation
+
+## Plumb 0.9.0 candidate
+
+Use the [installed acceptance procedure](build.md#installed-acceptance) with a single installer build from `main`. Record the full build SHA, the four installed workflow runs, and the published asset digests here after release.
+
+The `latest` suite installs the original 0.2.9 packages on Windows x64, Apple Silicon and Intel, then upgrades those installations. The schema 17 regression in the Rust suite opens and restores a synthetic library with chat history, drafts and memory. These are separate checks. The `upgrades` suite covers the remaining versions in the installer matrix.
+
+## Plumb 0.2.9
 
 [Plumb 0.2.9 — Alpha](https://github.com/Rutboy/plumb/releases/tag/v0.2.9) was published as a prerelease on 24 December 2026. The product owner reported no issues during a manual macOS check and approved publication. No specific architecture, package or scenario is inferred from that report. See the [alpha notes](alpha-notes.md) for known limitations.
 
