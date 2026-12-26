@@ -470,6 +470,31 @@ fn unique_span(body: &str, old: &str, field: &str) -> Option<std::ops::Range<usi
     }
     found
 }
+// A model may repeat the preimage, including the very subject that
+// identifies the target. As in the reference service, compare against
+// the bound revision first. Only changed fields participate in the patch.
+// Keep previous intact for conflict checks and fingerprint the original call.
+fn proposed_delta(a: &Value, old: &Value) -> Value {
+    let mut delta = a.clone();
+    if let Some(fields) = delta["attributes"].as_object_mut() {
+        fields.retain(|key, value| {
+            if !matches!(key.as_str(), "actor" | "subject" | "deadline" | "status") {
+                return true;
+            }
+            if value.is_null() {
+                return false;
+            }
+            let Some(text) = value.as_str() else {
+                return true;
+            };
+            let before = string(&old["attributes"], key);
+            before.is_empty()
+                || (text.trim() != before && !(key == "subject" && norm(text) == norm(before)))
+        });
+    }
+    delta
+}
+
 fn patch(db: &Connection, a: &Value, proof: &str, f: &mut Value, new: bool) -> bool {
     for field in ["attributes", "previous"] {
         if !a[field].is_null() && !a[field].is_object() {
@@ -570,6 +595,10 @@ fn mutate(db: &Connection, e: &Evidence, a: &Value, action: &str) -> Result<Outc
     }
     let spaces = context::load(db, &m.run)?.spaces;
     let t = target(m, a);
+    let delta = t
+        .filter(|_| action == "save")
+        .map(|old| proposed_delta(a, old));
+    let a = delta.as_ref().unwrap_or(a);
     if (!a["targetCitation"].is_null() || m.selected.is_some()) && t.is_none() {
         return failed("TARGET_REQUIRED");
     }

@@ -1949,3 +1949,39 @@ fn quoted_instruction_is_not_an_implicit_private_lookup() {
     assert!(sample.records.is_empty());
     assert_eq!(count(db, "memory_facts"), 1);
 }
+
+#[test]
+fn unchanged_fields_in_a_patch_are_not_new_values_or_identity_exclusions() {
+    for fields in [
+        json!({"deadline":"2030-07-12","subject":"the manual","actor":"Alex"}),
+        json!({"deadline":"July 12, 2030","subject":null,"actor":null,"status":null}),
+    ] {
+        let (_dir, live) = library();
+        let db = &live.db;
+        let ws = workspace(db);
+        save(db, "Ben owns another contract", &ws);
+        let text = "Confirmed: Alex owns the manual until July 9, 2030";
+        let mut start = begin_memory(db, text, &ws);
+        let r = op(
+            db,
+            &mut start,
+            "work",
+            json!({"action":"save","quote":text,"attributes":{"subject":"the manual","actor":"Alex","deadline":"2030-07-09"}}),
+        );
+        assert_eq!(r["code"], "SAVED");
+        let mut e = begin_memory(
+            db,
+            "Update the manual deadline to July 12, 2030. I prefer brief answers.",
+            &ws,
+        );
+        let result = op(
+            db,
+            &mut e,
+            "patch",
+            json!({"action":"save","targetCitation":"c33","attributes":fields}),
+        );
+        assert_eq!(result["code"], "UPDATED", "{result}");
+        assert_eq!(result["fact"], r["fact"]);
+        assert_eq!(count(db, "memory_changes"), 3);
+    }
+}
