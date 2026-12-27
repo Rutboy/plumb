@@ -220,8 +220,29 @@ export async function reopenMeeting(page, ipc, { workspace, id, noteId, title, e
 async function importScreens(page, context, language, theme, scratch) {
   const ru = language === "ru";
   const dialog = page.locator("[data-calendar-import]");
-  const open = button(context, ru ? "Импортировать календарь" : "Import calendar");
+  const open = button(context, ru ? "Добавить подключённый календарь" : "Add connected calendar");
   await open.click();
+  await page.getByRole("menuitem", { name: ru ? "Добавить календарь по ссылке" : "Add calendar by link" }).click();
+  const url = dialog.locator("#calendar-subscription-url");
+  await expect(url).toBeFocused();
+  await url.fill("file:///invalid");
+  await url.press("Enter");
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await expect(url).toHaveValue("file:///invalid");
+  await url.fill("");
+  for (const width of [1440, 660]) {
+    await page.setViewportSize({ width, height: width === 660 ? 480 : 840 });
+    await page.screenshot({
+      path: join(scratch, "subscription-" + language + "-" + theme + "-" + width + ".png"),
+      animations: "disabled",
+    });
+    expect(await dialog.evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+  }
+  await page.setViewportSize({ width: 1440, height: 840 });
+  await page.keyboard.press("Escape");
+  await expect(open).toBeFocused();
+  await open.click();
+  await page.getByRole("menuitem", { name: ru ? "Импортировать календарь" : "Import calendar" }).click();
 
   await expect(dialog.locator(".border-dashed")).toBeVisible();
   const source = join(scratch, randomUUID() + ".ics");

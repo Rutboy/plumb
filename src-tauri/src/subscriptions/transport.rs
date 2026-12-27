@@ -1,0 +1,369 @@
+//! One short-lived client per GET. Do not retain reqwest errors (they contain URLs).
+use reqwest::{header::HeaderMap, Client, Url};
+use std::{
+    net::{IpAddr, SocketAddr},
+    time::Duration,
+};
+
+pub(super) const LIMIT: usize = 5_000_000;
+pub(super) type Failure = (&'static str, i64);
+pub(super) const NETWORK: Failure = ("network", 0);
+pub(super) const INVALID: Failure = ("format", 0);
+pub(super) struct Response {
+    pub body: Option<String>,
+    pub etag: Option<String>,
+    pub modified: Option<String>,
+}
+// Same public unicast policy as KakDela lib/calendar/caldav/server-url.ts.
+fn public(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(ip) => !matches!(
+            ip.octets(),
+            [0 | 10 | 127 | 224..=255, ..]
+                | [100, 64..=127, ..]
+                | [169, 254, ..]
+                | [172, 16..=31, ..]
+                | [192, 168, ..]
+                | [192, 0, 0 | 2, _]
+                | [192, 88, 99, _]
+                | [192, 31, 196, _]
+                | [192, 52, 193, _]
+                | [192, 175, 48, _]
+                | [198, 18 | 19, ..]
+                | [198, 51, 100, _]
+                | [203, 0, 113, _]
+                | [168, 63, 129, 16]
+        ),
+        IpAddr::V6(ip) => {
+            let s = ip.segments();
+            (0x2000..=0x3fff).contains(&s[0])
+                && !matches!(
+                    s,
+                    [0x2001, 0..=0x1ff | 0xdb8, ..]
+                        | [0x2002, ..]
+                        | [0x2620, 0x4f, 0x8000, ..]
+                        | [0x3fff, 0..=0xfff, ..]
+                )
+        }
+    }
+}
+pub(super) fn normalize(raw: &str) -> Option<Url> {
+    let raw = raw.trim();
+    let (scheme, rest) = raw.split_once("://")?;
+    if raw.len() > 4096
+        || !(scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("webcal"))
+        || raw
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || matches!(c, '#' | '\\'))
+        || rest.starts_with('/')
+        || rest.split(['?', '/']).next()?.contains('@')
+    {
+        return None;
+    }
+    let url = Url::parse(&format!("https://{rest}")).ok()?;
+    if url.as_str().len() > 4096
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.fragment().is_some()
+    {
+        return None;
+    }
+    let host = url.host_str()?.trim_matches(['[', ']']);
+    if let Ok(ip) = host.parse() {
+        if !public(ip) {
+            return None;
+        }
+    } else {
+        let name = host.strip_suffix('.').unwrap_or(host);
+        if !name.contains('.')
+            || name.split('.').any(str::is_empty)
+            || matches!(
+                name.rsplit('.').next()?,
+                "localhost" | "local" | "internal" | "lan" | "home" | "arpa"
+            )
+        {
+            return None;
+        }
+    }
+    Some(url)
+}
+fn retry(value: &str, now: i64) -> i64 {
+    value
+        .parse::<i64>()
+        .ok()
+        .or_else(|| {
+            let date = value.strip_suffix(" GMT")?;
+            let t = jiff::Timestamp::strptime("%a, %d %b %Y %H:%M:%S %z", format!("{date} +0000"))
+                .ok()?;
+            Some(t.as_second() - now)
+        })
+        .unwrap_or(0)
+        .clamp(0, 86400)
+}
+fn pinned(addrs: &[SocketAddr]) -> bool {
+    !addrs.is_empty() && addrs.iter().all(|a| public(a.ip()))
+}
+
+pub(super) async fn get(
+    url: Url,
+    etag: Option<&str>,
+    modified: Option<&str>,
+    current: impl Fn() -> bool,
+) -> Result<Response, Failure> {
+    deadline(Duration::from_secs(10), async {
+        let host = url.host_str().ok_or(NETWORK)?.trim_matches(['[', ']']);
+        let port = url.port_or_known_default().ok_or(NETWORK)?;
+        let addrs: Vec<_> = tokio::net::lookup_host((host, port))
+            .await
+            .map_err(|_| NETWORK)?
+            .collect();
+        if !pinned(&addrs) {
+            return Err(NETWORK);
+        }
+        let client = Client::builder()
+            .https_only(true)
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .resolve_to_addrs(host, &addrs)
+            .build()
+            .map_err(|_| NETWORK)?;
+        let mut req = client
+            .get(url.clone())
+            .header("Accept-Encoding", "identity")
+            .header("Cache-Control", "no-store");
+        if let Some(tag) = etag {
+            req = req.header("If-None-Match", tag);
+        }
+        if let Some(last) = modified {
+            req = req.header("If-Modified-Since", last);
+        }
+        if !current() {
+            return Err(NETWORK);
+        }
+        let response = req.send().await.map_err(|_| NETWORK)?;
+        let peer = response.remote_addr().ok_or(NETWORK)?;
+        if !addrs
+            .iter()
+            .any(|a| a.ip() == peer.ip().to_canonical() && a.port() == peer.port())
+        {
+            return Err(NETWORK);
+        }
+        receive(response, &url, etag.is_some() || modified.is_some()).await
+    })
+    .await
+}
+async fn deadline(
+    duration: Duration,
+    request: impl std::future::Future<Output = Result<Response, Failure>>,
+) -> Result<Response, Failure> {
+    tokio::time::timeout(duration, request)
+        .await
+        .map_err(|_| ("timeout", 0))?
+}
+fn header(headers: &HeaderMap, key: &str) -> Option<String> {
+    headers
+        .get(key)?
+        .to_str()
+        .ok()
+        .filter(|v| !v.is_empty() && v.len() <= 1024 && !v.contains("://"))
+        .map(str::to_owned)
+}
+pub(super) async fn receive(
+    mut res: reqwest::Response,
+    url: &Url,
+    conditional: bool,
+) -> Result<Response, Failure> {
+    match res.status().as_u16() {
+        304 if conditional => {
+            return Ok(Response {
+                body: None,
+                etag: None,
+                modified: None,
+            })
+        }
+        401 | 403 | 404 | 410 => return Err(("access", 0)),
+        429 | 503 => {
+            return Err((
+                "retry",
+                retry(
+                    &header(res.headers(), "retry-after").unwrap_or_default(),
+                    jiff::Timestamp::now().as_second(),
+                ),
+            ))
+        }
+        200 => (),
+        _ => return Err(NETWORK),
+    }
+    // No implicit decompressor or partial representations. Bound actual bytes
+    // even for chunked bodies and untrusted Content-Length.
+    let h = res.headers();
+    if h.contains_key("content-range")
+        || h.get_all("content-encoding")
+            .iter()
+            .any(|v| v != "identity")
+    {
+        return Err(INVALID);
+    }
+    let length = res.content_length();
+    if length.is_some_and(|len| len > LIMIT as u64) {
+        return Err(("limit", 0));
+    }
+    let etag = header(h, "etag");
+    let modified = header(h, "last-modified");
+    let mut bytes = Vec::new();
+    while let Some(chunk) = res.chunk().await.map_err(|_| NETWORK)? {
+        if bytes.len() + chunk.len() > LIMIT {
+            return Err(("limit", 0));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    if length.is_some_and(|len| len != bytes.len() as u64) {
+        return Err(NETWORK);
+    }
+    let body = String::from_utf8(bytes).map_err(|_| INVALID)?;
+    // Refuse reflected credentials, including folded iCalendar properties.
+    let unfolded = body
+        .replace("\r\n", "\n")
+        .replace("\n ", "")
+        .replace("\n\t", "");
+    let reflected = unfolded
+        .replace("\\,", ",")
+        .replace("\\;", ";")
+        .to_ascii_lowercase();
+    let authority = url.as_str()[8..].split_once('/').ok_or(INVALID)?.0;
+    let suffix = &url.as_str()[8 + authority.len()..];
+    if [authority.to_string(), format!("{authority}:443")]
+        .iter()
+        .any(|host| {
+            reflected.contains(&format!("{host}{suffix}").to_ascii_lowercase())
+                || (url.path() == "/"
+                    && reflected.contains(&format!("{host}{}", &suffix[1..]).to_ascii_lowercase()))
+        })
+    {
+        return Err(INVALID);
+    }
+    Ok(Response {
+        body: Some(body),
+        etag,
+        modified,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        io::{Read, Write},
+        net::TcpListener,
+    };
+    #[test]
+    fn address_and_url_policy() {
+        for raw in [
+            "http://example.test",
+            "https://@example.test",
+            "https://u:p@example.test",
+            "https://example.test/#",
+            "https://127.1",
+            "https://0x7f000001",
+            "https://a.internal",
+            "https://[::1]",
+            "https://[::ffff:7f00:1]",
+            "https://169.254.169.254",
+            "https://168.63.129.16",
+            "https://[2001:db8::1]",
+            "https://[2002:1234::]",
+            "https://192.168.0.1",
+        ] {
+            assert!(normalize(raw).is_none());
+        }
+        let a = normalize("webcal://EXAMPLE.test:443/export?q=1").unwrap();
+        assert_eq!(a, normalize("https://example.test/export?q=1").unwrap());
+        let addr = "8.8.8.8:443".parse().unwrap();
+        assert!(pinned(&[
+            addr,
+            "[2606:4700:4700::1111]:443".parse().unwrap()
+        ]));
+        assert!(!pinned(&[addr, "[::1]:443".parse().unwrap()]));
+        assert_eq!(retry("Sun, 06 Nov 1994 08:49:37 GMT", 784111700), 77);
+    }
+    // Only this test client dials loopback. Production accepts no injected resolver.
+    async fn synthetic(status: u16, headers: &str, body: &str) -> Result<Response, Failure> {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let reply = format!("HTTP/1.1 {status} Test\r\n{headers}Connection: close\r\n\r\n{body}");
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut buf = [0; 1024];
+            let _ = socket.read(&mut buf);
+            let _ = socket.write_all(reply.as_bytes());
+        });
+        let response = Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap()
+            .get(format!("http://{addr}"))
+            .send()
+            .await
+            .map_err(|_| NETWORK)?;
+        let result = receive(
+            response,
+            &normalize("https://example.test/export?scope=x,y").unwrap(),
+            true,
+        )
+        .await;
+        server.join().unwrap();
+        result
+    }
+    #[tokio::test]
+    async fn status_limits_and_reflection() {
+        assert_eq!(
+            deadline(Duration::from_millis(10), async {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                synthetic(200, "", "").await
+            })
+            .await
+            .err(),
+            Some(("timeout", 0))
+        );
+        assert!(
+            synthetic(200, "", "SUMMARY:https://example.test:443/export?scope=x,y")
+                .await
+                .is_err()
+        );
+        let r = synthetic(200, "ETag: v1\r\nLast-Modified: now\r\n", "calendar")
+            .await
+            .unwrap();
+        assert_eq!(r.etag.as_deref(), Some("v1"));
+        assert_eq!(r.modified.as_deref(), Some("now"));
+        assert!(synthetic(304, "", "").await.unwrap().body.is_none());
+        for status in [401, 403, 404, 410] {
+            assert_eq!(synthetic(status, "", "").await.err(), Some(("access", 0)))
+        }
+        assert_eq!(
+            synthetic(429, "Retry-After: 999999\r\n", "").await.err(),
+            Some(("retry", 86400))
+        );
+        assert_eq!(
+            synthetic(302, "Location: /\r\n", "").await.err(),
+            Some(NETWORK)
+        );
+        assert!(synthetic(200, "Content-Length: 120\r\n", "short")
+            .await
+            .is_err());
+        assert!(synthetic(200, "Content-Encoding: gzip\r\n", "short")
+            .await
+            .is_err());
+        assert_eq!(
+            synthetic(200, "", &"a".repeat(LIMIT + 1)).await.err(),
+            Some(("limit", 0))
+        );
+        assert!(synthetic(
+            200,
+            "",
+            "SUMMARY:webcal://EXAMPLE.test/ex\r\n port?scope=x\\,y"
+        )
+        .await
+        .is_err());
+    }
+}

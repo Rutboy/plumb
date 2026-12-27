@@ -40,7 +40,8 @@ export async function calendarImportSmoke({ run, profile, scratch, ipc, runFile 
     await page.setViewportSize({ width: 1440, height: 840 });
     await page.reload();
     await button(nav(page), "Meetings").click();
-    await button(page, "Import calendar").click();
+    await button(page, "Add connected calendar").click();
+    await page.getByRole("menuitem", { name: "Import calendar" }).click();
   }
   writeFileSync(file, calendar(series, one), { flag: "wx" });
   try {
@@ -157,7 +158,8 @@ export async function calendarImportSmoke({ run, profile, scratch, ipc, runFile 
         "UID:new\r\nSUMMARY:New local\r\nDTSTART;VALUE=DATE:20271019",
       ),
     });
-    await button(page, "Import calendar").click();
+    await button(page, "Add connected calendar").click();
+    await page.getByRole("menuitem", { name: "Import calendar" }).click();
     await dialog(page).locator("#calendar-import-target").click();
     await page.getByRole("option", { name: title, exact: true }).click();
     await expect(dialog(page).getByRole("alert")).toContainText("Duplicates: 1. Conflicts: 1.");
@@ -179,5 +181,124 @@ export async function calendarImportSmoke({ run, profile, scratch, ipc, runFile 
     await expect(visibility(page)).not.toBeChecked();
     await switchTo(page, otherName);
     await expect(visibility(page)).toBeChecked();
+  }, profile);
+}
+
+// The harness verifies a disposable library before any fixture writes.
+// Prepare a synthetic response with the native file parser, then transplant
+// only its preview between processes. Never allow a test URL through DNS.
+export async function subscriptionSmoke({ run, ipc, profile, library }) {
+  const { DatabaseSync } = await import("node:sqlite");
+  const token = randomUUID();
+  const name = "Offline " + token.slice(0, 8);
+  let workspace, cal, event, note;
+  const job = (page, request) => ipc(page, "calendar_import", { workspace, request });
+  const read = (page) => ipc(page, "snapshot", { workspace });
+  const settings = (page) => button(page, "Calendar settings " + name);
+  async function meetings(page) {
+    await page.clock.setFixedTime(new Date("2027-10-18T10:00:00Z"));
+    await page.setViewportSize({ width: 1440, height: 840 });
+    await page.reload();
+    await button(nav(page), "Meetings").click();
+  }
+  async function stage(replace) {
+    const file = randomUUID(),
+      id = randomUUID();
+    await run(async (page) => {
+      workspace = (await ipc(page, "bootstrap", { language: "en" })).defaultWorkspaceId;
+      await ipc(page, "mutate", { workspace, mutation: { kind: "settings", language: "en", theme: "light" } });
+      await job(page, {
+        kind: "stage",
+        id: file,
+        filename: "example.ics",
+        zone: "UTC",
+        body: calendar(
+          "UID:" +
+            token +
+            "\r\nSUMMARY:" +
+            (replace ? "Revised" : "External") +
+            "\r\nDTSTART:20271018T090000Z\r\nDURATION:PT1H",
+        ),
+      });
+      expect((await job(page, { kind: "prepare", id: file })).state).toBe("ready");
+    }, profile);
+    const db = new DatabaseSync(join(library, "plumb.sqlite3"));
+    const preview = db.prepare("SELECT document,summary FROM calendar_imports WHERE id=? AND state='ready'").get(file);
+    db.close();
+    await run(async (page) => {
+      await job(page, { kind: "cancel", id: file });
+      const staged = await job(page, {
+        kind: "subscribe",
+        id,
+        zone: "UTC",
+        url: "webcal://calendar.invalid/export?key=" + randomUUID(),
+        target: cal,
+      });
+      expect(staged.state).toBe("parsing");
+      expect(JSON.stringify(staged).includes("calendar.invalid")).toBe(false);
+    }, profile);
+    const libraryDb = new DatabaseSync(join(library, "plumb.sqlite3"));
+    try {
+      expect(
+        libraryDb
+          .prepare(
+            "UPDATE calendar_imports SET state='ready',document=?,summary=? WHERE id=? AND state='parsing' AND source IS NOT NULL",
+          )
+          .run(preview.document, preview.summary, id).changes,
+      ).toBe(1);
+    } finally {
+      libraryDb.close();
+    }
+  }
+  await stage(false);
+  await run(async (page) => {
+    await meetings(page);
+    await button(page, "Add connected calendar").click();
+    await page.getByRole("menuitem", { name: "Add calendar by link" }).click();
+    await dialog(page).getByLabel("Calendar name").fill(name);
+    await button(dialog(page), "Connect calendar").click();
+    await expect(dialog(page)).toHaveCount(0);
+    const snapshot = await read(page);
+    cal = snapshot.calendars.find((c) => c.name === name).id;
+    const external = snapshot.events.find((e) => e.calendarId === cal);
+    expect(external.readOnly).toBe(true);
+    event = external.id;
+    await page
+      .locator('[data-meeting-id="' + event + '"]')
+      .first()
+      .click();
+    const card = page.locator("[data-meeting-overlay]");
+    await expect(button(card, "Edit")).toHaveCount(0);
+    await button(card, "Create note with audio").click();
+    await expect(button(page, "Record")).toBeVisible();
+    note = (await read(page)).events.find((e) => e.id === event).noteId;
+    expect(note).toBeTruthy();
+  }, profile);
+  await stage(true);
+  await run(async (page) => {
+    await meetings(page);
+    await settings(page).click();
+    await button(page, "Change link").click();
+    await expect(dialog(page)).toContainText("Linked notes will be preserved.");
+    await button(dialog(page), "Replace link").click();
+    await expect(dialog(page)).toHaveCount(0);
+    expect((await read(page)).events.find((e) => e.id === event)).toMatchObject({
+      title: "Revised",
+      calendarId: cal,
+      noteId: note,
+    });
+    await settings(page).click();
+    await button(page, "Disconnect subscription").click();
+    await button(page.getByRole("alertdialog"), "Disconnect subscription").click();
+    await expect(settings(page)).toHaveCount(0);
+    const snapshot = await read(page);
+    expect(snapshot.events.some((e) => e.id === event)).toBe(false);
+    expect(snapshot.notes.some((n) => n.id === note)).toBe(true);
+    const db = new DatabaseSync(join(library, "plumb.sqlite3"), { readOnly: true });
+    try {
+      await expect.poll(() => db.prepare("SELECT count(*) n FROM ics_credentials").get().n, { timeout: 15000 }).toBe(0);
+    } finally {
+      db.close();
+    }
   }, profile);
 }

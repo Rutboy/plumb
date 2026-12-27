@@ -21,6 +21,7 @@ assert(
 assert(process.env.APPDATA, "APPDATA is required for the disposable-profile check");
 if (
   process.argv.includes("--meetings") ||
+  process.argv.includes("--subscriptions") ||
   process.argv.includes("--calendar-import") ||
   process.argv.includes("--storage") ||
   process.argv.includes("--storage-window") ||
@@ -554,6 +555,12 @@ if (process.argv.includes("--chat") || process.argv.includes("--ci-chat")) {
   assert.deepEqual(failures, []);
   assert.deepEqual(network, []);
   console.log("Default workspace WebView2 checks passed.");
+} else if (process.argv.includes("--subscriptions")) {
+  const { subscriptionSmoke } = await import("./calendar-import-smoke.mjs");
+  await subscriptionSmoke({ run, ipc, library, profile: join(scratch, "subscriptions-" + randomUUID()) });
+  assert.deepEqual(failures, []);
+  assert.deepEqual(network, []);
+  console.log("Subscription recovery, replacement and disconnect passed.");
 } else if (process.argv.includes("--calendar-import")) {
   const { calendarImportSmoke } = await import("./calendar-import-smoke.mjs");
   const profile = join(scratch, "calendar-import-" + randomUUID());

@@ -3,7 +3,6 @@ import { addCalendarDaysToDateKey, parseDateKey } from "@/lib/date";
 import { timeZoneSchema } from "@/lib/calendar/validation";
 import { normalizeICalendar } from "@/lib/calendar/caldav/ical";
 import { bindCalendarTimezones } from "@/lib/calendar/caldav/timezone";
-import { floatingInstant } from "@/lib/calendar/time-basis";
 import type { CalendarEventDTO } from "@/lib/calendar/types";
 
 const ICS_MAX_BYTES = 32 * 1024 * 1024;
@@ -59,6 +58,43 @@ export function parseCalendarDocument(body: string, timeZone: string, strict = f
     if ((typeof nativeSize === "undefined" ? new TextEncoder().encode(body).length : nativeSize(body)) > ICS_MAX_BYTES)
       throw new CalendarImportError("CALENDAR_LIMIT");
     if (!body || body.includes("\u0000")) throw invalidIcs();
+    if (strict) {
+      // ical.js tolerates mismatched END tags. Never infer deletions from
+      // an unbalanced tree or a response containing several calendars.
+      const stack: string[] = [];
+      let roots = 0;
+      for (const line of body
+        .replace(/^\uFEFF/, "")
+        .replace(/\r?\n[ \t]/g, "")
+        .split(/\r?\n/)) {
+        if (!line.trim()) continue;
+        const tag = /^(BEGIN|END):([A-Z0-9-]+)$/i.exec(line);
+        if (!tag) {
+          if (
+            stack.length === 1 &&
+            /^(DTSTART|DTEND|RECURRENCE-ID|RRULE|RDATE|EXDATE|SUMMARY|DURATION|STATUS|LOCATION)(?:;|:)/i.test(line)
+          )
+            throw invalidIcs();
+          if (!stack.length || !line.includes(":") || /^\s*(BEGIN|END)\b/i.test(line)) throw invalidIcs();
+          continue;
+        }
+        const kind = tag[2].toLowerCase();
+        if (tag[1].toUpperCase() === "BEGIN") {
+          const parent = stack.at(-1);
+          const valid =
+            parent === undefined
+              ? kind === "vcalendar" && ++roots === 1
+              : parent === "vcalendar"
+                ? ["vevent", "vtimezone", "vtodo", "vjournal", "vfreebusy"].includes(kind)
+                : parent === "vtimezone"
+                  ? kind === "standard" || kind === "daylight"
+                  : (parent === "vevent" || parent === "vtodo") && kind === "valarm";
+          if (!valid) throw invalidIcs();
+          stack.push(kind);
+        } else if (stack.pop() !== kind) throw invalidIcs();
+      }
+      if (stack.length || roots !== 1) throw invalidIcs();
+    }
     // ical.js intentionally coerces INTERVAL=0 to 1 during parse. Refuse that
     // malformed source before hydration can erase the original invalid value.
     for (const line of body.replace(/\r?\n[ \t]/g, "").split(/\r?\n/)) {
@@ -76,6 +112,8 @@ export function parseCalendarDocument(body: string, timeZone: string, strict = f
     )
       throw invalidIcs();
     const components = root.getAllSubcomponents("vevent");
+    if (strict && !components.length && root.getAllSubcomponents().some((c) => c.name !== "vtimezone"))
+      throw invalidIcs();
     if (components.length > ICS_MAX_EVENTS) throw new CalendarImportError("CALENDAR_LIMIT");
     const timezones = root.getAllSubcomponents("vtimezone").map((c) => c.toString());
     if (timezones.join("").length > 65_536) throw new CalendarImportError("CALENDAR_LIMIT");
@@ -226,12 +264,6 @@ export function expandCalendarItem(
     root.getAllSubcomponents("vevent").map((c) => c.toString()),
     timezones,
   );
-  const projectedIdentities = identities?.map((identity) => {
-    const [uid, original] = JSON.parse(identity) as [string, string | null];
-    return original?.startsWith("floating:")
-      ? JSON.stringify([uid, `instant:${+floatingInstant(original.slice(9), zone) / 1000}`])
-      : identity;
-  });
   return normalizeICalendar(
     [body],
     { id: "ics", name: "iCalendar", primary: false },
@@ -239,15 +271,8 @@ export function expandCalendarItem(
     zone,
     "",
     parseDateKey(to),
-    { existingIdentities: projectedIdentities, includeOriginalDate: true, includeCivilDates: true },
-  ).map((event) => {
-    if (event.sourceTime?.originalBasis === "FLOATING" && event.sourceTime.original)
-      return {
-        ...event,
-        sourceInstanceId: JSON.stringify([event.providerEventId, `floating:${event.sourceTime.original}`]),
-      };
-    return event;
-  });
+    { existingIdentities: identities, includeOriginalDate: true, includeCivilDates: true },
+  );
 }
 export function calendarItemAnchor(item: CalendarItem, timezones: string[], zone: string) {
   if (item.cancelled) return undefined;

@@ -4,13 +4,14 @@ import { calendarDayRange, calendarWindowRange } from "../day-range";
 class CalendarInvalidResponseError extends Error {}
 class CalendarUnavailableError extends Error {}
 import type { CalendarDTO, CalendarEventDTO } from "../types";
-import { bindCalendarTimezones } from "./timezone";
+import { bindCalendarTimezones, ianaTimezone } from "./timezone";
 import { normalizeEventDetails } from "../event-details";
 import { calendarRecurrenceIterator } from "./recurrence";
 
 // RECURRENCE-ID may represent the same original start in UTC or a TZID.
 // Revisions are identified by the instant, while DATE keeps its civil identity.
 function recurrenceKey(time: ICAL.Time): string {
+  if (!time.isDate && time.zone === ICAL.Timezone.localTimezone) return "floating:" + time.toString();
   return time.isDate ? `date:${time.toString()}` : `instant:${time.toUnixTime()}`;
 }
 
@@ -34,6 +35,11 @@ export function normalizeICalendar(
     max = Date.parse(range.timeMax);
   const identityFilter = existingIdentities ? new Set(existingIdentities) : null;
   if (min === max && !options?.includeCivilDates) return [];
+  // Keep the iterator, EXDATE comparisons and exception lookup in civil time.
+  // Project only the visible endpoints, after selecting the original identity.
+  const display = ianaTimezone(timeZone);
+  const millis = (time: ICAL.Time) =>
+    (time.toUnixTime() - (time.zone === ICAL.Timezone.localTimezone ? display.utcOffset(time) : 0)) * 1000;
   const events: ICAL.Event[] = [];
   const periods = new Map<ICAL.Component, Map<string, ICAL.Period>>();
   type Basis = NonNullable<CalendarEventDTO["sourceTime"]>["basis"];
@@ -87,7 +93,7 @@ export function normalizeICalendar(
             });
           }
       }
-      bindCalendarTimezones(root, timeZone);
+      bindCalendarTimezones(root);
       for (const extra of extraDates) {
         const map = additions.get(extra.component) ?? new Map();
         map.set(recurrenceKey(extra.time), { basis: extra.basis, ...(extra.tzid ? { tzid: extra.tzid } : {}) });
@@ -152,8 +158,8 @@ export function normalizeICalendar(
       if (!allDay && min === max && !identityFilter) return;
       const identity = JSON.stringify([item.uid, recurrenceId ? recurrenceKey(recurrenceId) : null]);
       if (identityFilter && !identityFilter.has(identity)) return;
-      const startValue = allDay ? parseDateKey(start.toString()) : new Date(start.toUnixTime() * 1000).toISOString();
-      const endValue = allDay ? parseDateKey(end.toString()) : new Date(end.toUnixTime() * 1000).toISOString();
+      const startValue = allDay ? parseDateKey(start.toString()) : new Date(millis(start)).toISOString();
+      const endValue = allDay ? parseDateKey(end.toString()) : new Date(millis(end)).toISOString();
       if (
         !existingIdentities &&
         (allDay
@@ -213,7 +219,7 @@ export function normalizeICalendar(
       });
       output.set(identity, {
         id,
-        sourceInstanceId: JSON.stringify([item.uid, recurrenceId ? recurrenceKey(recurrenceId) : null]),
+        sourceInstanceId: identity,
         title: (item.summary ?? master?.summary)?.trim() || "Без названия",
         start: startValue,
         end: endValue,
@@ -273,7 +279,7 @@ export function normalizeICalendar(
       if (master && cancelled(master)) continue;
       if (master?.isRecurring()) {
         exceptions.forEach((exception) => master.relateException(exception));
-        const iterator = calendarRecurrenceIterator(master, timeZone);
+        const iterator = calendarRecurrenceIterator(master);
         // Iteration begins at DTSTART so COUNT and complex BY* rules remain exact.
         // A bounded safety limit fails explicitly instead of truncating a series.
         const lastNeeded =
@@ -299,7 +305,7 @@ export function normalizeICalendar(
               occurrence,
               master,
             );
-          if (occurrence.isDate ? occurrence.toString() >= to : occurrence.toUnixTime() * 1000 > lastNeeded) break;
+          if (occurrence.isDate ? occurrence.toString() >= to : millis(occurrence) > lastNeeded + 86400000) break;
         }
       } else if (master) emit(master, master.startDate, master.endDate);
       for (const exception of exceptions)

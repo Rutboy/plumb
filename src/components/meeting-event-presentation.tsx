@@ -148,19 +148,19 @@ export function MeetingActionsMenu({
             )
           ) : (
             <>
-              <DropdownMenuItem disabled={!editable || noteActionDisabled} onSelect={() => onAddNote?.(false)}>
+              <DropdownMenuItem disabled={!onAddNote || noteActionDisabled} onSelect={() => onAddNote?.(false)}>
                 <FileText aria-hidden="true" />
                 {editorText("Добавить заметку")}
               </DropdownMenuItem>
               {allowAudio && (
-                <DropdownMenuItem disabled={!editable || noteActionDisabled} onSelect={() => onAddNote?.(true)}>
+                <DropdownMenuItem disabled={!onAddNote || noteActionDisabled} onSelect={() => onAddNote?.(true)}>
                   <Upload aria-hidden="true" />
                   {editorText("Загрузить аудио")}
                 </DropdownMenuItem>
               )}
             </>
           ))}
-        {showMaterials && <DropdownMenuSeparator />}
+        {showMaterials && editable && <DropdownMenuSeparator />}
         {(
           [
             ["move", editorText("Редактировать"), Pencil],
@@ -168,7 +168,7 @@ export function MeetingActionsMenu({
             ["delete", editorText("Удалить встречу"), Trash2],
           ] as const
         )
-          .filter(([mode]) => modes.includes(mode))
+          .filter(([mode]) => editable && modes.includes(mode))
           .map(([mode, label, Icon]) => (
             <DropdownMenuItem
               key={mode}

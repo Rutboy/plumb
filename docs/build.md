@@ -129,6 +129,8 @@ Run `npm test -- src/lib/calendar/ics src/components/meetings/calendar-import-di
 
 ### Meetings smoke
 
+For subscriptions run `npm run rust:test -- --lib subscriptions` and the full migration suite. The OS tests write temporary entries and require a working credential store with free capacity. Use `npm run test:desktop -- --subscriptions` with a disposable Windows executable and matching disposable library as above. It stages a generated link in the real vault, supplies a synthetic prepared document between processes, then exercises preview recovery, read-only details, audio notes, link replacement and disconnect. The test never fetches a real calendar. The separate Rust transport tests handle synthetic response codes and stream limits. The meetings smoke checks URL errors, focus return and layout in both languages and themes.
+
 Run `npm run test:desktop -- --workspace` for the integrated calendar, series,
 Journal, workspace links, folder setting and restart checks. Run
 `npm run test:desktop -- --meetings` with an explicit disposable

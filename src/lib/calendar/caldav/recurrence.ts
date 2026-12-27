@@ -5,7 +5,7 @@ import { bindCalendarTimezones } from "./timezone";
  * ical.js 2.2.1's RDATE-only iterator omits it. Supply the missing inclusion on
  * a private tree so reads and write membership checks share the library's
  * EXDATE handling without adding synthetic properties to a PUT resource. */
-export function calendarRecurrenceIterator(event: ICAL.Event, zone: string) {
+export function calendarRecurrenceIterator(event: ICAL.Event, zone?: string) {
   if (
     event.component.hasProperty("rrule") ||
     !event.component.hasProperty("rdate") ||

@@ -379,7 +379,7 @@ impl Query {
         // affect a previous empty range even before its next slot exists.
         let raw:String=db.query_row("SELECT json_group_array(json_array(id,calendar_id,revision,until_date) ORDER BY id)
             FROM (SELECT id,calendar_id,revision,until_date FROM meeting_series UNION ALL SELECT id,calendar_id,1,until_date FROM ics_items WHERE recurring AND NOT deleted) WHERE calendar_id IN (
-                SELECT calendar_id FROM calendar_spaces WHERE workspace_id IN (SELECT value FROM json_each(?1)))
+                SELECT calendar_id FROM chat_calendar_spaces WHERE workspace_id IN (SELECT value FROM json_each(?1)))
             AND (?2 IS NULL OR calendar_id=?2)",
             params![json!(self.spaces).to_string(),self.args["calendarId"].as_str()],|r|r.get(0))?;
         Ok(crate::ai::jobs::digest(raw))
@@ -387,7 +387,7 @@ impl Query {
     fn meetings(&self, db: &Connection, spaces: &str, out: &mut Rows) -> Result<()> {
         let a = &self.args;
         if let Some(id) = a["calendarId"].as_str() {
-            if !db.prepare("SELECT 1 FROM calendar_spaces WHERE calendar_id=? AND workspace_id IN (SELECT value FROM json_each(?))")?.exists(params![id,spaces])?{return Err(Error::Missing)}
+            if !db.prepare("SELECT 1 FROM chat_calendar_spaces WHERE calendar_id=? AND workspace_id IN (SELECT value FROM json_each(?))")?.exists(params![id,spaces])?{return Err(Error::Missing)}
         }
         if let Some(id) = a["noteId"].as_str() {
             if !db.prepare("SELECT 1 FROM notes WHERE id=? AND workspace_id IN (SELECT value FROM json_each(?)) AND deleted_at IS NULL AND area='notes'")?.exists(params![id,spaces])?{return Err(Error::Missing)}
@@ -396,17 +396,17 @@ impl Query {
         if !a["from"].is_null() && interval["seriesStamp"] != self.series_stamp(db)? {
             return Err(Error::Conflict);
         }
-        let mut stmt=db.prepare("WITH visible AS (SELECT calendar_id,min(workspace_id) ws FROM calendar_spaces WHERE workspace_id IN (SELECT value FROM json_each(?1)) GROUP BY calendar_id),
+        let mut stmt=db.prepare("WITH visible AS (SELECT calendar_id,min(workspace_id) ws FROM chat_calendar_spaces WHERE workspace_id IN (SELECT value FROM json_each(?1)) GROUP BY calendar_id),
  projected AS (
  SELECT a.id,a.calendar_id,a.title,a.description,a.location,a.all_day,
  CASE WHEN NOT x.moved AND json_extract(source_time,'$.basis')='FLOATING' THEN ?8 ELSE a.time_zone END time_zone,
  CASE WHEN NOT x.moved AND json_extract(source_time,'$.basis')='FLOATING' THEN floating_instant(?8,json_extract(source_time,'$.start')) ELSE a.start END start,
  CASE WHEN NOT x.moved AND json_extract(source_time,'$.endBasis')='FLOATING' THEN floating_instant(?8,json_extract(source_time,'$.end')) ELSE a.end END end,
- i.id ics_id FROM active_events a LEFT JOIN ics_instances x ON x.event_id=a.id LEFT JOIN ics_items i ON i.id=x.item_id AND i.recurring)
+ i.id ics_id FROM chat_events a LEFT JOIN ics_instances x ON x.event_id=a.id LEFT JOIN ics_items i ON i.id=x.item_id AND i.recurring)
  SELECT json_object('kind','meeting','spaceId',v.ws,'id',e.id,'title',e.title,'start',e.start,'end',e.end,'timeZone',e.time_zone,'calendarId',e.calendar_id,'allDay',e.all_day,
  'seriesId',coalesce(s.series_id,e.ics_id),'slot',s.slot,'utcStart',strftime('%Y-%m-%dT%H:%M:%fZ',e.start),'description',substr(e.description,1,2000),'location',substr(e.location,1,300),
  'notes',json((SELECT json_group_array(n.id ORDER BY n.id) FROM meeting_notes m JOIN notes n ON n.id=m.note_id
- JOIN calendar_spaces cs ON cs.workspace_id=n.workspace_id AND cs.calendar_id=e.calendar_id
+ JOIN chat_calendar_spaces cs ON cs.workspace_id=n.workspace_id AND cs.calendar_id=e.calendar_id
  WHERE m.event_id=e.id AND n.workspace_id IN (SELECT value FROM json_each(?1)) AND n.deleted_at IS NULL AND n.area='notes')))
  FROM projected e JOIN visible v ON e.calendar_id=v.calendar_id LEFT JOIN meeting_slots s ON s.event_id=e.id
  WHERE (?2 IS NULL OR e.id=?2) AND (?3 IS NULL OR e.calendar_id=?3)
@@ -424,7 +424,7 @@ impl Query {
             self.zone
         ])?;
         if self.kind == "meeting" && a["meetingId"].is_null() && self.interval.is_none() {
-            out.partial=db.prepare("SELECT 1 FROM (SELECT id,calendar_id,revision,until_date FROM meeting_series UNION ALL SELECT id,calendar_id,1,until_date FROM ics_items WHERE recurring AND NOT deleted) WHERE calendar_id IN (SELECT calendar_id FROM calendar_spaces WHERE workspace_id IN (SELECT value FROM json_each(?)))")?.exists([spaces])?;
+            out.partial=db.prepare("SELECT 1 FROM (SELECT id,calendar_id,revision,until_date FROM meeting_series UNION ALL SELECT id,calendar_id,1,until_date FROM ics_items WHERE recurring AND NOT deleted) WHERE calendar_id IN (SELECT calendar_id FROM chat_calendar_spaces WHERE workspace_id IN (SELECT value FROM json_each(?)))")?.exists([spaces])?;
         }
         let mut count = 0;
         let mut found = false;
@@ -506,7 +506,7 @@ impl Query {
         for meeting in &meeting_ids {
             if !db
                 .prepare_cached(
-                    "SELECT 1 FROM active_events e JOIN calendar_spaces c ON c.calendar_id=e.calendar_id
+                    "SELECT 1 FROM chat_events e JOIN chat_calendar_spaces c ON c.calendar_id=e.calendar_id
                 WHERE e.id=? AND c.workspace_id IN (SELECT value FROM json_each(?))",
                 )?
                 .exists(params![meeting.as_str(), spaces])?
@@ -529,7 +529,7 @@ impl Query {
             ""
         };
         let sql=format!("SELECT n.id,n.workspace_id,n.title,n.day,n.folder_id,n.revision,n.task_epoch,p.column_id,
- (SELECT json_group_array(m.event_id ORDER BY m.event_id) FROM meeting_notes m JOIN active_events e ON e.id=m.event_id JOIN calendar_spaces cs ON cs.calendar_id=e.calendar_id AND cs.workspace_id=n.workspace_id WHERE m.note_id=n.id),
+ (SELECT json_group_array(m.event_id ORDER BY m.event_id) FROM meeting_notes m JOIN chat_events e ON e.id=m.event_id JOIN chat_calendar_spaces cs ON cs.calendar_id=e.calendar_id AND cs.workspace_id=n.workspace_id WHERE m.note_id=n.id),
  CASE WHEN ?9 THEN n.markdown END, CASE WHEN ?10 THEN n.checklist END
  FROM notes n {join} LEFT JOIN card_positions p ON p.note_id=n.id AND p.folder_id=n.folder_id
  WHERE n.workspace_id IN (SELECT value FROM json_each(?1)) AND n.deleted_at IS NULL AND n.area='notes'
@@ -998,7 +998,7 @@ pub fn resolve(db: &Connection, s: &Value) -> Result<Value> {
                     WHERE id=?1 AND workspace_id=?2 AND area='notes' AND p.view_mode='BOARD'",
         "meeting" => "SELECT json_object('meeting',e.id,'start',CASE WHEN NOT x.moved AND json_extract(source_time,'$.basis')='FLOATING' THEN substr(json_extract(source_time,'$.start'),1,10) ELSE e.start END,
                       'allDay',e.all_day OR coalesce(NOT x.moved AND json_extract(source_time,'$.basis')='FLOATING',0))
-                      FROM active_events e LEFT JOIN ics_instances x ON x.event_id=e.id JOIN calendar_spaces cs ON e.calendar_id=cs.calendar_id WHERE e.id=?1 AND cs.workspace_id=?2",
+                      FROM chat_events e LEFT JOIN ics_instances x ON x.event_id=e.id JOIN chat_calendar_spaces cs ON e.calendar_id=cs.calendar_id WHERE e.id=?1 AND cs.workspace_id=?2",
         "note" | "journal" => "SELECT json_object('note',id,'day',day) FROM notes
                                WHERE id=?1 AND workspace_id=?2 AND deleted_at IS NULL AND area='notes'",
         _ => return Err(Error::Missing)

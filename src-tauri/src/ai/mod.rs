@@ -77,13 +77,25 @@ enum Change {
     Delete { provider: Provider },
 }
 
-struct Vault {
+pub(crate) struct Vault {
     service: String,
     #[cfg(test)]
     fixture: Option<Mutex<std::collections::BTreeMap<String, Zeroizing<String>>>>,
 }
 impl Vault {
-    fn entry(&self, name: &str) -> Result<keyring::Entry> {
+    pub(crate) fn scoped(root: &Path, namespace: &str) -> Self {
+        let scope = Sha256::digest(root.as_os_str().as_encoded_bytes());
+        Self {
+            service: format!(
+                "Plumb.{}.{}",
+                namespace,
+                Uuid::from_slice(&scope[..16]).expect("SHA256 prefix")
+            ),
+            #[cfg(test)]
+            fixture: None,
+        }
+    }
+    pub(crate) fn entry(&self, name: &str) -> Result<keyring::Entry> {
         if !cfg!(any(windows, target_os = "macos")) {
             return Err(Error::Credentials);
         }
@@ -100,7 +112,7 @@ impl Vault {
             Err(_) => Err(Error::Credentials),
         }
     }
-    fn set(&self, name: &str, value: Option<&str>) -> Result<()> {
+    pub(crate) fn set(&self, name: &str, value: Option<&str>) -> Result<()> {
         #[cfg(test)]
         if let Some(fixture) = &self.fixture {
             let mut rows = fixture.lock().unwrap();
@@ -194,6 +206,8 @@ struct Active {
     id: Uuid,
     cancel: oneshot::Sender<()>,
 }
+#[cfg(all(test, any(windows, target_os = "macos")))]
+pub(crate) static VAULT_TEST: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 struct Connections {
     generation: u64,
     vault: Vault,
@@ -215,17 +229,9 @@ impl Service {
         service
     }
     pub fn new(root: &Path) -> Self {
-        let scope = Sha256::digest(root.as_os_str().as_encoded_bytes());
         Self(Arc::new(Mutex::new(Connections {
             generation: 0,
-            vault: Vault {
-                service: format!(
-                    "Plumb.AI.{}",
-                    Uuid::from_slice(&scope[..16]).expect("SHA256 prefix")
-                ),
-                #[cfg(test)]
-                fixture: None,
-            },
+            vault: Vault::scoped(root, "AI"),
             pending: None,
             chat_ticket: None,
             projections: Default::default(),

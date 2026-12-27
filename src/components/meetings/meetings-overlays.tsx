@@ -30,11 +30,15 @@ export function MeetingsOverlays({
   const closeCalendar = useCallback(() => setCalendarDialog(null), [setCalendarDialog]);
   return (
     <>
-      {s.importOpen && <CalendarImportDialog onClose={() => s.setImportOpen(false)} />}
+      {s.importOpen && <CalendarImportDialog {...s.importOpen} onClose={() => s.setImportOpen(null)} />}
       {s.calendarDialog && (
         <CalendarDialog
           key={s.calendarDialog === "new" ? "new" : s.calendarDialog.id}
           existing={s.calendarDialog === "new" ? null : s.calendarDialog}
+          onReplace={(target, trigger) => {
+            closeCalendar();
+            s.setImportOpen({ subscription: true, target, trigger });
+          }}
           onClose={closeCalendar}
         />
       )}
@@ -60,7 +64,7 @@ export function MeetingsOverlays({
 function CreateMeeting({ onCloseCreate, returnCreateFocus, onDraftRange }: CreatePresentation) {
   const s = useMeetingsSession();
 
-  const writable = s.calendars;
+  const writable = s.calendars.filter((c) => !c.subscription);
   const [calendarId, setCalendarId] = useState(writable[0]?.id ?? "");
   const anchor = useIsMobile() ? null : (s.seed?.anchor ?? null);
   const presentation = useMemo(() => ({ anchor, returnFocus: returnCreateFocus }), [anchor, returnCreateFocus]);

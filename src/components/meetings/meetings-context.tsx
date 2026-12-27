@@ -1,7 +1,7 @@
 import { getLanguage } from "@/i18n";
 import { editorText } from "@/i18n";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { ArrowUpRight, BookOpen, FileUp, MoreHorizontal, Plus } from "lucide-react";
+import { ArrowUpRight, BookOpen, Link2, FileUp, MoreHorizontal, Plus } from "lucide-react";
 import { useJournalController } from "@/components/journal/shared/journal-controller";
 import { useJournalNavigation } from "@/components/navigation/journal-navigation-state";
 import {
@@ -14,6 +14,12 @@ import { NavigationButton } from "@/components/navigation/navigation-button";
 import { SpaceSwitcher } from "@/components/space-switcher";
 import { SidebarCalendar } from "@/components/sidebar-calendar";
 import { SidebarSection } from "@/components/sidebar-section";
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuItem,
+  DropdownMenuContent,
+} from "@/components/ui/dropdown-menu";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { dateKeyInTimeZone, dateKeyToLocalDate, localDateToDateKey } from "@/lib/date";
@@ -36,6 +42,7 @@ export function MeetingsContext({
     s = useMeetingsSession();
   const [month, setMonth] = useState(() => dateKeyToLocalDate(s.date));
   useEffect(() => setMonth(dateKeyToLocalDate(s.date)), [s.date]);
+  const connectionTrigger = useRef<HTMLButtonElement>(null);
   const searchTrigger = useRef<HTMLButtonElement>(null);
   const header = (
     <NavigationContextHeader
@@ -192,12 +199,43 @@ export function MeetingsContext({
               )
             }
           >
-            {calendars.map(row)}
+            {calendars.filter((c) => !c.subscription).map(row)}
           </SidebarSection>
-          <NavigationButton variant="ghost" onClick={() => s.setImportOpen(true)}>
-            <FileUp size={16} />
-            {editorText("Импортировать календарь")}
-          </NavigationButton>
+          <SidebarSection
+            name={editorText("Подключённые")}
+            preferenceKey="kakdela:meetings:external"
+            actions={
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <NavigationTooltipButton
+                    ref={connectionTrigger}
+                    variant="ghost"
+                    size="icon"
+                    tooltipSide="bottom"
+                    aria-label={editorText("Добавить подключённый календарь")}
+                  >
+                    <Plus size={16} aria-hidden="true" />
+                  </NavigationTooltipButton>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" collisionPadding={12} className={styles.actionMenu}>
+                  <DropdownMenuItem
+                    onSelect={() => s.setImportOpen({ subscription: false, trigger: connectionTrigger.current })}
+                  >
+                    <FileUp size={16} aria-hidden="true" />
+                    {editorText("Импортировать календарь")}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onSelect={() => s.setImportOpen({ subscription: true, trigger: connectionTrigger.current })}
+                  >
+                    <Link2 size={16} aria-hidden="true" />
+                    {editorText("Добавить календарь по ссылке")}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            }
+          >
+            {calendars.filter((c) => c.subscription).map(row)}
+          </SidebarSection>
           {query && !calendars.length && s.rangeState === "ready" && (
             <p className="sidebar-state" role="status">
               {editorText("Среди загруженных данных совпадений нет.")}

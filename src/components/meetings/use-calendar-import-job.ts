@@ -5,6 +5,28 @@ import { local, uuid } from "@/platform";
 import type { CalendarJob, ImportDestination, CalendarRequest } from "@/model";
 import { useJournalController } from "@/components/journal/shared/journal-controller";
 
+export function subscriptionProblem(code?: string | null) {
+  switch (code) {
+    case "credentials":
+      return t("Ссылка недоступна в системном хранилище. Проверьте доступ и укажите ссылку заново.");
+    case "access":
+      return t("Календарь недоступен. Проверьте права доступа или измените ссылку.");
+    case "network":
+    case "timeout":
+      return t("Не удалось загрузить календарь. Проверьте подключение к интернету.");
+    case "retry":
+      return t("Сервис временно ограничил запросы. Попробуйте позже.");
+    case "limit":
+      return t("Размер календаря превышает 5 МБ.");
+    case "invalid":
+      return t("Укажите ссылку HTTPS или webcal без логина, пароля и фрагмента.");
+    case "conflict":
+      return t("Календарь уже подключён или изменился.");
+    default:
+      return t("Не удалось прочитать календарь. Скопируйте ссылку iCal из настроек экспорта.");
+  }
+}
+
 export function useCalendarImportJob(zone: string, onClose: () => void) {
   const { activeSpace, reload } = useJournalController();
   const workspace = activeSpace.id;
@@ -60,7 +82,12 @@ export function useCalendarImportJob(zone: string, onClose: () => void) {
     }
     pending.current = null;
     setJob(current);
-    if (current?.state === "failed") setProblem(error + ". " + t("Проверьте файл .ics или выберите другой."));
+    if (current?.state === "failed")
+      setProblem(
+        current.subscription
+          ? subscriptionProblem(current.problem)
+          : error + ". " + t("Проверьте файл .ics или выберите другой."),
+      );
     if (current?.state === "cancelled" && alive.current) onClose();
     setBusy(false);
     running.current = false;
@@ -76,9 +103,18 @@ export function useCalendarImportJob(zone: string, onClose: () => void) {
       const current = await request(command);
       if (!current && command.kind !== "status") throw Error();
       await advance(current);
-    } catch {
+    } catch (cause) {
+      if (command.kind === "subscribe" && (cause === "invalid" || cause === "conflict")) {
+        pending.current = null;
+        report(subscriptionProblem(cause));
+        return;
+      }
       try {
         const status = await request({ kind: "status", id: command.id });
+        if (command.kind === "subscribe" && status) {
+          await advance(status);
+          return;
+        }
         if (status?.state === "ready" && command.kind === "confirm") {
           await advance(status);
           report(t("Не удалось проверить календарь."));
@@ -176,6 +212,8 @@ export function useCalendarImportJob(zone: string, onClose: () => void) {
     problem,
     filename,
     choose,
+    subscribe: (url: string, target?: string) => void run({ kind: "subscribe", id: uuid(), url, zone, target }),
+    clearProblem: () => setProblem(""),
     close,
     cancel,
     retry:

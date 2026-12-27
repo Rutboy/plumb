@@ -453,7 +453,8 @@ export async function workspaceSmoke(page, ipc, scratch) {
         unlinkSync(source);
       }
     };
-    await button("Импортировать календарь").click();
+    await button("Добавить подключённый календарь").click();
+    await page.getByRole("menuitem", { name: "Импортировать календарь" }).click();
     await importFile("broken");
     await expect(page.getByRole("alert")).toContainText("Не удалось подготовить календарь");
     const source =
@@ -466,7 +467,8 @@ export async function workspaceSmoke(page, ipc, scratch) {
     await visibility.click();
     await expect(visibility).not.toBeChecked();
     await visibility.click();
-    await button("Импортировать календарь").click();
+    await button("Добавить подключённый календарь").click();
+    await page.getByRole("menuitem", { name: "Импортировать календарь" }).click();
     await importFile(source);
     await page.locator("#calendar-import-target").click();
     await page.getByRole("option", { name: importName }).click();

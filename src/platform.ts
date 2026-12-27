@@ -330,6 +330,12 @@ export const local = {
     return restoring;
   },
   close: (armed: boolean) => invoke<void>("arm_close", { armed }),
+  onCalendars: (callback: () => void) =>
+    listen("plumb-calendars", () => {
+      writeGeneration++;
+      reading.clear();
+      callback();
+    }),
   onClose: (callback: () => void) => listen("plumb-close-request", callback),
   onDrop: (callback: (drop: NativeFileDrop) => void) =>
     listen<NativeFileDrop>("plumb-file-drop", ({ payload }) => {

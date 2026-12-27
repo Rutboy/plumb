@@ -62,7 +62,12 @@ export type WikiRenamePlan = {
   sources: { id: string; revision: number; edits: WikiRenameEdit[]; links: string[] }[];
 };
 export type WikiRenameSave = { revision: number; markdown: string; wikiTarget: string; sources: Note[] };
-export type LocalCalendar = Named & { spaceIds?: string[]; color?: string; description?: string };
+export type LocalCalendar = Named & {
+  subscription?: { lastSuccess: number; problem: string | null } | null;
+  spaceIds?: string[];
+  color?: string;
+  description?: string;
+};
 export type MeetingSeries = {
   rule: import("./lib/task-contract").TaskRecurrence;
   title: string;
@@ -75,6 +80,7 @@ export type MeetingSeries = {
 };
 export type Occurrence = { seriesId: string; slot: string; revision: number; start: string; end: string };
 export type EventRecord = {
+  readOnly?: boolean;
   sourceTime?: import("./lib/calendar/types").CalendarEventDTO["sourceTime"] | null;
   icsSeries?: string | null;
   timeZone?: string | null;
@@ -195,6 +201,9 @@ export type ImportDestination =
   { kind: "new"; name: string; color: string; spaceIds: string[] } | { kind: "existing"; id: string };
 export type ImportCounts = { added: number; duplicates: number; conflicts: number };
 export type CalendarJob = {
+  subscription?: boolean;
+  target?: string | null;
+  problem?: string | null;
   id: string;
   filename: string;
   state: "parsing" | "ready" | "queued" | "completed" | "failed" | "cancelled";
@@ -206,6 +215,7 @@ export type CalendarJob = {
   result: (ImportCounts & { invalidCount: number; calendarId: string }) | null;
 };
 export type CalendarRequest =
+  | { kind: "subscribe"; id: string; url: string; zone: string; target?: string }
   | { kind: "status"; id?: string }
   | { kind: "prepare" | "cancel" | "publish" | "dismiss"; id: string }
   | { kind: "stage"; id: string; body: string; filename: string; zone: string }

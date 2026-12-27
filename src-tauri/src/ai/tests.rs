@@ -59,6 +59,7 @@ fn editor_profiles() {
 #[cfg(any(windows, target_os = "macos"))]
 #[tokio::test]
 async fn isolated_os_credentials() {
+    let _guard = VAULT_TEST.lock().await;
     let dir = tempfile::tempdir().unwrap();
     let service = Service::new(dir.path());
     struct Cleanup(Service);

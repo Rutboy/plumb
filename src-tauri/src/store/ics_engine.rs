@@ -11,7 +11,7 @@ pub(super) fn resolve(zone: &str, wall: &str) -> Option<jiff::Timestamp> {
     TimeZone::get(zone).ok()?.to_timestamp(dt).ok()
 }
 
-pub(super) struct Engine(Context);
+pub(crate) struct Engine(Context);
 impl Engine {
     pub fn new() -> Result<Self> {
         let rt = Runtime::new().map_err(|_| Error::Invalid)?;
@@ -49,11 +49,27 @@ impl Engine {
         Ok(Self(ctx))
     }
     pub fn prepare(&self, body: &str, zone: &str) -> Result<Value> {
+        self.parse(body, zone, false)
+    }
+    pub fn reconcile(&self, doc: &str, slots: &str) -> Result<Vec<(String, Vec<Value>)>> {
+        let raw = self
+            .0
+            .with(|ctx| -> rquickjs::Result<String> {
+                ctx.eval::<Function, _>("CalendarEngine.reconcile")?
+                    .call((doc, slots))
+            })
+            .map_err(|_| Error::Invalid)?;
+        if raw.len() > 32 * 1024 * 1024 {
+            return Err(Error::TooLarge);
+        }
+        serde_json::from_str(&raw).map_err(|_| Error::Invalid)
+    }
+    pub fn parse(&self, body: &str, zone: &str, strict: bool) -> Result<Value> {
         let raw = self
             .0
             .with(|ctx| -> rquickjs::Result<String> {
                 ctx.eval::<Function, _>("CalendarEngine.prepare")?
-                    .call((body, zone))
+                    .call((body, zone, strict))
             })
             .map_err(|_| Error::Invalid)?;
         if raw.len() > 80 * 1024 * 1024 {

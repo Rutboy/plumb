@@ -125,6 +125,37 @@ describe("iCalendar staging and lossless recurrence", () => {
       expandCalendarItem(doc.items[0], [], "2026-11-20", "2028-11-23", "UTC", ['["a","instant:1795255200"]']),
     ).toMatchObject([{ start: "2028-11-21T10:00:00.000Z" }]);
   });
+  it("keeps two floating originals in a DST gap through RDATE, EXDATE, overrides and reconciliation", () => {
+    const expand = (extra = "", overrides = "", ids?: string[], zone = "America/New_York") => {
+      const doc = parseCalendarDocument(
+        calendar(
+          event("UID:g\r\nDTSTART:20260308T023000\r\nRDATE:20260308T033000,20260308T023000" + extra) + overrides,
+        ),
+        "UTC",
+        true,
+      );
+      return expandCalendarItem(doc.items[0], [], "2026-03-08", "2026-03-09", zone, ids);
+    };
+    const ids = ["02", "03"].map((h) => JSON.stringify(["g", "floating:2026-03-08T" + h + ":30:00"]));
+    expect(
+      expand()
+        .map((e) => e.sourceInstanceId)
+        .sort(),
+    ).toEqual(ids);
+    expect(
+      expand("", "", ids, "UTC")
+        .map((e) => e.sourceInstanceId)
+        .sort(),
+    ).toEqual(ids);
+    expect(expand("\r\nEXDATE:20260308T023000").map((e) => e.sourceInstanceId)).toEqual(ids.slice(1));
+    const overrides =
+      "\r\n" +
+      event("UID:g\r\nRECURRENCE-ID:20260308T023000\r\nSTATUS:CANCELLED") +
+      "\r\n" +
+      event("UID:g\r\nRECURRENCE-ID:20260308T033000\r\nDTSTART:20260308T100000");
+    expect(expand("", overrides, ids)).toMatchObject([{ sourceInstanceId: ids[1], start: "2026-03-08T14:00:00.000Z" }]);
+    expect(expand("", overrides, [ids[0]])).toEqual([]);
+  });
   it("keeps floating recurrence identity stable across reader timezones", () => {
     const doc = parseCalendarDocument(
       calendar(event("UID:floating\r\nDTSTART:20261121T100000\r\nDURATION:PT1H\r\nRRULE:FREQ=DAILY;COUNT=2")),

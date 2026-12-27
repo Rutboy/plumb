@@ -60,10 +60,21 @@ lockfiles and notices.
 ## Meetings
 
 The [local meetings parity matrix](meetings-parity.md) compares KakDela 3.1.1 with the
-0.10.0 starting point, maps the first two stages and identifies the work for stages
-3–6. See the [calendar architecture](architecture.md#calendar-sources) and
+0.10.0 starting point, maps the first three stages and identifies the work for stages
+4–6. See the [calendar architecture](architecture.md#calendar-sources) and
 [local storage contracts](storage.md#meetings-and-materials). The earlier workspace
 port below describes its original scope.
+
+### Stage 3 · ICS subscriptions
+
+Reference [KakDela 3.1.1](https://github.com/Rutboy/kakdela/tree/3352679a0c42151764ebebb6d788dff994d4bc78), R2 FigCraft `1a21458b18b`, Plumb 0.11.0 at `6d190843134748312979e24948ab798ae25db71c`.
+
+| KakDela | Plumb | Desktop adaptation |
+| --- | --- | --- |
+| `components/meetings/{meetings-context,meetings-overlays,calendar-dialog,calendar-import-dialog,event-detail}.tsx`, `use-calendar-import-job.ts` | Same paths under `src/`, `src/{platform,model}.ts` | R2 menu, URL input, preview, replacement, settings and recovery use the local receipt and workspace controller. No account or sharing revocation. |
+| `lib/meeting-calendars/ics/{url,transport,worker,subscriptions,crypto}.ts`, `lib/calendar/{https-transport,caldav/server-url}.ts` | `src-tauri/src/{subscriptions,subscriptions/transport,ai/mod}.rs` | The single native scheduler replaces server leases. A library-scoped OS vault and random handles replace server encryption. |
+| `lib/meeting-calendars/ics/{parser,materialize,publication,projection}.ts`, `lib/calendar/caldav/ical.ts` | `src/lib/calendar/{ics,caldav}/`, `src-tauri/src/store/{ics,ics_engine,subscriptions,work}.rs`, migration 22 | Strict parsing, identity reconciliation and source filtering share the file engine and event tables. Chat excludes the source before projection. |
+| `lib/meeting-calendars/ics/{transport.test,jobs.integration.test}.ts`, `components/meetings/calendar-import-dialog.test.tsx` | Rust transport tests, `src-tauri/src/tests/{subscriptions,reliability}.rs`, dialog tests and `scripts/{calendar-import,meetings}-smoke.mjs` | Synthetic HTTP responses, isolated credentials, WebView2 restarts and SQLite rollback exercise local boundaries. |
 
 ### Stage 2 · file import
 
@@ -71,10 +82,10 @@ Reference [KakDela 3.1.1](https://github.com/Rutboy/kakdela/tree/3352679a0c42151
 
 | KakDela | Plumb | Desktop adaptation |
 | --- | --- | --- |
-| `docs/design/meetings-calendar-import.md`, `design/figcraft/meetings-calendar-import.figcraft`, `components/meetings/{calendar-import-dialog.tsx,use-calendar-import-job.ts,calendar-fields.tsx,meetings.module.css}` | `src/components/meetings/` | R2 file states, SettingsHelp, Spinner, Select and existing workspace controls. Keep the local entry point, 32 MiB limit, RU/EN copy, native picker and drop tickets. No URL, subscription or account UI. |
+| `docs/design/meetings-calendar-import.md`, `design/figcraft/meetings-calendar-import.figcraft`, `components/meetings/{calendar-import-dialog.tsx,use-calendar-import-job.ts,calendar-fields.tsx,meetings.module.css}` | `src/components/meetings/` | R2 file states, SettingsHelp, Spinner, Select and existing workspace controls. Keep the local entry point, 32 MiB limit, RU/EN copy, native picker and drop tickets. Subscription UI shares this dialog in stage 3. |
 | `lib/meeting-calendars/ics/{parser,limits}.ts`, `lib/calendar/caldav/{ical,recurrence,timezone}.ts`, `lib/calendar/time-basis.ts` | `src/lib/calendar/{ics,caldav}/`, `src/lib/calendar/time-basis.ts`, `src-tauri/src/store/ics_engine.rs` | The same recurrence iterator runs offline. Jiff supplies IANA offsets to QuickJS. Rust supplies SHA-256. The old eager `src/calendar-data.ts` importer was retired. |
 | `lib/meeting-calendars/ics/{jobs,publication,materialize,retention}.ts` and `lib/meetings/{materialize,service,read}.ts` | `src-tauri/src/store/{ics,meetings,work}.rs`, `src-tauri/src/ai/chat/context.rs`, migration 21, `src/platform.ts` and `src/model.ts` | SQLite receipts and transactions replace actor, worker and lease infrastructure. Native rules and file rules share events. The file rule can be stopped or deleted. Replacing it with a narrower rule in the simple editor is intentionally unavailable. |
-| `components/meetings/calendar-import-dialog.test.tsx`, `lib/meeting-calendars/ics/parser.test.ts` and integration tests for jobs/publication, `e2e/meetings-p5.scenario.ts` | `src/components/meetings/calendar-import-dialog.test.tsx`, `src/lib/calendar/ics/parser.test.ts`, `src-tauri/src/tests/calendar_import.rs`, `scripts/{meetings,workspace,calendar-import}-smoke.mjs` | Local IPC and temporary libraries exercise replay, recovery, cancellation and conflicts. Provider, billing, HTTP and subscription fixtures stay outside Plumb. |
+| `components/meetings/calendar-import-dialog.test.tsx`, `lib/meeting-calendars/ics/parser.test.ts` and integration tests for jobs/publication, `e2e/meetings-p5.scenario.ts` | `src/components/meetings/calendar-import-dialog.test.tsx`, `src/lib/calendar/ics/parser.test.ts`, `src-tauri/src/tests/calendar_import.rs`, `scripts/{meetings,workspace,calendar-import}-smoke.mjs` | Local IPC and temporary libraries exercise replay, recovery, cancellation and conflicts. Provider accounts and billing remain outside Plumb. |
 
 ## Desktop workspace port
 
@@ -101,7 +112,7 @@ For paths in the first column with a **src prefix** destination, prepend `src/` 
 | `lib/kanban-service.ts` and folder preference writes | `src-tauri/src/store/tree.rs`, `src-tauri/migrations/005_folder_boards.sql` | SQLite transactions manage ownership, recursive destinations, order, column removal and positions |
 | `components/{tasks-page,tasks-list,task-action-dialog,journal-linked-tasks}.tsx`, `components/{tasks.module.css,use-tasks.ts}`, `lib/{task-contract.ts,client/tasks.ts,tasks/markdown.ts,tasks/recurrence.ts}` | src prefix | Preserves source checkboxes and the editor's task bindings. Local invalidation follows committed writes |
 | `lib/tasks/{index,service}.ts` | `src/lib/client/tasks.ts`, `src/note-view.tsx`, `src-tauri/src/store.rs`, `src-tauri/migrations/007_checklist.sql` | The parser, binding reconciliation, recurrence arithmetic and subtree transforms feed revision-checked local saves |
-| `components/meetings/{meetings-page,meetings-session,meetings-context,meetings-overlays,meeting-overlay,event-detail,meeting-note-picker,calendar-time-zone,calendar-fields,calendar-dialog,calendar-import-dialog}.tsx`, `components/meetings/{calendar-colors.ts,meetings.module.css}` | src prefix | Local calendars and ICS files. Account-based visibility, remote jobs, provider permissions and subscriptions are excluded |
+| `components/meetings/{meetings-page,meetings-session,meetings-context,meetings-overlays,meeting-overlay,event-detail,meeting-note-picker,calendar-time-zone,calendar-fields,calendar-dialog,calendar-import-dialog}.tsx`, `components/meetings/{calendar-colors.ts,meetings.module.css}` | src prefix | Local calendars, ICS files and read-only subscriptions. Account-based visibility, remote jobs and provider permissions are excluded |
 | `components/{meeting-dialog,meeting-event-presentation,meeting-folder-settings}.tsx`, `lib/meetings/{time,ui-time,contract,materialize}.ts`, `lib/calendar/{day-range,event-details,timezone,validation}.ts` | src prefix, `src/journal-meetings.tsx`, `src/calendar-data.ts`, `src-tauri/src/store/meetings.rs` | Original time-zone and occurrence rules. Calendar, series, slot and link writes use migrations 006, 008, 009 and 010 |
 | `scripts/{patch-fullcalendar.mjs,LICENSE.fullcalendar}` | same paths | FullCalendar 7.2.0 retains the local resize patch and provides the snap fix upstream |
 | `components/{space-switcher,space-settings-dialog}.tsx`, `components/settings/{settings-shell.tsx,general-section.tsx,settings.module.css,sections.ts,settings-help.tsx}`, `lib/client/journal-theme.ts` | src prefix, `src/settings-dialog.tsx` | Workspaces are personal. Plumb keeps language, appearance, date recognition, local backup and restore |

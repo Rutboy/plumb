@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { FileUp, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useJournalController } from "@/components/journal/shared/journal-controller";
@@ -131,13 +132,30 @@ function ImportProgress({ status, name }: { status: string; name?: string }) {
   );
 }
 
-export function CalendarImportDialog({ onClose }: { onClose(): void }) {
+export function CalendarImportDialog({
+  onClose,
+  subscription = false,
+  target: initialTarget,
+  trigger: opener,
+}: {
+  subscription?: boolean;
+  target?: string;
+  trigger?: HTMLElement | null;
+  onClose(): void;
+}) {
   const journal = useJournalController();
   const { timeZone } = useMeetingsSession();
-  const { job, problem, filename, busy, retry, choose, cancel, confirm, close } = useCalendarImportJob(
-    timeZone,
-    onClose,
-  );
+  const { job, subscribe, clearProblem, problem, filename, busy, retry, choose, cancel, confirm, close } =
+    useCalendarImportJob(timeZone, onClose);
+  const [url, setUrl] = useState("");
+  const isFile = !(job?.subscription ?? subscription);
+  const replacement = job ? job.target : initialTarget;
+  const title = isFile
+    ? "Импорт календаря"
+    : replacement
+      ? "Изменить ссылку календаря"
+      : "Добавить календарь по ссылке";
+  const existing = journal.data.calendars.find((c) => c.id === replacement);
   const [spaces, setSpaces] = useState<string[]>([
     journal.spaces.find((s) => s.isSystem)?.id ?? journal.activeSpace.id,
   ]);
@@ -146,14 +164,22 @@ export function CalendarImportDialog({ onClose }: { onClose(): void }) {
   const [target, setTarget] = useState("new");
   const [version, checkAgain] = useState(0);
   const [check, setCheck] = useState<{ key: string; counts?: ImportCounts }>();
-  const [trigger] = useState(() => document.activeElement as HTMLElement | null);
+  const [trigger] = useState(() => opener ?? (document.activeElement as HTMLElement | null));
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    heading.current?.focus({ preventScroll: true });
-  }, [busy, job?.state]);
+    if (!busy && !isFile && (!job || job.state === "failed"))
+      document.getElementById("calendar-subscription-url")?.focus();
+    else heading.current?.focus({ preventScroll: true });
+  }, [busy, job?.state, isFile]);
   const preview = job?.summary;
-  const name = nameDraft ?? (preview?.name || job?.filename.replace(/\.ics$/i, "") || "iCalendar").slice(0, 120);
-  const selected = journal.data.calendars.find((c) => c.id === target);
+  const name =
+    nameDraft ??
+    (
+      preview?.name ||
+      job?.filename.replace(/\.ics$/i, "") ||
+      (isFile ? "iCalendar" : editorText("Календарь по ссылке"))
+    ).slice(0, 200);
+  const selected = journal.data.calendars.find((c) => !c.subscription && c.id === target);
   const workspace = journal.activeSpace.id;
   const id = job?.id;
   const key = selected && id && job?.state === "ready" ? JSON.stringify([id, target, version]) : null;
@@ -176,8 +202,11 @@ export function CalendarImportDialog({ onClose }: { onClose(): void }) {
   const duplicates = checked?.counts?.duplicates ?? 0,
     conflicts = checked?.counts?.conflicts ?? 0;
   const result = job?.result;
-  const canConfirm =
-    target === "new" ? Boolean(name.trim() && spaces.length) : Boolean(selected && checked?.counts?.added);
+  const canConfirm = replacement
+    ? Boolean(existing?.subscription)
+    : target === "new"
+      ? Boolean(name.trim() && spaces.length)
+      : Boolean(selected && checked?.counts?.added);
   const cancelAction = (
     <Button type="button" variant="ghost" onClick={() => void cancel()}>
       {editorText("Отменить")}
@@ -193,12 +222,20 @@ export function CalendarImportDialog({ onClose }: { onClose(): void }) {
   if (busy) {
     body = (
       <ImportProgress
-        status={editorText(confirmed ? "Импортируем события" : "Подготавливаем календарь")}
+        status={editorText(
+          confirmed
+            ? isFile
+              ? "Импортируем события"
+              : replacement
+                ? "Меняем ссылку"
+                : "Подключаем календарь"
+            : "Подготавливаем календарь",
+        )}
         name={
           confirmed
             ? job?.destination?.kind === "new"
               ? job.destination.name
-              : (selected?.name ?? name)
+              : (existing?.name ?? selected?.name ?? name)
             : (job?.filename ?? filename)
         }
       />
@@ -249,30 +286,42 @@ export function CalendarImportDialog({ onClose }: { onClose(): void }) {
   } else if (job?.state === "ready" && preview) {
     body = (
       <>
-        <ImportSummary preview={preview} />
-        <div className={styles.field}>
-          <Label htmlFor="calendar-import-target">{editorText("Куда импортировать")}</Label>
-          <Select
-            value={target}
-            onValueChange={(value) => {
-              setTarget(value);
-              checkAgain((v) => v + 1);
-            }}
-          >
-            <SelectTrigger id="calendar-import-target" className="w-full">
-              <SelectValue placeholder={editorText("Выберите календарь")} />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="new">{editorText("Новый календарь")}</SelectItem>
-              {journal.data.calendars.map((c) => (
-                <SelectItem key={c.id} value={c.id}>
-                  {c.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        {target === "new" ? (
+        {!replacement && <ImportSummary preview={preview} />}
+        {isFile && (
+          <div className={styles.field}>
+            <Label htmlFor="calendar-import-target">{editorText("Куда импортировать")}</Label>
+            <Select
+              value={target}
+              onValueChange={(value) => {
+                setTarget(value);
+                checkAgain((v) => v + 1);
+              }}
+            >
+              <SelectTrigger id="calendar-import-target" className="w-full">
+                <SelectValue placeholder={editorText("Выберите календарь")} />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="new">{editorText("Новый календарь")}</SelectItem>
+                {journal.data.calendars
+                  .filter((c) => !c.subscription)
+                  .map((c) => (
+                    <SelectItem key={c.id} value={c.id}>
+                      {c.name}
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
+        {replacement ? (
+          <div className={styles.field}>
+            <p>{existing?.name}</p>
+            <p className="text-destructive" role="alert">
+              {editorText("Новая ссылка обновит события календаря.")}
+            </p>
+            <p className="ui-meta">{editorText("Связанные заметки сохранятся.")}</p>
+          </div>
+        ) : target === "new" ? (
           <CalendarFields
             name={name}
             onNameChange={setName}
@@ -336,9 +385,60 @@ export function CalendarImportDialog({ onClose }: { onClose(): void }) {
       <>
         {cancelAction}
         <Button type="submit" disabled={!canConfirm}>
-          {editorText(preview.eventCount === 0 && target === "new" ? "Создать календарь" : "Импортировать события")}
+          {editorText(
+            !isFile
+              ? replacement
+                ? "Заменить ссылку"
+                : "Подключить календарь"
+              : preview.eventCount === 0 && target === "new"
+                ? "Создать календарь"
+                : "Импортировать события",
+          )}
         </Button>
       </>
+    );
+  } else if (!isFile) {
+    body = (
+      <div className={styles.field}>
+        <div className={styles.importHelpRow}>
+          <Label htmlFor="calendar-subscription-url">
+            {editorText(replacement ? "Новая ссылка на календарь" : "Ссылка на календарь")}
+          </Label>
+          <SettingsHelp label={editorText("Какие ссылки поддерживаются")}>
+            {editorText(
+              "Вставьте публичную или закрытую ссылку iCal из настроек календаря. Поддерживаются HTTPS и webcal. Ссылка хранится в системном хранилище секретов.",
+            )}
+          </SettingsHelp>
+        </div>
+        <Input
+          id="calendar-subscription-url"
+          type="url"
+          autoComplete="off"
+          spellCheck={false}
+          value={url}
+          placeholder={editorText("https://… или webcal://…")}
+          aria-invalid={Boolean(problem)}
+          aria-describedby={problem ? "calendar-subscription-error" : "calendar-subscription-hint"}
+          onChange={(event) => {
+            setUrl(event.target.value);
+            clearProblem();
+          }}
+        />
+        {problem ? (
+          <p id="calendar-subscription-error" className="text-destructive" role="alert">
+            {problem}
+          </p>
+        ) : (
+          <p id="calendar-subscription-hint" className="ui-meta">
+            {editorText("События обновляются автоматически и доступны только для чтения.")}
+          </p>
+        )}
+      </div>
+    );
+    footer = (
+      <Button type="submit" disabled={!url.trim()}>
+        {editorText("Продолжить")}
+      </Button>
     );
   } else body = <FileSource onPick={() => void choose()} onFile={(file) => void choose(file)} error={problem} />;
   return (
@@ -360,6 +460,9 @@ export function CalendarImportDialog({ onClose }: { onClose(): void }) {
             const labels = ["Открыть навигацию", "Встречи"].map(editorText);
             focusCalendarTrigger(
               trigger,
+              ...Array.from(document.querySelectorAll<HTMLButtonElement>("button[aria-label]")).filter(
+                (button) => button.ariaLabel === editorText("Добавить подключённый календарь"),
+              ),
               ...Array.from(document.querySelectorAll<HTMLButtonElement>("button[aria-label]")).filter((button) =>
                 labels.includes(button.ariaLabel ?? ""),
               ),
@@ -376,17 +479,23 @@ export function CalendarImportDialog({ onClose }: { onClose(): void }) {
           noValidate
           onSubmit={(event) => {
             event.preventDefault();
+            if (!isFile && !busy && !retry && (!job || job.state === "failed") && url.trim()) {
+              subscribe(url.trim(), replacement ?? undefined);
+              return;
+            }
             if (!busy && !retry && canConfirm)
               confirm(
-                target === "new"
-                  ? { kind: "new", name: name.trim(), color, spaceIds: spaces }
-                  : { kind: "existing", id: target },
+                replacement
+                  ? { kind: "existing", id: replacement }
+                  : target === "new"
+                    ? { kind: "new", name: name.trim(), color, spaceIds: spaces }
+                    : { kind: "existing", id: target },
               );
           }}
         >
           <DialogHeader>
             <DialogTitle ref={heading} tabIndex={-1} className="outline-none">
-              {editorText("Импорт календаря")}
+              {editorText(title)}
             </DialogTitle>
           </DialogHeader>
           {body}

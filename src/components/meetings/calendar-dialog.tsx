@@ -1,5 +1,6 @@
 "use client";
-import { editorText } from "@/i18n";
+import { subscriptionProblem } from "./use-calendar-import-job";
+import { editorText, getLanguage } from "@/i18n";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -28,8 +29,17 @@ import { focusCalendarTrigger } from "./calendar-focus";
 import { uuid } from "@/platform";
 import type { LocalCalendar } from "@/model";
 import styles from "./meetings.module.css";
-export function CalendarDialog({ existing, onClose }: { existing: LocalCalendar | null; onClose(): void }) {
+export function CalendarDialog({
+  existing,
+  onClose,
+  onReplace,
+}: {
+  onReplace?: (id: string, trigger: HTMLElement | null) => void;
+  existing: LocalCalendar | null;
+  onClose(): void;
+}) {
   const journal = useJournalController();
+  const subscription = journal.data.calendars.find((c) => c.id === existing?.id)?.subscription;
   const { write, refreshOnly, refreshError } = useMeetingWrite();
   const [trigger] = useState(() => document.activeElement as HTMLElement | null);
   const [calendarId] = useState(() => existing?.id ?? uuid());
@@ -73,6 +83,7 @@ export function CalendarDialog({ existing, onClose }: { existing: LocalCalendar 
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             requestAnimationFrame(() => {
+              if (document.activeElement?.closest('[data-slot="dialog-content"]')) return;
               const labels = ["Создать календарь", "Открыть навигацию", "Встречи"].map(editorText);
               focusCalendarTrigger(
                 trigger,
@@ -114,9 +125,41 @@ export function CalendarDialog({ existing, onClose }: { existing: LocalCalendar 
                 onChange={(event) => setDescription(event.target.value)}
               />
             </div>
+            {subscription && (
+              <div className={styles.field}>
+                <p className="ui-meta">
+                  {editorText("Только чтение")} · {editorText("Последнее обновление")}{" "}
+                  {new Date(subscription.lastSuccess * 1000).toLocaleString(getLanguage())}
+                </p>
+                {subscription.problem && (
+                  <p role="status" className="ui-meta">
+                    {subscriptionProblem(subscription.problem)}
+                  </p>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={busy || refreshOnly}
+                    onClick={() => onReplace?.(calendarId, trigger)}
+                  >
+                    {editorText("Изменить ссылку")}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="text-destructive"
+                    disabled={busy || refreshOnly}
+                    onClick={() => setConfirm(true)}
+                  >
+                    {editorText("Отключить подписку")}
+                  </Button>
+                </div>
+              </div>
+            )}
             {error && !confirm && <p role="alert">{refreshError ?? error}</p>}
             <DialogFooter>
-              {existing && (
+              {existing && !subscription && (
                 <Button
                   type="button"
                   variant="destructive"
@@ -148,8 +191,11 @@ export function CalendarDialog({ existing, onClose }: { existing: LocalCalendar 
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{editorText("Удалить календарь?")}</AlertDialogTitle>
+            <AlertDialogTitle>
+              {editorText(subscription ? "Отключить подписку?" : "Удалить календарь?")}
+            </AlertDialogTitle>
             <AlertDialogDescription>
+              {subscription && editorText("Обновления подписки прекратятся.")}{" "}
               {editorText("Календарь будет удалён из всех выбранных пространств. Связанные заметки сохранятся.")}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -157,7 +203,7 @@ export function CalendarDialog({ existing, onClose }: { existing: LocalCalendar 
           <AlertDialogFooter>
             <AlertDialogCancel disabled={busy}>{editorText("Отмена")}</AlertDialogCancel>
             <Button variant="destructive" disabled={busy} onClick={() => void save(true)}>
-              {refreshOnly ? editorText("Повторить") : editorText("Удалить")}
+              {refreshOnly ? editorText("Повторить") : editorText(subscription ? "Отключить подписку" : "Удалить")}
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>

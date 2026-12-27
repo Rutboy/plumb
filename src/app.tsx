@@ -300,6 +300,12 @@ export function App() {
     const next = await local.snapshot(workspace);
     if (ownsWorkspace() && epoch === dataEpoch.current) setData(next);
   }, [workspace, generation]);
+  useEffect(() => {
+    const listener = local.onCalendars(() => void reload().catch(() => report("database"))).catch(() => undefined);
+    return () => {
+      void listener.then((stop) => stop?.());
+    };
+  }, [reload]);
   async function mutate(change: Mutation, onCommitted?: () => void) {
     if (!ownsWorkspace()) throw Error("conflict");
     await local.mutate(workspace, change);
@@ -446,7 +452,7 @@ export function App() {
   }
   async function createJournalMeeting() {
     try {
-      const current = data.calendars[0];
+      const current = data.calendars.find((c) => !c.subscription);
       const calendarId = current?.id ?? uuid();
       if (!current) await mutate({ kind: "calendar", id: calendarId, name: t("Calendar") });
       setJournalMeeting({ calendarId, mode: "create" });

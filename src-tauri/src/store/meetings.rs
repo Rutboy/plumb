@@ -12,7 +12,10 @@ pub(crate) fn validate_links(tx: &Transaction) -> Result<()> {
     }
     if exists(tx,"SELECT EXISTS(
         SELECT 1 FROM ics_instances x JOIN ics_items i ON i.id=x.item_id JOIN events e ON e.id=x.event_id
-        WHERE i.calendar_id<>e.calendar_id OR x.identity IS NOT e.import_key OR i.deleted
+        WHERE i.calendar_id<>e.calendar_id OR x.identity IS NOT e.import_key OR (i.deleted AND i.calendar_id NOT IN (SELECT calendar_id FROM ics_subscriptions))
+        UNION ALL SELECT 1 FROM meeting_series JOIN ics_subscriptions USING(calendar_id)
+        UNION ALL SELECT 1 FROM events e JOIN ics_subscriptions USING(calendar_id)
+          WHERE NOT EXISTS(SELECT 1 FROM ics_instances x WHERE x.event_id=e.id)
         UNION ALL SELECT 1 FROM calendar_links l JOIN calendars c ON c.id=l.calendar_id WHERE c.workspace_id=l.workspace_id
         UNION ALL SELECT 1 FROM meeting_slots s JOIN meeting_series r ON s.series_id=r.id
           JOIN events e ON e.id=s.event_id WHERE r.calendar_id<>e.calendar_id
@@ -161,7 +164,7 @@ fn check_occurrence(tx: &Transaction, ws: &str, row: &Occurrence) -> Result<()> 
       SELECT definition, json_extract(definition,'$.rule.startDate') anchor,
         json_extract(definition,'$.rule.interval') step, json_extract(definition,'$.rule.unit') unit
       FROM meeting_series r JOIN calendar_spaces c ON r.calendar_id=c.calendar_id
-      WHERE r.id=?1 AND revision=?2 AND c.workspace_id=?3 AND (until_date IS NULL OR until_date>=?4)
+      WHERE r.calendar_id NOT IN (SELECT calendar_id FROM ics_subscriptions) AND r.id=?1 AND revision=?2 AND c.workspace_id=?3 AND (until_date IS NULL OR until_date>=?4)
     ), period AS (
       SELECT *, (strftime('%Y',?4)-strftime('%Y',anchor))*12+strftime('%m',?4)-strftime('%m',anchor) months FROM rule
     ) SELECT definition FROM period WHERE ?4>=anchor AND CASE unit

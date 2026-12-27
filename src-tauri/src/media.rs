@@ -30,6 +30,7 @@ const TABLES: &[&str] = &[
     "card_positions",
     "meeting_series",
     "meeting_slots",
+    "ics_subscriptions",
     "ics_files",
     "ics_items",
     "ics_instances",
@@ -71,6 +72,7 @@ const TABLES: &[&str] = &[
 
 fn backup_has_table(version: i64, table: &str) -> bool {
     match table {
+        "ics_subscriptions" => version >= 22,
         "ics_files" | "ics_items" | "ics_instances" | "calendar_imports" => version >= 21,
         "pending_audio_entries" => version >= 20,
         "workspace_preferences" => version >= 19,
@@ -460,7 +462,11 @@ impl Store {
             self.db
                 .backup("main", &database, None::<fn(rusqlite::backup::Progress)>)?;
             let mut snapshot = Connection::open(&database)?;
-            snapshot.execute_batch("PRAGMA journal_mode=DELETE; PRAGMA secure_delete=ON; DELETE FROM calendar_imports WHERE state<>'completed'; VACUUM;")?;
+            snapshot.execute_batch("PRAGMA journal_mode=DELETE; PRAGMA secure_delete=ON; DELETE FROM calendar_imports WHERE state<>'completed';
+            UPDATE calendar_imports SET source=NULL WHERE source IS NOT NULL;
+            DELETE FROM ics_credentials;
+            UPDATE ics_subscriptions SET handle=NULL,etag=NULL,modified=NULL,problem='credentials';
+            VACUUM;")?;
             crate::store::check_database(&snapshot, true)?;
             let tx = snapshot.transaction()?;
             validate_library(&tx)?;
@@ -600,6 +606,15 @@ impl Store {
             CREATE TEMP TABLE live_privacy AS SELECT * FROM memory_state;
             CREATE TEMP TABLE forgotten AS SELECT marker FROM memory_suppression;",
             )?;
+            if version == 21 {
+                tx.execute_batch(
+                    "ALTER TABLE temp.restore_calendar_imports ADD COLUMN source TEXT;",
+                )?;
+            }
+            if version >= 22 {
+                tx.execute_batch("UPDATE temp.restore_ics_subscriptions SET handle=NULL,etag=NULL,modified=NULL,problem='credentials';
+                UPDATE temp.restore_calendar_imports SET source=NULL;")?;
+            }
             if version >= 21 {
                 tx.execute("DELETE FROM temp.restore_calendar_imports WHERE state<>'completed' OR body IS NOT NULL OR document IS NOT NULL",[])?;
             }

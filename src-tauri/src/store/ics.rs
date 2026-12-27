@@ -27,6 +27,12 @@ pub enum Destination {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Request {
+    Subscribe {
+        id: String,
+        url: String,
+        zone: String,
+        target: Option<String>,
+    },
     Stage {
         id: String,
         filename: String,
@@ -64,10 +70,10 @@ pub enum Request {
     },
 }
 
-fn text<'a>(v: &'a Value, k: &str) -> Result<&'a str> {
+pub(super) fn text<'a>(v: &'a Value, k: &str) -> Result<&'a str> {
     v[k].as_str().ok_or(Error::Invalid)
 }
-fn parse(s: &str) -> Result<Value> {
+pub(super) fn parse(s: &str) -> Result<Value> {
     serde_json::from_str(s).map_err(|_| Error::Invalid)
 }
 
@@ -76,7 +82,7 @@ pub fn sweep(db: &Connection) -> Result<()> {
     Ok(())
 }
 pub fn status(db: &Connection, ws: &str, id: Option<&str>) -> Result<Value> {
-    let raw:Option<String>=db.query_row("SELECT json_object('id',id,'state',state,'filename',filename,'summary',json(summary),'destination',json(destination),'result',json(result))
+    let raw:Option<String>=db.query_row("SELECT json_object('id',id,'state',state,'filename',filename,'subscription',json(iif(source IS NULL,'false','true')),'target',json_extract(source,'$.target'),'problem',json_extract(source,'$.problem'),'summary',json(summary),'destination',json(destination),'result',json(result))
  FROM calendar_imports WHERE workspace=?1
  AND (state<>'completed' OR json_extract(destination,'$.kind')='new' OR EXISTS(
   SELECT 1 FROM calendar_spaces WHERE workspace_id=?1 AND calendar_id=json_extract(destination,'$.id')))
@@ -86,7 +92,7 @@ pub fn status(db: &Connection, ws: &str, id: Option<&str>) -> Result<Value> {
 pub fn input(db: &Connection, ws: &str, id: &str) -> Result<Option<(String, String, String)>> {
     Ok(db
         .query_row(
-            "SELECT body,zone,fingerprint FROM calendar_imports WHERE workspace=? AND id=? AND state='parsing'",
+            "SELECT body,zone,fingerprint FROM calendar_imports WHERE workspace=? AND id=? AND state='parsing' AND source IS NULL",
             [ws, id],
             |r| Ok((r.get(0)?, r.get(1)?,r.get(2)?)),
         )
@@ -126,7 +132,8 @@ pub fn request(db: &mut Connection, ws: &str, request: Request) -> Result<Value>
         after,
     } = &request
     {
-        let page = read_page(db, ws, from, to, zone, after.as_deref())?.project(from, to, zone)?;
+        let page =
+            read_page(db, ws, from, to, zone, after.as_deref(), false)?.project(from, to, zone)?;
         return commit_page(db, ws, page);
     }
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -166,6 +173,9 @@ pub fn request(db: &mut Connection, ws: &str, request: Request) -> Result<Value>
             Some(id)
         }
         Request::Check { id, target } => {
+            if status(&tx, ws, Some(&id))?["subscription"] == true {
+                return Err(Error::Invalid);
+            }
             let doc = document(&tx, ws, &id, "ready")?;
             return Ok(plan(&tx, ws, &target, &doc)?.counts());
         }
@@ -173,7 +183,19 @@ pub fn request(db: &mut Connection, ws: &str, request: Request) -> Result<Value>
             let prior = status(&tx, ws, Some(&id))?;
             let payload = serde_json::to_value(&destination).map_err(|_| Error::Invalid)?;
             if prior["state"] == "ready" {
-                validate_destination(&tx, ws, &destination)?;
+                if prior["subscription"] == true {
+                    match &destination {
+                        Destination::Existing { id } if prior["target"] == *id => {
+                            meetings::calendar_anchor(&tx, ws, id)?;
+                        }
+                        Destination::New { .. } if prior["target"].is_null() => {
+                            validate_destination(&tx, ws, &destination)?
+                        }
+                        _ => return Err(Error::Invalid),
+                    }
+                } else {
+                    validate_destination(&tx, ws, &destination)?;
+                }
                 tx.execute("UPDATE calendar_imports SET state='queued',destination=?1 WHERE id=?2 AND workspace=?3 AND state='ready'",params![payload.to_string(),id,ws])?;
             } else if prior["destination"] != payload {
                 return Err(Error::Conflict);
@@ -185,6 +207,9 @@ pub fn request(db: &mut Connection, ws: &str, request: Request) -> Result<Value>
             if job["state"] == "queued" {
                 let destination: Destination = serde_json::from_value(job["destination"].clone())
                     .map_err(|_| Error::Invalid)?;
+                if job["subscription"] == true {
+                    return Err(Error::Invalid);
+                }
                 publish(&tx, ws, &id, destination)?;
             }
             Some(id)
@@ -204,10 +229,11 @@ pub fn request(db: &mut Connection, ws: &str, request: Request) -> Result<Value>
     Ok(result)
 }
 
-fn validate_destination(tx: &Transaction, ws: &str, d: &Destination) -> Result<()> {
+pub(super) fn validate_destination(tx: &Transaction, ws: &str, d: &Destination) -> Result<()> {
     match d {
         Destination::Existing { id } => {
             valid_id(id)?;
+            super::subscriptions::writable(tx, id)?;
             meetings::calendar_anchor(tx, ws, id)?;
         }
         Destination::New {
@@ -275,6 +301,7 @@ impl Plan<'_> {
 }
 
 fn plan<'a>(tx: &Transaction, ws: &str, cal: &str, doc: &'a Value) -> Result<Plan<'a>> {
+    super::subscriptions::writable(tx, cal)?;
     meetings::calendar_anchor(tx, ws, cal)?;
     let mut known = HashMap::new();
     let mut rows = tx.prepare("SELECT uid,fingerprint FROM ics_items WHERE calendar_id=?")?;
@@ -356,18 +383,27 @@ fn publish(tx: &Transaction, ws: &str, id: &str, d: Destination) -> Result<()> {
 }
 
 fn insert(tx: &Transaction, key: &str, cal: &str, item: &Value, event: &Value) -> Result<bool> {
+    put_instance(tx, key, cal, item, event, false)
+}
+
+pub(super) fn put_instance(
+    tx: &Transaction,
+    key: &str,
+    cal: &str,
+    item: &Value,
+    event: &Value,
+    reconcile: bool,
+) -> Result<bool> {
     let identity = text(event, "sourceInstanceId")?;
     if parse(identity)?[0] != item["uid"] {
         return Err(Error::Invalid);
     }
-    if exists(
-        tx,
-        "SELECT EXISTS(SELECT 1 FROM ics_instances WHERE item_id=? AND identity=?)",
-        [key, identity],
-    )? {
-        return Ok(false);
-    }
-    let id = Uuid::new_v4().to_string();
+    let existing:Option<(Option<String>,bool)>=tx.query_row("SELECT event_id,coalesce(json_extract(source_time,'$.retired'),0) FROM ics_instances WHERE item_id=? AND identity=?",[key,identity],|r|Ok((r.get(0)?,r.get(1)?))).optional()?;
+    let id = match existing {
+        Some((Some(id), retired)) if reconcile || retired => id,
+        Some(_) => return Ok(false),
+        None => Uuid::new_v4().to_string(),
+    };
     let all_day = event["allDay"].as_bool().ok_or(Error::Invalid)?;
     let (start, end) = (text(event, "start")?, text(event, "end")?);
     super::valid_interval(tx, start, end, all_day)?;
@@ -385,18 +421,22 @@ fn insert(tx: &Transaction, key: &str, cal: &str, item: &Value, event: &Value) -
         _ => text(item, "timeZone")?,
     };
     meetings::validate_zone(zone)?;
-    tx.execute("INSERT INTO events(id,workspace_id,calendar_id,title,start,end,all_day,location,description,import_key,details,time_zone,updated_at)
- SELECT ?1,workspace_id,id,?2,?3,?4,?5,?6,?7,?8,?9,?10,strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM calendars WHERE id=?11",
- params![id,text(event,"title")?,start,end,all_day,details.get("location").and_then(Value::as_str).unwrap_or(""),details.get("description").and_then(Value::as_str).unwrap_or(""),identity,json!(details).to_string(),zone,cal])?;
+    super::changed(tx.execute("INSERT INTO events(id,workspace_id,calendar_id,title,start,end,all_day,location,description,import_key,details,time_zone,updated_at)
+ SELECT ?1,workspace_id,id,?2,?3,?4,?5,?6,?7,?8,?9,?10,strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM calendars WHERE id=?11
+ ON CONFLICT(id) DO UPDATE SET title=excluded.title,start=excluded.start,end=excluded.end,all_day=excluded.all_day,
+ location=excluded.location,description=excluded.description,details=excluded.details,time_zone=excluded.time_zone,updated_at=excluded.updated_at
+ WHERE events.calendar_id=excluded.calendar_id AND events.import_key=excluded.import_key",
+ params![id,text(event,"title")?,start,end,all_day,details.get("location").and_then(Value::as_str).unwrap_or(""),details.get("description").and_then(Value::as_str).unwrap_or(""),identity,json!(details).to_string(),zone,cal])?)?;
     tx.execute(
-        "INSERT INTO ics_instances(item_id,identity,event_id,source_time) VALUES(?,?,?,?)",
+        "INSERT INTO ics_instances(item_id,identity,event_id,source_time) VALUES(?,?,?,?)
+        ON CONFLICT(item_id,identity) DO UPDATE SET source_time=excluded.source_time,exception=0,moved=0",
         params![key, identity, id, event["sourceTime"].to_string()],
     )?;
     Ok(true)
 }
 
 pub fn stamp(db: &Connection, ws: &str) -> Result<String> {
-    let signature:String=db.query_row("SELECT json_group_array(json_array(id,calendar_id,fingerprint,until_date) ORDER BY id) FROM ics_items i JOIN calendar_spaces s USING(calendar_id) WHERE s.workspace_id=? AND i.recurring AND NOT deleted",[ws],|r|r.get(0))?;
+    let signature:String=db.query_row("SELECT json_group_array(json_array(id,calendar_id,fingerprint,until_date,(SELECT generation FROM ics_subscriptions WHERE calendar_id=i.calendar_id)) ORDER BY id) FROM ics_items i JOIN calendar_spaces s USING(calendar_id) WHERE s.workspace_id=? AND i.recurring AND NOT deleted",[ws],|r|r.get(0))?;
     Ok(if signature == "[]" {
         String::new()
     } else {
@@ -445,14 +485,15 @@ pub fn read_page(
     to: &str,
     zone: &str,
     after: Option<&str>,
+    chat: bool,
 ) -> Result<Page> {
     validate_window(db, from, to, zone)?;
     if let Some(cursor) = after {
         valid_id(cursor)?;
     }
     let mut stmt=db.prepare("SELECT i.id,i.calendar_id,i.definition,f.zones,i.until_date FROM ics_items i JOIN ics_files f ON i.file_id=f.id
-      JOIN calendar_spaces s ON s.calendar_id=i.calendar_id WHERE s.workspace_id=? AND i.recurring AND NOT i.deleted AND i.id>? ORDER BY i.id LIMIT 129")?;
-    let mut rows = stmt.query(params![ws, after.unwrap_or_default()])?;
+      JOIN calendar_spaces s ON s.calendar_id=i.calendar_id WHERE s.workspace_id=? AND i.recurring AND NOT i.deleted AND i.id>? AND (NOT ? OR i.calendar_id NOT IN (SELECT calendar_id FROM ics_subscriptions)) ORDER BY i.id LIMIT 129")?;
+    let mut rows = stmt.query(params![ws, after.unwrap_or_default(), chat])?;
     let mut page = Page {
         stamp: stamp(db, ws)?,
         rules: vec![],
@@ -560,7 +601,8 @@ pub fn expand(
 ) -> Result<bool> {
     let mut cursor = None;
     for _ in 0..40 {
-        let page = read_page(tx, ws, from, to, zone, cursor.as_deref())?.project(from, to, zone)?;
+        let page =
+            read_page(tx, ws, from, to, zone, cursor.as_deref(), true)?.project(from, to, zone)?;
         let (complete, after) = page.apply(tx, ws, budget)?;
         if complete || *budget == 0 {
             return Ok(complete);

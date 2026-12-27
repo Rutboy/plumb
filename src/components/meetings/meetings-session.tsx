@@ -184,7 +184,11 @@ function useSession() {
     if (selectedId && !journal.data.events.some((e) => e.id === selectedId)) selectId(null);
   }, [selectedId, journal.data.events]);
   const eventTrigger = useRef<HTMLElement | null>(null);
-  const [importOpen, setImportOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState<{
+    subscription: boolean;
+    target?: string;
+    trigger: HTMLElement | null;
+  } | null>(null);
   const setDate = (next: DateKey, force = false) => {
     if (force || next !== date || !active) router.replace(meetingsPath(journal.activeSpace, next));
   };

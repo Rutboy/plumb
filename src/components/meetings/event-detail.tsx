@@ -137,25 +137,27 @@ export function EventDetail({
       locked={materials.busyMeeting !== null}
       onClose={onClose}
       actions={
-        <>
-          <NavigationTooltipButton
-            variant="ghost"
-            size="icon"
-            aria-label={editorText("Редактировать")}
-            disabled={busy}
-            onClick={() => setMode("move")}
-          >
-            <Pencil />
-          </NavigationTooltipButton>
-          <MeetingActionsMenu
-            event={meeting}
-            editable
-            busy={busy}
-            modes={["recurrence", "delete"]}
-            showMaterials={false}
-            onMode={setMode}
-          />
-        </>
+        !event.readOnly && (
+          <>
+            <NavigationTooltipButton
+              variant="ghost"
+              size="icon"
+              aria-label={editorText("Редактировать")}
+              disabled={busy}
+              onClick={() => setMode("move")}
+            >
+              <Pencil />
+            </NavigationTooltipButton>
+            <MeetingActionsMenu
+              event={meeting}
+              editable
+              busy={busy}
+              modes={["recurrence", "delete"]}
+              showMaterials={false}
+              onMode={setMode}
+            />
+          </>
+        )
       }
     >
       <div className={styles.detailBlock}>
@@ -163,7 +165,8 @@ export function EventDetail({
           <p className="font-medium tabular-nums">{time.dateTime}</p>
           {time.secondary && <p className="text-muted-foreground">{time.secondary}</p>}
           <p className="text-muted-foreground">{calendar?.title}</p>
-          {meeting.icsSeries && (
+          {event.readOnly && <p className="ui-meta">{editorText("Только чтение")}</p>}
+          {meeting.icsSeries && !event.readOnly && (
             <p className="ui-meta">
               {editorText(
                 "Правило повторения задано в файле .ics. Можно изменить отдельную встречу, остановить повторение или удалить серию.",

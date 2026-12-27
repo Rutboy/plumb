@@ -184,7 +184,8 @@ export async function profileInteractions({
     ].join("\r\n"),
     { flag: "wx" },
   );
-  await button("Импортировать календарь").click();
+  await button("Добавить подключённый календарь").click();
+  await page.getByRole("menuitem", { name: "Импортировать календарь" }).click();
   await delay(400);
   const box = await page.locator('[aria-label="Область загрузки календаря"]').boundingBox();
   await measure("icsPreview", async () => {

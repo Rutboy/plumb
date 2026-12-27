@@ -6,6 +6,7 @@ mod media;
 mod microphone;
 mod model;
 mod store;
+mod subscriptions;
 #[cfg(test)]
 mod tests;
 
@@ -130,6 +131,7 @@ fn bootstrap(app: tauri::AppHandle, state: State<AppState>, language: String) ->
         let store = Store::open(root)?;
         if state.store.set(Mutex::new(store)).is_ok() {
             ai::jobs::wake(&app);
+            subscriptions::start(app.clone());
         }
     }
     state.store()?.bootstrap(&language)
@@ -295,6 +297,28 @@ async fn calendar_import(
     request: store::ics::Request,
 ) -> Result<Value> {
     use store::ics;
+    match &request {
+        ics::Request::Subscribe {
+            id,
+            url,
+            zone,
+            target,
+        } => {
+            return subscriptions::stage(&state, &workspace, id, url, zone, target.as_deref()).await
+        }
+        ics::Request::Prepare { id } | ics::Request::Publish { id }
+            if ics::status(&state.store()?.db, &workspace, Some(id))?["subscription"] == true =>
+        {
+            return subscriptions::advance(
+                &state,
+                &workspace,
+                id,
+                matches!(request, ics::Request::Publish { .. }),
+            )
+            .await;
+        }
+        _ => (),
+    }
     static PARSER: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
     if let ics::Request::Range {
         from,
@@ -311,6 +335,7 @@ async fn calendar_import(
             &to,
             &zone,
             after.as_deref(),
+            false,
         )?;
         let projected =
             tauri::async_runtime::spawn_blocking(move || page.project(&from, &to, &zone))

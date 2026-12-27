@@ -6,8 +6,9 @@ use uuid::Uuid;
 
 pub(crate) mod actions;
 pub(crate) mod ics;
-mod ics_engine;
+pub(crate) mod ics_engine;
 pub(crate) mod meetings;
+pub(crate) mod subscriptions;
 pub(crate) mod tree;
 pub(crate) mod work;
 pub(crate) const INTERRUPT_CHAT: &str = "
@@ -40,6 +41,7 @@ pub const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/019_workspace_preferences.sql"),
     include_str!("../migrations/020_meeting_materials.sql"),
     include_str!("../migrations/021_calendar_import.sql"),
+    include_str!("../migrations/022_calendar_subscriptions.sql"),
 ];
 const HISTORY_PAGE_SIZE: usize = 50;
 
@@ -203,6 +205,7 @@ impl Store {
         let columns = array(&self.db,"SELECT json_object('id',c.id,'folderId',c.folder_id,'position',c.position,'name',c.name) FROM kanban_columns c JOIN folders f ON f.id=c.folder_id WHERE f.workspace_id=?1 ORDER BY c.position,c.id",p)?;
         let positions = array(&self.db,"SELECT json_object('id',p.note_id,'kanbanColumnId',p.column_id,'kanbanPosition',p.position) FROM card_positions p JOIN notes n ON n.id=p.note_id WHERE n.workspace_id=?1 ORDER BY p.position,p.note_id",p)?;
         let calendars=array(&self.db,"SELECT json_object('id',id,'name',name,'color',color,'description',description,
+          'subscription',json((SELECT json_object('lastSuccess',last_success,'problem',problem) FROM ics_subscriptions WHERE calendar_id=c.id)),
           'spaceIds',json((SELECT json_group_array(s.workspace_id ORDER BY w.rowid) FROM calendar_spaces s JOIN workspaces w ON w.id=s.workspace_id WHERE s.calendar_id=c.id)))
           FROM calendars c WHERE id IN (SELECT calendar_id FROM calendar_spaces WHERE workspace_id=?1) ORDER BY rowid",p)?;
         let (series, slots) = meetings::schedule(&self.db, workspace)?;
@@ -216,6 +219,7 @@ impl Store {
         )?;
         let mut events=array(&self.db,"SELECT json_object('id',id,'calendarId',calendar_id,'title',title,'start',start,'end',end,
           'allDay',json(iif(all_day,'true','false')),'location',location,'description',description,
+          'readOnly',json(iif(calendar_id IN (SELECT calendar_id FROM ics_subscriptions),'true','false')),
           'importKey',import_key,'details',json(details),'timeZone',time_zone,
           'icsSeries',(SELECT item_id FROM ics_instances x JOIN ics_items i ON i.id=x.item_id WHERE x.event_id=active_events.id AND i.recurring),
           'sourceTime',json((SELECT source_time FROM ics_instances x WHERE x.event_id=active_events.id AND NOT moved)))
@@ -702,6 +706,8 @@ fn save_event(tx: &Transaction, workspace: &str, event: EventInput, importing: b
     if let Some(zone) = &event.time_zone {
         meetings::validate_zone(zone)?;
     }
+    subscriptions::writable(tx, &event.calendar_id)?;
+    subscriptions::editable(tx, &event.id)?;
     let owner = meetings::calendar_anchor(tx, workspace, &event.calendar_id)?;
     if importing && !event.all_day {
         meetings::instant(&event.start)?;
@@ -862,6 +868,13 @@ fn write_references(
 }
 
 fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value> {
+    match &mutation {
+        Mutation::MoveEvent { id, .. }
+        | Mutation::SetRecurrence { id, .. }
+        | Mutation::DeleteSeries { id }
+        | Mutation::DeleteEvent { id } => subscriptions::editable(tx, id)?,
+        _ => (),
+    }
     match mutation {
         Mutation::Workspace { id, name: label } => {
             valid_workspace_id(&id)?;

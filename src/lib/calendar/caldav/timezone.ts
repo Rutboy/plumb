@@ -14,7 +14,7 @@ export function ianaTimezone(name: string): ICAL.Timezone {
   return zone;
 }
 
-export function bindCalendarTimezones(root: ICAL.Component, floatingZone: string) {
+export function bindCalendarTimezones(root: ICAL.Component, floatingZone?: string) {
   const zones = new Map<string, ICAL.Timezone>();
   const zone = (name: string) => {
     if (!zones.has(name)) zones.set(name, root.getTimeZoneByID(name) ?? ianaTimezone(name));
@@ -47,7 +47,8 @@ export function bindCalendarTimezones(root: ICAL.Component, floatingZone: string
           for (const time of times) {
             if (!(time instanceof ICAL.Time) || time.isDate || time.zone === ICAL.Timezone.utcTimezone) continue;
             const tzid = property.getParameter("tzid");
-            time.zone = zone(typeof tzid === "string" ? tzid : floatingZone);
+            if (typeof tzid === "string") time.zone = zone(tzid);
+            else if (floatingZone) time.zone = zone(floatingZone);
           }
         }
       }

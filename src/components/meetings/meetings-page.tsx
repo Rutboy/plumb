@@ -98,7 +98,7 @@ export function MeetingsPage() {
   useEffect(() => {
     if (controller.view && controller.view.type !== s.view) controller.changeView(s.view);
   }, [controller, s.view]);
-  const writable = s.calendars;
+  const writable = s.calendars.filter((c) => !c.subscription);
   const canCreate = writable.length > 0;
   const { rangeEvents } = s;
   const events = useMemo(() => {
@@ -122,7 +122,7 @@ export function MeetingsPage() {
           end: event.end,
           allDay: event.allDay,
           color: calendarColor(event.color),
-          editable: true,
+          editable: !event.readOnly,
         })) ?? []
     );
   }, [rangeEvents, s.hidden, s.query, s.calendars]);
@@ -219,7 +219,7 @@ export function MeetingsPage() {
   }
   async function move(info: EventDropInfo | EventResizeDoneInfo) {
     const event = journal.data.events.find((e) => e.id === info.event.id);
-    if (!event || pending.current || !info.event.start || !info.event.end) {
+    if (!event || event.readOnly || pending.current || !info.event.start || !info.event.end) {
       info.revert();
       return;
     }

@@ -836,6 +836,7 @@ fn restores_every_user_table_and_attachment_without_merging() {
     let (ws, note, file) = historical(&source, 10);
     let mut store = Store::open(source).unwrap();
     super::calendar_import::fixture(&mut store, &ws);
+    super::subscriptions::fixture(&mut store, &ws, None, "initial");
     let preferred = id();
     mutation(
         &mut store,
@@ -1042,8 +1043,12 @@ fn restores_every_user_table_and_attachment_without_merging() {
             .unwrap();
         let tables=live.db.prepare("SELECT name FROM pragma_table_list WHERE schema='expected' AND type='table' AND strict=1").unwrap()
             .query_map([],|row|row.get::<_,String>(0)).unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap();
-        assert_eq!(tables.len(), 55);
+        assert_eq!(tables.len(), 57);
         for table in tables {
+            if table == "ics_credentials" {
+                assert!(!live.db.prepare("SELECT 1 FROM expected.ics_credentials UNION ALL SELECT 1 FROM main.ics_credentials").unwrap().exists([]).unwrap());
+                continue;
+            }
             if table == "memory_state" {
                 assert!(live.db.prepare("SELECT 1 FROM memory_state s JOIN expected.memory_state b USING(library) WHERE s.generation>b.generation AND s.enabled=0 AND s.restored=1 AND s.stamp<>b.stamp").unwrap().exists([]).unwrap());
                 continue;
@@ -1068,7 +1073,14 @@ fn restores_every_user_table_and_attachment_without_merging() {
             assert_eq!(hash(&store.root), hash(&backup));
             assert_eq!(hash(&store.root), hash(&live.root));
         }
-        assert_eq!(store.snapshot(&ws).unwrap(), live.snapshot(&ws).unwrap());
+        let mut expected = store.snapshot(&ws).unwrap();
+        for calendar in expected["calendars"].as_array_mut().unwrap() {
+            if !calendar["subscription"].is_null() {
+                assert!(calendar["subscription"]["problem"].is_null());
+                calendar["subscription"]["problem"] = json!("credentials");
+            }
+        }
+        assert_eq!(expected, live.snapshot(&ws).unwrap());
         verify(&live);
     }
 }
@@ -1112,4 +1124,62 @@ fn read_only_database_and_nonshared_file_reject_writes_and_retry() {
     store.restore(&backup).unwrap();
     assert!(store.attachment(&item.id).is_ok());
     verify(&store);
+}
+
+#[test]
+fn upgrade_floating_exception_from_schema_21() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("source");
+    let (ws, note, _) = historical(&root, 21);
+    let source = Connection::open(root.join("plumb.sqlite3")).unwrap();
+    let cal: String = source
+        .query_row("SELECT id FROM calendars LIMIT 1", [], |r| r.get(0))
+        .unwrap();
+    let (file, item, event) = (id(), id(), id());
+    let body="BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:gap\r\nDTSTART:20260308T023000\r\nRDATE:20260308T033000\r\nEND:VEVENT\r\nEND:VCALENDAR";
+    let mut def = crate::store::ics::prepare(body, "UTC").unwrap()["items"][0].clone();
+    def["version"] = json!(1);
+    source
+        .execute("INSERT INTO ics_files VALUES(?,?,'[]')", [&file, &cal])
+        .unwrap();
+    source.execute("INSERT INTO ics_items(id,calendar_id,file_id,uid,fingerprint,recurring,definition) VALUES(?,?,?,'gap',?,1,?)",rusqlite::params![item,cal,file,def["hash"].as_str(),def.to_string()]).unwrap();
+    let key = json!(["gap", "floating:2026-03-08T03:30:00"]).to_string();
+    source.execute("INSERT INTO events(id,workspace_id,calendar_id,title,start,end,all_day,location,description,import_key) VALUES(?,?,?,'Local edit','2026-03-09','2026-03-10',1,'','',?)",[&event,&ws,&cal,&key]).unwrap();
+    let time = json!({"basis":"FLOATING","endBasis":"FLOATING","start":"2026-03-08T03:30:00","end":"2026-03-08T03:30:00","originalDate":"2026-03-08"});
+    source
+        .execute(
+            "INSERT INTO ics_instances VALUES(?,?,?,?,1,1)",
+            rusqlite::params![item, key, event, time.to_string()],
+        )
+        .unwrap();
+    source
+        .execute("INSERT INTO meeting_notes VALUES(?,?)", [&event, &note])
+        .unwrap();
+    drop(source);
+    let mut s = Store::open(root).unwrap();
+    for zone in ["America/New_York", "UTC"] {
+        crate::store::ics::request(
+            &mut s.db,
+            &ws,
+            crate::store::ics::Request::Range {
+                from: "2026-03-08".into(),
+                to: "2026-03-10".into(),
+                zone: zone.into(),
+                after: None,
+            },
+        )
+        .unwrap();
+        let data = s.snapshot(&ws).unwrap();
+        let rows = data["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["icsSeries"] == item)
+            .collect::<Vec<_>>();
+        assert_eq!(rows.len(), 2);
+        let retained = rows.iter().find(|e| e["id"] == event).unwrap();
+        assert_eq!(retained["title"], "Local edit");
+        assert_eq!(retained["noteId"], note);
+        assert_eq!(retained["importKey"], key);
+    }
 }

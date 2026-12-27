@@ -124,7 +124,7 @@ fn note(db: &Connection, ws: &str, id: &str) -> Result<Value> {
  'checklist',json(checklist),'wikiBindings',json(wiki_bindings),
  'tags',json((SELECT json_group_array(value ORDER BY value) FROM references_index WHERE note_id=n.id AND kind='tag')),
  'links',json((SELECT json_group_array(value ORDER BY value) FROM references_index WHERE note_id=n.id AND kind='wiki')),
- 'meetings',json((SELECT json_group_array(event_id ORDER BY event_id) FROM meeting_notes WHERE note_id=n.id)),
+ 'meetings',json((SELECT json_group_array(event_id ORDER BY event_id) FROM meeting_notes JOIN chat_events e ON e.id=event_id WHERE meeting_notes.note_id=n.id)),
  'incoming',json((SELECT json_group_array(src.id ORDER BY src.id) FROM notes src,json_each(src.wiki_bindings) b WHERE src.workspace_id=n.workspace_id AND src.deleted_at IS NULL AND b.value->>'targetId'=n.id)),
  'column', (SELECT column_id FROM card_positions WHERE note_id=n.id),
  'position',(SELECT position FROM card_positions WHERE note_id=n.id))

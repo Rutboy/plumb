@@ -1,4 +1,42 @@
 export const workspaceTranslations: Record<string, string> = {
+  "Только чтение": "Read only",
+  Подключённые: "Connected",
+  "Добавить подключённый календарь": "Add connected calendar",
+  "Добавить календарь по ссылке": "Add calendar by link",
+  "Ссылка недоступна в системном хранилище. Проверьте доступ и укажите ссылку заново.":
+    "The system credential store cannot provide this link. Check access and enter the link again.",
+  "Календарь недоступен. Проверьте права доступа или измените ссылку.":
+    "Calendar unavailable. Check access or change the link.",
+  "Не удалось загрузить календарь. Проверьте подключение к интернету.":
+    "Could not load the calendar. Check your internet connection.",
+  "Сервис временно ограничил запросы. Попробуйте позже.": "The service is limiting requests. Try again later.",
+  "Размер календаря превышает 5 МБ.": "The calendar exceeds 5 MB.",
+  "Укажите ссылку HTTPS или webcal без логина, пароля и фрагмента.":
+    "Enter an HTTPS or webcal link without a username, password or fragment.",
+  "Календарь уже подключён или изменился.": "Calendar already connected or changed.",
+  "Не удалось прочитать календарь. Скопируйте ссылку iCal из настроек экспорта.":
+    "Could not read the calendar. Copy the iCal link from the export settings.",
+  "Последнее обновление": "Last updated",
+  "Изменить ссылку": "Change link",
+  "Отключить подписку": "Disconnect subscription",
+  "Отключить подписку?": "Disconnect subscription?",
+  "Обновления подписки прекратятся.": "Subscription updates will stop.",
+  "Изменить ссылку календаря": "Change calendar link",
+  "Календарь по ссылке": "Subscribed calendar",
+  "Меняем ссылку": "Changing link",
+  "Подключаем календарь": "Connecting calendar",
+  "Новая ссылка обновит события календаря.": "The new link will update calendar events.",
+  "Связанные заметки сохранятся.": "Linked notes will be preserved.",
+  "Заменить ссылку": "Replace link",
+  "Подключить календарь": "Connect calendar",
+  "Новая ссылка на календарь": "New calendar link",
+  "Ссылка на календарь": "Calendar link",
+  "Какие ссылки поддерживаются": "Supported links",
+  "Вставьте публичную или закрытую ссылку iCal из настроек календаря. Поддерживаются HTTPS и webcal. Ссылка хранится в системном хранилище секретов.":
+    "Paste a public or private iCal link from the calendar settings. HTTPS and webcal are supported. The link is stored in the system credential store.",
+  "https://… или webcal://…": "https://… or webcal://…",
+  "События обновляются автоматически и доступны только для чтения.": "Events update automatically and are read only.",
+  Продолжить: "Continue",
   "Остановить повторение": "Stop repeating",
   "Серия закончится в исходную дату этой встречи. Изменённые встречи и связанные заметки сохранятся.":
     "The series will end on the original date of this meeting. Edited meetings and linked notes will be preserved.",

@@ -141,7 +141,7 @@ export function JournalMeetings({
                     )}
                     <MeetingActionsMenu
                       event={event}
-                      editable
+                      editable={!event.readOnly}
                       onOpenNote={openNote}
                       busy={busyMeeting === event.id}
                       noteActionDisabled={busyMeeting !== null || refreshOnly}

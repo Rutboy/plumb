@@ -146,3 +146,37 @@ it("rejects empty or unsupported drops without starting an operation", async () 
   }
   expect(host.request).toHaveBeenCalledTimes(1);
 });
+
+it("retains a failed link, previews an empty subscription and reuses the destination receipt", async () => {
+  host.request.mockImplementation(async (_: string, command: CalendarRequest) => {
+    if (command.kind === "subscribe")
+      return command.url === "bad"
+        ? { ...ready, state: "failed", subscription: true, problem: "invalid" }
+        : { ...ready, subscription: true, state: "parsing" };
+    if (command.kind === "prepare")
+      return { ...ready, subscription: true, summary: { ...ready.summary, eventCount: 0, seriesCount: 0 } };
+    if (command.kind === "confirm")
+      return { ...ready, subscription: true, state: "queued", destination: command.destination };
+    if (command.kind === "publish") return { ...done, subscription: true };
+    return null;
+  });
+  render(<CalendarImportDialog subscription onClose={host.close} />);
+  const field = await screen.findByLabelText("Ссылка на календарь");
+  fireEvent.change(field, { target: { value: "bad" } });
+  fireEvent.click(button("Продолжить"));
+  expect((await screen.findByRole("alert")).textContent).toContain("HTTPS");
+  fireEvent.change(screen.getByDisplayValue("bad"), { target: { value: "webcal://calendar.example.test" } });
+  fireEvent.click(button("Продолжить"));
+  expect(await screen.findByText("В календаре пока нет событий")).toBeTruthy();
+  expect(screen.queryByLabelText("Куда импортировать")).toBeNull();
+  fireEvent.click(button("Подключить календарь"));
+  await waitFor(() => expect(host.reload).toHaveBeenCalledOnce());
+  expect(host.request.mock.calls.at(-1)?.[1]).toEqual({ kind: "dismiss", id: "request" });
+});
+it("restores replacement with a mandatory warning and no editable destination", async () => {
+  host.request.mockResolvedValueOnce({ ...ready, subscription: true, target: "old" });
+  render(<CalendarImportDialog subscription target="old" onClose={host.close} />);
+  expect(await screen.findByText("Связанные заметки сохранятся.")).toBeTruthy();
+  expect(screen.getByRole("alert").textContent).toContain("обновит события");
+  expect(screen.queryByLabelText("Название календаря")).toBeNull();
+});

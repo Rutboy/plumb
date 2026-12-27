@@ -11,6 +11,7 @@ use uuid::Uuid;
 mod calendar_import;
 mod performance;
 mod reliability;
+mod subscriptions;
 mod workspace_preferences;
 pub(crate) use reliability::checkpoint;
 
