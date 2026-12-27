@@ -179,6 +179,9 @@ fn multi(xml: &str, report: bool, mut visit: impl FnMut(&str, Props) -> Result<(
                     if report && key == (D, "getetag") {
                         continue;
                     }
+                    if !report && key == (C, "calendar-timezone") && matches!(code, 403 | 404) {
+                        continue;
+                    }
                     if !report && code == 404 {
                         continue;
                     }
@@ -245,8 +248,10 @@ pub(super) struct Collection {
     pub(super) id: String,
     pub(super) name: String,
     pub(super) capabilities: Value,
+    pub(super) timezone: Option<String>,
 }
 pub(super) struct Discovery {
+    pub(super) complete: bool,
     pub(super) source: String,
     pub(super) calendars: Vec<Collection>,
 }
@@ -259,6 +264,7 @@ struct Entry {
 fn entries(xml: &str, base: &Url, list: bool) -> Result<Vec<Entry>> {
     let mut entries = Vec::new();
     let mut seen = HashSet::new();
+    let mut home_verified = false;
     multi(xml, false, |raw, p| {
         let url = resolve(raw, base)?;
         let id = identity(&url)?;
@@ -273,10 +279,34 @@ fn entries(xml: &str, base: &Url, list: bool) -> Result<Vec<Entry>> {
         let principal = link((D, "current-user-principal"))?;
         let home = link((C, "calendar-home-set"))?;
         let kind = p.get(&(D, "resourcetype"));
-        if list && kind.is_none() {
-            return Err(INVALID);
+        if list {
+            let kind = kind.ok_or(INVALID)?;
+            let home = path(base)?;
+            let entry = path(&url)?;
+            if entry == home {
+                if !kind.children().any(|n| n.has_tag_name((D, "collection"))) {
+                    return Err(INVALID);
+                }
+                home_verified = true;
+            } else if !entry
+                .strip_prefix(&format!("{home}/"))
+                .is_some_and(|s| !s.is_empty() && !s.contains('/'))
+            {
+                return Err(INVALID);
+            }
         }
         let component = p.get(&(C, "supported-calendar-component-set"));
+        if let Some(set) = component {
+            let mut types = set.children().filter(Node::is_element).peekable();
+            if types.peek().is_none()
+                || types.any(|n| {
+                    !n.has_tag_name((C, "comp"))
+                        || n.attribute("name").is_none_or(|s| s.trim().is_empty())
+                })
+            {
+                return Err(INVALID);
+            }
+        }
         let vevent = component.is_some_and(|v| {
             v.children()
                 .any(|n| n.has_tag_name((C, "comp")) && n.attribute("name") == Some("VEVENT"))
@@ -319,6 +349,10 @@ fn entries(xml: &str, base: &Url, list: bool) -> Result<Vec<Entry>> {
                 }
                 .to_owned(),
                 capabilities,
+                timezone: p
+                    .get(&(C, "calendar-timezone"))
+                    .and_then(|n| scalar(*n).ok())
+                    .filter(|s| s.len() <= 65_536 && !s.trim().is_empty()),
             })
         } else {
             None
@@ -331,7 +365,11 @@ fn entries(xml: &str, base: &Url, list: bool) -> Result<Vec<Entry>> {
         });
         Ok(())
     })?;
-    if entries.is_empty() {
+    // A bare 207 is insufficient for discovery. A positively identified
+    // calendar home with no VEVENT members is an authoritative empty catalog.
+    if entries.is_empty()
+        || (list && !home_verified && entries.iter().all(|e| e.calendar.is_none()))
+    {
         return Err(INVALID);
     }
     Ok(entries)
@@ -350,7 +388,7 @@ impl Session<'_> {
             "<d:current-user-principal/><c:calendar-home-set/>"
         };
         let body = format!(
-            r#"<d:propfind xmlns:d="DAV:" xmlns:c="{C}"><d:prop>{props}<d:resourcetype/><d:displayname/><c:supported-calendar-component-set/><d:current-user-privilege-set/></d:prop></d:propfind>"#
+            r#"<d:propfind xmlns:d="DAV:" xmlns:c="{C}"><d:prop>{props}<d:resourcetype/><d:displayname/><c:supported-calendar-component-set/><d:current-user-privilege-set/><c:calendar-timezone/></d:prop></d:propfind>"#
         );
         let response =
             transport::send(url, Read::Properties(self.auth, list, body), self.current).await?;
@@ -364,9 +402,37 @@ impl Session<'_> {
             .find(|e| path(&e.url).ok().as_ref() == Some(&target))
             .ok_or(INVALID)
     }
-    pub(super) async fn discover(&self) -> Result<Discovery> {
+    async fn confirm_denial(&self, url: &Url) -> Result<bool> {
+        let probe = r#"<d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>"#;
+        match transport::send(
+            url,
+            Read::Properties(self.auth, false, probe.to_owned()),
+            self.current,
+        )
+        .await
+        {
+            Err(("access" | "missing", _)) => Ok(true),
+            Err(other) => Err(other),
+            Ok(_) => Ok(false),
+        }
+    }
+    pub(super) async fn discover(&self, previous: Option<&str>) -> Result<Discovery> {
         let root = self.base.join("/").map_err(|_| UNSAFE)?;
         let mut result = self.one(self.base).await;
+        // A direct collection has no parent listing. Only treat a repeated
+        // denial of that exact bound resource as an empty catalog.
+        if let Some(source) = previous {
+            if matches!(result, Err(("access" | "missing", _)))
+                && digest(json!([self.login, identity(self.base)?]).to_string()) == source
+                && self.confirm_denial(self.base).await?
+            {
+                return Ok(Discovery {
+                    source: source.to_owned(),
+                    complete: true,
+                    calendars: vec![],
+                });
+            }
+        }
         if self.base != &root
             && (matches!(result, Err(("missing" | "format", _)))
                 || result.as_ref().is_ok_and(|e| {
@@ -402,21 +468,23 @@ impl Session<'_> {
         } else {
             let cal = entry.calendar.ok_or(INVALID)?;
             return Ok(Discovery {
+                complete: true,
                 source: digest(json!([self.login, cal.id]).to_string()),
                 calendars: vec![cal],
             });
         };
-        let mut calendars: Vec<_> = self
-            .properties(&home, true)
-            .await?
-            .into_iter()
-            .filter_map(|e| e.calendar)
-            .collect();
-        if calendars.is_empty() {
-            return Err(("empty", 0));
-        }
+        let listing = self.properties(&home, true).await?;
+        let home_key = identity(&home)?;
+        let complete = listing
+            .iter()
+            .any(|e| identity(&e.url).as_ref() == Ok(&home_key));
+        let mut calendars: Vec<_> = listing.into_iter().filter_map(|e| e.calendar).collect();
         calendars.sort_by(|a, b| a.name.cmp(&b.name));
-        Ok(Discovery { source, calendars })
+        Ok(Discovery {
+            source,
+            calendars,
+            complete,
+        })
     }
     pub(super) async fn report(&self, url: &Url, from: &str, to: &str) -> Result<String> {
         let stamp = |date: &str, offset: i64| -> Result<String> {
@@ -433,10 +501,27 @@ impl Session<'_> {
             stamp(from, -26)?,
             stamp(to, 26)?
         );
-        transport::send(url, Read::Report(self.auth, body), self.current)
-            .await?
-            .body
-            .ok_or(INVALID)
+        match transport::send(url, Read::Report(self.auth, body), self.current).await {
+            Ok(response) => response.body.ok_or(INVALID),
+            // A REPORT may be forbidden even when a collection is readable.
+            // Verify loss locally to this collection, never revoke its siblings.
+            Err(e @ ("access" | "missing", _)) => {
+                if self.confirm_denial(url).await? {
+                    Err(("denied", 0))
+                } else {
+                    Err(e)
+                }
+            }
+            Err(e @ ("unauthorized", _)) => {
+                let root = self.base.join("/").map_err(|_| UNSAFE)?;
+                match self.one(&root).await {
+                    Err(("unauthorized", _)) => Err(("revoked", 0)),
+                    Err(("retry", delay)) => Err(("retry", delay)),
+                    _ => Err(e),
+                }
+            }
+            Err(e) => Err(e),
+        }
     }
 }
 

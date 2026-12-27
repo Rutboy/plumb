@@ -636,6 +636,7 @@ fn failed_second_file_rolls_back_the_whole_drop() {
         audio: Default::default(),
         store: std::sync::Mutex::new(Store::open(dir.path().join("live")).unwrap()).into(),
         close_guard: false.into(),
+        calendar_routes: Default::default(),
         dropped_files: Default::default(),
     };
     let one = dir.path().join("one");
@@ -1043,7 +1044,7 @@ fn restores_every_user_table_and_attachment_without_merging() {
             .unwrap();
         let tables=live.db.prepare("SELECT name FROM pragma_table_list WHERE schema='expected' AND type='table' AND strict=1").unwrap()
             .query_map([],|row|row.get::<_,String>(0)).unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap();
-        assert_eq!(tables.len(), 64);
+        assert_eq!(tables.len(), 66);
         for table in tables {
             if table == "calendar_epoch" {
                 assert!(live.db.prepare("SELECT 1 FROM main.calendar_epoch a CROSS JOIN expected.calendar_epoch b WHERE a.value<>b.value").unwrap().exists([]).unwrap());
@@ -1052,6 +1053,8 @@ fn restores_every_user_table_and_attachment_without_merging() {
             if matches!(
                 table.as_str(),
                 "dav_accounts"
+                    | "dav_denials"
+                    | "dav_candidates"
                     | "dav_credentials"
                     | "dav_windows"
                     | "dav_calendars"
@@ -1205,4 +1208,69 @@ fn upgrade_floating_exception_from_schema_21() {
         assert_eq!(retained["noteId"], note);
         assert_eq!(retained["importKey"], key);
     }
+}
+
+#[test]
+fn legacy_dav_revocation_survives_upgrade_and_v23_restore() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("v23");
+    let (ws, note, file) = historical(&path, 23);
+    let db = Connection::open(path.join("plumb.sqlite3")).unwrap();
+    for (provider, problem) in [("YANDEX", "revoked"), ("CALDAV", "credentials")] {
+        let account = id();
+        let cal = id();
+        db.execute(
+            "INSERT INTO dav_accounts(id,provider,account,origin,identity,revision,active,problem)
+           VALUES(?,?,'test','https://fixture.test','account',?,1,?)",
+            [&account, provider, &id(), problem],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO calendars(id,workspace_id,name) VALUES(?,?,?)",
+            [&cal, &ws, provider],
+        )
+        .unwrap();
+        db.execute("INSERT INTO dav_calendars(calendar_id,account_id,collection,capabilities,selected) VALUES(?,?,'old','{}',1)",[&cal,&account]).unwrap();
+        db.execute("INSERT INTO dav_windows(calendar_id,first,until_day,confirmed) VALUES(?,'2026-01-01','2026-01-05',123)",[&cal]).unwrap();
+    }
+    drop(db);
+    fs::write(
+        path.join("plumb.sha256"),
+        crate::ai::jobs::digest(fs::read(path.join("plumb.sqlite3")).unwrap()),
+    )
+    .unwrap();
+    let mut copy = Store::open(dir.path().join("restored")).unwrap();
+    copy.restore(&path).unwrap();
+    let upgraded = Store::open(path).unwrap();
+    for s in [&upgraded, &copy] {
+        let snap = s.snapshot(&ws).unwrap();
+        let calendars = snap["calendars"].as_array().unwrap();
+        assert!(!calendars.iter().any(|c| c["name"] == "YANDEX"));
+        assert!(calendars.iter().any(|c| c["name"] == "CALDAV"));
+        assert!(snap["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["noteId"] == note));
+        assert!(s.attachment(&file).is_ok());
+        assert_eq!(
+            s.db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))
+                .unwrap(),
+            MIGRATIONS.len() as i64
+        );
+        assert!(crate::store::caldav::account(&s.db, "YANDEX")
+            .unwrap()
+            .is_none());
+        assert!(crate::store::caldav::account(&s.db, "CALDAV")
+            .unwrap()
+            .is_none());
+    }
+    assert_eq!(
+        upgraded
+            .db
+            .query_row("SELECT min(last_success) FROM dav_calendars", [], |r| r
+                .get::<_, i64>(0))
+            .unwrap(),
+        123
+    );
 }

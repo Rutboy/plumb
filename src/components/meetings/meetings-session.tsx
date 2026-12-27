@@ -187,6 +187,15 @@ function useSession() {
   useEffect(() => {
     if (selectedId && !journal.data.events.some((e) => e.id === selectedId)) selectId(null);
   }, [selectedId, journal.data.events]);
+  useEffect(() => {
+    if (
+      calendarDialog &&
+      calendarDialog !== "new" &&
+      calendarDialog.dav &&
+      !calendars.some((c) => c.id === calendarDialog.id)
+    )
+      setCalendarDialog(null);
+  }, [calendarDialog, calendars]);
   const eventTrigger = useRef<HTMLElement | null>(null);
   const [connections, setConnections] = useState<{ trigger: HTMLElement | null } | null>(null);
   const [importOpen, setImportOpen] = useState<{

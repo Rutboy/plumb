@@ -103,6 +103,13 @@ async fn check_discovery(
         let mut s = secret();
         s.server = server.clone();
         connect(state, ws, s, None).await.unwrap();
+        state
+            .store()
+            .unwrap()
+            .db
+            .execute("UPDATE dav_accounts SET catalog_due=0", [])
+            .unwrap();
+        assert!(step(state, "CALDAV").await.unwrap());
         let mut poll = db::due(&state.store().unwrap().db, "CALDAV")
             .unwrap()
             .unwrap();
@@ -308,7 +315,6 @@ async fn direct_collection_refresh_and_snapshot_privacy() {
         before.replace("SUMMARY:Test", "STATUS:CANCELLED"),
         after,
     ] {
-        replies.push((207, String::new(), properties.clone()));
         replies.push((207, String::new(), report));
     }
     let (url, root, server) = wire::fixture(replies);
@@ -377,6 +383,30 @@ async fn direct_collection_refresh_and_snapshot_privacy() {
         sync(&state, "CALDAV", &expire()).await.unwrap();
         assert_eq!(events()[0]["id"], saved[0]["id"]);
         assert_eq!(events()[0]["title"], "Restored");
+        // The listener has exhausted its replies. A native connection error
+        // marks data stale without changing visibility or the prior success.
+        let prior = db::settings(&state.store().unwrap().db).unwrap()["integrations"][0]
+            ["calendars"][0]["lastSuccess"]
+            .clone();
+        state
+            .store()
+            .unwrap()
+            .db
+            .execute("UPDATE dav_accounts SET catalog_due=0", [])
+            .unwrap();
+        assert!(step(&state, "CALDAV").await.unwrap());
+        let status = db::settings(&state.store().unwrap().db).unwrap();
+        assert!(matches!(
+            status["integrations"][0]["error"].as_str(),
+            Some("network" | "timeout")
+        ));
+        assert_eq!(
+            status["integrations"][0]["calendars"][0]["lastSuccess"],
+            prior
+        );
+        assert!(prior.is_number());
+        assert_eq!(events()[0]["id"], saved[0]["id"]);
+        assert!(!far());
         let mut store = state.store().unwrap();
         let backup = store.backup(dir.path()).unwrap();
         let input = secret();
@@ -415,4 +445,287 @@ async fn direct_collection_refresh_and_snapshot_privacy() {
         requests.iter().filter(|r| r.starts_with("REPORT ")).count(),
         6
     );
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+#[tokio::test]
+async fn complete_catalog_can_be_empty_but_malformed_home_is_not_evidence() {
+    use crate::subscriptions::{transport, wire};
+    let root = xml(&response(
+        "/",
+        "<c:calendar-home-set><d:href>/home/</d:href></c:calendar-home-set>",
+    ));
+    let ok = xml(&response(
+        "/home/",
+        "<d:resourcetype><d:collection/></d:resourcetype>",
+    ));
+    let (url, cert, thread) = wire::fixture(vec![
+        (207, String::new(), root.clone()),
+        (207, String::new(), xml("")),
+        (207, String::new(), root),
+        (207, String::new(), ok),
+    ]);
+    let base = dav::server(&url).unwrap();
+    let session = dav::Session {
+        base: &base,
+        auth: "Basic synthetic",
+        login: "person",
+        current: &|| true,
+    };
+    transport::TEST_ROOT
+        .scope(cert, async {
+            assert!(session.discover(None).await.is_err());
+            assert!(session.discover(None).await.unwrap().calendars.is_empty());
+        })
+        .await;
+    assert_eq!(thread.join().unwrap().len(), 4);
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+#[tokio::test]
+async fn catalog_loss_and_recovery_through_native_scheduler() {
+    use crate::subscriptions::{transport, wire};
+    let _guard = crate::ai::VAULT_TEST.lock().await;
+    let dir = tempfile::tempdir().unwrap();
+    let (state, ws) = wire::library(dir.path());
+    let root = xml(&response(
+        "/",
+        "<c:calendar-home-set><d:href>/home/</d:href></c:calendar-home-set>",
+    ));
+    let home = response("/home/", "<d:resourcetype><d:collection/></d:resourcetype>");
+    let collection = |name: &str, tz: &str| {
+        response(&format!("/home/{name}/"),&format!(
+        "<d:resourcetype><d:collection/><c:calendar/></d:resourcetype><d:displayname>{name}</d:displayname>{tz}"))
+    };
+    let zone="BEGIN:VTIMEZONE\nTZID:Europe/Berlin\nBEGIN:STANDARD\nDTSTART:19700101T000000\nTZOFFSETFROM:+0100\nTZOFFSETTO:+0100\nEND:STANDARD\nEND:VTIMEZONE";
+    let a = collection(
+        "A",
+        &format!("<c:calendar-timezone><![CDATA[{zone}]]></c:calendar-timezone>"),
+    );
+    let b = collection("B", "<c:calendar-timezone>Asia/Tokyo</c:calendar-timezone>");
+    let c = collection("C", "<c:calendar-timezone>bad data</c:calendar-timezone>");
+    let d = collection("D", "");
+    let today = jiff::Timestamp::now().strftime("%Y%m%d").to_string();
+    let report = xml(&event("event.ics", "tag")).replace("20260611", &today);
+    let ok = |s: String| (207, String::new(), s);
+    let listing = |s: String| [ok(root.clone()), ok(xml(&s))];
+    let mut replies = listing(format!("{home}{a}{b}")).to_vec();
+    replies.extend([ok(report.clone()), ok(report.clone())]);
+    // A response containing only A without the collection home cannot revoke B.
+    replies.extend(listing(a.clone()));
+    replies.extend(listing(format!("{home}{a}")));
+    replies.extend(listing(home.clone()));
+    replies.extend(listing(format!("{home}{a}{c}")));
+    replies.push(ok(report));
+    replies.extend(listing(format!("{home}{a}{c}{d}")));
+    replies.push((401, String::new(), String::new()));
+    let (url, cert, thread) = wire::fixture(replies);
+    let run = async {
+        let mut input = secret();
+        input.server = url;
+        connect(&state, &ws, input, None).await.unwrap();
+        let step_once = || step(&state, "CALDAV");
+        let expire = || {
+            state
+                .store()
+                .unwrap()
+                .db
+                .execute("UPDATE dav_accounts SET catalog_due=0,retry=0", [])
+                .unwrap()
+        };
+        let snapshot = || state.store().unwrap().snapshot(&ws).unwrap();
+        let settings =
+            || db::settings(&state.store().unwrap().db).unwrap()["integrations"][0].clone();
+        let info = |name: &str| {
+            settings()["calendars"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|c| c["name"] == name)
+                .unwrap()
+                .clone()
+        };
+        let timezone = |name: &str| {
+            state.store().unwrap().db.query_row("SELECT json_extract(capabilities,'$.timezone.tzid') FROM dav_calendars d JOIN calendars c ON c.id=d.calendar_id WHERE name=? UNION ALL SELECT json_extract(capabilities,'$.timezone.tzid') FROM dav_candidates WHERE name=?",[name,name],|r|r.get::<_,Option<String>>(0)).unwrap()
+        };
+        let first = info("A")["id"].clone();
+        assert_eq!(timezone("A").as_deref(), Some("Europe/Berlin"));
+        assert_eq!(timezone("B").as_deref(), Some("Asia/Tokyo"));
+        let backup = state.store().unwrap().backup(dir.path()).unwrap();
+        let mut copy = crate::Store::open(dir.path().join("metadata")).unwrap();
+        copy.restore(&backup).unwrap();
+        assert!(copy.db.prepare("SELECT 1 FROM dav_calendars WHERE json_extract(capabilities,'$.timezone.definition') LIKE '%TZOFFSETTO:+0100%'").unwrap().exists([]).unwrap());
+        for _ in 0..2 {
+            assert!(step_once().await.unwrap())
+        }
+        let before = snapshot()["events"].clone();
+        assert_eq!(before.as_array().unwrap().len(), 2);
+        let saved = before
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["calendarId"] == first)
+            .unwrap();
+        let old = db::due(&state.store().unwrap().db, "CALDAV")
+            .unwrap()
+            .unwrap();
+        let updated = info("B")["lastSuccess"].clone();
+        assert!(updated.is_number());
+        expire();
+        assert!(step_once().await.unwrap());
+        assert_eq!(settings()["error"], "format");
+        assert_eq!(snapshot()["events"], before);
+        assert!(!step_once().await.unwrap());
+        expire();
+        assert!(step_once().await.unwrap());
+        assert!(!db::current(&state.store().unwrap().db, &old).unwrap());
+        assert_eq!(info("B")["available"], false);
+        assert_eq!(info("B")["lastSuccess"], updated);
+        assert_eq!(snapshot()["events"], json!([saved]));
+        expire();
+        assert!(step_once().await.unwrap());
+        assert_eq!(snapshot()["events"], json!([]));
+        assert!(!step_once().await.unwrap());
+        expire();
+        assert!(step_once().await.unwrap());
+        assert_eq!(info("A")["id"], first);
+        assert_eq!(snapshot()["events"], json!([]));
+        assert_eq!(timezone("C"), None);
+        assert!(step_once().await.unwrap());
+        assert_eq!(snapshot()["events"], json!([saved]));
+        for name in ["A", "B"] {
+            let cal = info(name)["id"].as_str().unwrap().to_owned();
+            let rev = settings()["revision"].as_str().unwrap().to_owned();
+            db::change(
+                &mut state.store().unwrap().db,
+                "CALDAV",
+                &rev,
+                Some((&cal, false, &ws)),
+            )
+            .unwrap();
+        }
+        assert!(!step_once().await.unwrap());
+        expire();
+        assert!(step_once().await.unwrap());
+        assert_eq!(settings()["selectedCalendarIds"], json!([]));
+        let new_id = info("D")["id"].as_str().unwrap().to_owned();
+        assert!(!state
+            .store()
+            .unwrap()
+            .db
+            .prepare("SELECT 1 FROM calendar_spaces WHERE calendar_id=?")
+            .unwrap()
+            .exists([&new_id])
+            .unwrap());
+        let rev = settings()["revision"].as_str().unwrap().to_owned();
+        db::change(
+            &mut state.store().unwrap().db,
+            "CALDAV",
+            &rev,
+            Some((&new_id, true, &ws)),
+        )
+        .unwrap();
+        assert!(snapshot()["calendars"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["id"] == new_id));
+        expire();
+        assert!(step_once().await.unwrap());
+        assert_eq!(settings()["error"], "revoked");
+        assert!(settings()["needsReconnect"] == true);
+        assert!(!step_once().await.unwrap());
+        collect(&state).unwrap();
+    };
+    transport::TEST_ROOT.scope(cert, run).await;
+    let requests = thread.join().unwrap();
+    assert_eq!(
+        requests.iter().filter(|r| r.starts_with("REPORT ")).count(),
+        3
+    );
+    assert!(requests
+        .iter()
+        .filter(|r| r.starts_with("PROPFIND "))
+        .all(|r| r.contains("calendar-timezone")));
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+#[tokio::test]
+async fn per_collection_denial_requires_confirmation_and_preserves_siblings() {
+    use crate::subscriptions::{transport, wire};
+    let _guard = crate::ai::VAULT_TEST.lock().await;
+    let dir = tempfile::tempdir().unwrap();
+    let (state, ws) = wire::library(dir.path());
+    let root = xml(&response(
+        "/",
+        "<c:calendar-home-set><d:href>/home/</d:href></c:calendar-home-set>",
+    ));
+    let props = "<d:resourcetype><d:collection/><c:calendar/></d:resourcetype>";
+    let home = xml(
+        &(response("/home/", "<d:resourcetype><d:collection/></d:resourcetype>")
+            + &response("/home/a/", props)
+            + &response("/home/b/", props)),
+    );
+    let report = xml(&event("a.ics", "raw")).replace(
+        "20260611",
+        &jiff::Timestamp::now().strftime("%Y%m%d").to_string(),
+    );
+    let ok = |s: String| (207, String::new(), s);
+    let forbidden = || (403, String::new(), String::new());
+    let (url, cert, thread) = wire::fixture(vec![
+        ok(root.clone()),
+        ok(home.clone()),
+        ok(report.clone()),
+        ok(report),
+        forbidden(),
+        ok(xml(&response("/home/a/", props))),
+        forbidden(),
+        forbidden(),
+        ok(root),
+        ok(home),
+    ]);
+    let run = async {
+        let mut input = secret();
+        input.server = url.clone();
+        connect(&state, &ws, input, None).await.unwrap();
+        let next = || step(&state, "CALDAV");
+        assert!(next().await.unwrap());
+        assert!(next().await.unwrap());
+        let events = || state.store().unwrap().snapshot(&ws).unwrap()["events"].clone();
+        assert_eq!(events().as_array().unwrap().len(), 2);
+        assert!(next().await.unwrap());
+        assert_eq!(events().as_array().unwrap().len(), 2);
+        let denied = db::due(&state.store().unwrap().db, "CALDAV")
+            .unwrap()
+            .unwrap();
+        assert!(next().await.unwrap());
+        assert_eq!(events().as_array().unwrap().len(), 1);
+        assert_ne!(events()[0]["calendarId"], denied.cal);
+        assert!(!db::current(&state.store().unwrap().db, &denied).unwrap());
+        let job = db::account(&state.store().unwrap().db, "CALDAV")
+            .unwrap()
+            .unwrap();
+        let mut replacement = secret();
+        replacement.server = url;
+        replacement.password = "replacement".into();
+        connect(&state, &ws, replacement, Some(&job.revision))
+            .await
+            .unwrap();
+        assert!(read(&vault(&state).unwrap(), &job.handle).is_err());
+        assert_eq!(events().as_array().unwrap().len(), 1);
+        let mut s = state.store().unwrap();
+        assert!(db::refresh(&mut s.db, &job, &[], true).is_err());
+        db::catalog_failure(&mut s.db, &job, "revoked", 0).unwrap();
+        db::failure(&mut s.db, &denied, "revoked", 0).unwrap();
+        let active = db::account(&s.db, "CALDAV").unwrap().unwrap();
+        assert_ne!(active.revision, job.revision);
+        assert_eq!(
+            s.snapshot(&ws).unwrap()["events"].as_array().unwrap().len(),
+            1
+        );
+        db::change(&mut s.db, "CALDAV", &active.revision, None).unwrap();
+    };
+    transport::TEST_ROOT.scope(cert, run).await;
+    collect(&state).unwrap();
+    assert_eq!(thread.join().unwrap().len(), 10);
 }

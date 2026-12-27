@@ -29,6 +29,7 @@ export type CalendarEventDTO = {
 };
 
 export type CalendarProviderKindDTO = "YANDEX" | "CALDAV";
+export type CalendarSyncStatus = { problem: string | null; lastSuccess: number | null; fresh: boolean };
 export type CalendarIntegrationDTO = {
   provider: CalendarProviderKindDTO;
   revision: string;
@@ -36,7 +37,7 @@ export type CalendarIntegrationDTO = {
   serverUrl: string | null;
   error: string | null;
   needsReconnect: boolean;
-  calendars: { id: string; name: string; primary?: boolean; problem: string | null; lastSuccess: number | null }[];
+  calendars: (CalendarSyncStatus & { id: string; name: string; primary?: boolean; available: boolean })[];
   selectedCalendarIds: string[];
 };
 export type CalendarSettingsDTO = { integrations: CalendarIntegrationDTO[] };

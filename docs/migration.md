@@ -76,6 +76,17 @@ Reference [KakDela 3.1.1](https://github.com/Rutboy/kakdela/tree/3352679a0c42151
 | `lib/meetings/{provider-schedule,sync,apply-projection}.ts`, `lib/calendar/caldav/ical.ts` | `src-tauri/src/{subscriptions,store/caldav,store/ics_engine}.rs`, migration 23, `src/lib/calendar/{ics/engine,caldav/ical}.ts` | SQLite windows, revisions, the local scheduler and the isolated RFC engine replace server actors, leases and projection jobs. |
 | `components/calendar-settings.test.tsx`, `lib/calendar/caldav/source.test.ts` | `src/components/calendar-settings.test.tsx`, `src-tauri/src/{subscriptions/accounts/tests,subscriptions/wire,tests/caldav}.rs`, `scripts/{meetings-smoke,smoke-desktop}.mjs` | Synthetic controllers, authenticated local TLS fixtures and disposable WebView2 libraries exercise read contracts. Token refresh, server grants and write tests stay with KakDela. |
 
+### Stage 4.1 · inventory and access recovery
+
+Plumb `48a79bb067593b14605aa092bcee2b7cd1ab5fb2`, version 0.13.0, uses the same KakDela revision as stage 4. The application version remains unchanged.
+
+| KakDela reference | Plumb implementation | Local adaptation |
+| --- | --- | --- |
+| `lib/meetings/{sync,apply-projection,provider-schedule}.ts`, `lib/meeting-calendars/access.ts` | `src-tauri/src/{store/caldav,subscriptions/accounts,media}.rs`, migration 24 | Complete discovery reconciles even unclaimed calendars. Native scheduling replaces server leases. SQLite access epochs and retained slots preserve personal notes and offline reads. |
+| `lib/calendar/caldav/{source,write-ical}.ts` | `src-tauri/src/{subscriptions/dav,store/ics_engine}.rs`, `src/lib/calendar/ics/engine.ts` | Optional timezone discovery and parsing only. No external mutation paths. |
+| `components/calendar-settings-view.tsx`, meeting overlays and Journal | `src/components/{calendar-settings-view,calendar-sync-status,meetings/calendar-dialog,meetings/meetings-session}.tsx` | Shared status copy separates access, selection, last period update and range freshness. |
+| `lib/meetings/{range,v2}.integration.test.ts`, `lib/calendar/caldav/write.integration.test.ts` | `src-tauri/src/{tests/caldav,tests/reliability,subscriptions/accounts/tests}.rs`, `src/components/calendar-settings.test.tsx` | TLS responses, restored libraries and multiple local workspaces replace server grants and roles. |
+
 ### Stage 3 · ICS subscriptions
 
 Reference [KakDela 3.1.1](https://github.com/Rutboy/kakdela/tree/3352679a0c42151764ebebb6d788dff994d4bc78), R2 FigCraft `1a21458b18b`, Plumb 0.11.0 at `6d190843134748312979e24948ab798ae25db71c`.

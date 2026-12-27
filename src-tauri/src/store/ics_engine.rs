@@ -47,6 +47,19 @@ impl Engine {
     pub fn prepare(&self, body: &str, zone: &str) -> Result<Value> {
         self.parse(body, zone, false)
     }
+    pub fn calendar_timezone(&self, raw: &str) -> Option<Value> {
+        if raw.len() > 65_536 {
+            return None;
+        }
+        let parsed = self
+            .0
+            .with(|ctx| -> rquickjs::Result<String> {
+                ctx.eval::<Function, _>("CalendarEngine.calendarTimezone")?
+                    .call((raw,))
+            })
+            .ok()?;
+        serde_json::from_str(&parsed).ok()
+    }
     pub fn report(
         &self,
         body: &str,

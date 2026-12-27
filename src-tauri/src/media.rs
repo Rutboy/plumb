@@ -32,6 +32,7 @@ const TABLES: &[&str] = &[
     "meeting_slots",
     "ics_subscriptions",
     "dav_accounts",
+    "dav_candidates",
     "dav_calendars",
     "ics_files",
     "ics_items",
@@ -75,6 +76,7 @@ const TABLES: &[&str] = &[
 
 fn backup_has_table(version: i64, table: &str) -> bool {
     match table {
+        "dav_candidates" => version >= 24,
         "dav_accounts" | "dav_calendars" | "dav_resources" => version >= 23,
         "ics_subscriptions" => version >= 22,
         "ics_files" | "ics_items" | "ics_instances" | "calendar_imports" => version >= 21,
@@ -471,7 +473,9 @@ impl Store {
             DELETE FROM ics_credentials;
             DELETE FROM dav_credentials;
             DELETE FROM dav_windows;
-            UPDATE dav_accounts SET handle=NULL,problem='credentials';
+            UPDATE dav_accounts SET handle=NULL,retry=0,catalog_due=0;
+            UPDATE dav_accounts SET problem='credentials' WHERE problem IS NOT 'revoked';
+            DELETE FROM dav_denials;
             UPDATE ics_subscriptions SET fingerprint=lower(hex(randomblob(32))) WHERE fingerprint IN (SELECT hash FROM legacy_links);
             DELETE FROM legacy_links;
             UPDATE ics_subscriptions SET handle=NULL,etag=NULL,modified=NULL,problem='credentials';
@@ -616,9 +620,21 @@ impl Store {
             CREATE TEMP TABLE forgotten AS SELECT marker FROM memory_suppression;",
             )?;
             tx.execute_batch("UPDATE calendar_epoch SET value=lower(hex(randomblob(16)));DELETE FROM legacy_links;DELETE FROM dav_windows;")?;
+            if version == 23 {
+                tx.execute_batch("ALTER TABLE temp.restore_dav_accounts ADD COLUMN catalog_due INTEGER DEFAULT 0;
+                    ALTER TABLE temp.restore_dav_accounts ADD COLUMN catalog_generation INTEGER DEFAULT 0;
+                    ALTER TABLE temp.restore_dav_accounts ADD COLUMN catalog_failures INTEGER DEFAULT 0;
+                    ALTER TABLE temp.restore_dav_accounts ADD COLUMN access_epoch TEXT;
+                    ALTER TABLE temp.restore_dav_calendars ADD COLUMN last_success INTEGER;
+                    ALTER TABLE temp.restore_dav_calendars ADD COLUMN access_epoch TEXT;")?;
+            }
             if version >= 23 {
-                tx.execute_batch("UPDATE temp.restore_dav_accounts SET handle=NULL,problem='credentials',revision=lower(hex(randomblob(16)));
-             UPDATE temp.restore_dav_calendars SET retry=0;")?;
+                tx.execute_batch(
+                    "UPDATE temp.restore_dav_accounts SET handle=NULL,
+                   problem=iif(problem='revoked','revoked','credentials'),
+                   revision=lower(hex(randomblob(16))),retry=0,catalog_due=0;
+                   UPDATE temp.restore_dav_calendars SET retry=0;",
+                )?;
             }
             if version == 22 {
                 tx.execute_batch("UPDATE temp.restore_calendar_imports SET fingerprint=''
@@ -656,6 +672,28 @@ impl Store {
                 } else {
                     tx.execute_batch(&format!("INSERT INTO main.{table} SELECT * FROM temp.restore_{table} ORDER BY rowid; DROP TABLE temp.restore_{table};"))?;
                 }
+            }
+            if version >= 23 {
+                // Older backups cannot undo later locally observed withdrawals.
+                // Reapply through the same triggers that retire slots on live loss.
+                tx.execute_batch("INSERT OR IGNORE INTO dav_denials
+                    SELECT a.provider,a.identity,c.collection,c.access_epoch
+                    FROM dav_calendars c JOIN dav_accounts a ON c.account_id=a.id WHERE c.access_epoch IS NOT NULL;
+                  INSERT OR IGNORE INTO dav_denials SELECT provider,identity,'',access_epoch
+                    FROM dav_accounts WHERE access_epoch IS NOT NULL;
+                  UPDATE dav_accounts SET problem='revoked',access_epoch=coalesce(
+                    (SELECT epoch FROM dav_denials n WHERE n.provider=dav_accounts.provider
+                     AND n.identity=dav_accounts.identity AND n.collection=''),lower(hex(randomblob(16))))
+                  WHERE problem='revoked' OR EXISTS(SELECT 1 FROM dav_denials n
+                   WHERE n.provider=dav_accounts.provider AND n.identity=dav_accounts.identity AND n.collection=''
+                   AND n.epoch IS NOT dav_accounts.access_epoch);
+                  UPDATE dav_calendars SET available=0,access_epoch=coalesce(
+                    (SELECT epoch FROM dav_denials n JOIN dav_accounts a USING(provider,identity)
+                     WHERE a.id=dav_calendars.account_id AND n.collection=dav_calendars.collection),
+                     lower(hex(randomblob(16)))) WHERE NOT available OR EXISTS(
+                   SELECT 1 FROM dav_denials n JOIN dav_accounts a USING(provider,identity)
+                   WHERE a.id=dav_calendars.account_id AND n.collection=dav_calendars.collection
+                   AND n.epoch IS NOT dav_calendars.access_epoch);")?;
             }
             if version < 17 {
                 tx.execute("INSERT INTO memory_state(id) VALUES(1)", [])?;

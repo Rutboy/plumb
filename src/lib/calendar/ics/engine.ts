@@ -1,3 +1,5 @@
+import ICAL from "ical.js";
+import { timeZoneSchema } from "../validation";
 import { parseCalendarDocument, expandCalendarItem, type CalendarItem } from "./parser";
 
 import { normalizeICalendar } from "../caldav/ical";
@@ -85,4 +87,56 @@ export function report(body: string, from: string, to: string, login: string) {
     { includeOriginalDate: true, includeCivilDates: true, uniqueSlots: true },
   );
   return JSON.stringify([doc.items[0].uid, rows]);
+}
+
+// Only structural timezone data crosses into the catalog. Ignore unrelated
+// properties (URLs, descriptions, extension data) and never register a zone
+// globally or change the event's own time basis.
+export function calendarTimezone(raw: string) {
+  const text = raw.trim();
+  if (timeZoneSchema.safeParse(text).success) return JSON.stringify({ tzid: text });
+  const body = /^BEGIN:VTIMEZONE\r?\n/i.test(text)
+    ? "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n" + text + "\r\nEND:VCALENDAR"
+    : text;
+  for (const line of body.replace(/\r?\n[ \t]/g, "").split(/\r?\n/)) {
+    if (!/^(?:DTSTART|RDATE):/i.test(line)) continue;
+    for (const stamp of line.slice(line.indexOf(":") + 1).split(",")) {
+      if (!/^\d{8}T(?:[01]\d|2[0-3])[0-5]\d[0-5]\d$/.test(stamp)) throw Error();
+      parseDateKey(stamp.slice(0, 4) + "-" + stamp.slice(4, 6) + "-" + stamp.slice(6, 8));
+    }
+  }
+  const doc = parseCalendarDocument(body, "UTC", true);
+  if (doc.timezones.length !== 1 || doc.items.length || doc.warnings.length) throw Error();
+  const zone = new ICAL.Component(ICAL.parse(doc.timezones[0]));
+  const tzid = zone.getFirstPropertyValue("tzid");
+  if (
+    typeof tzid !== "string" ||
+    zone.getAllProperties("tzid").length !== 1 ||
+    !/^[A-Za-z0-9_+./-]{1,100}$/.test(tzid) ||
+    tzid.includes("..")
+  )
+    throw Error();
+  const parts = zone.getAllSubcomponents();
+  if (!parts.length || parts.length > 128) throw Error();
+  const lines = ["BEGIN:VTIMEZONE", "TZID:" + tzid];
+  for (const part of parts) {
+    const type = part.name.toUpperCase();
+    if (type !== "STANDARD" && type !== "DAYLIGHT") throw Error();
+    lines.push("BEGIN:" + type);
+    for (const key of ["dtstart", "tzoffsetfrom", "tzoffsetto"]) {
+      if (part.getAllProperties(key).length !== 1) throw Error();
+    }
+    for (const property of part.getAllProperties()) {
+      if (!["dtstart", "tzoffsetfrom", "tzoffsetto", "rrule", "rdate"].includes(property.name)) continue;
+      property.getFirstValue();
+      const line = property.toICALString().replace(/\r?\n[ \t]/g, "");
+      if (!/^[A-Z]+:[A-Za-z0-9;=.,+\-]+$/.test(line)) throw Error();
+      if (property.name.startsWith("tzoffset") && !/^[A-Z]+:[+-](?:[01]\d|2[0-3])[0-5]\d(?:[0-5]\d)?$/.test(line))
+        throw Error();
+      if (property.name === "dtstart" && !/^DTSTART:\d{8}T(?:[01]\d|2[0-3])[0-5]\d[0-5]\d$/.test(line)) throw Error();
+      lines.push(line);
+    }
+    lines.push("END:" + type);
+  }
+  return JSON.stringify({ tzid, definition: [...lines, "END:VTIMEZONE"].join("\r\n") });
 }

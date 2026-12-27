@@ -40,6 +40,7 @@ struct AppState {
     store: OnceLock<Mutex<Store>>,
     audio: OnceLock<std::sync::mpsc::SyncSender<()>>,
     close_guard: AtomicBool,
+    calendar_routes: subscriptions::accounts::Routes,
     dropped_files: Mutex<HashMap<String, Vec<PathBuf>>>,
 }
 
@@ -570,6 +571,7 @@ pub fn run() {
                 store: OnceLock::new(),
                 audio: OnceLock::new(),
                 close_guard: AtomicBool::new(false),
+                calendar_routes: Default::default(),
                 dropped_files: Mutex::new(HashMap::new()),
             });
             #[cfg(windows)]

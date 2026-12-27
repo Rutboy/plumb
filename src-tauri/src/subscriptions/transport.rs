@@ -160,6 +160,13 @@ pub(super) async fn send(
         if !permitted || addresses.len() > 64 {
             return Err(NETWORK);
         }
+        // The temporary TLS listener binds IPv4 only. Keep the system DNS
+        // lookup and the complete address check above even in the fixture.
+        #[cfg(test)]
+        let addresses: Vec<_> = addresses
+            .into_iter()
+            .filter(|a| lookup == host || a.is_ipv4())
+            .collect();
         let stream = tokio::net::TcpStream::connect(&addresses[..])
             .await
             .map_err(|_| NETWORK)?;

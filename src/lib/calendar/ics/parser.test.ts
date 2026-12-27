@@ -255,3 +255,40 @@ it("never authorizes subscription deletion from an iTIP message", () => {
   expect(parseCalendarDocument(calendar(""), "UTC", true).items).toHaveLength(0);
   expect(parseCalendarDocument(calendar(data, "METHOD:PUBLISH\r\n"), "UTC", true).items).toHaveLength(1);
 });
+
+describe("CalDAV calendar-timezone metadata", () => {
+  it("extracts only time zone rules and never changes floating event interpretation", async () => {
+    const { calendarTimezone } = await import("./engine");
+    const zone = [
+      "BEGIN:VTIMEZONE",
+      "TZID:Europe/Berlin",
+      "TZURL:https://private.test/zone",
+      "BEGIN:STANDARD",
+      "DTSTART:19700101T000000",
+      "TZOFFSETFROM:+0100",
+      "TZOFFSETTO:+0100",
+      "END:STANDARD",
+      "END:VTIMEZONE",
+    ].join("\r\n");
+    for (const body of [zone, calendar(zone)]) {
+      const value = JSON.parse(calendarTimezone(body));
+      expect(value.tzid).toBe("Europe/Berlin");
+      expect(value.definition).toContain("TZOFFSETTO:+0100");
+      expect(value.definition).not.toContain("private.test");
+    }
+    expect(JSON.parse(calendarTimezone("Asia/Tokyo"))).toEqual({ tzid: "Asia/Tokyo" });
+    for (const bad of [
+      "",
+      "Not/AZone",
+      zone.replace("19700101", "20269945"),
+      zone.replace("END:STANDARD", ""),
+      zone.replace("TZOFFSETTO:+0100", ""),
+    ]) {
+      expect(() => calendarTimezone(bad)).toThrow();
+    }
+    const doc = parseCalendarDocument(calendar(event("UID:a\r\nDTSTART:20261121T100000")), "UTC", true);
+    expect(expandCalendarItem(doc.items[0], [], "2026-11-21", "2026-11-22", "UTC")[0].sourceTime?.basis).toBe(
+      "FLOATING",
+    );
+  });
+});

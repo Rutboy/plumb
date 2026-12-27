@@ -16,6 +16,7 @@ fn connect(s: &mut Store, ws: &str, identity: &str) -> String {
         &mut s.db,
         ws,
         db::Account {
+            complete: true,
             provider: PROVIDER,
             identity,
             login: "me@example.test",
@@ -100,9 +101,9 @@ fn lifecycle_backup_and_fences() {
         1
     );
     let p = window(&s, "2029-12-31", "2030-02-02");
-    db::publish(&mut s.db, &p, vec![item("20300102")], &[]).unwrap();
+    db::publish(&mut s.db, &p, vec![item("20300102")]).unwrap();
     assert!(db::range(&s.db, &ws, "2030-01-02", "2030-01-03").unwrap());
-    assert!(db::publish(&mut s.db, &p, vec![], &[]).is_err());
+    assert!(db::publish(&mut s.db, &p, vec![]).is_err());
     let row = s.snapshot(&ws).unwrap()["events"][0].clone();
     assert_eq!(row["readOnly"], true);
     let event = &row["id"];
@@ -132,19 +133,19 @@ fn lifecycle_backup_and_fences() {
     drop(s);
     let mut s = Store::open(path).unwrap();
     let feb = window(&s, "2030-02-01", "2030-03-01");
-    db::publish(&mut s.db, &feb, vec![], &[]).unwrap();
+    db::publish(&mut s.db, &feb, vec![]).unwrap();
     assert_eq!(s.snapshot(&ws).unwrap()["events"][0]["id"], *event);
     let jan = window(&s, "2030-01-01", "2030-02-01");
-    db::publish(&mut s.db, &jan, vec![], &[]).unwrap();
+    db::publish(&mut s.db, &jan, vec![]).unwrap();
     assert_eq!(s.snapshot(&ws).unwrap()["events"], json!([]));
     let feb = window(&s, "2030-02-01", "2030-03-01");
-    db::publish(&mut s.db, &feb, vec![item("20300210")], &[]).unwrap();
+    db::publish(&mut s.db, &feb, vec![item("20300210")]).unwrap();
     assert_eq!(s.snapshot(&ws).unwrap()["events"][0]["id"], *event);
     assert_eq!(s.snapshot(&ws).unwrap()["events"][0]["noteId"], note);
     let old = window(&s, "2030-02-01", "2030-03-01");
     for selected in [false, true] {
         let rev = revision(&s);
-        db::change(&mut s.db, PROVIDER, &rev, Some((&cal, selected))).unwrap();
+        db::change(&mut s.db, PROVIDER, &rev, Some((&cal, selected, &ws))).unwrap();
         assert_eq!(
             s.snapshot(&ws).unwrap()["events"].as_array().unwrap().len(),
             usize::from(selected)
@@ -206,6 +207,7 @@ fn providers_with_identical_keys_are_independent_across_restart() {
         &mut store.db,
         &ws,
         db::Account {
+            complete: true,
             provider: "YANDEX",
             identity: "same-source",
             login: "person@company.test",
@@ -241,7 +243,7 @@ fn providers_with_identical_keys_are_independent_across_restart() {
         )
         .unwrap();
     for poll in [&other, &yandex] {
-        db::publish(&mut store.db, poll, vec![item("20300102")], &[]).unwrap();
+        db::publish(&mut store.db, poll, vec![item("20300102")]).unwrap();
     }
     let snapshot = store.snapshot(&ws).unwrap();
     let matches: Vec<_> = snapshot["events"]
@@ -257,7 +259,7 @@ fn providers_with_identical_keys_are_independent_across_restart() {
     db::failure(&mut store.db, &denied, "retry", 1200).unwrap();
     assert!(db::due(&store.db, "YANDEX").unwrap().is_none());
     assert!(db::current(&store.db, &pending).unwrap());
-    db::publish(&mut store.db, &pending, vec![], &[]).unwrap();
+    db::publish(&mut store.db, &pending, vec![]).unwrap();
     store
         .db
         .execute(
@@ -278,7 +280,7 @@ fn providers_with_identical_keys_are_independent_across_restart() {
         .unwrap();
     assert_eq!(interval, 900);
     db::change(&mut store.db, "YANDEX", &denied.revision, None).unwrap();
-    assert!(db::publish(&mut store.db, &denied, vec![], &[]).is_err());
+    assert!(db::publish(&mut store.db, &denied, vec![]).is_err());
     let remaining = store.snapshot(&ws).unwrap();
     let events = remaining["events"].as_array().unwrap();
     assert!(events.iter().any(|e| e["calendarId"] == generic));
@@ -302,10 +304,10 @@ fn scheduler_covers_both_utc_windows_and_only_refreshes_expired_periods() {
         .unwrap();
     let first = db::due(&store.db, PROVIDER).unwrap().unwrap();
     assert_eq!((&first.from, &first.to), (&dates.0, &dates.1));
-    db::publish(&mut store.db, &first, vec![], &[]).unwrap();
+    db::publish(&mut store.db, &first, vec![]).unwrap();
     let second = db::due(&store.db, PROVIDER).unwrap().unwrap();
     assert_eq!((&second.from, &second.to), (&dates.1, &dates.2));
-    db::publish(&mut store.db, &second, vec![], &[]).unwrap();
+    db::publish(&mut store.db, &second, vec![]).unwrap();
     assert!(db::due(&store.db, PROVIDER).unwrap().is_none());
     let far = ("2101-07-12", "2101-07-13");
     for _ in 0..2 {
@@ -314,7 +316,7 @@ fn scheduler_covers_both_utc_windows_and_only_refreshes_expired_periods() {
     let pending = db::due(&store.db, PROVIDER).unwrap().unwrap();
     assert_eq!(pending.from, "2101-06-30");
     assert_eq!(pending.to, "2101-08-02");
-    db::publish(&mut store.db, &pending, vec![], &[]).unwrap();
+    db::publish(&mut store.db, &pending, vec![]).unwrap();
     assert!(db::range(&store.db, &ws, far.0, far.1).unwrap());
     assert!(db::due(&store.db, PROVIDER).unwrap().is_none());
     store
@@ -326,7 +328,7 @@ fn scheduler_covers_both_utc_windows_and_only_refreshes_expired_periods() {
         .unwrap();
     let refresh = db::due(&store.db, PROVIDER).unwrap().unwrap();
     assert_eq!(refresh.from, first.from);
-    db::publish(&mut store.db, &refresh, vec![], &[]).unwrap();
+    db::publish(&mut store.db, &refresh, vec![]).unwrap();
     assert!(db::due(&store.db, PROVIDER).unwrap().is_none());
     store
         .db
@@ -340,5 +342,134 @@ fn scheduler_covers_both_utc_windows_and_only_refreshes_expired_periods() {
     assert_eq!(
         db::due(&store.db, PROVIDER).unwrap().unwrap().from,
         pending.from
+    );
+}
+
+#[test]
+fn revoked_account_hides_all_spaces_and_fences_old_backups() {
+    let dir = tempdir().unwrap();
+    let mut store = Store::open(dir.path().join("live")).unwrap();
+    let ws = workspace(&mut store);
+    let cal = connect(&mut store, &ws, "owner");
+    let other = id();
+    mutation(
+        &mut store,
+        &ws,
+        json!({"kind":"workspace","id":other,"name":"Other"}),
+    )
+    .unwrap();
+    mutation(
+        &mut store,
+        &ws,
+        json!({"kind":"calendar","id":cal,"name":"Calendar","color":"red","spaceIds":[ws,other]}),
+    )
+    .unwrap();
+    let report = window(&store, "2030-01-01", "2030-02-01");
+    db::publish(&mut store.db, &report, vec![item("20300102")]).unwrap();
+    let event = store.snapshot(&ws).unwrap()["events"][0]["id"].clone();
+    let note = id();
+    mutation(
+        &mut store,
+        &ws,
+        json!({"kind":"linkMeetingNote","noteId":note,"id":event,"title":"Materials","audio":true}),
+    )
+    .unwrap();
+    let file = store.import_bytes("meeting.wav", b"RIFF0000WAVE").unwrap();
+    let before = store.backup(dir.path()).unwrap();
+    let next = window(&store, "2030-01-01", "2030-02-01");
+    db::failure(&mut store.db, &next, "revoked", 0).unwrap();
+    let hidden = |s: &Store| {
+        let media = s.attachment(&file.id).unwrap();
+        assert_eq!(
+            std::fs::read(s.root.join("media").join(media.filename)).unwrap(),
+            b"RIFF0000WAVE"
+        );
+        for space in [&ws, &other] {
+            let read = s.snapshot(space).unwrap();
+            assert_eq!(read["events"], json!([]));
+            assert_eq!(read["meetingNotes"], json!([]));
+            assert!(!read["calendars"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|c| c["id"] == cal));
+        }
+        assert_eq!(s.snapshot(&ws).unwrap()["notes"][0]["id"], note);
+        assert!(s
+            .db
+            .prepare("SELECT 1 FROM pending_audio_entries WHERE note_id=?")
+            .unwrap()
+            .exists([&note])
+            .unwrap());
+        assert!(!s
+            .db
+            .prepare("SELECT 1 FROM dav_windows WHERE calendar_id=?")
+            .unwrap()
+            .exists([&cal])
+            .unwrap());
+    };
+    hidden(&store);
+    assert!(mutation(
+        &mut store,
+        &ws,
+        json!({"kind":"linkMeetingNote","noteId":id(),"id":event,"title":"Denied","audio":true})
+    )
+    .is_err());
+    let after = store.backup(dir.path()).unwrap();
+    let mut fresh = Store::open(dir.path().join("copy")).unwrap();
+    fresh.restore(&before).unwrap();
+    assert_eq!(fresh.snapshot(&ws).unwrap()["events"][0]["id"], event);
+    fresh.restore(&after).unwrap();
+    hidden(&fresh);
+    store.restore(&before).unwrap();
+    hidden(&store);
+    assert_eq!(connect(&mut store, &ws, "owner"), cal);
+    assert_eq!(store.snapshot(&ws).unwrap()["events"], json!([]));
+    let unrelated = window(&store, "2030-02-01", "2030-03-01");
+    db::publish(&mut store.db, &unrelated, vec![]).unwrap();
+    store.restore(&before).unwrap();
+    hidden(&store);
+    assert_eq!(connect(&mut store, &ws, "owner"), cal);
+    let confirmed = window(&store, "2030-01-01", "2030-02-01");
+    db::publish(&mut store.db, &confirmed, vec![item("20300102")]).unwrap();
+    let returned = store.snapshot(&ws).unwrap();
+    assert_eq!(returned["events"][0]["id"], event);
+    assert_eq!(returned["events"][0]["noteId"], note);
+}
+
+#[test]
+fn revoked_account_epoch_also_covers_collections_absent_at_revocation() {
+    let dir = tempdir().unwrap();
+    let mut s = Store::open(dir.path().join("live")).unwrap();
+    let ws = workspace(&mut s);
+    let first = connect(&mut s, &ws, "owner");
+    let one = s.backup(dir.path()).unwrap();
+    let settings = db::settings(&s.db).unwrap();
+    let second = settings["integrations"][0]["calendars"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "Other")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap();
+    let rev = revision(&s);
+    db::change(&mut s.db, PROVIDER, &rev, Some((second, true, &ws))).unwrap();
+    let rev = revision(&s);
+    db::change(&mut s.db, PROVIDER, &rev, Some((&first, false, &ws))).unwrap();
+    let p = window(&s, "2030-01-01", "2030-02-01");
+    assert_eq!(p.cal, second);
+    db::publish(&mut s.db, &p, vec![item("20300102")]).unwrap();
+    let two = s.backup(dir.path()).unwrap();
+    s.restore(&one).unwrap();
+    connect(&mut s, &ws, "owner");
+    let denied = db::due(&s.db, PROVIDER).unwrap().unwrap();
+    db::failure(&mut s.db, &denied, "revoked", 0).unwrap();
+    connect(&mut s, &ws, "owner");
+    s.restore(&two).unwrap();
+    assert_eq!(s.snapshot(&ws).unwrap()["events"], json!([]));
+    assert_eq!(
+        db::settings(&s.db).unwrap()["integrations"][0]["error"],
+        "revoked"
     );
 }

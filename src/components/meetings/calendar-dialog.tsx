@@ -1,4 +1,5 @@
 "use client";
+import { CalendarSyncInfo } from "../calendar-sync-status";
 import { subscriptionProblem } from "./use-calendar-import-job";
 import { editorText, getLanguage } from "@/i18n";
 import { useState } from "react";
@@ -41,7 +42,8 @@ export function CalendarDialog({
   onClose(): void;
 }) {
   const journal = useJournalController();
-  const subscription = journal.data.calendars.find((c) => c.id === existing?.id)?.subscription;
+  const current = journal.data.calendars.find((c) => c.id === existing?.id);
+  const subscription = current?.subscription;
   const { write, refreshOnly, refreshError } = useMeetingWrite();
   const [trigger] = useState(() => document.activeElement as HTMLElement | null);
   const [calendarId] = useState(() => existing?.id ?? uuid());
@@ -128,6 +130,7 @@ export function CalendarDialog({
                 onChange={(event) => setDescription(event.target.value)}
               />
             </div>
+            {current?.dav && <CalendarSyncInfo status={current.dav} />}
             {existing?.dav && (
               <Button variant="ghost" type="button" disabled={busy} onClick={() => onConnections?.(trigger)}>
                 {editorText("Настройки подключения")}

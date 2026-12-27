@@ -600,6 +600,39 @@ if (process.argv.includes("--chat") || process.argv.includes("--ci-chat")) {
     await page.getByRole("menuitem", { name: "External calendar" }).click();
     const dialog = page.getByRole("dialog", { name: "Connected calendars" });
     await expect(dialog.getByText("Reconnect required")).toBeVisible();
+    await expect(dialog.locator("time")).toHaveCount(1);
+    const success = await dialog.locator("time").getAttribute("datetime");
+    await page.keyboard.press("Escape");
+    for (const [language, theme, width] of [
+      ["ru", "light", 1440],
+      ["ru", "dark", 660],
+      ["en", "light", 660],
+      ["en", "dark", 1440],
+    ]) {
+      const ru = language === "ru";
+      await ipc(page, "mutate", { workspace, mutation: { kind: "settings", language, theme } });
+      await page.setViewportSize({ width: 1440, height: 840 });
+      await page.reload();
+      const nav = page.locator(".journal-navigation-desktop > nav");
+      await nav.getByRole("button", { name: ru ? "Встречи" : "Meetings", exact: true }).click();
+      await page
+        .getByRole("button", { name: ru ? "Добавить подключённый календарь" : "Add connected calendar" })
+        .click();
+      await page.getByRole("menuitem", { name: ru ? "Внешний календарь" : "External calendar" }).click();
+      const connections = page.getByRole("dialog", { name: ru ? "Подключённые календари" : "Connected calendars" });
+      await expect(connections.getByText(ru ? "Нужно подключить заново" : "Reconnect required")).toBeVisible();
+      await expect(connections.locator("time")).toHaveAttribute("datetime", success);
+      await expect(connections.getByText(ru ? "Синхронизация приостановлена" : "Sync paused")).toHaveCount(2);
+      await expect(connections.getByRole("checkbox").first()).toBeDisabled();
+      await page.setViewportSize({ width, height: width === 660 ? 480 : 840 });
+      await connections.locator("time").scrollIntoViewIfNeeded();
+      expect(await connections.evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+      await page.screenshot({
+        path: join(scratch, "dav-status-" + language + "-" + theme + ".png"),
+        animations: "disabled",
+      });
+      if (theme !== "dark" || ru) await page.keyboard.press("Escape");
+    }
     await dialog.getByRole("button", { name: "Disconnect", exact: true }).click();
     await expect(dialog.getByText("Reconnect required")).toHaveCount(0);
   }, profile);

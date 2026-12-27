@@ -14,6 +14,7 @@ Tauri resolves the standard application data directory for identifier `app.plumb
 | `boards`, `tasks` | Retained rows from early development libraries, excluded from current UI and mutations |
 | `calendars`, `events` | Local calendars, colors, descriptions, all-day dates, instants, time zones, event details and ICS keys |
 | `calendar_imports`, `ics_files`, `ics_items`, `ics_instances` | File and subscription preparation and receipts, shared time zone definitions, versioned UID groups and original instance identities |
+| `dav_candidates`, `dav_denials` | Unbound provider calendars and local withdrawal evidence |
 | `dav_accounts`, `dav_calendars`, `dav_windows`, `dav_resources` | Source identity, calendar selection, confirmed windows and per-UID resource metadata |
 | `ics_subscriptions`, `ics_credentials` | Read-only calendar binding, polling state and device-only opaque credential inventory |
 | `meeting_series`, `meeting_slots`, `meeting_notes` | Wall-clock recurrence rules, exceptions, deleted slots and linked notes |
@@ -87,6 +88,12 @@ The calendar UUID, UID and original occurrence key identify a slot. Floating ori
 Up to 100 calendars can be selected. The first selection prefers primary calendars if identified. Both current provider profiles fall back to the available set. The provider owns the title. Color, description, links and workspace visibility remain local. The common event and instance tables hold normalized occurrences with stable UUIDs. DAV rows have no local recurrence expansion. The resource table stores a locator digest and the original optional ETag. Capability metadata is informational. A future writer must rediscover the actual resource and verify strong validators.
 
 The publication transaction checks the active handle, revision, collection, selection and generation. It retires overlapping slots in the exact confirmed window and updates matching original identities in place. Deselecting or disconnecting hides events without removing note links. A restore rotates the local epoch, clears active handles, pending windows and validators for subscriptions, and requires re-verification. The live credential inventories remain available for cleanup. Event content, local account labels, notes and media are ordinary private backup data.
+
+[Migration 24](../src-tauri/migrations/024_calendar_access.sql) preserves schema 23 libraries and adds an independent inventory generation, deadline and failure count. Newly discovered calendars stay in `dav_candidates` until selected. Selection creates their first workspace association atomically. Existing calendars retain all associations. `last_success` retains the most recent successful period update even when coverage expires or an attempt fails. The two rolling windows must both be fresh for the rolling range to be reported as current.
+
+A confirmed account revocation sets `problem='revoked'`. The `visible_dav` view excludes it. A collection loss sets `available=0`. Triggers delete affected coverage, invalidate in-flight generations and retire individual slots without deleting events, material links or notes. The shared `active_events` view guards snapshots, search, Journal and link operations. A later successful discovery does not clear the retirement flags. Publication revives only the returned identities.
+
+A device-local record in `dav_denials` preserves separate account and collection access epochs across restore. The account epoch also protects collections that were absent on the device when access was revoked. The portable copy contains the connection state, both epochs and retired slots. It contains no local denial inventory, active credential handles or private paths. A restore cannot reauthorize an earlier epoch, even after an unrelated period was refreshed. A portable snapshot of previously readable data remains readable without credentials on a fresh device. Schema 23 backups that already replaced a historical revocation with a generic missing-credential status cannot reconstruct that distinction on a new device.
 
 ## Commits and interruption
 
@@ -162,7 +169,7 @@ The registry checks byte count, original SHA-256, extractor schema and derived S
 
 [Migration 18](../src-tauri/migrations/018_chat_continuation.sql) adds three strict tables. Restoring a pre-18 backup leaves these tables empty. It preserves the previous search setting and all text-only receipts. The blocked marker follows its run on deletion. Dismissing the introduction neither enables search nor issues a request.
 
-The native writer checks the active media stage, original conversation, draft identities, versions and limits in the transaction that appends the instruction. A text-only turn reading earlier media can acquire its first snapshot here. Replaying a receipt requires the same ordered file versions. Failed admission leaves the draft available. Restore validates each file against the same turn and extraction version. The backup test checks 64 strict tables through schema 23, including an empty device credential inventory.
+The native writer checks the active media stage, original conversation, draft identities, versions and limits in the transaction that appends the instruction. A text-only turn reading earlier media can acquire its first snapshot here. Replaying a receipt requires the same ordered file versions. Failed admission leaves the draft available. Restore validates each file against the same turn and extraction version. The backup test checks 66 strict tables through schema 24, including an empty device credential inventory.
 
 ### Library memory
 

@@ -497,6 +497,7 @@ fn native_file_drop_routes_main_window_coordinates_and_consumes_an_opaque_ticket
         audio: Default::default(),
         store: std::sync::Mutex::new(Store::open(library.clone()).unwrap()).into(),
         close_guard: false.into(),
+        calendar_routes: Default::default(),
         dropped_files: Default::default(),
     };
     let source = dir.path().join("synthetic.txt");
@@ -1210,6 +1211,7 @@ fn calendar_drop_consumes_only_ics_tickets_and_import_is_atomic() {
         audio: Default::default(),
         store: std::sync::Mutex::new(store).into(),
         close_guard: false.into(),
+        calendar_routes: Default::default(),
         dropped_files: Default::default(),
     };
     for ext in ["txt", "ics"] {

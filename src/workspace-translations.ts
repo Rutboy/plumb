@@ -1,4 +1,19 @@
 export const workspaceTranslations: Record<string, string> = {
+  "Сервис отозвал доступ к аккаунту. Встречи скрыты.": "The service revoked account access. Meetings are hidden.",
+  "Для обновления календарей введите данные аккаунта заново.": "Reconnect your account to update calendars.",
+  "Не удалось подтвердить, что это прежний аккаунт.": "Could not verify that this is the same account.",
+  "Сервис вернул небезопасный адрес календаря.": "The service returned an unsafe calendar address.",
+  "Не удалось проверить доступ к календарю.": "Could not verify access to the calendar.",
+  "Доступ к календарю отозван.": "Calendar access revoked.",
+  "Нет связи с сервером календаря.": "Cannot reach the calendar server.",
+  "Ответ сервера превышает допустимый размер.": "The server response exceeds the size limit.",
+  "Не удалось сохранить обновление на устройстве.": "Could not save the update on this device.",
+  "Календарь больше недоступен": "Calendar no longer available",
+  "Календарь не выбран": "Calendar not selected",
+  "Данные за 30 прошедших и 90 ближайших дней обновлены": "Updated for the past 30 and next 90 days",
+  "Данные могут быть неполными или устаревшими": "Data may be incomplete or out of date",
+  "Первая синхронизация ещё не завершена": "Initial sync pending",
+  "Последнее успешное обновление периода": "Last successful period update",
   "Встречи изменились во время синхронизации. Plumb повторит попытку.":
     "Meetings changed during sync. Plumb will try again.",
   "Данные внешних календарей за этот период могут быть неполными.":
@@ -23,7 +38,7 @@ export const workspaceTranslations: Record<string, string> = {
   "Синхронизация…": "Syncing…",
   "Не удалось обновить календарь": "Calendar update failed",
   Основной: "Primary",
-  "Календари:": "Calendars",
+  Календари: "Calendars",
   Подключить: "Connect",
   "Подключение…": "Connecting…",
   "Пароль или пароль приложения": "Password or app password",

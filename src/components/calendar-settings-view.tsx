@@ -1,4 +1,5 @@
-import { editorText as t, getLanguage } from "@/i18n";
+import { CalendarSyncInfo, syncProblem } from "./calendar-sync-status";
+import { editorText as t } from "@/i18n";
 import { local } from "@/platform";
 
 import type { ReactNode } from "react";
@@ -125,14 +126,9 @@ export function CalendarSettingsView({
                 <p className="break-all text-xs text-muted-foreground">{integration.serverUrl}</p>
               )}
               {actionsPlacement === "identity" && actions}
-              {integration?.needsReconnect && (
-                <p className="text-sm leading-normal text-muted-foreground">
-                  {t("Подключите аккаунт заново, чтобы получать обновления.")}
-                </p>
-              )}
-              {integration?.error && !integration.needsReconnect && (
-                <p role="alert" className="text-sm text-muted-foreground">
-                  {t("Сервис временно недоступен. Выбранные календари сохранены. Попробуйте ещё раз позже.")}
+              {(integration?.error || integration?.needsReconnect) && (
+                <p role="status" className="text-sm leading-normal text-muted-foreground">
+                  {syncProblem(integration.error ?? "credentials")}
                 </p>
               )}
               {state.formOpen && (
@@ -229,38 +225,45 @@ export function CalendarSettingsView({
                   </fieldset>
                 </form>
               )}
-              {integration && !integration.needsReconnect && (
-                <fieldset disabled={state.busy} className="grid gap-1">
-                  <legend className="mb-1 text-xs font-medium text-muted-foreground">{t("Календари:")}</legend>
-                  {integration.calendars.map((calendar) => (
-                    <label key={calendar.id} className="flex min-h-control cursor-pointer items-center gap-2 text-sm">
-                      <Checkbox
-                        aria-label={calendar.primary ? t("Основной") : calendar.name}
-                        checked={integration.selectedCalendarIds.includes(calendar.id)}
-                        onCheckedChange={(checked) => void selectCalendar(integration, calendar.id, checked === true)}
-                        disabled={
-                          state.busy ||
-                          (!integration.selectedCalendarIds.includes(calendar.id) &&
-                            integration.selectedCalendarIds.length >= 100)
-                        }
-                      />
-                      <span className="min-w-0 break-words">{calendar.primary ? t("Основной") : calendar.name}</span>
-                      <span className="text-xs text-muted-foreground">
-                        {t("Только чтение")}
-                        {integration.selectedCalendarIds.includes(calendar.id) && (
-                          <>
-                            {" "}
-                            ·{" "}
-                            {calendar.problem
-                              ? t("Не удалось обновить календарь")
-                              : calendar.lastSuccess
-                                ? new Date(calendar.lastSuccess * 1000).toLocaleString(getLanguage())
-                                : t("Синхронизация…")}
-                          </>
-                        )}
-                      </span>
-                    </label>
-                  ))}
+              {integration && (
+                <fieldset disabled={state.busy || integration.needsReconnect} className="grid min-w-0 gap-1">
+                  <legend className="mb-1 text-xs font-medium text-muted-foreground">
+                    {t("Календари")} · {t("Только чтение")}
+                  </legend>
+                  {integration.calendars.map((calendar) => {
+                    const selected = integration.selectedCalendarIds.includes(calendar.id);
+                    const label = calendar.primary ? t("Основной") : calendar.name;
+                    return (
+                      <label
+                        key={calendar.id}
+                        className="flex min-h-control min-w-0 cursor-pointer items-start gap-2 py-1 text-sm"
+                      >
+                        <Checkbox
+                          className="mt-1 shrink-0"
+                          aria-label={label}
+                          aria-describedby={fieldPrefix + "-" + calendar.id}
+                          checked={selected}
+                          onCheckedChange={(checked) => void selectCalendar(integration, calendar.id, checked === true)}
+                          disabled={
+                            state.busy ||
+                            integration.needsReconnect ||
+                            (!selected && (!calendar.available || integration.selectedCalendarIds.length >= 100))
+                          }
+                        />
+                        <span className="min-w-0 break-words">
+                          {label}
+                          <span id={fieldPrefix + "-" + calendar.id}>
+                            <CalendarSyncInfo
+                              status={calendar}
+                              selected={selected}
+                              available={calendar.available}
+                              paused={integration.needsReconnect || Boolean(integration.error)}
+                            />
+                          </span>
+                        </span>
+                      </label>
+                    );
+                  })}
                   {integration.calendars.length === 0 && !integration.error && (
                     <p className="text-sm text-muted-foreground">
                       {t("Доступных календарей нет. Проверьте календарь в вашем сервисе.")}

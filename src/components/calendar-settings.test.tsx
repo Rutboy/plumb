@@ -105,3 +105,56 @@ it("disconnects only the requested source and offers retry after a load failure"
   await waitFor(() => expect(screen.queryByText(yandex.account)).toBeNull());
   expect(screen.getByText(other.account)).toBeTruthy();
 });
+
+it.each(["ru", "en"] as const)(
+  "keeps the previous success visible beside every calendar status (%s)",
+  async (language) => {
+    setLanguage(language);
+    const ru = language === "ru";
+    const names = ["Pending", "Current", "Stale", "Failed", "Lost", "Excluded"];
+    const calendars = names.map((name, i) => ({
+      name,
+      id: String(i),
+      available: i !== 4,
+      fresh: i === 1,
+      problem: i === 3 ? "format" : null,
+      lastSuccess: i === 0 ? null : 1700000000,
+    }));
+    host.mockResolvedValue({ integrations: [{ ...other, calendars, selectedCalendarIds: ["0", "1", "2", "3", "4"] }] });
+    render(<CalendarSettings workspace="ws" />);
+    const labels = ru
+      ? [
+          "Первая синхронизация ещё не завершена",
+          "Данные за 30 прошедших и 90 ближайших дней обновлены",
+          "Данные могут быть неполными или устаревшими",
+          "Сервер вернул неполные данные календаря.",
+          "Календарь больше недоступен",
+          "Календарь не выбран",
+        ]
+      : [
+          "Initial sync pending",
+          "Updated for the past 30 and next 90 days",
+          "Data may be incomplete or out of date",
+          "The server returned incomplete calendar data.",
+          "Calendar no longer available",
+          "Calendar not selected",
+        ];
+    for (const [i, name] of names.entries()) {
+      const row = (await screen.findByRole("checkbox", { name })).closest("label");
+      expect(row?.textContent).toContain(labels[i]);
+      expect(row?.querySelector("time")?.dateTime).toBe(i === 0 ? undefined : new Date(1700000000000).toISOString());
+    }
+  },
+);
+it("distinguishes confirmed revocation from temporary loss without exposing provider text", async () => {
+  host.mockResolvedValue({
+    integrations: [
+      { ...other, needsReconnect: true, error: "revoked" },
+      { ...yandex, error: "https://private.test/detail" },
+    ],
+  });
+  render(<CalendarSettings workspace="ws" />);
+  expect(await screen.findByText("Сервис отозвал доступ к аккаунту. Встречи скрыты.")).toBeTruthy();
+  expect(screen.getByText("Не удалось обновить календарь")).toBeTruthy();
+  expect(screen.queryByText(/private.test/)).toBeNull();
+});

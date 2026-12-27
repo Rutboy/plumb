@@ -116,6 +116,7 @@ pub(super) fn library(root: &Path) -> (AppState, String) {
         store: std::sync::OnceLock::from(std::sync::Mutex::new(store)),
         audio: Default::default(),
         close_guard: Default::default(),
+        calendar_routes: Default::default(),
         dropped_files: Default::default(),
     };
     (state, ws)

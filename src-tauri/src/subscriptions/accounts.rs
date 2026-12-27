@@ -13,7 +13,10 @@ use base64::{engine::general_purpose::STANDARD, Engine as _};
 use rusqlite::OptionalExtension;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::{collections::HashSet, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    time::Duration,
+};
 use tauri::{Emitter, Manager};
 use zeroize::Zeroizing;
 type Outcome<T> = std::result::Result<T, Failure>;
@@ -189,7 +192,49 @@ fn collect(state: &AppState) -> Result<()> {
     }
     Ok(())
 }
+// Full locators live only in this process. A random vault handle binds the
+// map to one verified login. A catalog generation invalidates prior routes.
+#[derive(Default)]
+pub(crate) struct Routes(std::sync::Mutex<HashMap<String, RouteSet>>);
+struct RouteSet {
+    handle: String,
+    generation: i64,
+    urls: HashMap<String, reqwest::Url>,
+}
+impl Routes {
+    fn remember(&self, provider: &str, handle: &str, generation: i64, discovery: dav::Discovery) {
+        let urls = discovery
+            .calendars
+            .into_iter()
+            .map(|c| (c.id, c.url))
+            .collect();
+        if let Ok(mut cache) = self.0.lock() {
+            cache.insert(
+                provider.to_owned(),
+                RouteSet {
+                    handle: handle.to_owned(),
+                    generation,
+                    urls,
+                },
+            );
+        }
+    }
+    fn lookup(&self, provider: &str, p: &db::Poll) -> Option<reqwest::Url> {
+        let cache = self.0.lock().ok()?;
+        let set = cache.get(provider)?;
+        if set.handle != p.handle || set.generation != p.catalog_generation {
+            return None;
+        }
+        set.urls.get(&p.collection).cloned()
+    }
+    fn forget(&self, provider: &str) {
+        if let Ok(mut cache) = self.0.lock() {
+            cache.remove(provider);
+        }
+    }
+}
 fn catalog(discovery: &dav::Discovery, secret: &Secret) -> Outcome<Vec<db::Calendar>> {
+    let mut engine = None;
     discovery
         .calendars
         .iter()
@@ -197,11 +242,22 @@ fn catalog(discovery: &dav::Discovery, secret: &Secret) -> Outcome<Vec<db::Calen
             if secret.reflected(&c.name) {
                 return Err(INVALID);
             }
+            let mut capabilities = c.capabilities.clone();
+            if let Some(raw) = &c.timezone {
+                let parser = engine.get_or_insert_with(|| Engine::new().ok());
+                if let Some(zone) = parser
+                    .as_ref()
+                    .and_then(|js| js.calendar_timezone(raw))
+                    .filter(|v| !secret.reflected_value(v))
+                {
+                    capabilities["timezone"] = zone;
+                }
+            }
             Ok(db::Calendar {
                 key: c.id.clone(),
                 name: c.name.clone(),
                 primary: false,
-                capabilities: c.capabilities.clone(),
+                capabilities,
             })
         })
         .collect()
@@ -228,9 +284,12 @@ async fn connect(state: &AppState, ws: &str, secret: Secret, rev: Option<&str>) 
         login: &secret.login,
         current: &current,
     };
-    let discovery = tokio::time::timeout(Duration::from_secs(45), session.discover())
+    let discovery = tokio::time::timeout(Duration::from_secs(45), session.discover(None))
         .await
         .map_err(|_| ("timeout", 0))??;
+    if discovery.calendars.is_empty() && rev.is_none() {
+        return Err(("empty", 0));
+    }
     let calendars = catalog(&discovery, &secret)?;
     let _guard = SECRETS.lock().await;
     if !current() {
@@ -254,6 +313,7 @@ async fn connect(state: &AppState, ws: &str, secret: Secret, rev: Option<&str>) 
                 &mut s.db,
                 ws,
                 db::Account {
+                    complete: discovery.complete,
                     provider: &secret.provider,
                     login: &secret.login,
                     origin: &base.origin().ascii_serialization(),
@@ -263,7 +323,16 @@ async fn connect(state: &AppState, ws: &str, secret: Secret, rev: Option<&str>) 
                 },
                 &calendars,
             )
-            .map_err(|_| LOCAL)
+            .map_err(|_| LOCAL)?;
+            if let Some(bound) = db::account(&s.db, &secret.provider).map_err(|_| LOCAL)? {
+                state.calendar_routes.remember(
+                    &secret.provider,
+                    &handle,
+                    bound.generation,
+                    discovery,
+                );
+            }
+            Ok(())
         });
     let _ = collect(state);
     result
@@ -327,11 +396,12 @@ pub async fn command(
             &mut state.store()?.db,
             &provider,
             &revision,
-            Some((&calendar, selected)),
+            Some((&calendar, selected, ws)),
         )?,
         Request::Disconnect { provider, revision } => {
             let _guard = SECRETS.lock().await;
             db::change(&mut state.store()?.db, &provider, &revision, None)?;
+            state.calendar_routes.forget(&provider);
             collect(state)?;
         }
     }
@@ -387,15 +457,64 @@ fn parse(
         })
         .collect()
 }
-async fn sync(state: &AppState, provider: &str, p: &db::Poll) -> Outcome<()> {
-    let secret = read(&vault(state).map_err(|_| CREDENTIALS)?, &p.handle).map_err(|e| match e {
+fn credentials(state: &AppState, provider: &str, handle: &str) -> Outcome<Secret> {
+    let secret = read(&vault(state).map_err(|_| CREDENTIALS)?, handle).map_err(|e| match e {
         Error::Missing => CREDENTIALS,
         _ => ("vault", 0),
     })?;
     if secret.provider != provider {
         return Err(CREDENTIALS);
     }
+    Ok(secret)
+}
+
+async fn discover(state: &AppState, provider: &str, job: &db::CatalogJob) -> Outcome<()> {
+    let secret = credentials(state, provider, &job.handle)?;
     let base = secret.url()?;
+    let auth = secret.auth();
+    let current = || {
+        state
+            .store()
+            .is_ok_and(|s| db::catalog_current(&s.db, job).unwrap_or(false))
+    };
+    let session = dav::Session {
+        base: &base,
+        auth: &auth,
+        login: &secret.login,
+        current: &current,
+    };
+    let discovery = session.discover(Some(&job.identity)).await?;
+    if discovery.source != job.identity {
+        return Err(("identity", 0));
+    }
+    let (discovery, calendars) = tauri::async_runtime::spawn_blocking(move || {
+        catalog(&discovery, &secret).map(|calendars| (discovery, calendars))
+    })
+    .await
+    .map_err(|_| LOCAL)??;
+    let mut s = state.store().map_err(|_| LOCAL)?;
+    db::refresh(&mut s.db, job, &calendars, discovery.complete).map_err(|e| {
+        if matches!(e, Error::Invalid) {
+            INVALID
+        } else if matches!(e, Error::Conflict) {
+            STALE
+        } else {
+            LOCAL
+        }
+    })?;
+    state
+        .calendar_routes
+        .remember(provider, &job.handle, job.generation + 1, discovery);
+    Ok(())
+}
+
+async fn sync(state: &AppState, provider: &str, p: &db::Poll) -> Outcome<()> {
+    let url = state.calendar_routes.lookup(provider, p).ok_or(STALE)?;
+    let secret = credentials(state, provider, &p.handle)?;
+    let base = secret.url()?;
+    if base.origin() != url.origin() {
+        return Err(("unsafe", 0));
+    }
     let current = || {
         state
             .store()
@@ -408,17 +527,6 @@ async fn sync(state: &AppState, provider: &str, p: &db::Poll) -> Outcome<()> {
         auth: &auth,
         current: &current,
     };
-    let discovery = session.discover().await?;
-    if discovery.source != p.identity {
-        return Err(("identity", 0));
-    }
-    let calendars = catalog(&discovery, &secret)?;
-    let url = discovery
-        .calendars
-        .into_iter()
-        .find(|c| c.id == p.collection)
-        .ok_or(("missing", 0))?
-        .url;
     let xml = session.report(&url, &p.from, &p.to).await?;
     let (from, to) = (p.from.clone(), p.to.clone());
     let items =
@@ -428,33 +536,57 @@ async fn sync(state: &AppState, provider: &str, p: &db::Poll) -> Outcome<()> {
     if !current() {
         return Err(STALE);
     }
-    db::publish(
-        &mut state.store().map_err(|_| LOCAL)?.db,
-        p,
-        items,
-        &calendars,
-    )
-    .map_err(|_| LOCAL)
+    db::publish(&mut state.store().map_err(|_| LOCAL)?.db, p, items).map_err(|_| LOCAL)
 }
+
+// One scheduler iteration and one publication boundary. Publish a verified
+// inventory before choosing REPORT work, including when every calendar vanished.
+async fn step(state: &AppState, provider: &str) -> Result<bool> {
+    let Some(job) = db::account(&state.store()?.db, provider)? else {
+        return Ok(false);
+    };
+    let poll = db::due(&state.store()?.db, provider)?;
+    let deadline = Duration::from_secs(45);
+    if job.due
+        || poll
+            .as_ref()
+            .is_some_and(|p| state.calendar_routes.lookup(provider, p).is_none())
+    {
+        let result = tokio::time::timeout(deadline, discover(state, provider, &job))
+            .await
+            .unwrap_or(Err(("timeout", 0)));
+        if let Err((problem, retry)) = result {
+            if problem == "stale" {
+                return Ok(false);
+            }
+            db::catalog_failure(&mut state.store()?.db, &job, problem, retry)?;
+        }
+        return Ok(true);
+    }
+    let Some(p) = poll else { return Ok(false) };
+    let result = tokio::time::timeout(deadline, sync(state, provider, &p))
+        .await
+        .unwrap_or(Err(("timeout", 0)));
+    if let Err((problem, retry)) = result {
+        if problem == "stale" {
+            return Ok(false);
+        }
+        db::failure(&mut state.store()?.db, &p, problem, retry)?;
+    }
+    Ok(true)
+}
+
 pub(super) async fn tick(app: &tauri::AppHandle, provider: &str) -> Result<bool> {
     let state = app.state::<AppState>();
     if provider == "YANDEX" {
         let _guard = SECRETS.lock().await;
         collect(&state)?;
     }
-    let poll = db::due(&state.store()?.db, provider)?;
-    let Some(p) = poll else { return Ok(false) };
-    let result = tokio::time::timeout(Duration::from_secs(45), sync(&state, provider, &p))
-        .await
-        .unwrap_or(Err(("timeout", 0)));
-    if let Err((problem, retry)) = result {
-        if problem != "stale" {
-            db::failure(&mut state.store()?.db, &p, problem, retry)?
-        }
+    let changed = step(&state, provider).await?;
+    if changed {
+        let _ = app.emit("plumb-calendars", ());
     }
-    let _ = app.emit("plumb-calendars", ());
-    Ok(true)
+    Ok(changed)
 }
-
 #[cfg(test)]
 mod tests;
