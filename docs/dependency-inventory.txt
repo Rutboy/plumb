@@ -1,4 +1,4 @@
-# package-lock.json SHA-256 ea6932511f28d051bb7dcd168eae252f27324e6fc8e8fa64aa4887ec275fbe10
+# package-lock.json SHA-256 2da9548f49054fbc6e83e63bd122aea8273d242e2af22be26cbde4ab18a7eb02
 # Package | Declared license | Scope | Source | npm lockfile location
 @adobe/css-tools@4.5.0 | MIT | Development | https://registry.npmjs.org/@adobe/css-tools/-/css-tools-4.5.0.tgz | node_modules/@adobe/css-tools
 @babel/code-frame@7.29.20 | MIT | Development | https://registry.npmjs.org/@babel/code-frame/-/code-frame-7.29.20.tgz | node_modules/@babel/code-frame
@@ -7,19 +7,19 @@
 @babel/parser@7.29.17 | MIT | Frontend runtime | https://registry.npmjs.org/@babel/parser/-/parser-7.29.17.tgz | node_modules/@babel/parser
 @babel/runtime@7.29.20 | MIT | Frontend runtime | https://registry.npmjs.org/@babel/runtime/-/runtime-7.29.20.tgz | node_modules/@babel/runtime
 @babel/types@7.29.17 | MIT | Frontend runtime | https://registry.npmjs.org/@babel/types/-/types-7.29.17.tgz | node_modules/@babel/types
-@base-ui/react@1.9.0 | MIT | Frontend runtime | https://registry.npmjs.org/@base-ui/react/-/react-1.9.0.tgz | node_modules/@base-ui/react
-@base-ui/utils@0.5.0 | MIT | Frontend runtime | https://registry.npmjs.org/@base-ui/utils/-/utils-0.5.0.tgz | node_modules/@base-ui/utils
-@biomejs/biome@2.6.11 | MIT OR Apache-2.0 | Development | https://registry.npmjs.org/@biomejs/biome/-/biome-2.6.11.tgz | node_modules/@biomejs/biome
-@biomejs/cli-android-arm64@2.6.11 | MIT OR Apache-2.0 | Development | https://registry.npmjs.org/@biomejs/cli-android-arm64/-/cli-android-arm64-2.6.11.tgz | node_modules/@biomejs/cli-android-arm64
-@biomejs/cli-android-x64@2.6.11 | MIT OR Apache-2.0 | Development | https://registry.npmjs.org/@biomejs/cli-android-x64/-/cli-android-x64-2.6.11.tgz | node_modules/@biomejs/cli-android-x64
-@biomejs/cli-darwin-arm64@2.6.11 | MIT OR Apache-2.0 | Development | https://registry.npmjs.org/@biomejs/cli-darwin-arm64/-/cli-darwin-arm64-2.6.11.tgz | node_modules/@biomejs/cli-darwin-arm64
-@biomejs/cli-darwin-x64@2.6.11 | MIT OR Apache-2.0 | Development | https://registry.npmjs.org/@biomejs/cli-darwin-x64/-/cli-darwin-x64-2.6.11.tgz | node_modules/@biomejs/cli-darwin-x64
-@biomejs/cli-linux-arm64-musl@2.6.11 | MIT OR Apache-2.0 | Development | https://registry.npmjs.org/@biomejs/cli-linux-arm64-musl/-/cli-linux-arm64-musl-2.6.11.tgz | node_modules/@biomejs/cli-linux-arm64-musl
-@biomejs/cli-linux-arm64@2.6.11 | MIT OR Apache-2.0 | Development | https://registry.npmjs.org/@biomejs/cli-linux-arm64/-/cli-linux-arm64-2.6.11.tgz | node_modules/@biomejs/cli-linux-arm64
-@biomejs/cli-linux-x64-musl@2.6.11 | MIT OR Apache-2.0 | Development | https://registry.npmjs.org/@biomejs/cli-linux-x64-musl/-/cli-linux-x64-musl-2.6.11.tgz | node_modules/@biomejs/cli-linux-x64-musl
-@biomejs/cli-linux-x64@2.6.11 | MIT OR Apache-2.0 | Development | https://registry.npmjs.org/@biomejs/cli-linux-x64/-/cli-linux-x64-2.6.11.tgz | node_modules/@biomejs/cli-linux-x64
-@biomejs/cli-win32-arm64@2.6.11 | MIT OR Apache-2.0 | Development | https://registry.npmjs.org/@biomejs/cli-win32-arm64/-/cli-win32-arm64-2.6.11.tgz | node_modules/@biomejs/cli-win32-arm64
-@biomejs/cli-win32-x64@2.6.11 | MIT OR Apache-2.0 | Development | https://registry.npmjs.org/@biomejs/cli-win32-x64/-/cli-win32-x64-2.6.11.tgz | node_modules/@biomejs/cli-win32-x64
+@base-ui/react@1.10.0 | MIT | Frontend runtime | https://registry.npmjs.org/@base-ui/react/-/react-1.10.0.tgz | node_modules/@base-ui/react
+@base-ui/utils@0.6.0 | MIT | Frontend runtime | https://registry.npmjs.org/@base-ui/utils/-/utils-0.6.0.tgz | node_modules/@base-ui/utils
+@biomejs/biome@2.6.12 | MIT OR Apache-2.0 | Development | https://registry.npmjs.org/@biomejs/biome/-/biome-2.6.12.tgz | node_modules/@biomejs/biome
+@biomejs/cli-android-arm64@2.6.12 | MIT OR Apache-2.0 | Development | https://registry.npmjs.org/@biomejs/cli-android-arm64/-/cli-android-arm64-2.6.12.tgz | node_modules/@biomejs/cli-android-arm64
+@biomejs/cli-android-x64@2.6.12 | MIT OR Apache-2.0 | Development | https://registry.npmjs.org/@biomejs/cli-android-x64/-/cli-android-x64-2.6.12.tgz | node_modules/@biomejs/cli-android-x64
+@biomejs/cli-darwin-arm64@2.6.12 | MIT OR Apache-2.0 | Development | https://registry.npmjs.org/@biomejs/cli-darwin-arm64/-/cli-darwin-arm64-2.6.12.tgz | node_modules/@biomejs/cli-darwin-arm64
+@biomejs/cli-darwin-x64@2.6.12 | MIT OR Apache-2.0 | Development | https://registry.npmjs.org/@biomejs/cli-darwin-x64/-/cli-darwin-x64-2.6.12.tgz | node_modules/@biomejs/cli-darwin-x64
+@biomejs/cli-linux-arm64-musl@2.6.12 | MIT OR Apache-2.0 | Development | https://registry.npmjs.org/@biomejs/cli-linux-arm64-musl/-/cli-linux-arm64-musl-2.6.12.tgz | node_modules/@biomejs/cli-linux-arm64-musl
+@biomejs/cli-linux-arm64@2.6.12 | MIT OR Apache-2.0 | Development | https://registry.npmjs.org/@biomejs/cli-linux-arm64/-/cli-linux-arm64-2.6.12.tgz | node_modules/@biomejs/cli-linux-arm64
+@biomejs/cli-linux-x64-musl@2.6.12 | MIT OR Apache-2.0 | Development | https://registry.npmjs.org/@biomejs/cli-linux-x64-musl/-/cli-linux-x64-musl-2.6.12.tgz | node_modules/@biomejs/cli-linux-x64-musl
+@biomejs/cli-linux-x64@2.6.12 | MIT OR Apache-2.0 | Development | https://registry.npmjs.org/@biomejs/cli-linux-x64/-/cli-linux-x64-2.6.12.tgz | node_modules/@biomejs/cli-linux-x64
+@biomejs/cli-win32-arm64@2.6.12 | MIT OR Apache-2.0 | Development | https://registry.npmjs.org/@biomejs/cli-win32-arm64/-/cli-win32-arm64-2.6.12.tgz | node_modules/@biomejs/cli-win32-arm64
+@biomejs/cli-win32-x64@2.6.12 | MIT OR Apache-2.0 | Development | https://registry.npmjs.org/@biomejs/cli-win32-x64/-/cli-win32-x64-2.6.12.tgz | node_modules/@biomejs/cli-win32-x64
 @codemirror/language@6.13.1 | MIT | Frontend runtime | https://registry.npmjs.org/@codemirror/language/-/language-6.13.1.tgz | node_modules/@codemirror/language
 @codemirror/state@6.7.6 | MIT | Frontend runtime | https://registry.npmjs.org/@codemirror/state/-/state-6.7.6.tgz | node_modules/@codemirror/state
 @codemirror/streamparser@6.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/@codemirror/streamparser/-/streamparser-6.0.0.tgz | node_modules/@codemirror/streamparser
@@ -85,7 +85,8 @@
 @milkdown/utils@7.26.1 | MIT | Frontend runtime | https://registry.npmjs.org/@milkdown/utils/-/utils-7.26.1.tgz | node_modules/@milkdown/utils
 @napi-rs/wasm-runtime@1.2.2 | MIT | Development | node_modules/@tailwindcss/oxide-wasm32-wasi/node_modules/@napi-rs/wasm-runtime
 @ocavue/utils@1.14.0 | MIT | Frontend runtime | https://registry.npmjs.org/@ocavue/utils/-/utils-1.14.0.tgz | node_modules/@ocavue/utils
-@oxc-project/types@0.163.0 | MIT | Development | https://registry.npmjs.org/@oxc-project/types/-/types-0.163.0.tgz | node_modules/@oxc-project/types
+@oxc-project/types@0.163.0 | MIT | Development | https://registry.npmjs.org/@oxc-project/types/-/types-0.163.0.tgz | node_modules/vite/node_modules/@oxc-project/types
+@oxc-project/types@0.164.0 | MIT | Development | https://registry.npmjs.org/@oxc-project/types/-/types-0.164.0.tgz | node_modules/@oxc-project/types
 @playwright/test@1.66.1 | Apache-2.0 | Development | https://registry.npmjs.org/@playwright/test/-/test-1.66.1.tgz | node_modules/@playwright/test
 @radix-ui/react-accessible-icon@1.2.5 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-accessible-icon/-/react-accessible-icon-1.2.5.tgz | node_modules/@radix-ui/react-accessible-icon
 @radix-ui/react-accordion@1.3.6 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-accordion/-/react-accordion-1.3.6.tgz | node_modules/@radix-ui/react-accordion
@@ -145,22 +146,38 @@
 @radix-ui/react-visually-hidden@1.2.17 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/react-visually-hidden/-/react-visually-hidden-1.2.17.tgz | node_modules/@radix-ui/react-visually-hidden
 @radix-ui/utils@0.0.6 | MIT | Frontend runtime | https://registry.npmjs.org/@radix-ui/utils/-/utils-0.0.6.tgz | node_modules/@radix-ui/utils
 @reduxjs/toolkit@2.17.0 | MIT | Frontend runtime | https://registry.npmjs.org/@reduxjs/toolkit/-/toolkit-2.17.0.tgz | node_modules/@reduxjs/toolkit
-@rolldown/binding-android-arm-eabi@1.5.1 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-android-arm-eabi/-/binding-android-arm-eabi-1.5.1.tgz | node_modules/@rolldown/binding-android-arm-eabi
-@rolldown/binding-android-arm64@1.5.1 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-android-arm64/-/binding-android-arm64-1.5.1.tgz | node_modules/@rolldown/binding-android-arm64
-@rolldown/binding-darwin-arm64@1.5.1 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-darwin-arm64/-/binding-darwin-arm64-1.5.1.tgz | node_modules/@rolldown/binding-darwin-arm64
-@rolldown/binding-darwin-x64@1.5.1 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-darwin-x64/-/binding-darwin-x64-1.5.1.tgz | node_modules/@rolldown/binding-darwin-x64
-@rolldown/binding-freebsd-x64@1.5.1 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-freebsd-x64/-/binding-freebsd-x64-1.5.1.tgz | node_modules/@rolldown/binding-freebsd-x64
-@rolldown/binding-linux-arm-gnueabihf@1.5.1 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-linux-arm-gnueabihf/-/binding-linux-arm-gnueabihf-1.5.1.tgz | node_modules/@rolldown/binding-linux-arm-gnueabihf
-@rolldown/binding-linux-arm64-gnu@1.5.1 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-linux-arm64-gnu/-/binding-linux-arm64-gnu-1.5.1.tgz | node_modules/@rolldown/binding-linux-arm64-gnu
-@rolldown/binding-linux-arm64-musl@1.5.1 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-linux-arm64-musl/-/binding-linux-arm64-musl-1.5.1.tgz | node_modules/@rolldown/binding-linux-arm64-musl
-@rolldown/binding-linux-ppc64-gnu@1.5.1 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-linux-ppc64-gnu/-/binding-linux-ppc64-gnu-1.5.1.tgz | node_modules/@rolldown/binding-linux-ppc64-gnu
-@rolldown/binding-linux-s390x-gnu@1.5.1 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-linux-s390x-gnu/-/binding-linux-s390x-gnu-1.5.1.tgz | node_modules/@rolldown/binding-linux-s390x-gnu
-@rolldown/binding-linux-x64-gnu@1.5.1 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-linux-x64-gnu/-/binding-linux-x64-gnu-1.5.1.tgz | node_modules/@rolldown/binding-linux-x64-gnu
-@rolldown/binding-linux-x64-musl@1.5.1 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-linux-x64-musl/-/binding-linux-x64-musl-1.5.1.tgz | node_modules/@rolldown/binding-linux-x64-musl
-@rolldown/binding-openharmony-arm64@1.5.1 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-openharmony-arm64/-/binding-openharmony-arm64-1.5.1.tgz | node_modules/@rolldown/binding-openharmony-arm64
-@rolldown/binding-wasm32-wasi@1.5.1 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-wasm32-wasi/-/binding-wasm32-wasi-1.5.1.tgz | node_modules/@rolldown/binding-wasm32-wasi
-@rolldown/binding-win32-arm64-msvc@1.5.1 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-win32-arm64-msvc/-/binding-win32-arm64-msvc-1.5.1.tgz | node_modules/@rolldown/binding-win32-arm64-msvc
-@rolldown/binding-win32-x64-msvc@1.5.1 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-win32-x64-msvc/-/binding-win32-x64-msvc-1.5.1.tgz | node_modules/@rolldown/binding-win32-x64-msvc
+@rolldown/binding-android-arm-eabi@1.5.1 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-android-arm-eabi/-/binding-android-arm-eabi-1.5.1.tgz | node_modules/vite/node_modules/@rolldown/binding-android-arm-eabi
+@rolldown/binding-android-arm-eabi@1.6.0 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-android-arm-eabi/-/binding-android-arm-eabi-1.6.0.tgz | node_modules/@rolldown/binding-android-arm-eabi
+@rolldown/binding-android-arm64@1.5.1 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-android-arm64/-/binding-android-arm64-1.5.1.tgz | node_modules/vite/node_modules/@rolldown/binding-android-arm64
+@rolldown/binding-android-arm64@1.6.0 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-android-arm64/-/binding-android-arm64-1.6.0.tgz | node_modules/@rolldown/binding-android-arm64
+@rolldown/binding-darwin-arm64@1.5.1 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-darwin-arm64/-/binding-darwin-arm64-1.5.1.tgz | node_modules/vite/node_modules/@rolldown/binding-darwin-arm64
+@rolldown/binding-darwin-arm64@1.6.0 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-darwin-arm64/-/binding-darwin-arm64-1.6.0.tgz | node_modules/@rolldown/binding-darwin-arm64
+@rolldown/binding-darwin-x64@1.5.1 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-darwin-x64/-/binding-darwin-x64-1.5.1.tgz | node_modules/vite/node_modules/@rolldown/binding-darwin-x64
+@rolldown/binding-darwin-x64@1.6.0 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-darwin-x64/-/binding-darwin-x64-1.6.0.tgz | node_modules/@rolldown/binding-darwin-x64
+@rolldown/binding-freebsd-x64@1.5.1 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-freebsd-x64/-/binding-freebsd-x64-1.5.1.tgz | node_modules/vite/node_modules/@rolldown/binding-freebsd-x64
+@rolldown/binding-freebsd-x64@1.6.0 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-freebsd-x64/-/binding-freebsd-x64-1.6.0.tgz | node_modules/@rolldown/binding-freebsd-x64
+@rolldown/binding-linux-arm-gnueabihf@1.5.1 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-linux-arm-gnueabihf/-/binding-linux-arm-gnueabihf-1.5.1.tgz | node_modules/vite/node_modules/@rolldown/binding-linux-arm-gnueabihf
+@rolldown/binding-linux-arm-gnueabihf@1.6.0 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-linux-arm-gnueabihf/-/binding-linux-arm-gnueabihf-1.6.0.tgz | node_modules/@rolldown/binding-linux-arm-gnueabihf
+@rolldown/binding-linux-arm64-gnu@1.5.1 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-linux-arm64-gnu/-/binding-linux-arm64-gnu-1.5.1.tgz | node_modules/vite/node_modules/@rolldown/binding-linux-arm64-gnu
+@rolldown/binding-linux-arm64-gnu@1.6.0 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-linux-arm64-gnu/-/binding-linux-arm64-gnu-1.6.0.tgz | node_modules/@rolldown/binding-linux-arm64-gnu
+@rolldown/binding-linux-arm64-musl@1.5.1 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-linux-arm64-musl/-/binding-linux-arm64-musl-1.5.1.tgz | node_modules/vite/node_modules/@rolldown/binding-linux-arm64-musl
+@rolldown/binding-linux-arm64-musl@1.6.0 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-linux-arm64-musl/-/binding-linux-arm64-musl-1.6.0.tgz | node_modules/@rolldown/binding-linux-arm64-musl
+@rolldown/binding-linux-ppc64-gnu@1.5.1 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-linux-ppc64-gnu/-/binding-linux-ppc64-gnu-1.5.1.tgz | node_modules/vite/node_modules/@rolldown/binding-linux-ppc64-gnu
+@rolldown/binding-linux-ppc64-gnu@1.6.0 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-linux-ppc64-gnu/-/binding-linux-ppc64-gnu-1.6.0.tgz | node_modules/@rolldown/binding-linux-ppc64-gnu
+@rolldown/binding-linux-s390x-gnu@1.5.1 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-linux-s390x-gnu/-/binding-linux-s390x-gnu-1.5.1.tgz | node_modules/vite/node_modules/@rolldown/binding-linux-s390x-gnu
+@rolldown/binding-linux-s390x-gnu@1.6.0 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-linux-s390x-gnu/-/binding-linux-s390x-gnu-1.6.0.tgz | node_modules/@rolldown/binding-linux-s390x-gnu
+@rolldown/binding-linux-x64-gnu@1.5.1 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-linux-x64-gnu/-/binding-linux-x64-gnu-1.5.1.tgz | node_modules/vite/node_modules/@rolldown/binding-linux-x64-gnu
+@rolldown/binding-linux-x64-gnu@1.6.0 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-linux-x64-gnu/-/binding-linux-x64-gnu-1.6.0.tgz | node_modules/@rolldown/binding-linux-x64-gnu
+@rolldown/binding-linux-x64-musl@1.5.1 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-linux-x64-musl/-/binding-linux-x64-musl-1.5.1.tgz | node_modules/vite/node_modules/@rolldown/binding-linux-x64-musl
+@rolldown/binding-linux-x64-musl@1.6.0 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-linux-x64-musl/-/binding-linux-x64-musl-1.6.0.tgz | node_modules/@rolldown/binding-linux-x64-musl
+@rolldown/binding-openharmony-arm64@1.5.1 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-openharmony-arm64/-/binding-openharmony-arm64-1.5.1.tgz | node_modules/vite/node_modules/@rolldown/binding-openharmony-arm64
+@rolldown/binding-openharmony-arm64@1.6.0 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-openharmony-arm64/-/binding-openharmony-arm64-1.6.0.tgz | node_modules/@rolldown/binding-openharmony-arm64
+@rolldown/binding-wasm32-wasi@1.5.1 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-wasm32-wasi/-/binding-wasm32-wasi-1.5.1.tgz | node_modules/vite/node_modules/@rolldown/binding-wasm32-wasi
+@rolldown/binding-wasm32-wasi@1.6.0 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-wasm32-wasi/-/binding-wasm32-wasi-1.6.0.tgz | node_modules/@rolldown/binding-wasm32-wasi
+@rolldown/binding-win32-arm64-msvc@1.5.1 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-win32-arm64-msvc/-/binding-win32-arm64-msvc-1.5.1.tgz | node_modules/vite/node_modules/@rolldown/binding-win32-arm64-msvc
+@rolldown/binding-win32-arm64-msvc@1.6.0 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-win32-arm64-msvc/-/binding-win32-arm64-msvc-1.6.0.tgz | node_modules/@rolldown/binding-win32-arm64-msvc
+@rolldown/binding-win32-x64-msvc@1.5.1 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-win32-x64-msvc/-/binding-win32-x64-msvc-1.5.1.tgz | node_modules/vite/node_modules/@rolldown/binding-win32-x64-msvc
+@rolldown/binding-win32-x64-msvc@1.6.0 | MIT | Development | https://registry.npmjs.org/@rolldown/binding-win32-x64-msvc/-/binding-win32-x64-msvc-1.6.0.tgz | node_modules/@rolldown/binding-win32-x64-msvc
 @rolldown/pluginutils@1.1.2 | MIT | Development | https://registry.npmjs.org/@rolldown/pluginutils/-/pluginutils-1.1.2.tgz | node_modules/@rolldown/pluginutils
 @shadcn/react@0.3.1 | MIT | Frontend runtime | https://registry.npmjs.org/@shadcn/react/-/react-0.3.1.tgz | node_modules/@shadcn/react
 @standard-schema/spec@1.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/@standard-schema/spec/-/spec-1.1.0.tgz | node_modules/@standard-schema/spec
@@ -245,7 +262,7 @@
 @typescript/typescript-win32-arm64@7.1.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/@typescript/typescript-win32-arm64/-/typescript-win32-arm64-7.1.2.tgz | node_modules/@typescript/typescript-win32-arm64
 @typescript/typescript-win32-x64@7.1.2 | Apache-2.0 | Frontend runtime | https://registry.npmjs.org/@typescript/typescript-win32-x64/-/typescript-win32-x64-7.1.2.tgz | node_modules/@typescript/typescript-win32-x64
 @ungap/structured-clone@1.4.0 | ISC | Frontend runtime | https://registry.npmjs.org/@ungap/structured-clone/-/structured-clone-1.4.0.tgz | node_modules/@ungap/structured-clone
-@vitejs/plugin-react@6.3.1 | MIT | Frontend build output | https://registry.npmjs.org/@vitejs/plugin-react/-/plugin-react-6.3.1.tgz | node_modules/@vitejs/plugin-react
+@vitejs/plugin-react@6.4.0 | MIT | Frontend build output | https://registry.npmjs.org/@vitejs/plugin-react/-/plugin-react-6.4.0.tgz | node_modules/@vitejs/plugin-react
 @vitest/mocker@5.1.2 | MIT | Development | https://registry.npmjs.org/@vitest/mocker/-/mocker-5.1.2.tgz | node_modules/@vitest/mocker
 @vitest/spy@5.1.2 | MIT | Development | https://registry.npmjs.org/@vitest/spy/-/spy-5.1.2.tgz | node_modules/@vitest/spy
 @vue/compiler-core@3.5.48 | MIT | Frontend runtime | https://registry.npmjs.org/@vue/compiler-core/-/compiler-core-3.5.48.tgz | node_modules/@vue/compiler-core
@@ -304,7 +321,7 @@ detect-node-es@1.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/detec
 devlop@1.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/devlop/-/devlop-1.1.0.tgz | node_modules/devlop
 dom-accessibility-api@0.5.16 | MIT | Development | https://registry.npmjs.org/dom-accessibility-api/-/dom-accessibility-api-0.5.16.tgz | node_modules/dom-accessibility-api
 dom-accessibility-api@0.6.3 | MIT | Development | https://registry.npmjs.org/dom-accessibility-api/-/dom-accessibility-api-0.6.3.tgz | node_modules/@testing-library/jest-dom/node_modules/dom-accessibility-api
-dompurify@3.5.1 | (MPL-2.0 OR Apache-2.0) | Frontend runtime | https://registry.npmjs.org/dompurify/-/dompurify-3.5.1.tgz | node_modules/dompurify
+dompurify@3.5.2 | (MPL-2.0 OR Apache-2.0) | Frontend runtime | https://registry.npmjs.org/dompurify/-/dompurify-3.5.2.tgz | node_modules/dompurify
 embla-carousel-react@8.6.0 | MIT | Frontend runtime | https://registry.npmjs.org/embla-carousel-react/-/embla-carousel-react-8.6.0.tgz | node_modules/embla-carousel-react
 embla-carousel-reactive-utils@8.6.0 | MIT | Frontend runtime | https://registry.npmjs.org/embla-carousel-reactive-utils/-/embla-carousel-reactive-utils-8.6.0.tgz | node_modules/embla-carousel-reactive-utils
 embla-carousel@8.6.0 | MIT | Frontend runtime | https://registry.npmjs.org/embla-carousel/-/embla-carousel-8.6.0.tgz | node_modules/embla-carousel
@@ -360,7 +377,7 @@ lightningcss@1.33.0 | MPL-2.0 | Development | https://registry.npmjs.org/lightni
 lodash-es@4.18.1 | MIT | Frontend runtime | https://registry.npmjs.org/lodash-es/-/lodash-es-4.18.1.tgz | node_modules/lodash-es
 longest-streak@3.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/longest-streak/-/longest-streak-3.1.0.tgz | node_modules/longest-streak
 lru-cache@11.6.3 | BlueOak-1.0.0 | Development | https://registry.npmjs.org/lru-cache/-/lru-cache-11.6.3.tgz | node_modules/lru-cache
-lucide-react@1.94.0 | ISC | Frontend runtime | https://registry.npmjs.org/lucide-react/-/lucide-react-1.94.0.tgz | node_modules/lucide-react
+lucide-react@1.96.0 | ISC | Frontend runtime | https://registry.npmjs.org/lucide-react/-/lucide-react-1.96.0.tgz | node_modules/lucide-react
 lz-string@1.5.0 | MIT | Development | https://registry.npmjs.org/lz-string/-/lz-string-1.5.0.tgz | node_modules/lz-string
 magic-string@0.30.21 | MIT | Frontend runtime | https://registry.npmjs.org/magic-string/-/magic-string-0.30.21.tgz | node_modules/magic-string
 magic-string@1.5.1 | MIT | Development | https://registry.npmjs.org/magic-string/-/magic-string-1.5.1.tgz | node_modules/@tailwindcss/node/node_modules/magic-string
@@ -442,7 +459,7 @@ pretty-format@27.5.1 | MIT | Development | https://registry.npmjs.org/pretty-for
 property-information@7.2.0 | MIT | Frontend runtime | https://registry.npmjs.org/property-information/-/property-information-7.2.0.tgz | node_modules/property-information
 prosemirror-changeset@2.4.7 | MIT | Frontend runtime | https://registry.npmjs.org/prosemirror-changeset/-/prosemirror-changeset-2.4.7.tgz | node_modules/prosemirror-changeset
 prosemirror-commands@1.7.2 | MIT | Frontend runtime | https://registry.npmjs.org/prosemirror-commands/-/prosemirror-commands-1.7.2.tgz | node_modules/prosemirror-commands
-prosemirror-drop-indicator@0.1.4 | MIT | Frontend runtime | https://registry.npmjs.org/prosemirror-drop-indicator/-/prosemirror-drop-indicator-0.1.4.tgz | node_modules/prosemirror-drop-indicator
+prosemirror-drop-indicator@0.1.6 | MIT | Frontend runtime | https://registry.npmjs.org/prosemirror-drop-indicator/-/prosemirror-drop-indicator-0.1.6.tgz | node_modules/prosemirror-drop-indicator
 prosemirror-dropcursor@1.8.4 | MIT | Frontend runtime | https://registry.npmjs.org/prosemirror-dropcursor/-/prosemirror-dropcursor-1.8.4.tgz | node_modules/prosemirror-dropcursor
 prosemirror-gapcursor@1.4.1 | MIT | Frontend runtime | https://registry.npmjs.org/prosemirror-gapcursor/-/prosemirror-gapcursor-1.4.1.tgz | node_modules/prosemirror-gapcursor
 prosemirror-history@1.5.3 | MIT | Frontend runtime | https://registry.npmjs.org/prosemirror-history/-/prosemirror-history-1.5.3.tgz | node_modules/prosemirror-history
@@ -465,10 +482,10 @@ react-markdown@10.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/reac
 react-redux@9.3.2 | MIT | Frontend runtime | https://registry.npmjs.org/react-redux/-/react-redux-9.3.2.tgz | node_modules/react-redux
 react-remove-scroll-bar@2.3.9 | MIT | Frontend runtime | https://registry.npmjs.org/react-remove-scroll-bar/-/react-remove-scroll-bar-2.3.9.tgz | node_modules/react-remove-scroll-bar
 react-remove-scroll@2.7.2 | MIT | Frontend runtime | https://registry.npmjs.org/react-remove-scroll/-/react-remove-scroll-2.7.2.tgz | node_modules/react-remove-scroll
-react-resizable-panels@4.14.1 | MIT | Frontend runtime | https://registry.npmjs.org/react-resizable-panels/-/react-resizable-panels-4.14.1.tgz | node_modules/react-resizable-panels
+react-resizable-panels@4.28.0 | MIT | Frontend runtime | https://registry.npmjs.org/react-resizable-panels/-/react-resizable-panels-4.28.0.tgz | node_modules/react-resizable-panels
 react-style-singleton@2.2.3 | MIT | Frontend runtime | https://registry.npmjs.org/react-style-singleton/-/react-style-singleton-2.2.3.tgz | node_modules/react-style-singleton
 react@19.3.1 | MIT | Frontend runtime | https://registry.npmjs.org/react/-/react-19.3.1.tgz | node_modules/react
-recharts@3.10.1 | MIT | Frontend runtime | https://registry.npmjs.org/recharts/-/recharts-3.10.1.tgz | node_modules/recharts
+recharts@3.11.3 | MIT | Frontend runtime | https://registry.npmjs.org/recharts/-/recharts-3.11.3.tgz | node_modules/recharts
 redent@3.0.0 | MIT | Development | https://registry.npmjs.org/redent/-/redent-3.0.0.tgz | node_modules/redent
 redux-thunk@3.1.0 | MIT | Frontend runtime | https://registry.npmjs.org/redux-thunk/-/redux-thunk-3.1.0.tgz | node_modules/redux-thunk
 redux@5.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/redux/-/redux-5.0.1.tgz | node_modules/redux
@@ -480,9 +497,9 @@ remark-rehype@11.1.2 | MIT | Frontend runtime | https://registry.npmjs.org/remar
 remark-stringify@11.0.0 | MIT | Frontend runtime | https://registry.npmjs.org/remark-stringify/-/remark-stringify-11.0.0.tgz | node_modules/remark-stringify
 remark@15.0.1 | MIT | Frontend runtime | https://registry.npmjs.org/remark/-/remark-15.0.1.tgz | node_modules/remark
 reselect@5.2.0 | MIT | Frontend runtime | https://registry.npmjs.org/reselect/-/reselect-5.2.0.tgz | node_modules/recharts/node_modules/reselect
-reselect@5.3.0 | MIT | Frontend runtime | https://registry.npmjs.org/reselect/-/reselect-5.3.0.tgz | node_modules/reselect
-reselect@5.4.0 | MIT | Frontend runtime | https://registry.npmjs.org/reselect/-/reselect-5.4.0.tgz | node_modules/@reduxjs/toolkit/node_modules/reselect
-rolldown@1.5.1 | MIT | Development | https://registry.npmjs.org/rolldown/-/rolldown-1.5.1.tgz | node_modules/rolldown
+reselect@5.4.0 | MIT | Frontend runtime | https://registry.npmjs.org/reselect/-/reselect-5.4.0.tgz | node_modules/reselect
+rolldown@1.5.1 | MIT | Development | https://registry.npmjs.org/rolldown/-/rolldown-1.5.1.tgz | node_modules/vite/node_modules/rolldown
+rolldown@1.6.0 | MIT | Development | https://registry.npmjs.org/rolldown/-/rolldown-1.6.0.tgz | node_modules/rolldown
 rope-sequence@1.3.4 | MIT | Frontend runtime | https://registry.npmjs.org/rope-sequence/-/rope-sequence-1.3.4.tgz | node_modules/rope-sequence
 saxes@6.0.0 | ISC | Development | https://registry.npmjs.org/saxes/-/saxes-6.0.0.tgz | node_modules/saxes
 scheduler@0.28.0 | MIT | Frontend runtime | https://registry.npmjs.org/scheduler/-/scheduler-0.28.0.tgz | node_modules/scheduler
@@ -528,8 +545,8 @@ use-sync-external-store@1.7.0 | MIT | Frontend runtime | https://registry.npmjs.
 vaul@1.1.2 | MIT | Frontend runtime | https://registry.npmjs.org/vaul/-/vaul-1.1.2.tgz | node_modules/vaul
 vfile-message@4.0.4 | MIT | Frontend runtime | https://registry.npmjs.org/vfile-message/-/vfile-message-4.0.4.tgz | node_modules/vfile-message
 vfile@6.0.3 | MIT | Frontend runtime | https://registry.npmjs.org/vfile/-/vfile-6.0.3.tgz | node_modules/vfile
-victory-vendor@37.4.1 | MIT AND ISC AND BSD-3-Clause | Frontend runtime | https://registry.npmjs.org/victory-vendor/-/victory-vendor-37.4.1.tgz | node_modules/victory-vendor
-vite@8.4.4 | MIT | Frontend build output | https://registry.npmjs.org/vite/-/vite-8.4.4.tgz | node_modules/vite
+victory-vendor@38.2.1 | MIT AND ISC AND BSD-3-Clause | Frontend runtime | https://registry.npmjs.org/victory-vendor/-/victory-vendor-38.2.1.tgz | node_modules/victory-vendor
+vite@8.4.5 | MIT | Frontend build output | https://registry.npmjs.org/vite/-/vite-8.4.5.tgz | node_modules/vite
 vitest@5.1.2 | MIT | Development | https://registry.npmjs.org/vitest/-/vitest-5.1.2.tgz | node_modules/vitest
 vue@3.5.48 | MIT | Frontend runtime | https://registry.npmjs.org/vue/-/vue-3.5.48.tgz | node_modules/vue
 w3c-keyname@2.2.8 | MIT | Frontend runtime | https://registry.npmjs.org/w3c-keyname/-/w3c-keyname-2.2.8.tgz | node_modules/w3c-keyname
