@@ -560,7 +560,7 @@ xmlchars@2.2.0 | MIT | Development | https://registry.npmjs.org/xmlchars/-/xmlch
 zod@4.6.7 | MIT | Frontend runtime | https://registry.npmjs.org/zod/-/zod-4.6.7.tgz | node_modules/zod
 zwitch@2.0.4 | MIT | Frontend runtime | https://registry.npmjs.org/zwitch/-/zwitch-2.0.4.tgz | node_modules/zwitch
 
-# src-tauri/Cargo.lock SHA-256 1c523ce0eb93aac2a1949c9315b6b35b92345dc70c8d6822dad8ce1f1e26afbe
+# src-tauri/Cargo.lock SHA-256 f08ed889d9e5f6062fd015f6ac7a5ec6277bd40b35e3a6ba41607e3d6c37be24
 # Package | Declared license | Scope | Source | npm lockfile location
 adler2@2.0.1 | 0BSD OR MIT OR Apache-2.0 | macOS arm64, macOS x64, Embedded document extractor | https://crates.io/api/v1/crates/adler2/2.0.1/download
 aes@0.8.4 | MIT OR Apache-2.0 | Embedded document extractor | https://crates.io/api/v1/crates/aes/0.8.4/download
@@ -1024,11 +1024,11 @@ wasm-bindgen-macro@0.2.130 | MIT OR Apache-2.0 | Build, test or other target | h
 wasm-bindgen-shared@0.2.130 | MIT OR Apache-2.0 | Embedded document extractor | https://crates.io/api/v1/crates/wasm-bindgen-shared/0.2.130/download
 wasm-bindgen@0.2.130 | MIT OR Apache-2.0 | Embedded document extractor | https://crates.io/api/v1/crates/wasm-bindgen/0.2.130/download
 wasm-streams@0.5.0 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/wasm-streams/0.5.0/download
-wasmi@1.1.0 | MIT/Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/wasmi/1.1.0/download
-wasmi_collections@1.1.0 | MIT/Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/wasmi_collections/1.1.0/download
-wasmi_core@1.1.0 | MIT/Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/wasmi_core/1.1.0/download
-wasmi_ir@1.1.0 | MIT/Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/wasmi_ir/1.1.0/download
-wasmparser@0.239.0 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/wasmparser/0.239.0/download
+wasmi@2.0.6 | MIT/Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/wasmi/2.0.6/download
+wasmi_collections@2.0.6 | MIT/Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/wasmi_collections/2.0.6/download
+wasmi_core@2.0.6 | MIT/Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/wasmi_core/2.0.6/download
+wasmi_ir@2.0.6 | MIT/Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/wasmi_ir/2.0.6/download
+wasmparser@0.228.0 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/wasmparser/0.228.0/download
 web-sys@0.3.107 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/web-sys/0.3.107/download
 web-time@1.1.0 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/web-time/1.1.0/download
 web_atoms@0.3.0 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/web_atoms/0.3.0/download

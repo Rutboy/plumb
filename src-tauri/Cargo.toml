@@ -17,7 +17,8 @@ members = ["extractor"]
 resolver = "2"
 
 [dependencies]
-wasmi = { version = "1", default-features = false, features = ["std"] }
+# Let Wasmi use loop dispatch on builds without reliable tail-call optimization.
+wasmi = { version = "2", default-features = false, features = ["auto-dispatch", "std", "validate"] }
 base64 = "0.23"
 pulldown-cmark = { version = "0.13", default-features = false }
 opus-decoder = "0.1.1"
@@ -46,3 +47,7 @@ windows-core = "0.62"
 [dev-dependencies]
 zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 tempfile = "3"
+
+# Keep the bounded document extractor responsive during native debug builds and tests.
+[profile.dev.package.wasmi]
+opt-level = 2

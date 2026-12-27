@@ -561,7 +561,7 @@
       "scope": "Development",
       "reason": "Development-only permissive license. Its notice obligation applies if redistributing the tool."
     },
-    "cargo:wasmi@1.1.0": {
+    "cargo:wasmi@2.0.6": {
       "expression": "MIT/Apache-2.0",
       "scope": "Windows x64, macOS arm64, macOS x64",
       "use": "Apache-2.0",
@@ -569,11 +569,11 @@
       "materials": [
         {
           "file": "wasmi-APACHE.txt",
-          "source": "https://github.com/wasmi-labs/wasmi/blob/8273dfb09d493971b7bb12fe614d740cdc857175/LICENSE-APACHE"
+          "source": "https://github.com/wasmi-labs/wasmi/blob/73043945031ca07ab283bcad9d0d45c0c01cb4c7/LICENSE-APACHE"
         }
       ]
     },
-    "cargo:wasmi_core@1.1.0": {
+    "cargo:wasmi_core@2.0.6": {
       "expression": "MIT/Apache-2.0",
       "scope": "Windows x64, macOS arm64, macOS x64",
       "use": "Apache-2.0",
@@ -581,11 +581,11 @@
       "materials": [
         {
           "file": "wasmi-APACHE.txt",
-          "source": "https://github.com/wasmi-labs/wasmi/blob/8273dfb09d493971b7bb12fe614d740cdc857175/LICENSE-APACHE"
+          "source": "https://github.com/wasmi-labs/wasmi/blob/73043945031ca07ab283bcad9d0d45c0c01cb4c7/LICENSE-APACHE"
         }
       ]
     },
-    "cargo:wasmi_collections@1.1.0": {
+    "cargo:wasmi_collections@2.0.6": {
       "expression": "MIT/Apache-2.0",
       "scope": "Windows x64, macOS arm64, macOS x64",
       "use": "Apache-2.0",
@@ -593,11 +593,11 @@
       "materials": [
         {
           "file": "wasmi-APACHE.txt",
-          "source": "https://github.com/wasmi-labs/wasmi/blob/8273dfb09d493971b7bb12fe614d740cdc857175/LICENSE-APACHE"
+          "source": "https://github.com/wasmi-labs/wasmi/blob/73043945031ca07ab283bcad9d0d45c0c01cb4c7/LICENSE-APACHE"
         }
       ]
     },
-    "cargo:wasmi_ir@1.1.0": {
+    "cargo:wasmi_ir@2.0.6": {
       "expression": "MIT/Apache-2.0",
       "scope": "Windows x64, macOS arm64, macOS x64",
       "use": "Apache-2.0",
@@ -605,11 +605,11 @@
       "materials": [
         {
           "file": "wasmi-APACHE.txt",
-          "source": "https://github.com/wasmi-labs/wasmi/blob/8273dfb09d493971b7bb12fe614d740cdc857175/LICENSE-APACHE"
+          "source": "https://github.com/wasmi-labs/wasmi/blob/73043945031ca07ab283bcad9d0d45c0c01cb4c7/LICENSE-APACHE"
         }
       ]
     },
-    "cargo:wasmparser@0.239.0": {
+    "cargo:wasmparser@0.228.0": {
       "expression": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
       "scope": "Windows x64, macOS arm64, macOS x64",
       "use": "Apache-2.0",
@@ -617,7 +617,7 @@
       "materials": [
         {
           "file": "wasm-tools-APACHE.txt",
-          "source": "https://github.com/bytecodealliance/wasm-tools/blob/35f8671bce74190ef0b00ce36c399b053b490374/LICENSE-APACHE"
+          "source": "https://github.com/bytecodealliance/wasm-tools/blob/e66235859a6ec0502bf6f9dcc358953eda4cafcc/LICENSE-APACHE"
         }
       ]
     },
