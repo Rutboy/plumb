@@ -147,10 +147,10 @@
         }
       ]
     },
-    "npm:victory-vendor@37.4.1": {
+    "npm:victory-vendor@38.2.1": {
       "expression": "MIT AND ISC AND BSD-3-Clause",
       "scope": "Frontend runtime",
-      "reason": "The package includes the MIT wrapper and bundled D3 and InternMap code under the listed terms. Preserve LICENSE.txt and the nested vendor notices."
+      "reason": "The exact tarball https://registry.npmjs.org/victory-vendor/-/victory-vendor-38.2.1.tgz includes the MIT wrapper and bundled D3 and InternMap code under the listed terms. Preserve LICENSE.txt and the nested lib-vendor notices."
     },
     "cargo:alloc-stdlib@0.3.0": {
       "expression": "BSD-3-Clause",
@@ -480,11 +480,11 @@
         }
       ]
     },
-    "npm:dompurify@3.5.1": {
+    "npm:dompurify@3.5.2": {
       "expression": "(MPL-2.0 OR Apache-2.0)",
       "scope": "Frontend runtime",
       "use": "Apache-2.0",
-      "reason": "Upstream offers Apache-2.0 independently of MPL-2.0. Ship the Apache license and upstream notices."
+      "reason": "The source and distribution headers at https://github.com/cure53/DOMPurify/tree/cca1200842c1ceaa4c427ae82a7059f558c60213 offer Apache-2.0 independently of MPL-2.0. Ship the packaged Apache license and upstream notices."
     },
     "npm:graceful-fs@4.2.12": {
       "expression": "BlueOak-1.0.0",
