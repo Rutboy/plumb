@@ -2850,7 +2850,7 @@ dependencies = [
 name = "plumb"
 version = "0.10.1"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "keyring",
  "opus-decoder",
  "pulldown-cmark",
