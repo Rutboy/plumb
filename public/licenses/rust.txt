@@ -236,7 +236,7 @@ time@0.3.55 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://
 tinystr@0.8.5 | Unicode-3.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/tinystr/0.8.5/download | LICENSE
 tinyvec@1.13.3 | Zlib OR Apache-2.0 OR MIT | Embedded document extractor | https://crates.io/api/v1/crates/tinyvec/1.13.3/download | LICENSE-APACHE.md, LICENSE-MIT.md, LICENSE-ZLIB.md
 tokio-native-tls@0.3.1 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/tokio-native-tls/0.3.1/download | LICENSE
-tokio@1.54.2 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/tokio/1.54.2/download | LICENSE
+tokio@1.55.0 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/tokio/1.55.0/download | LICENSE
 toml@1.2.3+spec-1.1.0 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/toml/1.2.3+spec-1.1.0/download | LICENSE-APACHE, LICENSE-MIT
 toml_datetime@1.1.3+spec-1.1.0 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/toml_datetime/1.1.3+spec-1.1.0/download | LICENSE-APACHE, LICENSE-MIT
 toml_parser@1.1.7+spec-1.1.0 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/toml_parser/1.1.7+spec-1.1.0/download | LICENSE-APACHE, LICENSE-MIT
@@ -263,7 +263,7 @@ url@2.5.9 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://cr
 urlpattern@0.6.0 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/urlpattern/0.6.0/download | LICENSE
 utf8_iter@1.1.0 | Apache-2.0 OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/utf8_iter/1.1.0/download | COPYRIGHT, LICENSE-APACHE, LICENSE-MIT
 utf_types@1.0.0 | Apache-2.0 OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/utf_types/1.0.0/download | COPYRIGHT, LICENSE-APACHE, LICENSE-MIT
-uuid@1.29.3 | Apache-2.0 OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/uuid/1.29.3/download | LICENSE-APACHE, LICENSE-MIT
+uuid@1.30.0 | Apache-2.0 OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/uuid/1.30.0/download | LICENSE-APACHE, LICENSE-MIT
 walkdir@2.5.1 | Unlicense/MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/walkdir/2.5.1/download | COPYING, LICENSE-MIT, UNLICENSE
 want@0.3.2 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/want/0.3.2/download | LICENSE
 wasm-bindgen-shared@0.2.130 | MIT OR Apache-2.0 | Embedded document extractor | https://crates.io/api/v1/crates/wasm-bindgen-shared/0.2.130/download | LICENSE-APACHE, LICENSE-MIT
@@ -1168,7 +1168,7 @@ unicode-normalization@0.1.26 / LICENSE-APACHE
 unicode-properties@0.1.5 / LICENSE-APACHE
 unicode-segmentation@1.14.0 / LICENSE-APACHE
 url@2.5.9 / LICENSE-APACHE
-uuid@1.29.3 / LICENSE-APACHE
+uuid@1.30.0 / LICENSE-APACHE
 wasm-bindgen-shared@0.2.130 / LICENSE-APACHE
 wasm-bindgen@0.2.130 / LICENSE-APACHE
 wasmparser@0.239.0 / upstream wasm-tools-APACHE.txt (https://github.com/bytecodealliance/wasm-tools/blob/35f8671bce74190ef0b00ce36c399b053b490374/LICENSE-APACHE)
@@ -11082,7 +11082,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-tokio@1.54.2 / LICENSE
+tokio@1.55.0 / LICENSE
 
 MIT License
 
@@ -11911,7 +11911,7 @@ limitations under the Licenses.
 Test code is dedicated to the Public Domain when so designated (see
 the individual files for PD/CC0-dedicated sections).
 
-uuid@1.29.3 / LICENSE-MIT
+uuid@1.30.0 / LICENSE-MIT
 
 Copyright (c) 2014 The Rust Project Developers
 Copyright (c) 2018 Ashley Mannix, Christopher Armstrong, Dylan DPC, Hunar Roop Kahlon
