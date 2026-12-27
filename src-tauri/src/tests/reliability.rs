@@ -835,6 +835,7 @@ fn restores_every_user_table_and_attachment_without_merging() {
     let source = dir.path().join("source");
     let (ws, note, file) = historical(&source, 10);
     let mut store = Store::open(source).unwrap();
+    super::calendar_import::fixture(&mut store, &ws);
     let preferred = id();
     mutation(
         &mut store,
@@ -1041,7 +1042,7 @@ fn restores_every_user_table_and_attachment_without_merging() {
             .unwrap();
         let tables=live.db.prepare("SELECT name FROM pragma_table_list WHERE schema='expected' AND type='table' AND strict=1").unwrap()
             .query_map([],|row|row.get::<_,String>(0)).unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap();
-        assert_eq!(tables.len(), 51);
+        assert_eq!(tables.len(), 55);
         for table in tables {
             if table == "memory_state" {
                 assert!(live.db.prepare("SELECT 1 FROM memory_state s JOIN expected.memory_state b USING(library) WHERE s.generation>b.generation AND s.enabled=0 AND s.restored=1 AND s.stamp<>b.stamp").unwrap().exists([]).unwrap());

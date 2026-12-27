@@ -335,7 +335,8 @@ export function MeetingDialog({
     ...(callUrl.trim() ? { callUrl: callUrl.trim() } : {}),
     ...(participants.trim() ? { participants: participantsFromText(participants) } : {}),
   });
-  const showRepeat = mode === "recurrence" || (mode === "create" && Boolean(presentation));
+  const stopImported = mode === "recurrence" && Boolean(meeting?.icsSeries);
+  const showRepeat = (mode === "recurrence" && !stopImported) || (mode === "create" && Boolean(presentation));
   const saveDisabled =
     (showRepeat && repeat === "CUSTOM" && !validInterval) ||
     busy ||
@@ -344,7 +345,7 @@ export function MeetingDialog({
   const heading = {
     create: editorText("Новая встреча"),
     move: editorText("Редактировать встречу"),
-    recurrence: editorText("Повторять встречу"),
+    recurrence: editorText(stopImported ? "Остановить повторение" : "Повторять встречу"),
     delete: editorText("Удалить встречу?"),
   }[mode];
   function startChanged(day: DateKey, time: string) {
@@ -364,6 +365,7 @@ export function MeetingDialog({
     try {
       if (mode === "delete" && meeting)
         await write({ kind: scope === "series" ? "deleteSeries" : "deleteEvent", id: meeting.id });
+      else if (stopImported && meeting) await write({ kind: "setRecurrence", id: meeting.id, definition: null });
       else {
         const time = {
           date: startDate,
@@ -374,8 +376,11 @@ export function MeetingDialog({
           allDay,
         };
         const intervalData = keepInstants ? null : meetingInterval(time);
-        const start = intervalData ? (intervalData.allDayStart ?? intervalData.startAt.toISOString()) : meeting!.start,
-          finish = intervalData ? (intervalData.allDayEnd ?? intervalData.endAt.toISOString()) : meeting!.end;
+        const original = meeting?.sourceTime
+          ? (journal.data.events.find((e) => e.id === meeting.id) ?? meeting)
+          : meeting;
+        const start = intervalData ? (intervalData.allDayStart ?? intervalData.startAt.toISOString()) : original!.start,
+          finish = intervalData ? (intervalData.allDayEnd ?? intervalData.endAt.toISOString()) : original!.end;
         const event = {
           id: eventId,
           calendarId,
@@ -451,7 +456,7 @@ export function MeetingDialog({
               ? editorText("Удалить")
               : mode === "create"
                 ? editorText("Создать встречу")
-                : editorText("Сохранить")}
+                : editorText(stopImported ? "Остановить повторение" : "Сохранить")}
       </Button>
     </>
   );
@@ -471,7 +476,7 @@ export function MeetingDialog({
               {editorText("Связанные заметки останутся в своих пространствах.")}
             </AlertDialogDescription>
           </AlertDialogHeader>
-          {series && (
+          {(series || meeting?.icsSeries) && (
             <div className="grid gap-2">
               <Label htmlFor="meeting-delete-scope">{editorText("Что удалить")}</Label>
               <Select value={scope} disabled={locked} onValueChange={(value) => setScope(value as typeof scope)}>
@@ -507,7 +512,7 @@ export function MeetingDialog({
       {!presentation && (
         <DialogHeader>
           <DialogTitle>{heading}</DialogTitle>
-          {mode !== "create" && (
+          {mode !== "create" && !stopImported && (
             <DialogDescription>
               {mode === "move"
                 ? editorText("Изменится только эта встреча. Связанная заметка сохранится.")
@@ -600,6 +605,13 @@ export function MeetingDialog({
         </>
       )}
       {presentation && calendarFields && <div className={styles.quickCalendar}>{calendarFields}</div>}
+      {stopImported && (
+        <p className="text-sm">
+          {editorText(
+            "Серия закончится в исходную дату этой встречи. Изменённые встречи и связанные заметки сохранятся.",
+          )}
+        </p>
+      )}
       {showRepeat && (
         <>
           <div className={presentation ? "grid min-w-0 gap-2 " + styles.quickRepeat : "grid gap-2"}>

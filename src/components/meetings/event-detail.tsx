@@ -51,7 +51,7 @@ export function EventDetail({
   const [picker, setPicker] = useState(false),
     [error, setError] = useState("");
   const [selectedSpace, setSpaceId] = useState<string>(journal.activeSpace.id);
-  const event = journal.data.events.find((e) => e.id === id);
+  const event = s.events.find((e) => e.id === id);
   const calendar = s.calendars.find((c) => c.id === event?.calendarId);
   const permittedSpaces = journal.spaces.filter((space) => calendar?.spaceIds?.includes(space.id));
   const spaceId = permittedSpaces.some((space) => space.id === selectedSpace) ? selectedSpace : journal.activeSpace.id;
@@ -163,6 +163,13 @@ export function EventDetail({
           <p className="font-medium tabular-nums">{time.dateTime}</p>
           {time.secondary && <p className="text-muted-foreground">{time.secondary}</p>}
           <p className="text-muted-foreground">{calendar?.title}</p>
+          {meeting.icsSeries && (
+            <p className="ui-meta">
+              {editorText(
+                "Правило повторения задано в файле .ics. Можно изменить отдельную встречу, остановить повторение или удалить серию.",
+              )}
+            </p>
+          )}
         </div>
         {meeting.details?.description?.trim() && <p className="whitespace-pre-wrap">{meeting.details.description}</p>}
         {meeting.details?.location && <p>{meeting.details.location}</p>}

@@ -30,6 +30,10 @@ const TABLES: &[&str] = &[
     "card_positions",
     "meeting_series",
     "meeting_slots",
+    "ics_files",
+    "ics_items",
+    "ics_instances",
+    "calendar_imports",
     "meeting_notes",
     "calendar_links",
     "moved_wiki_links",
@@ -67,6 +71,7 @@ const TABLES: &[&str] = &[
 
 fn backup_has_table(version: i64, table: &str) -> bool {
     match table {
+        "ics_files" | "ics_items" | "ics_instances" | "calendar_imports" => version >= 21,
         "pending_audio_entries" => version >= 20,
         "workspace_preferences" => version >= 19,
         "chat_web_blocked" | "chat_web_dismissal" | "chat_followup_files" => version >= 18,
@@ -455,7 +460,7 @@ impl Store {
             self.db
                 .backup("main", &database, None::<fn(rusqlite::backup::Progress)>)?;
             let mut snapshot = Connection::open(&database)?;
-            snapshot.execute_batch("PRAGMA journal_mode=DELETE;")?;
+            snapshot.execute_batch("PRAGMA journal_mode=DELETE; PRAGMA secure_delete=ON; DELETE FROM calendar_imports WHERE state<>'completed'; VACUUM;")?;
             crate::store::check_database(&snapshot, true)?;
             let tx = snapshot.transaction()?;
             validate_library(&tx)?;
@@ -595,6 +600,9 @@ impl Store {
             CREATE TEMP TABLE live_privacy AS SELECT * FROM memory_state;
             CREATE TEMP TABLE forgotten AS SELECT marker FROM memory_suppression;",
             )?;
+            if version >= 21 {
+                tx.execute("DELETE FROM temp.restore_calendar_imports WHERE state<>'completed' OR body IS NOT NULL OR document IS NOT NULL",[])?;
+            }
             for table in TABLES.iter().rev() {
                 tx.execute_batch(&format!("DELETE FROM main.{table};"))?;
             }
@@ -729,9 +737,11 @@ fn validate_payloads(db: &Connection) -> Result<()> {
     }
     crate::ai::chat::files::validate(db).map_err(|_| Error::Backup)?;
     crate::store::validate_workspaces(db)?;
+    crate::store::ics::validate_backup(db)?;
     let mut ids = db.prepare(
         "SELECT id FROM notes UNION ALL SELECT id FROM folders
          UNION ALL SELECT id FROM calendars UNION ALL SELECT id FROM events
+         UNION ALL SELECT id FROM ics_items UNION ALL SELECT id FROM ics_files UNION ALL SELECT id FROM calendar_imports
          UNION ALL SELECT id FROM meeting_series UNION ALL SELECT id FROM kanban_columns
          UNION ALL SELECT id FROM chat_conversations UNION ALL SELECT id FROM chat_turns
          UNION ALL SELECT id FROM chat_runs UNION ALL SELECT answer_id FROM chat_runs
@@ -741,7 +751,7 @@ fn validate_payloads(db: &Connection) -> Result<()> {
         valid_id(&id?)?;
     }
     let mut days = db.prepare(
-        "SELECT day FROM notes WHERE day IS NOT NULL UNION ALL SELECT slot FROM meeting_slots",
+        "SELECT day FROM notes WHERE day IS NOT NULL UNION ALL SELECT slot FROM meeting_slots UNION ALL SELECT until_date FROM ics_items WHERE until_date IS NOT NULL",
     )?;
     for day in days.query_map([], |row| row.get::<_, String>(0))? {
         crate::store::valid_day(db, &day?)?;

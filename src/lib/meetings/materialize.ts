@@ -1,8 +1,21 @@
+import { floatingInstant } from "@/lib/calendar/time-basis";
 import { addCalendarDaysToDateKey, dateKeyToLocalDate, nextDateKey, parseDateKey, type DateKey } from "@/lib/date";
 import { calendarWindowRange } from "@/lib/calendar/day-range";
 import { recurrenceDates, parseTaskRecurrence } from "@/lib/tasks/recurrence";
 import { meetingOccurrenceInterval, meetingWallTime } from "./time";
 import type { Snapshot, Occurrence, EventRecord } from "@/model";
+
+export function projectFloating<T extends EventRecord>(event: T, zone: string): T {
+  const source = event.sourceTime;
+  if (!source || (source.basis !== "FLOATING" && source.endBasis !== "FLOATING")) return event;
+  return {
+    ...event,
+    ...(source.basis === "FLOATING"
+      ? { start: floatingInstant(source.start, zone).toISOString(), timeZone: zone }
+      : {}),
+    ...(source.endBasis === "FLOATING" ? { end: floatingInstant(source.end, zone).toISOString() } : {}),
+  };
+}
 
 export function eventsInPeriod<T extends EventRecord>(events: T[], period: { from: string; to: string }, zone: string) {
   const { from, to } = period;
@@ -12,7 +25,14 @@ export function eventsInPeriod<T extends EventRecord>(events: T[], period: { fro
 
 export function eventsOnDay(events: EventRecord[], day: DateKey): EventRecord[] {
   const next = nextDateKey(day);
-  return overlapping(events, day, next, dateKeyToLocalDate(day).getTime(), dateKeyToLocalDate(next).getTime()).sort(
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return overlapping(
+    events.map((e) => projectFloating(e, zone)),
+    day,
+    next,
+    dateKeyToLocalDate(day).getTime(),
+    dateKeyToLocalDate(next).getTime(),
+  ).sort(
     (a, b) =>
       Number(b.allDay) - Number(a.allDay) ||
       (a.allDay ? a.start.localeCompare(b.start) : Date.parse(a.start) - Date.parse(b.start)) ||

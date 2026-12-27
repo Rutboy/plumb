@@ -1,5 +1,10 @@
 import { expect, it } from "vitest";
-import { parseCalendar } from "../src/calendar-data";
+import { parseCalendarDocument, expandCalendarItem } from "../src/calendar-data";
+
+function parseCalendar(source: string) {
+  const doc = parseCalendarDocument(source, "UTC");
+  return doc.items.flatMap((item) => expandCalendarItem(item, doc.timezones, "2026-12-01", "2027-01-01", "UTC"));
+}
 
 it("imports all-day recurrence with an exclusion and a moved exception", () => {
   const source = [
@@ -22,12 +27,12 @@ it("imports all-day recurrence with an exclusion and a moved exception", () => {
     "END:VEVENT",
     "END:VCALENDAR",
   ].join("\r\n");
-  const events = parseCalendar(source, "calendar", "Untitled", new Date("2026-12-01"));
+  const events = parseCalendar(source);
   expect(events.map((event) => event.start).sort()).toEqual(["2026-12-01", "2026-12-04", "2026-12-05"]);
   expect(events.find((event) => event.title === "Rescheduled")).toMatchObject({
     allDay: true,
     end: "2026-12-06",
-    importKey: '["local","2026-12-03"]',
+    sourceInstanceId: '["local","date:2026-12-03"]',
   });
 });
 
@@ -44,8 +49,6 @@ it("converts named time zones without a remote timezone service", () => {
       "END:VEVENT",
       "END:VCALENDAR",
     ].join("\r\n"),
-    "calendar",
-    "Untitled",
   );
   expect(events[0].start).toBe("2026-12-18T09:00:00.000Z");
 });

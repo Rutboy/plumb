@@ -2,6 +2,22 @@ fn main() {
     println!("cargo:rerun-if-changed=extractor");
     println!("cargo:rerun-if-changed=Cargo.lock");
     let out = std::env::var_os("OUT_DIR").unwrap();
+    for source in [
+        "../scripts/build-ics.mjs",
+        "../src/lib/calendar",
+        "../src/lib/date.ts",
+        "../src/lib/space.ts",
+        "../package-lock.json",
+    ] {
+        println!("cargo:rerun-if-changed={source}");
+    }
+    assert!(std::process::Command::new("node")
+        .current_dir("..")
+        .arg("scripts/build-ics.mjs")
+        .arg(&out)
+        .status()
+        .expect("build calendar engine")
+        .success());
     // Separate target directory avoids recursively locking the host build.
     let status = std::process::Command::new(std::env::var_os("CARGO").unwrap())
         .args([
@@ -47,6 +63,7 @@ fn main() {
             "pick_attachments",
             "import_drop",
             "read_calendar",
+            "calendar_import",
             "paste_attachment",
             "save_attachment",
             "save_note_markdown",

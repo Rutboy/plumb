@@ -86,7 +86,7 @@ impl AppState {
         Some(FileDrop { ticket, x, y })
     }
 
-    fn calendar_drop(&self, ticket: &str) -> Result<String> {
+    fn calendar_drop(&self, ticket: &str) -> Result<(String, String)> {
         let paths = self
             .dropped_files
             .lock()
@@ -102,7 +102,7 @@ impl AppState {
         {
             return Err(Error::Invalid);
         }
-        media::read_ics(path)
+        Ok((calendar_filename(path)?, media::read_ics(path)?))
     }
 
     fn import_file_drop(&self, ticket: &str, audio_only: bool) -> Result<Vec<Attachment>> {
@@ -181,6 +181,14 @@ fn mutate(
     mutation: Mutation,
     summary: Option<String>,
 ) -> Result<Value> {
+    // Historical Store fixtures can still exercise flattened imports. The
+    // renderer must use staged files, even for an existing destination.
+    if matches!(
+        mutation,
+        Mutation::ImportEvents { .. } | Mutation::ImportCalendar { .. }
+    ) {
+        return Err(Error::Invalid);
+    }
     let mut store = state.store()?;
     match summary {
         Some(run) => store.save_summary(&workspace, mutation, &run),
@@ -233,26 +241,95 @@ async fn import_drop(
         .import_file_drop(&ticket, audio_only == Some(true))
 }
 
+fn calendar_filename(path: &std::path::Path) -> Result<String> {
+    let name = path
+        .file_name()
+        .ok_or(Error::Invalid)?
+        .to_string_lossy()
+        .to_string();
+    if !name.to_ascii_lowercase().ends_with(".ics") {
+        return Err(Error::Invalid);
+    }
+    Ok(name)
+}
+
 #[tauri::command]
 async fn read_calendar(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     ticket: Option<String>,
-) -> Result<Option<String>> {
-    if let Some(ticket) = ticket {
-        return state.calendar_drop(&ticket).map(Some);
-    }
-    let Some(path) = app
-        .dialog()
-        .file()
-        .add_filter("iCalendar", &["ics"])
-        .blocking_pick_file()
-    else {
-        return Ok(None);
+    workspace: String,
+    id: String,
+    zone: String,
+) -> Result<Value> {
+    let (filename, body) = if let Some(ticket) = ticket {
+        state.calendar_drop(&ticket)?
+    } else {
+        let Some(file) = app
+            .dialog()
+            .file()
+            .add_filter("iCalendar", &["ics"])
+            .blocking_pick_file()
+        else {
+            return Ok(Value::Null);
+        };
+        let path = file.into_path().map_err(|_| Error::Invalid)?;
+        (calendar_filename(&path)?, media::read_ics(&path)?)
     };
-    Ok(Some(media::read_ics(
-        &path.into_path().map_err(|_| Error::Invalid)?,
-    )?))
+    store::ics::request(
+        &mut state.store()?.db,
+        &workspace,
+        store::ics::Request::Stage {
+            id,
+            filename,
+            body,
+            zone,
+        },
+    )
+}
+
+#[tauri::command]
+async fn calendar_import(
+    state: State<'_, AppState>,
+    workspace: String,
+    request: store::ics::Request,
+) -> Result<Value> {
+    use store::ics;
+    static PARSER: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+    if let ics::Request::Range {
+        from,
+        to,
+        zone,
+        after,
+    } = request
+    {
+        let _guard = PARSER.acquire().await.map_err(|_| Error::Invalid)?;
+        let page = ics::read_page(
+            &state.store()?.db,
+            &workspace,
+            &from,
+            &to,
+            &zone,
+            after.as_deref(),
+        )?;
+        let projected =
+            tauri::async_runtime::spawn_blocking(move || page.project(&from, &to, &zone))
+                .await
+                .map_err(|_| Error::Invalid)??;
+        return ics::commit_page(&mut state.store()?.db, &workspace, projected);
+    }
+    if let ics::Request::Prepare { id } = &request {
+        let _guard = PARSER.acquire().await.map_err(|_| Error::Invalid)?;
+        let input = ics::input(&state.store()?.db, &workspace, id)?;
+        if let Some((body, zone, fingerprint)) = input {
+            let prepared = tauri::async_runtime::spawn_blocking(move || ics::prepare(&body, &zone))
+                .await
+                .map_err(|_| Error::Invalid)?;
+            return ics::finish(&state.store()?.db, &workspace, id, &fingerprint, prepared);
+        }
+        return ics::status(&state.store()?.db, &workspace, Some(id));
+    }
+    ics::request(&mut state.store()?.db, &workspace, request)
 }
 
 #[tauri::command]
@@ -510,6 +587,7 @@ pub fn run() {
             pick_attachments,
             import_drop,
             read_calendar,
+            calendar_import,
             paste_attachment,
             save_attachment,
             save_note_markdown,

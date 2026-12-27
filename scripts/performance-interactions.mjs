@@ -201,6 +201,22 @@ export async function profileInteractions({
     await button("Импортировать события").click();
     await dialog.waitFor({ state: "hidden" });
   });
+  await measure("icsWindow", async () => {
+    let after;
+    for (;;) {
+      const pageResult = await page.evaluate(
+        ({ workspace, after }) =>
+          window.__TAURI_INTERNALS__.invoke("calendar_import", {
+            workspace,
+            request: { kind: "range", from: "2026-06-01", to: "2026-06-04", zone: "UTC", after },
+          }),
+        { workspace, after },
+      );
+      if (pageResult.complete) break;
+      assert(pageResult.after);
+      after = pageResult.after;
+    }
+  });
   assert.equal((await read()).events.filter((e) => e.title.startsWith("Imported ")).length, 3000);
   await resources("imported");
 }

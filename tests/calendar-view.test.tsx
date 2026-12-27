@@ -4,11 +4,11 @@ import { MeetingsSessionProvider, useMeetingsSession } from "@/components/meetin
 import { eventsOnDay } from "@/calendar-data";
 import { parseDateKey } from "@/lib/date";
 import type { EventRecord } from "@/model";
-const fixture = vi.hoisted(() => ({ replace: vi.fn(), events: [] as EventRecord[] }));
+const fixture = vi.hoisted(() => ({ replace: vi.fn(), space: "local", library: "test", events: [] as EventRecord[] }));
 vi.mock("@/components/journal/shared/journal-controller", () => ({
   useJournalController: () => ({
-    account: { accountId: "test" },
-    activeSpace: { id: "local" },
+    account: { accountId: fixture.library },
+    activeSpace: { id: fixture.space },
     viewPath: "/spaces/local/meetings/2026-12-01?meeting=a",
     view: { kind: "meetings", date: "2026-12-01" },
     data: { calendars: [{ id: "cal", name: "Local" }], events: fixture.events },
@@ -54,6 +54,33 @@ it("keeps navigation and the agenda in the selected calendar period", () => {
     act(() => result.current.toggle("cal", false));
     expect(result.current.hidden).toEqual(["cal"]);
   } finally {
+    cleanup();
+    localStorage.clear();
+  }
+});
+
+it("isolates shared calendar visibility across workspaces, libraries and restarts", () => {
+  const mount = () => renderHook(useMeetingsSession, { wrapper: MeetingsSessionProvider });
+  const session = mount();
+  try {
+    act(() => session.result.current.toggle("cal", false));
+    fixture.space = "other";
+    session.rerender();
+    expect(session.result.current.hidden).toEqual([]);
+    fixture.space = "local";
+    session.rerender();
+    expect(session.result.current.hidden).toEqual(["cal"]);
+    fixture.library = "second";
+    session.rerender();
+    expect(session.result.current.hidden).toEqual([]);
+    session.unmount();
+    fixture.library = "test";
+    expect(mount().result.current.hidden).toEqual(["cal"]);
+    fixture.space = "other";
+    expect(mount().result.current.hidden).toEqual([]);
+  } finally {
+    fixture.space = "local";
+    fixture.library = "test";
     cleanup();
     localStorage.clear();
   }

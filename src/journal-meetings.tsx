@@ -86,8 +86,13 @@ export function JournalMeetings({
               aria-label={t(open ? "Collapse meetings" : "Expand meetings")}
             >
               <span className="flex min-w-0 flex-wrap items-baseline gap-x-1 font-medium">
-                {t("Meetings")} · {new Intl.NumberFormat(language).format(events.length)}
-                {!open && next && (
+                {t("Meetings")} ·{" "}
+                {rangeState === "ready"
+                  ? new Intl.NumberFormat(language).format(events.length)
+                  : rangeState === "pending"
+                    ? "…"
+                    : "—"}
+                {!open && rangeState === "ready" && next && (
                   <span className="text-sm font-normal text-muted-foreground group-hover/button:text-foreground group-focus-visible/button:text-foreground">
                     ·{" "}
                     {t("Next at {time}").replace(

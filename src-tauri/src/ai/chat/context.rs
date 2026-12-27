@@ -209,7 +209,19 @@ impl Evidence {
                 if schedule(&tx, &q.spaces)? != data {
                     return Err(Error::Changed);
                 }
+                let mut budget = 5000;
+                let from = q.args["from"].as_str().ok_or(Error::InvalidRequest)?;
+                let to: String = tx.query_row(
+                    "SELECT date(?1,'+1 day')",
+                    [q.args["to"].as_str().ok_or(Error::InvalidRequest)?],
+                    |r| r.get(0),
+                )?;
                 for (space, rows) in q.spaces.iter().zip(batches) {
+                    if !crate::store::ics::expand(&tx, space, from, &to, &scope.zone, &mut budget)
+                        .map_err(|_| Error::ContextLimit)?
+                    {
+                        return Err(Error::ContextLimit);
+                    }
                     crate::store::meetings::materialize(&tx, space, rows)
                         .map_err(|_| Error::Changed)?;
                 }

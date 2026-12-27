@@ -5,7 +5,7 @@ import { loadNoteSearch } from "../src/lib/client/note-search";
 import { summary } from "../src/lib/client/regular-notes";
 import { localWikiTargets } from "../src/lib/editor/wiki-note-targets";
 import { parseDateKey } from "../src/lib/date";
-import { parseCalendar } from "../src/calendar-data";
+import { parseCalendarDocument, expandCalendarItem } from "../src/calendar-data";
 import type { Snapshot } from "../src/model";
 import { taskSummary } from "../src/lib/tasks/summary";
 const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }));
@@ -217,7 +217,15 @@ it.skipIf(process.env.PLUMB_PERFORMANCE !== "1")(
         loadNoteSearch(ws, "Marker172Z", new AbortController().signal, ws, ws, [{ id: ws, name: "Research" }]),
       );
       expect(search.regularNotes.map((n) => n.id)).toEqual(["172"]);
-      expect(await profile("ics", () => parseCalendar(calendar, "work", "Event", new Date(today)))).toHaveLength(3000);
+      expect(
+        await profile("ics", () => {
+          const doc = parseCalendarDocument(calendar, "UTC");
+          expect(doc.seriesCount).toBe(1000);
+          return doc.items.flatMap((item) =>
+            expandCalendarItem(item, doc.timezones, "2026-12-21", "2026-12-24", "UTC"),
+          );
+        }),
+      ).toHaveLength(3000);
     }
   },
   180000,

@@ -121,6 +121,12 @@ The script uses a temporary WebView2 profile, a loopback proxy that rejects outb
 
 Set `PLUMB_TEST_DOWNLOADS` to the Windows Downloads folder to exercise the Markdown menu action and verify the bytes and distinct filenames. The script uses a unique synthetic title and removes the two verified exports.
 
+### Calendar import checks
+
+Install the locked npm packages before Cargo. `build.rs` invokes `scripts/build-ics.mjs` to bundle the parser into Cargo's output directory. Jiff embeds IANA data. QuickJS-NG uses the platform C toolchain. The installed application needs neither Node nor a timezone download.
+
+Run `npm test -- src/lib/calendar/ics src/components/meetings/calendar-import-dialog.test.tsx tests/calendar.test.ts tests/calendar-view.test.tsx` and `npm run rust:test -- --lib calendar_import`. Include the full Rust suite for schema upgrades, backup, attachments and Chat. The native fixture includes a 5,000-event file. Use the disposable WebView2 profiles below. The meetings smoke drops synthetic ICS files and captures settings in both locales, themes and sizes. The workspace smoke verifies damaged files, publication, duplicates and restart. Use `npm run test:desktop -- --calendar-import` for the Windows file picker and crash-recovery checks. Use a disposable executable, matching `PLUMB_TEST_INSTALL` and `PLUMB_TEST_LIBRARY`, and a visible interactive Windows desktop. The harness verifies the native media root before writing fixtures. It opens and cancels the system picker, selects a generated ICS, removes the file after preview and kills only the test process at the ready and queued boundaries. It verifies replay, a local edit, a linked audio note, separate visibility in two workspaces and partial import across four launches. The test WebView blocks external requests. Separately check physical Explorer or Finder drop, the macOS picker and system-offline behavior on each target.
+
 ### Meetings smoke
 
 Run `npm run test:desktop -- --workspace` for the integrated calendar, series,

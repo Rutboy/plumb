@@ -75,6 +75,8 @@ export type MeetingSeries = {
 };
 export type Occurrence = { seriesId: string; slot: string; revision: number; start: string; end: string };
 export type EventRecord = {
+  sourceTime?: import("./lib/calendar/types").CalendarEventDTO["sourceTime"] | null;
+  icsSeries?: string | null;
   timeZone?: string | null;
   details?: import("./lib/calendar/event-details").EventDetails;
   id: string;
@@ -89,6 +91,7 @@ export type EventRecord = {
   importKey: string | null;
 };
 export type Snapshot = {
+  icsStamp?: string;
   meetingFolder?: string | null;
   notes: Note[];
   folders: Folder[];
@@ -152,7 +155,6 @@ export type Mutation =
     }
   | ({ kind: "workspace" } & Named)
   | ({ kind: "calendar" } & LocalCalendar)
-  | ({ kind: "importCalendar"; spaceIds?: string[]; color: string; events: EventRecord[] } & Named)
   | { kind: "linkMeetingNote"; id: string; noteId: string; title?: string; audio?: boolean }
   | { kind: "dismissAudioEntry"; id: string }
   | ({ kind: "settings" } & Settings)
@@ -184,8 +186,27 @@ export type Mutation =
     }
   | { kind: "moveNote"; destination?: string; id: string; folderId: string | null; area?: Area }
   | { kind: "event"; event: EventRecord }
-  | { kind: "importEvents"; events: EventRecord[] }
   | {
       kind: "trashNote" | "restoreNote" | "deleteNote" | "deleteCalendar" | "deleteEvent";
       id: string;
     };
+
+export type ImportDestination =
+  { kind: "new"; name: string; color: string; spaceIds: string[] } | { kind: "existing"; id: string };
+export type ImportCounts = { added: number; duplicates: number; conflicts: number };
+export type CalendarJob = {
+  id: string;
+  filename: string;
+  state: "parsing" | "ready" | "queued" | "completed" | "failed" | "cancelled";
+  summary: Pick<
+    import("./lib/calendar/ics/parser").CalendarDocument,
+    "name" | "eventCount" | "seriesCount" | "invalidCount" | "warnings" | "range"
+  > | null;
+  destination: ImportDestination | null;
+  result: (ImportCounts & { invalidCount: number; calendarId: string }) | null;
+};
+export type CalendarRequest =
+  | { kind: "status"; id?: string }
+  | { kind: "prepare" | "cancel" | "publish" | "dismiss"; id: string }
+  | { kind: "stage"; id: string; body: string; filename: string; zone: string }
+  | { kind: "confirm"; id: string; destination: ImportDestination };

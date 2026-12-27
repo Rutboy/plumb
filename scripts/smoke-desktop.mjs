@@ -21,6 +21,7 @@ assert(
 assert(process.env.APPDATA, "APPDATA is required for the disposable-profile check");
 if (
   process.argv.includes("--meetings") ||
+  process.argv.includes("--calendar-import") ||
   process.argv.includes("--storage") ||
   process.argv.includes("--storage-window") ||
   process.argv.includes("--ai") ||
@@ -553,6 +554,13 @@ if (process.argv.includes("--chat") || process.argv.includes("--ci-chat")) {
   assert.deepEqual(failures, []);
   assert.deepEqual(network, []);
   console.log("Default workspace WebView2 checks passed.");
+} else if (process.argv.includes("--calendar-import")) {
+  const { calendarImportSmoke } = await import("./calendar-import-smoke.mjs");
+  const profile = join(scratch, "calendar-import-" + randomUUID());
+  await calendarImportSmoke({ run, profile, scratch, ipc, runFile });
+  assert.deepEqual(failures, []);
+  assert.deepEqual(network, []);
+  console.log("Calendar picker, crash recovery and replay passed.");
 } else if (process.argv.includes("--meetings")) {
   const { meetingsSmoke, reopenMeeting } = await import("./meetings-smoke.mjs");
   const profile = join(scratch, "meetings-" + randomUUID());

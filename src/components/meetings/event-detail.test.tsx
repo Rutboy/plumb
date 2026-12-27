@@ -20,6 +20,7 @@ vi.mock("@/components/journal/shared/journal-controller", () => ({
 }));
 vi.mock("./meetings-session", () => ({
   useMeetingsSession: () => ({
+    events: fixture.data.events,
     view: "timeGridWeek",
     date: "2026-03-29",
     timeZone: "UTC",

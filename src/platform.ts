@@ -7,6 +7,9 @@ import { noteProjections, wikiBindingsEqual } from "./autosave";
 import { renamedWikiTarget, rewriteWikiTitle, wikiRenameSource } from "./lib/connections-rename";
 import { formatNoteFileMarkdown } from "./lib/note-files/markdown";
 import type {
+  CalendarJob,
+  CalendarRequest,
+  ImportCounts,
   Attachment,
   Bootstrap,
   HistoryPage,
@@ -291,7 +294,25 @@ export const local = {
     invoke<Version>("history", { workspace, id, request: { kind: "snapshot", revision } }),
   pickAttachments: (kind?: Attachment["kind"]) => invoke<Attachment[]>("pick_attachments", { kind }),
   importDrop: (ticket: string, audioOnly: boolean) => invoke<Attachment[]>("import_drop", { ticket, audioOnly }),
-  readCalendar: (ticket?: string) => invoke<string | null>("read_calendar", { ticket }),
+  readCalendar: (workspace: string, id: string, zone: string, ticket?: string) =>
+    invoke<CalendarJob | null>("read_calendar", { workspace, id, zone, ticket }),
+  calendarJob: (workspace: string, request: CalendarRequest) =>
+    invoke<CalendarJob | null>("calendar_import", { workspace, request }).finally(() => {
+      if (request.kind === "publish") {
+        writeGeneration++;
+        reading.clear();
+      }
+    }),
+  checkCalendar: (workspace: string, id: string, target: string) =>
+    invoke<ImportCounts>("calendar_import", { workspace, request: { kind: "check", id, target } }),
+  expandCalendar: (workspace: string, from: string, to: string, zone: string, after?: string) =>
+    invoke<{ complete: boolean; changed: boolean; stamp: string; after?: string }>("calendar_import", {
+      workspace,
+      request: { kind: "range", from, to, zone, after },
+    }).finally(() => {
+      writeGeneration++;
+      reading.clear();
+    }),
   attachment: (id: string) => invoke<Attachment>("attachment_src", { id }),
   exportAttachment: (id: string) => invoke<boolean>("save_attachment", { id }),
   exportNoteMarkdown: (workspace: string, id: string) => invoke<string>("save_note_markdown", { workspace, id }),

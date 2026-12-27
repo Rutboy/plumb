@@ -1,3 +1,4 @@
+import { calendarTimeOffset } from "./timezone";
 import { z } from "zod";
 export const timeZoneSchema = z
   .string()
@@ -6,7 +7,7 @@ export const timeZoneSchema = z
   .refine((value) => {
     if (!/^(?:UTC|[A-Za-z_]+(?:\/[A-Za-z0-9_+\-]+)+)$/.test(value)) return false;
     try {
-      new Intl.DateTimeFormat("en", { timeZone: value });
+      calendarTimeOffset(value);
       return true;
     } catch {
       return false;

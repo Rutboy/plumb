@@ -22,6 +22,7 @@
     "allow-pick-attachments",
     "allow-import-drop",
     "allow-read-calendar",
+    "allow-calendar-import",
     "allow-paste-attachment",
     "allow-save-attachment",
     "allow-save-note-markdown",

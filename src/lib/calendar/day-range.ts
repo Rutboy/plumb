@@ -1,3 +1,4 @@
+declare const nativeMidnight: ((name: string, day: string) => number) | undefined;
 import { calendarDayDifference, nextDateKey, parseDateKey, type DateKey } from "@/lib/date";
 import { timeZoneSchema } from "./validation";
 
@@ -8,6 +9,10 @@ import { timeZoneSchema } from "./validation";
 export function calendarDayRange(date: DateKey, zone: string) {
   parseDateKey(date);
   const timeZone = timeZoneSchema.parse(zone);
+  if (typeof nativeMidnight !== "undefined") {
+    const boundary = (day: string) => new Date(nativeMidnight(timeZone, day)).toISOString();
+    return { timeMin: boundary(date), timeMax: boundary(nextDateKey(date)) };
+  }
   const formatter = new Intl.DateTimeFormat("en-CA", {
     timeZone,
     year: "numeric",

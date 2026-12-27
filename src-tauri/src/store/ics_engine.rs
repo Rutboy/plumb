@@ -1,0 +1,100 @@
+//! The only script is the locally compiled KakDela parser. No module loader,
+//! network, timers or filesystem bindings. Never propagate JS exception text.
+use crate::model::{Error, Result};
+use jiff::{civil::DateTime, tz::TimeZone};
+use rquickjs::{Context, Function, Runtime};
+use serde_json::Value;
+use std::time::{Duration, Instant};
+
+pub(super) fn resolve(zone: &str, wall: &str) -> Option<jiff::Timestamp> {
+    let dt: DateTime = wall.parse().ok()?;
+    TimeZone::get(zone).ok()?.to_timestamp(dt).ok()
+}
+
+pub(super) struct Engine(Context);
+impl Engine {
+    pub fn new() -> Result<Self> {
+        let rt = Runtime::new().map_err(|_| Error::Invalid)?;
+        rt.set_memory_limit(384 * 1024 * 1024);
+        rt.set_max_stack_size(512 * 1024);
+        let deadline = Instant::now() + Duration::from_secs(20);
+        rt.set_interrupt_handler(Some(Box::new(move || Instant::now() > deadline)));
+        let ctx = Context::full(&rt).map_err(|_| Error::Invalid)?;
+        ctx.with(|ctx| -> rquickjs::Result<()> {
+            let globals = ctx.globals();
+            globals.set(
+                "nativeSize",
+                Function::new(ctx.clone(), |s: String| s.len() as i32)?,
+            )?;
+            globals.set(
+                "nativeDigest",
+                Function::new(ctx.clone(), |s: String| crate::ai::jobs::digest(s))?,
+            )?;
+            globals.set(
+                "nativeOffset",
+                Function::new(ctx.clone(), |zone: String, wall: String| {
+                    resolve(&zone, &wall).map_or(f64::NAN, |ts| ts.as_millisecond() as f64)
+                })?,
+            )?;
+            globals.set(
+                "nativeMidnight",
+                Function::new(ctx.clone(), |zone: String, day: String| {
+                    resolve(&zone, &format!("{day}T00:00:00"))
+                        .map_or(f64::NAN, |ts| ts.as_millisecond() as f64)
+                })?,
+            )?;
+            ctx.eval::<(), _>(include_str!(concat!(env!("OUT_DIR"), "/calendar.js")))
+        })
+        .map_err(|_| Error::Invalid)?;
+        Ok(Self(ctx))
+    }
+    pub fn prepare(&self, body: &str, zone: &str) -> Result<Value> {
+        let raw = self
+            .0
+            .with(|ctx| -> rquickjs::Result<String> {
+                ctx.eval::<Function, _>("CalendarEngine.prepare")?
+                    .call((body, zone))
+            })
+            .map_err(|_| Error::Invalid)?;
+        if raw.len() > 80 * 1024 * 1024 {
+            return Err(Error::TooLarge);
+        }
+        serde_json::from_str(&raw).map_err(|_| Error::Invalid)
+    }
+    pub fn expand(
+        &self,
+        item: &str,
+        zones: &str,
+        from: &str,
+        to: &str,
+        zone: &str,
+    ) -> Result<Vec<Value>> {
+        let raw = self
+            .0
+            .with(|ctx| -> rquickjs::Result<String> {
+                ctx.eval::<Function, _>("CalendarEngine.expand")?
+                    .call((item, zones, from, to, zone))
+            })
+            .map_err(|_| Error::Invalid)?;
+        if raw.len() > 32 * 1024 * 1024 {
+            return Err(Error::TooLarge);
+        }
+        serde_json::from_str(&raw).map_err(|_| Error::Invalid)
+    }
+}
+
+#[test]
+fn native_ical_engine() {
+    let engine = Engine::new().unwrap();
+    let doc=engine.prepare("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:daily\r\nDTSTART;TZID=Europe/Berlin:20260328T090000\r\nRRULE:FREQ=DAILY\r\nEND:VEVENT\r\nEND:VCALENDAR","UTC").unwrap();
+    let rows = engine
+        .expand(
+            &doc["items"][0].to_string(),
+            "[]",
+            "2030-07-01",
+            "2030-07-02",
+            "UTC",
+        )
+        .unwrap();
+    assert_eq!(rows[0]["start"], "2030-07-01T07:00:00.000Z");
+}

@@ -3,6 +3,7 @@ aes@0.8.4 | MIT OR Apache-2.0 | Embedded document extractor | https://crates.io/
 aho-corasick@1.1.5 | Unlicense OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/aho-corasick/1.1.5/download | COPYING, LICENSE-MIT, UNLICENSE
 alloc-no-stdlib@3.0.0 | BSD-3-Clause | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/alloc-no-stdlib/3.0.0/download | LICENSE
 alloc-stdlib@0.3.0 | BSD-3-Clause | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/alloc-stdlib/0.3.0/download | upstream alloc-stdlib-LICENSE.txt (https://github.com/dropbox/rust-alloc-no-stdlib/blob/0a81fd6928ea3b33c8cd484aa4575d50ffb98012/LICENSE)
+allocator-api2@0.2.22 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/allocator-api2/0.2.22/download | LICENSE-APACHE, LICENSE-MIT
 anyhow@1.0.105 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/anyhow/1.0.105/download | LICENSE-APACHE, LICENSE-MIT
 atomic-waker@1.1.2 | Apache-2.0 OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/atomic-waker/1.1.2/download | LICENSE-APACHE, LICENSE-MIT, LICENSE-THIRD-PARTY
 base64@0.22.1 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/base64/0.22.1/download | LICENSE-APACHE, LICENSE-MIT
@@ -102,6 +103,9 @@ infer@0.22.0 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api
 inout@0.1.4 | MIT OR Apache-2.0 | Embedded document extractor | https://crates.io/api/v1/crates/inout/0.1.4/download | LICENSE-APACHE, LICENSE-MIT
 ipnet@2.12.3 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/ipnet/2.12.3/download | LICENSE-APACHE, LICENSE-MIT
 itoa@1.0.19 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64, Embedded document extractor | https://crates.io/api/v1/crates/itoa/1.0.19/download | LICENSE-APACHE, LICENSE-MIT
+jiff-core@0.1.8 | Unlicense OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/jiff-core/0.1.8/download | COPYING, LICENSE-MIT, UNLICENSE
+jiff-tzdb@0.1.10 | Unlicense OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/jiff-tzdb/0.1.10/download | COPYING, LICENSE-MIT, UNLICENSE
+jiff@0.2.46 | Unlicense OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/jiff/0.2.46/download | COPYING, LICENSE-MIT, UNLICENSE
 json-patch@5.0.0 | MIT/Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/json-patch/5.0.0/download | LICENSE-APACHE, LICENSE-MIT
 jsonptr@0.8.2 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/jsonptr/0.8.2/download | LICENSE-APACHE, LICENSE-MIT
 keyboard-types@0.8.3 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/keyboard-types/0.8.3/download | LICENSE-APACHE, LICENSE-MIT
@@ -173,6 +177,11 @@ regex@1.13.2 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https:/
 reqwest@0.13.5 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/reqwest/0.13.5/download | LICENSE-APACHE, LICENSE-MIT
 rfd@0.18.0 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/rfd/0.18.0/download | LICENSE, src/backend/xdg_desktop_portal/window_identifier/LICENSE
 roxmltree@0.21.3 | MIT OR Apache-2.0 | Embedded document extractor | https://crates.io/api/v1/crates/roxmltree/0.21.3/download | LICENSE-APACHE, LICENSE-MIT
+rquickjs-core@0.15.0 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/rquickjs-core/0.15.0/download | upstream rquickjs-MIT.txt (https://github.com/DelSkayn/rquickjs/blob/65683b3eb73a1818287357ddf2c3fddd23d281d4/LICENSE)
+  Distribution terms used: MIT
+rquickjs-sys@0.15.0 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/rquickjs-sys/0.15.0/download | quickjs/LICENSE, vendor/wasi-libc/NOTICE.md, upstream rquickjs-MIT.txt (https://github.com/DelSkayn/rquickjs/blob/65683b3eb73a1818287357ddf2c3fddd23d281d4/LICENSE), upstream quickjs-MIT.txt (https://docs.rs/crate/rquickjs-sys/0.15.0/source/quickjs/LICENSE)
+  Distribution terms used: MIT
+rquickjs@0.15.0 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/rquickjs/0.15.0/download | LICENSE
 rusqlite@0.44.0 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/rusqlite/0.44.0/download | LICENSE
 rustc-hash@2.1.5 | Apache-2.0 OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/rustc-hash/2.1.5/download | LICENSE-APACHE, LICENSE-MIT
 rustfft@6.4.1 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/rustfft/6.4.1/download | LICENSE-APACHE, LICENSE-MIT
@@ -532,6 +541,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 adler2@2.0.1 / LICENSE-MIT
+allocator-api2@0.2.22 / LICENSE-MIT
 anyhow@1.0.105 / LICENSE-MIT
 atomic-waker@1.1.2 / LICENSE-MIT
 erased-serde@0.4.12 / LICENSE-MIT
@@ -828,6 +838,9 @@ DEALINGS IN THE SOFTWARE.
 
 aho-corasick@1.1.5 / COPYING
 byteorder@1.5.1 / COPYING
+jiff-core@0.1.8 / COPYING
+jiff-tzdb@0.1.10 / COPYING
+jiff@0.2.46 / COPYING
 memchr@2.8.4 / COPYING
 same-file@1.0.6 / COPYING
 walkdir@2.5.1 / COPYING
@@ -839,6 +852,9 @@ You may use this code under the terms of either license.
 
 aho-corasick@1.1.5 / LICENSE-MIT
 byteorder@1.5.1 / LICENSE-MIT
+jiff-core@0.1.8 / LICENSE-MIT
+jiff-tzdb@0.1.10 / LICENSE-MIT
+jiff@0.2.46 / LICENSE-MIT
 memchr@2.8.4 / LICENSE-MIT
 walkdir@2.5.1 / LICENSE-MIT
 
@@ -866,6 +882,9 @@ THE SOFTWARE.
 
 aho-corasick@1.1.5 / UNLICENSE
 byteorder@1.5.1 / UNLICENSE
+jiff-core@0.1.8 / UNLICENSE
+jiff-tzdb@0.1.10 / UNLICENSE
+jiff@0.2.46 / UNLICENSE
 memchr@2.8.4 / UNLICENSE
 same-file@1.0.6 / UNLICENSE
 walkdir@2.5.1 / UNLICENSE
@@ -914,6 +933,7 @@ Redistribution and use in source and binary forms, with or without modification,
 
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+allocator-api2@0.2.22 / LICENSE-APACHE
 anyhow@1.0.105 / LICENSE-APACHE
 constant_time_eq@0.6.2 / LICENSE-APACHE
 erased-serde@0.4.12 / LICENSE-APACHE
@@ -9362,6 +9382,116 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+rquickjs-core@0.15.0 / upstream rquickjs-MIT.txt (https://github.com/DelSkayn/rquickjs/blob/65683b3eb73a1818287357ddf2c3fddd23d281d4/LICENSE)
+rquickjs-sys@0.15.0 / upstream rquickjs-MIT.txt (https://github.com/DelSkayn/rquickjs/blob/65683b3eb73a1818287357ddf2c3fddd23d281d4/LICENSE)
+rquickjs@0.15.0 / LICENSE
+
+MIT License
+
+Copyright (c) 2020 Mees Delzenne
+Copyright (c) 2025 Rquickjs Contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+rquickjs-sys@0.15.0 / quickjs/LICENSE
+
+The MIT License (MIT)
+ 
+Copyright (c) 2017-2026 Fabrice Bellard
+Copyright (c) 2017-2024 Charlie Gordon
+Copyright (c) 2023-2026 Ben Noordhuis
+Copyright (c) 2023-2026 Saúl Ibarra Corretgé
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL
+THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+rquickjs-sys@0.15.0 / vendor/wasi-libc/NOTICE.md
+
+# Vendored wasi-libc
+
+`include/` and `lib/libc.a` in this directory are vendored from the
+wasi-sdk-24 release (`wasi-sysroot-24.0.tar.gz`,
+sha256 `35172f7d2799485b15a46b1d87f50a585d915ec662080f005d99153a50888f08`)
+by `scripts/vendor-wasm-libc.sh`. Do not hand-edit them; re-run the script.
+
+- `lib/libc.a`: the wasm32-wasi build of wasi-libc, unmodified.
+- `include/`: the subset of wasi-libc's public headers that quickjs's C
+  sources need to compile against `libc.a` for `wasm32-unknown-unknown`.
+  `wasi/api.h` carries one commented-out `#error` (see the patch step in
+  `vendor-wasm-libc.sh`) so it can be included outside an actual wasi
+  target; the rest are otherwise unmodified aside from the provenance
+  comment the script prepends to each file.
+
+wasi-libc is licensed MIT / Apache-2.0 WITH LLVM-exception / Apache-2.0
+(https://github.com/WebAssembly/wasi-libc/blob/main/LICENSE); wasi-sdk,
+which builds and publishes this compiled artifact, is Apache-2.0 WITH
+LLVM-exception (https://github.com/WebAssembly/wasi-sdk/blob/main/LICENSE).
+Both are permissive with no copyleft terms; only `libc.a`'s object code and
+the headers above are vendored here, not wasi-sdk's clang/LLVM toolchain.
+
+To update: bump `WASI_SDK_VERSION_MAJOR`/`MINOR` and `WASI_SYSROOT_SHA256`
+at the top of `vendor-wasm-libc.sh` (the checksum is published on the
+release page, https://github.com/WebAssembly/wasi-sdk/releases/tag/wasi-sdk-<major>),
+then re-run `sh scripts/vendor-wasm-libc.sh` from the repo root.
+
+rquickjs-sys@0.15.0 / upstream quickjs-MIT.txt (https://docs.rs/crate/rquickjs-sys/0.15.0/source/quickjs/LICENSE)
+
+The MIT License (MIT)
+
+Copyright (c) 2017-2026 Fabrice Bellard
+Copyright (c) 2017-2024 Charlie Gordon
+Copyright (c) 2023-2026 Ben Noordhuis
+Copyright (c) 2023-2026 Saúl Ibarra Corretgé
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL
+THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
 
 rustfft@6.4.1 / LICENSE-MIT
 strength_reduce@0.2.4 / LICENSE-MIT

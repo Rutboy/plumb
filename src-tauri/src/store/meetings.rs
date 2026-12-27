@@ -11,7 +11,9 @@ pub(crate) fn validate_links(tx: &Transaction) -> Result<()> {
         validate(tx, &definition).map_err(|_| Error::Backup)?;
     }
     if exists(tx,"SELECT EXISTS(
-        SELECT 1 FROM calendar_links l JOIN calendars c ON c.id=l.calendar_id WHERE c.workspace_id=l.workspace_id
+        SELECT 1 FROM ics_instances x JOIN ics_items i ON i.id=x.item_id JOIN events e ON e.id=x.event_id
+        WHERE i.calendar_id<>e.calendar_id OR x.identity IS NOT e.import_key OR i.deleted
+        UNION ALL SELECT 1 FROM calendar_links l JOIN calendars c ON c.id=l.calendar_id WHERE c.workspace_id=l.workspace_id
         UNION ALL SELECT 1 FROM meeting_slots s JOIN meeting_series r ON s.series_id=r.id
           JOIN events e ON e.id=s.event_id WHERE r.calendar_id<>e.calendar_id
     )",[])?{return Err(Error::Conflict)}
@@ -56,7 +58,8 @@ fn validate(tx: &Transaction, d: &Value) -> Result<()> {
 }
 
 pub(super) fn validate_zone(zone: &str) -> Result<()> {
-    if zone.is_empty()
+    if zone.eq_ignore_ascii_case("Etc/Unknown")
+        || zone.is_empty()
         || zone.len() > 100
         || zone.split('/').any(|part| {
             part.is_empty()
@@ -67,7 +70,9 @@ pub(super) fn validate_zone(zone: &str) -> Result<()> {
     {
         return Err(Error::Invalid);
     }
-    Ok(())
+    jiff::tz::TimeZone::get(zone)
+        .map(|_| ())
+        .map_err(|_| Error::Invalid)
 }
 
 fn validate_write(tx: &Transaction, d: &Value) -> Result<()> {
@@ -104,6 +109,9 @@ pub(super) fn create(
 }
 
 pub(super) fn set_rule(tx: &Transaction, ws: &str, event: &str, d: Option<&Value>) -> Result<()> {
+    if super::ics::set_rule(tx, ws, event, d)? {
+        return Ok(());
+    }
     let current:Option<(String,String)>=tx.query_row("SELECT s.series_id,s.slot FROM meeting_slots s JOIN active_events e ON s.event_id=e.id WHERE e.calendar_id IN(SELECT calendar_id FROM calendar_spaces WHERE workspace_id=?1) AND e.id=?2",params![ws,event],|r|Ok((r.get(0)?,r.get(1)?))).optional()?;
     let Some((series, slot)) = current else {
         if let Some(d) = d {
@@ -135,25 +143,108 @@ pub(super) fn delete_series(tx: &Transaction, ws: &str, event: &str) -> Result<(
     changed(tx.execute("DELETE FROM meeting_series WHERE id=?1", [series])?)
 }
 
+pub(super) fn instant(value: &str) -> Result<jiff::Timestamp> {
+    if value.starts_with("0000")
+        || !matches!(value.len(), 20 | 24)
+        || !value.ends_with('Z')
+        || value.as_bytes()[10] != b'T'
+        || value.get(17..19).is_none_or(|s| s >= "60")
+    {
+        return Err(Error::Invalid);
+    }
+    value.parse().map_err(|_| Error::Invalid)
+}
+
+fn check_occurrence(tx: &Transaction, ws: &str, row: &Occurrence) -> Result<()> {
+    valid_day(tx, &row.slot)?;
+    let raw:String=tx.query_row("WITH rule AS (
+      SELECT definition, json_extract(definition,'$.rule.startDate') anchor,
+        json_extract(definition,'$.rule.interval') step, json_extract(definition,'$.rule.unit') unit
+      FROM meeting_series r JOIN calendar_spaces c ON r.calendar_id=c.calendar_id
+      WHERE r.id=?1 AND revision=?2 AND c.workspace_id=?3 AND (until_date IS NULL OR until_date>=?4)
+    ), period AS (
+      SELECT *, (strftime('%Y',?4)-strftime('%Y',anchor))*12+strftime('%m',?4)-strftime('%m',anchor) months FROM rule
+    ) SELECT definition FROM period WHERE ?4>=anchor AND CASE unit
+      WHEN 'DAY' THEN (julianday(?4)-julianday(anchor)) % step=0
+      WHEN 'WEEK' THEN (julianday(?4)-julianday(anchor)) % (7*step)=0
+      WHEN 'WEEKDAY' THEN strftime('%w',?4) BETWEEN '1' AND '5'
+      ELSE months % (step * iif(unit='YEAR',12,1))=0 AND ?4=date(anchor,months || ' months','floor')
+    END",params![row.series_id,row.revision,ws,row.slot],|r|r.get(0)).optional()?.ok_or(Error::Conflict)?;
+    let d: Value = serde_json::from_str(&raw).map_err(|_| Error::Invalid)?;
+    check_times(tx, &d, row)
+}
+
+pub(super) fn check_seed(
+    tx: &Transaction,
+    event: &crate::model::EventInput,
+    d: &Value,
+) -> Result<()> {
+    if d["allDay"] != event.all_day || d["timeZone"].as_str() != event.time_zone.as_deref() {
+        return Err(Error::Invalid);
+    }
+    check_times(
+        tx,
+        d,
+        &Occurrence {
+            series_id: String::new(),
+            revision: 1,
+            slot: d["rule"]["startDate"]
+                .as_str()
+                .ok_or(Error::Invalid)?
+                .to_string(),
+            start: event.start.clone(),
+            end: event.end.clone(),
+        },
+    )
+}
+
+fn check_times(tx: &Transaction, d: &Value, row: &Occurrence) -> Result<()> {
+    validate_write(tx, d)?;
+    let end: String = tx.query_row(
+        "SELECT date(?1,?2 || ' days')",
+        params![row.slot, d["endDayOffset"].as_i64()],
+        |r| r.get(0),
+    )?;
+    if d["allDay"] == true {
+        if row.start != row.slot || row.end != end {
+            return Err(Error::Invalid);
+        }
+    } else {
+        let zone = jiff::tz::TimeZone::get(d["timeZone"].as_str().ok_or(Error::Invalid)?)
+            .map_err(|_| Error::Invalid)?;
+        let wall = |date: &str, key: &str| -> Result<jiff::civil::DateTime> {
+            format!("{date}T{}:00", d[key].as_str().ok_or(Error::Invalid)?)
+                .parse()
+                .map_err(|_| Error::Invalid)
+        };
+        let a = wall(&row.slot, "startTime")?;
+        let b = wall(&end, "endTime")?;
+        let start = zone.to_timestamp(a).map_err(|_| Error::Invalid)?;
+        let mut finish = zone.to_timestamp(b).map_err(|_| Error::Invalid)?;
+        if finish <= start {
+            finish = start
+                .checked_add(a.duration_until(b))
+                .map_err(|_| Error::Invalid)?;
+        }
+        if instant(&row.start)? != start || instant(&row.end)? != finish || finish <= start {
+            return Err(Error::Invalid);
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn materialize(tx: &Transaction, ws: &str, rows: Vec<Occurrence>) -> Result<()> {
     if rows.len() > 5000 {
         return Err(Error::TooLarge);
     }
     for row in rows {
-        valid_day(tx, &row.slot)?;
+        check_occurrence(tx, ws, &row)?;
         if exists(
             tx,
             "SELECT EXISTS(SELECT 1 FROM meeting_slots WHERE series_id=?1 AND slot=?2)",
             params![row.series_id, row.slot],
         )? {
             continue;
-        }
-        if !exists(
-            tx,
-            "SELECT coalesce(julianday(?2)>julianday(?1),0)",
-            params![row.start, row.end],
-        )? {
-            return Err(Error::Invalid);
         }
         let id = Uuid::new_v4().to_string();
         changed(tx.execute("INSERT INTO events(id,workspace_id,calendar_id,title,start,end,all_day,location,description,details,time_zone)

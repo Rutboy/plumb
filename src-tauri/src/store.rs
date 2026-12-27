@@ -5,6 +5,8 @@ use std::{collections::HashSet, fs, path::PathBuf, time::Duration};
 use uuid::Uuid;
 
 pub(crate) mod actions;
+pub(crate) mod ics;
+mod ics_engine;
 pub(crate) mod meetings;
 pub(crate) mod tree;
 pub(crate) mod work;
@@ -37,6 +39,7 @@ pub const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/018_chat_continuation.sql"),
     include_str!("../migrations/019_workspace_preferences.sql"),
     include_str!("../migrations/020_meeting_materials.sql"),
+    include_str!("../migrations/021_calendar_import.sql"),
 ];
 const HISTORY_PAGE_SIZE: usize = 50;
 
@@ -106,6 +109,22 @@ impl Store {
             validate_workspaces(&db).map_err(|_| Error::Database)?;
         }
         migrate(&mut db)?;
+        ics::sweep(&db)?;
+        use rusqlite::functions::FunctionFlags;
+        db.create_scalar_function(
+            "floating_instant",
+            2,
+            FunctionFlags::SQLITE_UTF8
+                | FunctionFlags::SQLITE_DETERMINISTIC
+                | FunctionFlags::SQLITE_DIRECTONLY,
+            |ctx| {
+                let zone = ctx.get::<String>(0)?;
+                let wall = ctx.get::<String>(1)?;
+                ics_engine::resolve(&zone, &wall)
+                    .map(|t| format!("{t:.3}"))
+                    .ok_or(rusqlite::Error::InvalidQuery)
+            },
+        )?;
         db.execute_batch(INTERRUPT_CHAT)?;
         if !exists(&db, "SELECT EXISTS(SELECT 1 FROM settings WHERE id=1)", [])? {
             return Err(Error::Database);
@@ -197,7 +216,9 @@ impl Store {
         )?;
         let mut events=array(&self.db,"SELECT json_object('id',id,'calendarId',calendar_id,'title',title,'start',start,'end',end,
           'allDay',json(iif(all_day,'true','false')),'location',location,'description',description,
-          'importKey',import_key,'details',json(details),'timeZone',time_zone)
+          'importKey',import_key,'details',json(details),'timeZone',time_zone,
+          'icsSeries',(SELECT item_id FROM ics_instances x JOIN ics_items i ON i.id=x.item_id WHERE x.event_id=active_events.id AND i.recurring),
+          'sourceTime',json((SELECT source_time FROM ics_instances x WHERE x.event_id=active_events.id AND NOT moved)))
           FROM active_events WHERE calendar_id IN (SELECT calendar_id FROM calendar_spaces WHERE workspace_id=?1)
           ORDER BY start,id",p)?;
         // The scoped links above already exclude trash and are ordered by rowid.
@@ -215,7 +236,8 @@ impl Store {
                 .cloned()
                 .unwrap_or(Value::Null);
         }
-        let mut snapshot = json!({"meetingFolder":meeting_folder});
+        let mut snapshot =
+            json!({"meetingFolder":meeting_folder,"icsStamp":ics::stamp(&self.db,workspace)?});
         for (key, rows) in [
             ("columns", columns),
             ("positions", positions),
@@ -549,7 +571,7 @@ pub(crate) fn serialize_wiki_bindings(
 pub(crate) fn valid_day(db: &Connection, day: &str) -> Result<()> {
     let normalized: Option<String> =
         db.query_row("SELECT date(?1, '+0 days')", [day], |row| row.get(0))?;
-    if day.len() == 10 && normalized.as_deref() == Some(day) {
+    if day.len() == 10 && !day.starts_with("0000") && normalized.as_deref() == Some(day) {
         Ok(())
     } else {
         Err(Error::Invalid)
@@ -681,7 +703,42 @@ fn save_event(tx: &Transaction, workspace: &str, event: EventInput, importing: b
         meetings::validate_zone(zone)?;
     }
     let owner = meetings::calendar_anchor(tx, workspace, &event.calendar_id)?;
+    if importing && !event.all_day {
+        meetings::instant(&event.start)?;
+        meetings::instant(&event.end)?;
+    }
     valid_interval(tx, &event.start, &event.end, event.all_day)?;
+    if !importing
+        && !event.all_day
+        && meetings::instant(&event.end)? <= meetings::instant(&event.start)?
+        && !(event.end == event.start
+            && exists(
+                tx,
+                "SELECT EXISTS(SELECT 1 FROM events WHERE id=? AND start=? AND end=?)",
+                params![event.id, event.start, event.end],
+            )?)
+    {
+        return Err(Error::Invalid);
+    }
+    if let Some(key) = &event.import_key {
+        if !importing
+            && !exists(
+                tx,
+                "SELECT EXISTS(SELECT 1 FROM events WHERE id=? AND import_key=?)",
+                params![event.id, key],
+            )?
+        {
+            return Err(Error::Conflict);
+        }
+        if key.len() > 8192 {
+            return Err(Error::Invalid);
+        }
+        if let Ok(value) = serde_json::from_str::<Value>(key) {
+            if let Some(uid) = value[0].as_str() {
+                if exists(tx,"SELECT EXISTS(SELECT 1 FROM ics_items i WHERE i.calendar_id=?1 AND i.uid=?2 AND NOT EXISTS(SELECT 1 FROM ics_instances x WHERE x.item_id=i.id AND x.event_id=?3 AND x.identity=?4))",params![event.calendar_id,uid,event.id,key])? {return Err(Error::Conflict)}
+            }
+        }
+    }
     let details = event.details.unwrap_or_else(|| json!({}));
     if !details.is_object() || details.to_string().len() > 131072 {
         return Err(Error::Invalid);
@@ -707,6 +764,13 @@ fn save_event(tx: &Transaction, workspace: &str, event: EventInput, importing: b
             return Ok(());
         }
     } else {
+        if exists(
+            tx,
+            "SELECT EXISTS(SELECT 1 FROM events WHERE id=?1 AND import_key IS NOT ?2)",
+            params![event.id, event.import_key],
+        )? {
+            return Err(Error::Conflict);
+        }
         changed(tx.execute(
             &format!("{insert} ON CONFLICT(id) DO UPDATE SET calendar_id=excluded.calendar_id,title=excluded.title,start=excluded.start,end=excluded.end,all_day=excluded.all_day,location=excluded.location,description=excluded.description,note_id=excluded.note_id,updated_at=excluded.updated_at,details=excluded.details,time_zone=coalesce(excluded.time_zone,events.time_zone) WHERE events.workspace_id=excluded.workspace_id AND events.calendar_id=excluded.calendar_id AND EXISTS(SELECT 1 FROM active_events WHERE id=excluded.id)"),
             bindings,
@@ -1110,11 +1174,7 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
                 if end <= start {
                     return Err(Error::Invalid);
                 }
-            } else if !exists(
-                tx,
-                "SELECT coalesce(julianday(?2)>julianday(?1),0)",
-                params![start, end],
-            )? {
+            } else if meetings::instant(&end)? <= meetings::instant(&start)? {
                 return Err(Error::Invalid);
             }
             if tx.execute("UPDATE events SET start=?5,end=?6,all_day=?7,time_zone=coalesce(?8,time_zone),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE calendar_id IN (SELECT calendar_id FROM calendar_spaces WHERE workspace_id=?1) AND id=?2 AND start=?3 AND end=?4 AND EXISTS(SELECT 1 FROM active_events WHERE id=?2)",params![workspace,id,previous_start,previous_end,start,end,all_day,time_zone])?!=1{return Err(Error::Conflict)}
@@ -1249,13 +1309,14 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
                 }
                 return Err(Error::Conflict);
             }
+            meetings::check_seed(tx,&event,&definition)?;
             save_event(tx, workspace, event, false)?;
             meetings::create(tx, workspace, &id, &series_id, &definition)?;
         }
         Mutation::SetRecurrence { id, definition } => {
             meetings::set_rule(tx, workspace, &id, definition.as_ref())?
         }
-        Mutation::DeleteSeries { id } => meetings::delete_series(tx, workspace, &id)?,
+        Mutation::DeleteSeries { id } => {if !ics::delete_series(tx,workspace,&id)?{ meetings::delete_series(tx, workspace, &id)?; }},
         Mutation::MaterializeMeetings { occurrences } => {
             meetings::materialize(tx, workspace, occurrences)?
         }

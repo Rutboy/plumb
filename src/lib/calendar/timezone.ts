@@ -1,3 +1,4 @@
+declare const nativeOffset: ((name: string, wall: string) => number) | undefined;
 type CalendarWallTime = { year: number; month: number; day: number; hour: number; minute: number; second: number };
 function wallNumber(time: CalendarWallTime): number {
   const date = new Date(0);
@@ -9,6 +10,16 @@ function wallNumber(time: CalendarWallTime): number {
 // Shared IANA resolution for calendar wall times. Ambiguous times choose the
 // first instant; times in a DST gap use the preceding offset (RFC5545).
 export function calendarTimeOffset(name: string): (time: CalendarWallTime) => number {
+  if (typeof nativeOffset !== "undefined") {
+    const resolve = (time: CalendarWallTime) => {
+      const wall = wallNumber(time);
+      const instant = nativeOffset(name, new Date(wall).toISOString().slice(0, 19));
+      if (!Number.isFinite(instant)) throw Error("Invalid time zone");
+      return (wall - instant) / 1000;
+    };
+    resolve({ year: 2000, month: 1, day: 1, hour: 0, minute: 0, second: 0 });
+    return resolve;
+  }
   const formatter = new Intl.DateTimeFormat("en", {
     timeZone: name,
     hourCycle: "h23",

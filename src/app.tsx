@@ -76,8 +76,11 @@ export function App() {
   const [journalMeetingsOpen, setJournalMeetingsOpen] = useState(true);
   const recurringIds = useMemo(() => {
     const repeating = new Set(data.series?.filter((s) => !s.untilDate).map((s) => s.id));
-    return new Set(data.slots?.flatMap((slot) => (slot.eventId && repeating.has(slot.seriesId) ? [slot.eventId] : [])));
-  }, [data.series, data.slots]);
+    return new Set([
+      ...(data.slots?.flatMap((slot) => (slot.eventId && repeating.has(slot.seriesId) ? [slot.eventId] : [])) ?? []),
+      ...data.events.filter((e) => e.icsSeries).map((e) => e.id),
+    ]);
+  }, [data.series, data.slots, data.events]);
   const [notice, setNotice] = useState("");
 
   const [recovery, setRecovery] = useState<ReturnType<typeof readRecovery>>();

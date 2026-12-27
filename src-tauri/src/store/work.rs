@@ -95,6 +95,7 @@ pub struct Query {
     pub spaces: Vec<String>,
     pub today: String,
     pub interval: Option<Value>,
+    zone: String,
     limit: usize,
     skip: usize,
 }
@@ -284,6 +285,7 @@ impl Query {
             kind,
             spaces,
             today: s.today.clone(),
+            zone: s.zone.clone(),
             interval: None,
             limit,
             skip,
@@ -376,7 +378,7 @@ impl Query {
         // Expansion covers one snapshot. A newly added or changed series can
         // affect a previous empty range even before its next slot exists.
         let raw:String=db.query_row("SELECT json_group_array(json_array(id,calendar_id,revision,until_date) ORDER BY id)
-            FROM meeting_series WHERE calendar_id IN (
+            FROM (SELECT id,calendar_id,revision,until_date FROM meeting_series UNION ALL SELECT id,calendar_id,1,until_date FROM ics_items WHERE recurring AND NOT deleted) WHERE calendar_id IN (
                 SELECT calendar_id FROM calendar_spaces WHERE workspace_id IN (SELECT value FROM json_each(?1)))
             AND (?2 IS NULL OR calendar_id=?2)",
             params![json!(self.spaces).to_string(),self.args["calendarId"].as_str()],|r|r.get(0))?;
@@ -394,13 +396,19 @@ impl Query {
         if !a["from"].is_null() && interval["seriesStamp"] != self.series_stamp(db)? {
             return Err(Error::Conflict);
         }
-        let mut stmt=db.prepare("WITH visible AS (SELECT calendar_id,min(workspace_id) ws FROM calendar_spaces WHERE workspace_id IN (SELECT value FROM json_each(?1)) GROUP BY calendar_id)
+        let mut stmt=db.prepare("WITH visible AS (SELECT calendar_id,min(workspace_id) ws FROM calendar_spaces WHERE workspace_id IN (SELECT value FROM json_each(?1)) GROUP BY calendar_id),
+ projected AS (
+ SELECT a.id,a.calendar_id,a.title,a.description,a.location,a.all_day,
+ CASE WHEN NOT x.moved AND json_extract(source_time,'$.basis')='FLOATING' THEN ?8 ELSE a.time_zone END time_zone,
+ CASE WHEN NOT x.moved AND json_extract(source_time,'$.basis')='FLOATING' THEN floating_instant(?8,json_extract(source_time,'$.start')) ELSE a.start END start,
+ CASE WHEN NOT x.moved AND json_extract(source_time,'$.endBasis')='FLOATING' THEN floating_instant(?8,json_extract(source_time,'$.end')) ELSE a.end END end,
+ i.id ics_id FROM active_events a LEFT JOIN ics_instances x ON x.event_id=a.id LEFT JOIN ics_items i ON i.id=x.item_id AND i.recurring)
  SELECT json_object('kind','meeting','spaceId',v.ws,'id',e.id,'title',e.title,'start',e.start,'end',e.end,'timeZone',e.time_zone,'calendarId',e.calendar_id,'allDay',e.all_day,
- 'seriesId',s.series_id,'slot',s.slot,'utcStart',strftime('%Y-%m-%dT%H:%M:%fZ',e.start),'description',substr(e.description,1,2000),'location',substr(e.location,1,300),
+ 'seriesId',coalesce(s.series_id,e.ics_id),'slot',s.slot,'utcStart',strftime('%Y-%m-%dT%H:%M:%fZ',e.start),'description',substr(e.description,1,2000),'location',substr(e.location,1,300),
  'notes',json((SELECT json_group_array(n.id ORDER BY n.id) FROM meeting_notes m JOIN notes n ON n.id=m.note_id
  JOIN calendar_spaces cs ON cs.workspace_id=n.workspace_id AND cs.calendar_id=e.calendar_id
  WHERE m.event_id=e.id AND n.workspace_id IN (SELECT value FROM json_each(?1)) AND n.deleted_at IS NULL AND n.area='notes')))
- FROM active_events e JOIN visible v ON e.calendar_id=v.calendar_id LEFT JOIN meeting_slots s ON s.event_id=e.id
+ FROM projected e JOIN visible v ON e.calendar_id=v.calendar_id LEFT JOIN meeting_slots s ON s.event_id=e.id
  WHERE (?2 IS NULL OR e.id=?2) AND (?3 IS NULL OR e.calendar_id=?3)
  AND (?4 IS NULL OR CASE WHEN e.all_day THEN e.end>?4 ELSE julianday(e.end)>julianday(?6) OR julianday(e.start)>=julianday(?6) END)
  AND (?5 IS NULL OR CASE WHEN e.all_day THEN e.start<=?5 ELSE julianday(e.start)<julianday(?7) END)
@@ -412,10 +420,11 @@ impl Query {
             a["from"].as_str(),
             a["to"].as_str(),
             interval["timeMin"].as_str(),
-            interval["timeMax"].as_str()
+            interval["timeMax"].as_str(),
+            self.zone
         ])?;
         if self.kind == "meeting" && a["meetingId"].is_null() && self.interval.is_none() {
-            out.partial=db.prepare("SELECT 1 FROM meeting_series WHERE calendar_id IN (SELECT calendar_id FROM calendar_spaces WHERE workspace_id IN (SELECT value FROM json_each(?)))")?.exists([spaces])?;
+            out.partial=db.prepare("SELECT 1 FROM (SELECT id,calendar_id,revision,until_date FROM meeting_series UNION ALL SELECT id,calendar_id,1,until_date FROM ics_items WHERE recurring AND NOT deleted) WHERE calendar_id IN (SELECT calendar_id FROM calendar_spaces WHERE workspace_id IN (SELECT value FROM json_each(?)))")?.exists([spaces])?;
         }
         let mut count = 0;
         let mut found = false;
@@ -987,8 +996,9 @@ pub fn resolve(db: &Connection, s: &Value) -> Result<Value> {
         "folder" => "SELECT json_object('folder',id) FROM folders WHERE id=?1 AND workspace_id=?2 AND area='notes'",
         "board" => "SELECT json_object('folder',id) FROM folders f JOIN folder_preferences p ON p.folder_id=f.id
                     WHERE id=?1 AND workspace_id=?2 AND area='notes' AND p.view_mode='BOARD'",
-        "meeting" => "SELECT json_object('meeting',e.id,'start',e.start,'allDay',e.all_day)
-                      FROM active_events e JOIN calendar_spaces cs ON e.calendar_id=cs.calendar_id WHERE e.id=?1 AND cs.workspace_id=?2",
+        "meeting" => "SELECT json_object('meeting',e.id,'start',CASE WHEN NOT x.moved AND json_extract(source_time,'$.basis')='FLOATING' THEN substr(json_extract(source_time,'$.start'),1,10) ELSE e.start END,
+                      'allDay',e.all_day OR coalesce(NOT x.moved AND json_extract(source_time,'$.basis')='FLOATING',0))
+                      FROM active_events e LEFT JOIN ics_instances x ON x.event_id=e.id JOIN calendar_spaces cs ON e.calendar_id=cs.calendar_id WHERE e.id=?1 AND cs.workspace_id=?2",
         "note" | "journal" => "SELECT json_object('note',id,'day',day) FROM notes
                                WHERE id=?1 AND workspace_id=?2 AND deleted_at IS NULL AND area='notes'",
         _ => return Err(Error::Missing)

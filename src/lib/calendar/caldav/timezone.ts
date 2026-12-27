@@ -31,6 +31,17 @@ export function bindCalendarTimezones(root: ICAL.Component, floatingZone: string
             if (property.type === "date-time") dateTime.parse(raw);
           }
         }
+        if (property.type === "period") {
+          for (const pair of property.toJSON().slice(3)) {
+            if (!Array.isArray(pair) || pair.length !== 2) throw Error("Invalid period");
+            for (const [index, raw] of pair.entries()) {
+              if (typeof raw !== "string") throw Error("Invalid period");
+              if (index === 1 && raw.startsWith("P")) continue;
+              parseDateKey(raw.slice(0, 10));
+              dateTime.parse(raw);
+            }
+          }
+        }
         for (const value of property.getValues()) {
           const times = value instanceof ICAL.Period ? [value.start, value.end].filter(Boolean) : [value];
           for (const time of times) {

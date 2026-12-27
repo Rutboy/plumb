@@ -9,7 +9,8 @@ import { localDateToDateKey, type DateKey } from "@/lib/date";
 import type { EventRecord, LocalCalendar } from "@/model";
 import { timeZoneSchema } from "@/lib/calendar/validation";
 import { Button } from "@/components/ui/button";
-import { expandMeetings, eventsInPeriod } from "@/lib/meetings/materialize";
+import { local } from "@/platform";
+import { expandMeetings, eventsInPeriod, projectFloating } from "@/lib/meetings/materialize";
 import { parseDateKey, nextDateKey } from "@/lib/date";
 export type MeetingSeed = {
   start: { date: DateKey; time: string };
@@ -85,8 +86,11 @@ function useSession() {
   );
   const events = useMemo(
     () =>
-      journal.data.events.map((e) => ({ ...e, color: calendars.find((c) => c.id === e.calendarId)?.color ?? "blue" })),
-    [calendars, journal.data.events],
+      journal.data.events.map((e) => ({
+        ...projectFloating(e, timeZone),
+        color: calendars.find((c) => c.id === e.calendarId)?.color ?? "blue",
+      })),
+    [calendars, journal.data.events, timeZone],
   );
   const journalDay = journal.view.kind === "day" ? journal.view.date : null;
   const start = journalDay ?? (active ? period?.from : undefined);
@@ -96,10 +100,35 @@ function useSession() {
     [active, events, period, timeZone],
   );
   const [rangeState, setRangeState] = useState<"ready" | "pending" | "error">("ready");
+  const covered = useRef("");
   const [attempt, retry] = useState(0);
   useEffect(() => {
     let current = true;
     async function prepare() {
+      const zone = journalDay ? Intl.DateTimeFormat().resolvedOptions().timeZone : timeZone;
+      const signature = JSON.stringify([journal.data.icsStamp, start, end, zone]);
+      if (start && end && journal.data.icsStamp && covered.current !== signature) {
+        setRangeState("pending");
+        let after: string | undefined;
+        let changed = false;
+        for (;;) {
+          const result = await local.expandCalendar(journal.activeSpace.id, start, end, zone, after);
+          if (!current) return;
+          changed ||= result.changed;
+          if (result.stamp !== journal.data.icsStamp) {
+            await journal.reload();
+            return;
+          }
+          if (result.complete) break;
+          if (!result.changed && !result.after) throw Error("Incomplete calendar");
+          after = result.after ?? after;
+        }
+        // An interrupted earlier request can have committed its final page
+        // without delivering the new snapshot. Read back even on a no-op.
+        await journal.reload();
+        covered.current = signature;
+        if (changed || !current) return;
+      }
       if (start && end && journal.data.series?.length) {
         const occurrences = expandMeetings(
           journal.data,
@@ -111,6 +140,7 @@ function useSession() {
         if (occurrences.length) {
           setRangeState("pending");
           await journal.mutate({ kind: "materializeMeetings", occurrences });
+          return;
         }
       }
       if (current) setRangeState("ready");
@@ -122,14 +152,16 @@ function useSession() {
       current = false;
     };
   }, [start, end, timeZone, journal.data, journalDay, attempt]);
+  const hiddenKey = `${preferenceKey}:${journal.activeSpace.id}:hidden`;
   const [hidden, setHidden] = useState<string[]>(() => {
     try {
-      const value: unknown = JSON.parse(readPreference(`${preferenceKey}:${journal.activeSpace.id}:hidden`) ?? "[]");
+      const value: unknown = JSON.parse(readPreference(hiddenKey) ?? "[]");
       return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
     } catch {
       return [];
     }
   });
+  const visibility = useRef(hidden);
   const [query, setQuery] = useState("");
   const [selectedId, selectId] = useState<string | null>(null);
   useEffect(() => {
@@ -167,12 +199,14 @@ function useSession() {
       storePreference(`${preferenceKey}:zone`, parsed.data);
     }
   };
-  const toggle = (id: string, visible: boolean) =>
-    setHidden((old) => {
-      const next = visible ? old.filter((value) => value !== id) : [...new Set([...old, id])];
-      storePreference(`${preferenceKey}:${journal.activeSpace.id}:hidden`, JSON.stringify(next));
-      return next;
-    });
+  const toggle = (id: string, visible: boolean) => {
+    // Persist before navigation can discard the pending React update.
+    const old = visibility.current;
+    const next = visible ? old.filter((value) => value !== id) : [...new Set([...old, id])];
+    visibility.current = next;
+    storePreference(hiddenKey, JSON.stringify(next));
+    setHidden(next);
+  };
   const openEvent = (event: EventRecord, trigger?: HTMLElement) => {
     eventTrigger.current = trigger ?? (document.activeElement as HTMLElement);
     selectId(event.id);
@@ -211,7 +245,7 @@ function useSession() {
 }
 export function MeetingsSessionProvider({ children }: { children: ReactNode }) {
   const journal = useJournalController();
-  return <Session key={journal.activeSpace.id}>{children}</Session>;
+  return <Session key={`${journal.account.accountId}:${journal.activeSpace.id}`}>{children}</Session>;
 }
 function Session({ children }: { children: ReactNode }) {
   const session = useSession();

@@ -8,6 +8,7 @@ use std::fs;
 use tempfile::tempdir;
 use uuid::Uuid;
 
+mod calendar_import;
 mod performance;
 mod reliability;
 mod workspace_preferences;
@@ -1029,7 +1030,27 @@ fn series_slot_exceptions_links_and_rollback_survive_restore() {
         json!({"kind":"createSeries","seriesId":series,"definition":definition,"event":event}),
     )
     .unwrap();
+    let wrong_seed = json!({"kind":"createSeries","seriesId":id(),"definition":definition,"event":{
+      "id":id(),"calendarId":calendar,"title":"Planning","start":"2026-03-27T08:00:00Z","end":"2026-03-27T08:30:00Z","allDay":false,"timeZone":"Europe/Berlin","location":"","description":""
+    }});
+    assert!(mutation(&mut store, &ws, wrong_seed).is_err());
     let expand = json!({"kind":"materializeMeetings","occurrences":[{"seriesId":series,"revision":1,"slot":"2026-03-29","start":"2026-03-29T07:00:00Z","end":"2026-03-29T07:30:00Z"}]});
+    for (field, value) in [
+        ("slot", "2026-02-30"),
+        ("slot", "2026-03-30"),
+        ("start", "2026-03-29T08:00:00Z"),
+        ("end", "2026-03-29T07:31:00Z"),
+    ] {
+        let mut bad = expand.clone();
+        bad["occurrences"][0][field] = json!(value);
+        assert!(mutation(&mut store, &ws, bad).is_err());
+    }
+    let mut bad = event.clone();
+    bad["timeZone"] = json!("Mars/Olympus");
+    assert!(mutation(&mut store, &ws, json!({"kind":"event","event":bad})).is_err());
+    bad["timeZone"] = json!("UTC");
+    bad["start"] = json!("2026-02-30T08:00:00Z");
+    assert!(mutation(&mut store, &ws, json!({"kind":"event","event":bad})).is_err());
     mutation(&mut store, &ws, expand.clone()).unwrap();
     let second = store.snapshot(&ws).unwrap()["events"][1]["id"].clone();
     let movement = json!({"kind":"moveEvent","id":second,"previousStart":"2026-03-29T07:00:00Z","previousEnd":"2026-03-29T07:30:00Z","start":"2026-03-29","end":"2026-03-30","allDay":true});
@@ -1449,6 +1470,9 @@ fn meeting_rule_changes_keep_original_slots_materials_and_exceptions() {
     mutation(&mut store,&ws,json!({"kind":"moveEvent","id":moved,"previousStart":"2024-02-02","previousEnd":"2024-02-03","start":"2024-04-02","end":"2024-04-03","allDay":true,"timeZone":"Europe/Berlin"})).unwrap();
     let set = |unit: &str| json!({"kind":"setRecurrence","id":first,"definition":definition(unit)});
     mutation(&mut store, &ws, set("MONTH")).unwrap();
+    let mut off_rule = expand("2024-04-29", "2024-04-30");
+    off_rule["occurrences"][0]["revision"] = json!(2);
+    assert!(mutation(&mut store, &ws, off_rule).is_err());
     let month = store.snapshot(&ws).unwrap();
     assert_eq!(month["events"].as_array().unwrap().len(), 4);
     assert_eq!(month["events"][1]["start"], "2024-02-29");

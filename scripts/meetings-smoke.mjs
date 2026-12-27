@@ -53,6 +53,7 @@ export async function meetingsSmoke(page, ipc, scratch) {
     await button(navigation(page), ru ? "Встречи" : "Meetings").click();
     await expect(item).toBeVisible();
     const context = page.locator("[data-context=meetings]");
+    await importScreens(page, context, language, theme, scratch);
     await button(context, ru ? "Открыть поиск" : "Open search").click();
     const search = context.locator('input[type="search"]');
     await search.fill("missing-" + id);
@@ -210,6 +211,75 @@ export async function reopenMeeting(page, ipc, { workspace, id, noteId, title, e
     const note = (await read()).notes.find((n) => n.id === noteId);
     expect(note.markdown.match(/\/api\/audio\//g)).toHaveLength(count);
     expect(note.markdown).toContain("Keep this text");
+  } finally {
+    await session.detach();
+    unlinkSync(source);
+  }
+}
+
+async function importScreens(page, context, language, theme, scratch) {
+  const ru = language === "ru";
+  const dialog = page.locator("[data-calendar-import]");
+  const open = button(context, ru ? "Импортировать календарь" : "Import calendar");
+  await open.click();
+
+  await expect(dialog.locator(".border-dashed")).toBeVisible();
+  const source = join(scratch, randomUUID() + ".ics");
+  const session = await page.context().newCDPSession(page);
+  writeFileSync(
+    source,
+    [
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      "X-WR-CALNAME:Local 2027",
+      "BEGIN:VEVENT",
+      "UID:local-smoke",
+      "SUMMARY:RFC Smoke",
+      "DTSTART:20231016T120000Z",
+      "DURATION:PT1H",
+      "RRULE:FREQ=WEEKLY",
+      "END:VEVENT",
+      "END:VCALENDAR",
+    ].join("\r\n"),
+    { flag: "wx" },
+  );
+  try {
+    const box = await dialog.locator(".border-dashed").boundingBox();
+    for (const type of ["dragEnter", "dragOver", "drop"])
+      await session.send("Input.dispatchDragEvent", {
+        type,
+        x: box.x + 25,
+        y: box.y + 25,
+        data: { items: [], files: [source], dragOperationsMask: 1 },
+      });
+    await expect(dialog.locator("input").first()).toHaveValue("Local 2027");
+    await expect(dialog).toContainText(ru ? "1 событие" : "1 event");
+    for (const width of [1440, 660]) {
+      await page.setViewportSize({ width, height: width === 660 ? 480 : 840 });
+      await page.screenshot({
+        path: join(scratch, "ics-" + language + "-" + theme + "-" + width + ".png"),
+        animations: "disabled",
+      });
+      const bounds = await dialog.boundingBox();
+      expect(bounds.x).toBeGreaterThanOrEqual(0);
+      expect(bounds.y + bounds.height).toBeLessThanOrEqual(page.viewportSize().height + 1);
+      expect(await dialog.evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+    }
+    if (!ru && theme === "dark") {
+      await button(dialog, "Import events").click();
+      await expect(dialog).toHaveCount(0);
+      await page.setViewportSize({ width: 1440, height: 840 });
+      const imported = page.locator("[data-meeting-id]").filter({ hasText: "RFC Smoke" }).first();
+      await expect(imported).toBeVisible({ timeout: 15000 });
+      await imported.click();
+      await expect(overlay(page)).toContainText("The .ics file defines the recurrence.");
+      await page.keyboard.press("Escape");
+      await expect(imported).toBeFocused();
+    } else {
+      await button(dialog, ru ? "Отменить" : "Cancel").click();
+    }
+    await expect(dialog).toHaveCount(0);
+    await page.setViewportSize({ width: 1440, height: 840 });
   } finally {
     await session.detach();
     unlinkSync(source);

@@ -60,10 +60,21 @@ lockfiles and notices.
 ## Meetings
 
 The [local meetings parity matrix](meetings-parity.md) compares KakDela 3.1.1 with the
-0.10.0 starting point, maps the stage 1 changes and identifies the work for stages
-2–6. See the [calendar architecture](architecture.md#calendar-sources) and
+0.10.0 starting point, maps the first two stages and identifies the work for stages
+3–6. See the [calendar architecture](architecture.md#calendar-sources) and
 [local storage contracts](storage.md#meetings-and-materials). The earlier workspace
 port below describes its original scope.
+
+### Stage 2 · file import
+
+Reference [KakDela 3.1.1](https://github.com/Rutboy/kakdela/tree/3352679a0c42151764ebebb6d788dff994d4bc78) and Plumb 0.10.1 at `2851a4d419f3bda1ad72c95bebfcbe7f1146ce2a`. The Plumb dependency updates after `32d5cd2` are retained.
+
+| KakDela | Plumb | Desktop adaptation |
+| --- | --- | --- |
+| `docs/design/meetings-calendar-import.md`, `design/figcraft/meetings-calendar-import.figcraft`, `components/meetings/{calendar-import-dialog.tsx,use-calendar-import-job.ts,calendar-fields.tsx,meetings.module.css}` | `src/components/meetings/` | R2 file states, SettingsHelp, Spinner, Select and existing workspace controls. Keep the local entry point, 32 MiB limit, RU/EN copy, native picker and drop tickets. No URL, subscription or account UI. |
+| `lib/meeting-calendars/ics/{parser,limits}.ts`, `lib/calendar/caldav/{ical,recurrence,timezone}.ts`, `lib/calendar/time-basis.ts` | `src/lib/calendar/{ics,caldav}/`, `src/lib/calendar/time-basis.ts`, `src-tauri/src/store/ics_engine.rs` | The same recurrence iterator runs offline. Jiff supplies IANA offsets to QuickJS. Rust supplies SHA-256. The old eager `src/calendar-data.ts` importer was retired. |
+| `lib/meeting-calendars/ics/{jobs,publication,materialize,retention}.ts` and `lib/meetings/{materialize,service,read}.ts` | `src-tauri/src/store/{ics,meetings,work}.rs`, `src-tauri/src/ai/chat/context.rs`, migration 21, `src/platform.ts` and `src/model.ts` | SQLite receipts and transactions replace actor, worker and lease infrastructure. Native rules and file rules share events. The file rule can be stopped or deleted. Replacing it with a narrower rule in the simple editor is intentionally unavailable. |
+| `components/meetings/calendar-import-dialog.test.tsx`, `lib/meeting-calendars/ics/parser.test.ts` and integration tests for jobs/publication, `e2e/meetings-p5.scenario.ts` | `src/components/meetings/calendar-import-dialog.test.tsx`, `src/lib/calendar/ics/parser.test.ts`, `src-tauri/src/tests/calendar_import.rs`, `scripts/{meetings,workspace,calendar-import}-smoke.mjs` | Local IPC and temporary libraries exercise replay, recovery, cancellation and conflicts. Provider, billing, HTTP and subscription fixtures stay outside Plumb. |
 
 ## Desktop workspace port
 

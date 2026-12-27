@@ -470,8 +470,9 @@ export async function workspaceSmoke(page, ipc, scratch) {
     await importFile(source);
     await page.locator("#calendar-import-target").click();
     await page.getByRole("option", { name: importName }).click();
+    await expect(form.getByRole("alert")).toContainText("Дубликатов: 1");
     await expect(button("Импортировать события")).toBeDisabled();
-    await button("Отмена").click();
+    await button("Отменить").click();
 
     for (const name of ["День", "Месяц", "Расписание", "Неделя"]) {
       await view.click();

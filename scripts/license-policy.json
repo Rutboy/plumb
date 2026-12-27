@@ -561,6 +561,34 @@
       "scope": "Development",
       "reason": "Development-only permissive license. Its notice obligation applies if redistributing the tool."
     },
+    "cargo:rquickjs-core@0.15.0": {
+      "expression": "MIT",
+      "scope": "Windows x64, macOS arm64, macOS x64",
+      "use": "MIT",
+      "reason": "Include the MIT license from the matching workspace revision.",
+      "materials": [
+        {
+          "file": "rquickjs-MIT.txt",
+          "source": "https://github.com/DelSkayn/rquickjs/blob/65683b3eb73a1818287357ddf2c3fddd23d281d4/LICENSE"
+        }
+      ]
+    },
+    "cargo:rquickjs-sys@0.15.0": {
+      "expression": "MIT",
+      "scope": "Windows x64, macOS arm64, macOS x64",
+      "use": "MIT",
+      "reason": "Include the MIT license from the matching workspace revision. The sys crate also embeds QuickJS-NG.",
+      "materials": [
+        {
+          "file": "rquickjs-MIT.txt",
+          "source": "https://github.com/DelSkayn/rquickjs/blob/65683b3eb73a1818287357ddf2c3fddd23d281d4/LICENSE"
+        },
+        {
+          "file": "quickjs-MIT.txt",
+          "source": "https://docs.rs/crate/rquickjs-sys/0.15.0/source/quickjs/LICENSE"
+        }
+      ]
+    },
     "cargo:wasmi@2.0.6": {
       "expression": "MIT/Apache-2.0",
       "scope": "Windows x64, macOS arm64, macOS x64",

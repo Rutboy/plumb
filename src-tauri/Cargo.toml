@@ -1,6 +1,6 @@
 [package]
 name = "plumb"
-version = "0.10.1"
+version = "0.11.0"
 edition = "2021"
 publish = false
 license = "AGPL-3.0-only"
@@ -28,7 +28,7 @@ reqwest = { version = "0.13", default-features = false, features = ["native-tls"
 tiktoken-rs = "0.12"
 tokio = { version = "1", features = ["macros", "time", "sync"] }
 zeroize = "1"
-rusqlite = { version = "0.44", features = ["backup", "bundled"] }
+rusqlite = { version = "0.44", features = ["backup", "bundled", "functions"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
@@ -36,6 +36,8 @@ tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 uuid = { version = "1", features = ["v4", "serde"] }
+jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-bundle-always"] }
+rquickjs = "0.15.0"
 
 [target.'cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))'.dependencies]
 tauri-plugin-single-instance = "2"
@@ -50,4 +52,8 @@ tempfile = "3"
 
 # Keep the bounded document extractor responsive during native debug builds and tests.
 [profile.dev.package.wasmi]
+opt-level = 2
+
+# Keep the embedded iCalendar interpreter within the same debug/release deadline.
+[profile.dev.package.rquickjs-sys]
 opt-level = 2

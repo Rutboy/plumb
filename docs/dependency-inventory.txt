@@ -1,4 +1,4 @@
-# package-lock.json SHA-256 2da9548f49054fbc6e83e63bd122aea8273d242e2af22be26cbde4ab18a7eb02
+# package-lock.json SHA-256 c50cc82d8949b2bd6bd411e1b635beedc32d7b01fd3c48ea33a799943b0aed76
 # Package | Declared license | Scope | Source | npm lockfile location
 @adobe/css-tools@4.5.0 | MIT | Development | https://registry.npmjs.org/@adobe/css-tools/-/css-tools-4.5.0.tgz | node_modules/@adobe/css-tools
 @babel/code-frame@7.29.20 | MIT | Development | https://registry.npmjs.org/@babel/code-frame/-/code-frame-7.29.20.tgz | node_modules/@babel/code-frame
@@ -560,13 +560,14 @@ xmlchars@2.2.0 | MIT | Development | https://registry.npmjs.org/xmlchars/-/xmlch
 zod@4.6.7 | MIT | Frontend runtime | https://registry.npmjs.org/zod/-/zod-4.6.7.tgz | node_modules/zod
 zwitch@2.0.4 | MIT | Frontend runtime | https://registry.npmjs.org/zwitch/-/zwitch-2.0.4.tgz | node_modules/zwitch
 
-# src-tauri/Cargo.lock SHA-256 f08ed889d9e5f6062fd015f6ac7a5ec6277bd40b35e3a6ba41607e3d6c37be24
+# src-tauri/Cargo.lock SHA-256 cef34afa9fc1e6c65338b0f438e1115103a38df8eb20a38b2223813394188cd9
 # Package | Declared license | Scope | Source | npm lockfile location
 adler2@2.0.1 | 0BSD OR MIT OR Apache-2.0 | macOS arm64, macOS x64, Embedded document extractor | https://crates.io/api/v1/crates/adler2/2.0.1/download
 aes@0.8.4 | MIT OR Apache-2.0 | Embedded document extractor | https://crates.io/api/v1/crates/aes/0.8.4/download
 aho-corasick@1.1.5 | Unlicense OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/aho-corasick/1.1.5/download
 alloc-no-stdlib@3.0.0 | BSD-3-Clause | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/alloc-no-stdlib/3.0.0/download
 alloc-stdlib@0.3.0 | BSD-3-Clause | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/alloc-stdlib/0.3.0/download
+allocator-api2@0.2.22 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/allocator-api2/0.2.22/download
 anyhow@1.0.105 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/anyhow/1.0.105/download
 async-broadcast@0.7.2 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/async-broadcast/0.7.2/download
 async-channel@2.5.0 | Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/async-channel/2.5.0/download
@@ -756,6 +757,10 @@ is-wsl@0.4.0 | MIT | Build, test or other target | https://crates.io/api/v1/crat
 itoa@1.0.19 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64, Embedded document extractor | https://crates.io/api/v1/crates/itoa/1.0.19/download
 javascriptcore-rs-sys@2.1.0 | MIT | Build, test or other target | https://crates.io/api/v1/crates/javascriptcore-rs-sys/2.1.0/download
 javascriptcore-rs@2.1.0 | MIT | Build, test or other target | https://crates.io/api/v1/crates/javascriptcore-rs/2.1.0/download
+jiff-core@0.1.8 | Unlicense OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/jiff-core/0.1.8/download
+jiff-static@0.2.46 | Unlicense OR MIT | Build, test or other target | https://crates.io/api/v1/crates/jiff-static/0.2.46/download
+jiff-tzdb@0.1.10 | Unlicense OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/jiff-tzdb/0.1.10/download
+jiff@0.2.46 | Unlicense OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/jiff/0.2.46/download
 jni-sys-macros@0.4.1 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/jni-sys-macros/0.4.1/download
 jni-sys@0.3.1 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/jni-sys/0.3.1/download
 jni-sys@0.4.1 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/jni-sys/0.4.1/download
@@ -847,6 +852,8 @@ pkg-config@0.3.34 | MIT OR Apache-2.0 | Build, test or other target | https://cr
 plist@1.10.5 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/plist/1.10.5/download
 png@0.18.1 | MIT OR Apache-2.0 | macOS arm64, macOS x64 | https://crates.io/api/v1/crates/png/0.18.1/download
 polling@3.12.0 | Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/polling/3.12.0/download
+portable-atomic-util@0.2.8 | Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/portable-atomic-util/0.2.8/download
+portable-atomic@1.15.0 | Apache-2.0 OR MIT | Build, test or other target | https://crates.io/api/v1/crates/portable-atomic/1.15.0/download
 potential_utf@0.1.6 | Unicode-3.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/potential_utf/0.1.6/download
 powerfmt@0.2.1 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/powerfmt/0.2.1/download
 precomputed-hash@0.1.1 | MIT | Build, test or other target | https://crates.io/api/v1/crates/precomputed-hash/0.1.1/download
@@ -868,9 +875,13 @@ regex-automata@0.4.19 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 
 regex-lite@0.1.9 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/regex-lite/0.1.9/download
 regex-syntax@0.8.12 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/regex-syntax/0.8.12/download
 regex@1.13.2 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/regex/1.13.2/download
+relative-path@2.1.0 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/relative-path/2.1.0/download
 reqwest@0.13.5 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/reqwest/0.13.5/download
 rfd@0.18.0 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/rfd/0.18.0/download
 roxmltree@0.21.3 | MIT OR Apache-2.0 | Embedded document extractor | https://crates.io/api/v1/crates/roxmltree/0.21.3/download
+rquickjs-core@0.15.0 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/rquickjs-core/0.15.0/download
+rquickjs-sys@0.15.0 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/rquickjs-sys/0.15.0/download
+rquickjs@0.15.0 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/rquickjs/0.15.0/download
 rsqlite-vfs@0.2.0 | MIT | Build, test or other target | https://crates.io/api/v1/crates/rsqlite-vfs/0.2.0/download
 rusqlite@0.44.0 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/rusqlite/0.44.0/download
 rustc-hash@2.1.5 | Apache-2.0 OR MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/rustc-hash/2.1.5/download
