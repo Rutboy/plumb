@@ -400,7 +400,7 @@ impl Query {
  'notes',json((SELECT json_group_array(n.id ORDER BY n.id) FROM meeting_notes m JOIN notes n ON n.id=m.note_id
  JOIN calendar_spaces cs ON cs.workspace_id=n.workspace_id AND cs.calendar_id=e.calendar_id
  WHERE m.event_id=e.id AND n.workspace_id IN (SELECT value FROM json_each(?1)) AND n.deleted_at IS NULL AND n.area='notes')))
- FROM events e JOIN visible v ON e.calendar_id=v.calendar_id LEFT JOIN meeting_slots s ON s.event_id=e.id
+ FROM active_events e JOIN visible v ON e.calendar_id=v.calendar_id LEFT JOIN meeting_slots s ON s.event_id=e.id
  WHERE (?2 IS NULL OR e.id=?2) AND (?3 IS NULL OR e.calendar_id=?3)
  AND (?4 IS NULL OR CASE WHEN e.all_day THEN e.end>?4 ELSE julianday(e.end)>julianday(?6) OR julianday(e.start)>=julianday(?6) END)
  AND (?5 IS NULL OR CASE WHEN e.all_day THEN e.start<=?5 ELSE julianday(e.start)<julianday(?7) END)
@@ -497,7 +497,7 @@ impl Query {
         for meeting in &meeting_ids {
             if !db
                 .prepare_cached(
-                    "SELECT 1 FROM events e JOIN calendar_spaces c ON c.calendar_id=e.calendar_id
+                    "SELECT 1 FROM active_events e JOIN calendar_spaces c ON c.calendar_id=e.calendar_id
                 WHERE e.id=? AND c.workspace_id IN (SELECT value FROM json_each(?))",
                 )?
                 .exists(params![meeting.as_str(), spaces])?
@@ -520,7 +520,7 @@ impl Query {
             ""
         };
         let sql=format!("SELECT n.id,n.workspace_id,n.title,n.day,n.folder_id,n.revision,n.task_epoch,p.column_id,
- (SELECT json_group_array(m.event_id ORDER BY m.event_id) FROM meeting_notes m JOIN events e ON e.id=m.event_id JOIN calendar_spaces cs ON cs.calendar_id=e.calendar_id AND cs.workspace_id=n.workspace_id WHERE m.note_id=n.id),
+ (SELECT json_group_array(m.event_id ORDER BY m.event_id) FROM meeting_notes m JOIN active_events e ON e.id=m.event_id JOIN calendar_spaces cs ON cs.calendar_id=e.calendar_id AND cs.workspace_id=n.workspace_id WHERE m.note_id=n.id),
  CASE WHEN ?9 THEN n.markdown END, CASE WHEN ?10 THEN n.checklist END
  FROM notes n {join} LEFT JOIN card_positions p ON p.note_id=n.id AND p.folder_id=n.folder_id
  WHERE n.workspace_id IN (SELECT value FROM json_each(?1)) AND n.deleted_at IS NULL AND n.area='notes'
@@ -988,7 +988,7 @@ pub fn resolve(db: &Connection, s: &Value) -> Result<Value> {
         "board" => "SELECT json_object('folder',id) FROM folders f JOIN folder_preferences p ON p.folder_id=f.id
                     WHERE id=?1 AND workspace_id=?2 AND area='notes' AND p.view_mode='BOARD'",
         "meeting" => "SELECT json_object('meeting',e.id,'start',e.start,'allDay',e.all_day)
-                      FROM events e JOIN calendar_spaces cs ON e.calendar_id=cs.calendar_id WHERE e.id=?1 AND cs.workspace_id=?2",
+                      FROM active_events e JOIN calendar_spaces cs ON e.calendar_id=cs.calendar_id WHERE e.id=?1 AND cs.workspace_id=?2",
         "note" | "journal" => "SELECT json_object('note',id,'day',day) FROM notes
                                WHERE id=?1 AND workspace_id=?2 AND deleted_at IS NULL AND area='notes'",
         _ => return Err(Error::Missing)

@@ -17,6 +17,7 @@ const TABLES: &[&str] = &[
     "workspace_preferences",
     "folders",
     "notes",
+    "pending_audio_entries",
     "note_versions",
     "references_index",
     "boards",
@@ -66,6 +67,7 @@ const TABLES: &[&str] = &[
 
 fn backup_has_table(version: i64, table: &str) -> bool {
     match table {
+        "pending_audio_entries" => version >= 20,
         "workspace_preferences" => version >= 19,
         "chat_web_blocked" | "chat_web_dismissal" | "chat_followup_files" => version >= 18,
         "memory_state" | "memory_facts" | "memory_changes" | "memory_origins"

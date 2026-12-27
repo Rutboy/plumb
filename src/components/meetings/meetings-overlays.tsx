@@ -1,3 +1,4 @@
+import { useIsMobile } from "@/hooks/use-mobile";
 import { CalendarImportDialog } from "./calendar-import-dialog";
 import { editorText } from "@/i18n";
 import { useCallback, useMemo, useState, type CSSProperties } from "react";
@@ -61,7 +62,7 @@ function CreateMeeting({ onCloseCreate, returnCreateFocus, onDraftRange }: Creat
 
   const writable = s.calendars;
   const [calendarId, setCalendarId] = useState(writable[0]?.id ?? "");
-  const anchor = s.seed?.anchor ?? null;
+  const anchor = useIsMobile() ? null : (s.seed?.anchor ?? null);
   const presentation = useMemo(() => ({ anchor, returnFocus: returnCreateFocus }), [anchor, returnCreateFocus]);
   const calendar = writable.find((c) => c.id === calendarId);
   const { color } = calendar ?? {};

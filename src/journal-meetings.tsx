@@ -1,3 +1,6 @@
+import { useJournalController } from "./components/journal/shared/journal-controller";
+import { useMeetingMaterials } from "./components/meetings/use-meeting-materials";
+import { MeetingRangeStatus, useMeetingsSession } from "./components/meetings/meetings-session";
 import { ChevronDown, ChevronRight, FileText, Plus, Repeat2 } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible";
@@ -49,7 +52,6 @@ export function JournalMeetings({
   onCreate,
   onOpenNote,
   onEdit,
-  onAddNote,
 }: {
   date: DateKey;
   events: EventRecord[];
@@ -61,8 +63,10 @@ export function JournalMeetings({
   onCreate(): void;
   onOpenNote(id: string): void;
   onEdit(event: EventRecord, mode: MeetingDialogMode): void;
-  onAddNote(event: EventRecord, audio: boolean): void;
 }) {
+  const { rangeState } = useMeetingsSession();
+  const { activeSpace } = useJournalController();
+  const { create, busyMeeting, refreshOnly, error } = useMeetingMaterials(activeSpace.id);
   const t = tFor(language);
   const now = new Date();
   const isToday = localDateToDateKey(now) === date;
@@ -104,6 +108,7 @@ export function JournalMeetings({
           </CollapsibleTrigger>
         </div>
         <CollapsibleContent>
+          <MeetingRangeStatus />
           {events.length ? (
             <ul className="journal-meeting-list grid gap-1 pb-1">
               {events.map((event) => {
@@ -133,7 +138,9 @@ export function JournalMeetings({
                       event={event}
                       editable
                       onOpenNote={openNote}
-                      onAddNote={(audio) => onAddNote(event, audio)}
+                      busy={busyMeeting === event.id}
+                      noteActionDisabled={busyMeeting !== null || refreshOnly}
+                      onAddNote={(audio) => void create(event, audio)}
                       onMode={(mode) => onEdit(event, mode)}
                     />
                   </li>
@@ -141,10 +148,13 @@ export function JournalMeetings({
               })}
             </ul>
           ) : (
-            <p className="px-3 py-2 text-sm text-muted-foreground">
-              {t(isToday ? "No meetings today" : "No meetings on this day")}
-            </p>
+            rangeState === "ready" && (
+              <p className="px-3 py-2 text-sm text-muted-foreground">
+                {t(isToday ? "No meetings today" : "No meetings on this day")}
+              </p>
+            )
           )}
+          {error}
           <div className="journal-meetings-actions flex min-w-0 flex-wrap items-center gap-2">
             <Button variant="ghost" onClick={onOpenCalendar}>
               {t("Open calendar")}

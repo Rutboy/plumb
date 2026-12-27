@@ -29,11 +29,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { JournalDatePicker } from "@/components/journal-date-picker";
 import { addCalendarDaysToDateKey, dateKeyToLocalDate, localDateToDateKey, type DateKey } from "@/lib/date";
+import { timeZoneSchema } from "@/lib/calendar/validation";
 import { meetingInterval } from "@/lib/meetings/time";
 import { calendarDayDifference } from "@/lib/date";
 import type { TaskRecurrence } from "@/lib/task-contract";
 import { wallTimeSchema } from "@/lib/meetings/contract";
 import { useJournalController } from "@/components/journal/shared/journal-controller";
+import { useMeetingWrite } from "@/components/meetings/use-meeting-write";
 import { uuid } from "@/platform";
 import type { EventRecord } from "@/model";
 import { eventDetailsSchema, participantsFromText, participantsText } from "@/lib/calendar/event-details";
@@ -252,7 +254,10 @@ export function MeetingDialog({
   const slot = journal.data.slots?.find((s) => s.eventId === meeting?.id);
   const series = journal.data.series?.find((s) => s.id === slot?.seriesId);
   const recurrenceRule = series?.untilDate ? null : series?.definition.rule;
-  const [zone] = useState(() => meeting?.timeZone ?? timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const [zone] = useState(
+    () =>
+      timeZoneSchema.safeParse(meeting?.timeZone).data ?? timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+  );
   const allDayEnabled = true,
     detailsEnabled = true;
   const [allDay, setAllDay] = useState(meeting?.allDay ?? initialAllDay);
@@ -295,15 +300,28 @@ export function MeetingDialog({
   const [scope, setScope] = useState<"instance" | "series">("instance");
   const [busy, setBusy] = useState(false),
     [error, setError] = useState<string | null>(null);
-  const locked = busy;
+  const { write, refreshOnly, refreshError } = useMeetingWrite();
+  const locked = busy || refreshOnly;
   const quickCreate = mode === "create" && Boolean(presentation);
   const pending = useRef(false);
+  const [eventId] = useState(() => meeting?.id ?? uuid());
+  const [seriesId] = useState(uuid);
   const validInterval = /^\d+$/.test(interval) && Number(interval) >= 1 && Number(interval) <= 365;
   const validStart = wallTimeSchema.safeParse(startTime).success,
     validEnd = wallTimeSchema.safeParse(endTime).success;
+  // Reconstructing an unchanged wall time can move an event from the
+  // second occurrence of a repeated hour to the first, or lose seconds.
+  const keepInstants =
+    meeting &&
+    !meeting.allDay &&
+    !allDay &&
+    startDate === initial.date &&
+    endDate === end.date &&
+    startTime === initial.time &&
+    endTime === end.time;
   const validTime = allDay
     ? endDate >= startDate
-    : validStart && validEnd && `${endDate}T${endTime}` > `${startDate}T${startTime}`;
+    : keepInstants || (validStart && validEnd && `${endDate}T${endTime}` > `${startDate}T${startTime}`);
   const rangeStart = allDay ? startDate : `${startDate}T${startTime}`;
   const rangeEnd = allDay ? addCalendarDaysToDateKey(endDate, 1) : `${endDate}T${endTime}`;
   useLayoutEffect(() => {
@@ -345,7 +363,7 @@ export function MeetingDialog({
     setError(null);
     try {
       if (mode === "delete" && meeting)
-        await journal.mutate({ kind: scope === "series" ? "deleteSeries" : "deleteEvent", id: meeting.id });
+        await write({ kind: scope === "series" ? "deleteSeries" : "deleteEvent", id: meeting.id });
       else {
         const time = {
           date: startDate,
@@ -355,21 +373,21 @@ export function MeetingDialog({
           timeZone: zone,
           allDay,
         };
-        const intervalData = meetingInterval(time);
-        const start = intervalData.allDayStart ?? intervalData.startAt.toISOString(),
-          end = intervalData.allDayEnd ?? intervalData.endAt.toISOString();
+        const intervalData = keepInstants ? null : meetingInterval(time);
+        const start = intervalData ? (intervalData.allDayStart ?? intervalData.startAt.toISOString()) : meeting!.start,
+          finish = intervalData ? (intervalData.allDayEnd ?? intervalData.endAt.toISOString()) : meeting!.end;
         const event = {
-          id: meeting?.id ?? uuid(),
+          id: eventId,
           calendarId,
           title: title.trim(),
           start,
-          end,
+          end: finish,
           allDay,
           timeZone: zone,
           location,
           description,
           details: details.data,
-          noteId: meeting?.noteId ?? null,
+          noteId: null,
           importKey: meeting?.importKey ?? null,
         };
         const recurrence: TaskRecurrence | null =
@@ -396,10 +414,9 @@ export function MeetingDialog({
               rule: recurrence,
             }
           : null;
-        if (mode === "recurrence") await journal.mutate({ kind: "setRecurrence", id: event.id, definition });
-        else if (mode === "create" && definition)
-          await journal.mutate({ kind: "createSeries", event, seriesId: uuid(), definition });
-        else await journal.mutate({ kind: "event", event });
+        if (mode === "recurrence") await write({ kind: "setRecurrence", id: event.id, definition });
+        else if (mode === "create" && definition) await write({ kind: "createSeries", event, seriesId, definition });
+        else await write({ kind: "event", event });
       }
       onClose();
     } catch {
@@ -415,7 +432,7 @@ export function MeetingDialog({
         <AlertDialogCancel disabled={busy}>{editorText("Отмена")}</AlertDialogCancel>
       ) : (
         !quickCreate && (
-          <Button type="button" variant="ghost" disabled={presentation ? locked : busy} onClick={onClose}>
+          <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
             {editorText("Отмена")}
           </Button>
         )
@@ -428,11 +445,13 @@ export function MeetingDialog({
       >
         {busy
           ? editorText("Сохранение…")
-          : mode === "delete"
-            ? editorText("Удалить")
-            : mode === "create"
-              ? editorText("Создать встречу")
-              : editorText("Сохранить")}
+          : refreshOnly
+            ? editorText("Повторить")
+            : mode === "delete"
+              ? editorText("Удалить")
+              : mode === "create"
+                ? editorText("Создать встречу")
+                : editorText("Сохранить")}
       </Button>
     </>
   );
@@ -468,7 +487,7 @@ export function MeetingDialog({
           )}
           {error && (
             <p role="alert" className="text-sm text-destructive">
-              {error}
+              {refreshError ?? error}
             </p>
           )}
           <AlertDialogFooter>{footer}</AlertDialogFooter>
@@ -705,7 +724,7 @@ export function MeetingDialog({
       )}
       {error && (
         <p role="alert" className="text-sm text-destructive">
-          {error}
+          {refreshError ?? error}
         </p>
       )}
       <DialogFooter className={presentation ? styles.quickFooter : undefined}>{footer}</DialogFooter>
@@ -716,7 +735,7 @@ export function MeetingDialog({
   };
   if (presentation)
     return (
-      <MeetingOverlay presentation={presentation} title={heading} locked={locked} onClose={onClose}>
+      <MeetingOverlay presentation={presentation} title={heading} locked={busy} onClose={onClose}>
         {form}
       </MeetingOverlay>
     );

@@ -409,9 +409,12 @@ export async function workspaceSmoke(page, ipc, scratch) {
     await form.getByLabel("Название календаря").fill(calName);
     await form.getByRole("combobox", { name: "Цвет" }).click();
     await page.getByRole("option", { name: "Красный", exact: true }).click();
+    await form.locator("#calendar-description").fill("Внутренние встречи");
     await button("Создать календарь", form).click();
+    await expect(button("Создать календарь", context)).toBeFocused();
     await expect.poll(async () => (await read()).calendars.find((c) => c.name === calName)?.color).toBe("red");
     await button("Настройки календаря " + calName).click();
+    await expect(form.locator("#calendar-description")).toHaveValue("Внутренние встречи");
     await form.getByLabel("Название календаря").fill(calName + " 2");
     await button("Сохранить", form).click();
     await button("Настройки календаря " + calName + " 2").click();
@@ -485,6 +488,14 @@ export async function workspaceSmoke(page, ipc, scratch) {
           "08:00",
         );
         await shot("agenda");
+        // The schedule is in UTC, the card and the editor retain the authored zone.
+        const row = page.locator("[data-meeting-id]").filter({ hasText: meetingTitle }).first();
+        await row.click();
+        const card = page.locator("[data-meeting-overlay]");
+        await expect(card).toContainText("11:00–11:30");
+        await expect(card).toContainText("UTC+3");
+        await page.keyboard.press("Escape");
+        await expect(row).toBeFocused();
         await zone.click();
         await page.getByPlaceholder("Найти часовой пояс…").fill("Москва");
         await page.locator('[cmdk-item][data-value="Europe/Moscow"]').click();
@@ -504,7 +515,7 @@ export async function workspaceSmoke(page, ipc, scratch) {
       .toMatchObject({ allDay: true, start: date, end: "2026-10-20" });
     const updatedDetail = page.locator("[data-meeting-overlay]");
     await expect(updatedDetail).toContainText("День отдела");
-    await button("Закрыть", updatedDetail).click();
+    await button("Закрыть карточку встречи", updatedDetail).click();
     await expect(updatedDetail).toBeHidden();
   }
 
@@ -1008,7 +1019,10 @@ export async function workspaceSmoke(page, ipc, scratch) {
     const settings = page.getByRole("dialog", { name: "Настройки", exact: true });
     await button("Встречи", settings).click();
     await settings.locator("#meeting-folder").click();
-    await button("Новая папка…").click();
+    await page.getByRole("combobox", { name: "Поиск папок" }).fill("Нет такой папки");
+    await page.keyboard.press("Tab");
+    await expect(button("Новая папка…")).toBeFocused();
+    await page.keyboard.press("Enter");
     await page.locator("#meeting-folder-name").fill("Протоколы");
     await button("Создать и выбрать").click();
     await expect

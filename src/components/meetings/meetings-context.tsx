@@ -70,7 +70,7 @@ export function MeetingsContext({
     (c) =>
       !query ||
       c.title.toLocaleLowerCase("ru").includes(query) ||
-      s.events.some((e) => e.calendarId === c.id && e.title.toLocaleLowerCase("ru").includes(query)),
+      s.rangeEvents.some((e) => e.calendarId === c.id && e.title.toLocaleLowerCase("ru").includes(query)),
   );
   const row = (c: (typeof calendars)[number]) => {
     return (
@@ -198,7 +198,7 @@ export function MeetingsContext({
             <FileUp size={16} />
             {editorText("Импортировать календарь")}
           </NavigationButton>
-          {query && !calendars.length && (
+          {query && !calendars.length && s.rangeState === "ready" && (
             <p className="sidebar-state" role="status">
               {editorText("Среди загруженных данных совпадений нет.")}
             </p>

@@ -20,7 +20,6 @@ import { noteProjections } from "./autosave";
 import { MeetingsSessionProvider } from "./components/meetings/meetings-session";
 import { MeetingsPage } from "./components/meetings/meetings-page";
 import { MeetingDialog, type MeetingDialogMode } from "./components/meeting-dialog";
-import { meetingNoteTitle } from "./lib/meetings/time";
 import { eventsOnDay } from "./lib/meetings/materialize";
 
 import { Button } from "./components/ui/button";
@@ -298,9 +297,10 @@ export function App() {
     const next = await local.snapshot(workspace);
     if (ownsWorkspace() && epoch === dataEpoch.current) setData(next);
   }, [workspace, generation]);
-  async function mutate(change: Mutation) {
+  async function mutate(change: Mutation, onCommitted?: () => void) {
     if (!ownsWorkspace()) throw Error("conflict");
     await local.mutate(workspace, change);
+    onCommitted?.();
     await reload();
   }
   async function navigate(href: string, ordinal?: number) {
@@ -566,6 +566,7 @@ export function App() {
             route === "journal" && (
               <>
                 <JournalMeetings
+                  key={day}
                   date={day}
                   events={eventsOnDay(data.events, day)}
                   recurringIds={recurringIds}
@@ -584,26 +585,6 @@ export function App() {
                   onCreate={() => void createJournalMeeting()}
                   onOpenNote={openNote}
                   onEdit={(event, mode) => setJournalMeeting({ calendarId: event.calendarId, event, mode })}
-                  onAddNote={async (event, audio) => {
-                    if (!(await canLeave())) return;
-                    const noteId = uuid();
-                    try {
-                      await mutate({
-                        kind: "linkMeetingNote",
-                        id: event.id,
-                        noteId,
-                        title: meetingNoteTitle(
-                          event.title,
-                          new Date(event.start),
-                          event.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
-                          event.allDay ? event.start : null,
-                        ),
-                      });
-                      router.push(notePathForId(noteId, workspace) + (audio ? "?audio=1" : ""));
-                    } catch (error) {
-                      report(error);
-                    }
-                  }}
                 />
                 {activeSpace && <JournalLinkedTasks date={day} space={activeSpace} />}
               </>

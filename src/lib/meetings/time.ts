@@ -1,3 +1,4 @@
+import { timeZoneSchema } from "@/lib/calendar/validation";
 import { calendarTimeOffset } from "@/lib/calendar/timezone";
 import { addCalendarDaysToDateKey, calendarDayDifference, parseDateKey, type DateKey } from "@/lib/date";
 import { meetingTimeSchema, type MeetingTime } from "./contract";
@@ -64,7 +65,10 @@ export function meetingWallTime(instant: Date, timeZone: string) {
 }
 
 export function meetingNoteTitle(title: string, start: Date, timeZone: string, allDayStart?: string | null) {
-  const wall = meetingWallTime(start, timeZone);
+  const wall = meetingWallTime(
+    start,
+    timeZoneSchema.safeParse(timeZone).data ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+  );
   const suffix = ` — ${(allDayStart ?? wall.date).split("-").reverse().join(".")}${allDayStart ? "" : ` ${wall.time}`}`;
   return `${title.slice(0, 200 - suffix.length)}${suffix}`;
 }

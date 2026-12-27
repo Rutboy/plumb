@@ -29,7 +29,13 @@ function overlapping<T extends EventRecord>(events: T[], from: string, to: strin
   });
 }
 
-export function expandMeetings(data: Pick<Snapshot, "series" | "slots">, date: DateKey, end: DateKey, zone: string) {
+export function expandMeetings(
+  data: Pick<Snapshot, "series" | "slots">,
+  date: DateKey,
+  end: DateKey,
+  zone: string,
+  mode: "complete" | "batch" = "complete",
+) {
   const rows: Occurrence[] = [];
   const series = data.series ?? [];
   if (!series.length) return rows;
@@ -47,27 +53,26 @@ export function expandMeetings(data: Pick<Snapshot, "series" | "slots">, date: D
     const to =
       !item.enabled && item.untilDate && item.untilDate < requestedEnd ? parseDateKey(item.untilDate) : requestedEnd;
     const dates = recurrenceDates(parseTaskRecurrence(item.rule), from, to, 366);
-    const candidates = dates
-      .filter((slot) => !slots.has(`${item.id}:${slot}`))
-      .map((slot) => ({ slot, ...meetingOccurrenceInterval(slot, item) }))
-      .filter((occurrence) =>
-        item.allDay
-          ? occurrence.slot < requestedEnd && addCalendarDaysToDateKey(occurrence.slot, item.endDayOffset) > date
-          : occurrence.startAt.getTime() < Date.parse(range.timeMax) &&
-            occurrence.endAt.getTime() > Date.parse(range.timeMin),
-      );
-
-    for (const occurrence of candidates) {
-      if (rows.length >= 5000) throw new Error("Too many meeting occurrences");
-      rows.push({
-        seriesId: item.id,
-        revision: record.revision,
-        slot: occurrence.slot,
-        start: item.allDay ? occurrence.slot : occurrence.startAt.toISOString(),
-        end: item.allDay
-          ? addCalendarDaysToDateKey(occurrence.slot, item.endDayOffset)
-          : occurrence.endAt.toISOString(),
-      });
+    for (const slot of dates) {
+      if (slots.has(`${item.id}:${slot}`)) continue;
+      let start: string, finish: string;
+      if (item.allDay) {
+        start = slot;
+        finish = addCalendarDaysToDateKey(slot, item.endDayOffset);
+        if (slot >= requestedEnd || finish <= date) continue;
+      } else {
+        const { startAt, endAt } = meetingOccurrenceInterval(slot, item);
+        if (startAt.getTime() >= Date.parse(range.timeMax) || endAt.getTime() <= Date.parse(range.timeMin)) continue;
+        start = startAt.toISOString();
+        finish = endAt.toISOString();
+      }
+      if (rows.length >= 5000) {
+        // The UI resumes on the next committed snapshot. A single-pass
+        // projection must never report a partial range as complete.
+        if (mode === "batch") return rows;
+        throw new Error("Too many meeting occurrences");
+      }
+      rows.push({ seriesId: item.id, revision: record.revision, slot, start, end: finish });
     }
   }
   return rows;

@@ -14,6 +14,7 @@ Tauri resolves the standard application data directory for identifier `app.plumb
 | `boards`, `tasks` | Retained rows from early development libraries, excluded from current UI and mutations |
 | `calendars`, `events` | Local calendars, colors, descriptions, all-day dates, instants, time zones, event details and ICS keys |
 | `meeting_series`, `meeting_slots`, `meeting_notes` | Wall-clock recurrence rules, exceptions, deleted slots and linked notes |
+| `active_events`, `pending_audio_entries` | Read projection of valid occurrences and pending editor shortcuts keyed by note |
 | `calendar_links`, `calendar_spaces` | Extra workspace associations and the view of all workspaces using each local calendar |
 | `moved_wiki_links` | Opaque identifiers for references whose source and destination have been separated |
 | `attachments` | Display name, managed filename, class, byte length and nullable SHA-256 |
@@ -47,9 +48,17 @@ Each folder defaults to expanded and LIST. First BOARD selection creates three c
 
 Archive and Templates keep the note's checklist metadata. Their checkboxes remain editable in the source editor, including completion and cancellation of an existing series. The same revision- and epoch-checked note save commits the status and any successor. New planning and recurrence commands are disabled there. Task views and linked journal rows only include active sources.
 
+## Meetings and materials
+
 A local calendar can appear in several workspaces. The original workspace foreign key anchors event storage. Additional links point to that same calendar. Detaching the anchor transfers that key in one transaction. Deleting an empty workspace preserves its calendars in another selected workspace or the personal workspace. Meeting notes are filtered by the current workspace and exclude trashed notes. The first accessible linked note is used in the journal. Removing a workspace link hides that workspace’s materials until it is linked again.
 
 For local meetings, timed values store instants and the authored IANA zone. Series expand only into requested date windows. Each slot can have one event. An edited occurrence keeps its slot and deleting the event leaves a tombstone. Existing linked events are upgraded into `meeting_notes`. Calendar removal leaves the notes intact. ICS import parses a bounded set of occurrences before committing the chosen destination and skipping matching import keys.
+
+[Migration 20](../src-tauri/migrations/020_meeting_materials.sql) adds a view, a strict table and a trigger. It leaves calendar IDs, slots, stored events, note bodies, links and attachment references in place. The Journal, calendar and existing Chat queries use `active_events`. A slot is identified by the series UUID and original civil date. A rule change increments the revision and preserves the anchor, authored hours and zone. The selected slot and moved instances remain exceptions. An end date limits ordinary slots inclusively. Monthly and yearly dates clamp at month end. Pre-20 anchors survive even when a weekday series was created on a weekend. An inactive slot remains stored so it can return with the same UUID and materials if the rule changes again. Deleting a series removes its inactive rows as well. A single deletion leaves its original slot reserved.
+
+Notes created through `linkMeetingNote` use the destination workspace’s live, ordinary folder or fall back to its root. The transaction inserts the note, optional audio shortcut and link together. A repeated request for the same linked UUID does not overwrite the document. Folder preference changes affect future notes only. Trash hides a link. Restore places the returning links after survivors so a newer primary remains first. Folder moves preserve links. Workspace moves follow the note UUID and the destination must also have the calendar for the link to be visible.
+
+`pending_audio_entries` contains only note UUIDs. The editor displays its empty audio block without editing Markdown. An explicit edit dismisses the shortcut, and a committed Markdown change also clears it in SQLite. An additional audio action on an existing document is transient. Unlink, event and calendar removal leave the notes and media alone. Permanent note deletion removes its pending shortcut. The backup table list includes shortcuts from schema 20 onward. Versions 2–19 restore with no pending shortcuts. Version 1 remains an in-place upgrade only. Restore uses the live view and trigger, never executable definitions from the incoming backup.
 
 ## Commits and interruption
 
@@ -125,7 +134,7 @@ The registry checks byte count, original SHA-256, extractor schema and derived S
 
 [Migration 18](../src-tauri/migrations/018_chat_continuation.sql) adds three strict tables. Restoring a pre-18 backup leaves these tables empty. It preserves the previous search setting and all text-only receipts. The blocked marker follows its run on deletion. Dismissing the introduction neither enables search nor issues a request.
 
-The native writer checks the active media stage, original conversation, draft identities, versions and limits in the transaction that appends the instruction. A text-only turn reading earlier media can acquire its first snapshot here. Replaying a receipt requires the same ordered file versions. Failed admission leaves the draft available. Restore validates each file against the same turn and extraction version. The backup test fills and compares all 49 strict tables.
+The native writer checks the active media stage, original conversation, draft identities, versions and limits in the transaction that appends the instruction. A text-only turn reading earlier media can acquire its first snapshot here. Replaying a receipt requires the same ordered file versions. Failed admission leaves the draft available. Restore validates each file against the same turn and extraction version. The backup test fills and compares all 51 strict tables through schema 20.
 
 ### Library memory
 

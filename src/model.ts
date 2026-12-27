@@ -46,6 +46,7 @@ export type ChecklistChange = {
   checklist: ChecklistEntry[];
 };
 export type Note = Version & {
+  audioEntryPending?: boolean;
   checklist?: ChecklistEntry[];
   taskEpoch?: number;
   id: string;
@@ -112,6 +113,7 @@ export type EventMove = {
   id: string;
   previousStart: string;
   previousEnd: string;
+  timeZone: string;
   start: string;
   end: string;
   allDay: boolean;
@@ -151,7 +153,8 @@ export type Mutation =
   | ({ kind: "workspace" } & Named)
   | ({ kind: "calendar" } & LocalCalendar)
   | ({ kind: "importCalendar"; spaceIds?: string[]; color: string; events: EventRecord[] } & Named)
-  | { kind: "linkMeetingNote"; id: string; noteId: string; title?: string }
+  | { kind: "linkMeetingNote"; id: string; noteId: string; title?: string; audio?: boolean }
+  | { kind: "dismissAudioEntry"; id: string }
   | ({ kind: "settings" } & Settings)
   | ({ kind: "folder"; board?: boolean } & Pick<Folder, "id" | "parentId" | "name" | "filter">)
   | {

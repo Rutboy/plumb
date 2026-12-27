@@ -1,0 +1,217 @@
+// KakDela meetings-ui / meetings: real FullCalendar, editor and local store.
+import { randomUUID } from "node:crypto";
+import { writeFileSync, unlinkSync } from "node:fs";
+import { join } from "node:path";
+import { expect } from "@playwright/test";
+
+const button = (root, name) => root.getByRole("button", { name, exact: true });
+const navigation = (page) => page.locator(".journal-navigation-desktop > nav");
+const overlay = (page) => page.locator("[data-meeting-overlay]");
+const date = new Date("2027-10-18T09:00:00+03:00");
+
+export async function meetingsSmoke(page, ipc, scratch) {
+  const workspace = (await ipc(page, "bootstrap", { language: "ru" })).defaultWorkspaceId;
+  const mutate = (mutation) => ipc(page, "mutate", { workspace, mutation });
+  const read = () => ipc(page, "snapshot", { workspace });
+  await page
+    .context()
+    .newCDPSession(page)
+    .then((session) => session.send("Emulation.setTimezoneOverride", { timezoneId: "Europe/Moscow" }));
+  const id = randomUUID(),
+    title = "План " + id.slice(0, 6);
+  const calendarId = (await read()).calendars[0].id;
+  const extraId = randomUUID(),
+    extraTitle = "Решения " + extraId.slice(0, 8);
+  await mutate({ kind: "createNote", id: extraId, title: extraTitle });
+  await mutate({
+    kind: "event",
+    event: {
+      id,
+      calendarId,
+      title,
+      start: "2027-10-18T07:00:00Z",
+      end: "2027-10-18T08:00:00Z",
+      timeZone: "Europe/Moscow",
+      allDay: false,
+      description: "Обзор",
+      location: "",
+    },
+  });
+  await page.clock.setFixedTime(date);
+  const item = page.locator('[data-meeting-id="' + id + '"]').first();
+  const card = overlay(page);
+  for (const [language, theme] of [
+    ["ru", "light"],
+    ["ru", "dark"],
+    ["en", "light"],
+    ["en", "dark"],
+  ]) {
+    const ru = language === "ru";
+    await mutate({ kind: "settings", language, theme });
+    await page.setViewportSize({ width: 1440, height: 840 });
+    await page.reload();
+    await button(navigation(page), ru ? "Встречи" : "Meetings").click();
+    await expect(item).toBeVisible();
+    const context = page.locator("[data-context=meetings]");
+    await button(context, ru ? "Открыть поиск" : "Open search").click();
+    const search = context.locator('input[type="search"]');
+    await search.fill("missing-" + id);
+    await expect(item).toHaveCount(0);
+    await search.fill(title.toLowerCase());
+    await expect(item).toBeVisible();
+    await search.press("Escape");
+    await expect(button(context, ru ? "Открыть поиск" : "Open search")).toBeFocused();
+    const bounds = await item.boundingBox();
+    // An empty slot in the same week, followed by a drag across two rows.
+    const x = bounds.x + bounds.width / 2,
+      y = bounds.y + 2 * bounds.height + 5;
+    await page.mouse.click(x, y);
+    await expect(page.locator("#meeting-start")).toHaveValue("12:00");
+    await expect(page.locator("#meeting-end")).toHaveValue("12:30");
+    await page.keyboard.press("Escape");
+    await expect(card).toHaveCount(0);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y + bounds.height, { steps: 15 });
+    await page.mouse.up();
+    await expect(page.locator("#meeting-start")).toHaveValue("12:00");
+    await expect(page.locator("#meeting-end")).toHaveValue("13:15");
+    await page.keyboard.press("Escape");
+    await expect(card).toHaveCount(0);
+    await item.click();
+    await expect(card).toContainText(title);
+    await page.screenshot({ path: join(scratch, `meeting-card-${language}-${theme}.png`), animations: "disabled" });
+    await page.keyboard.press("Escape");
+    await expect(item).toBeFocused();
+    for (const width of [1440, 660]) {
+      await page.setViewportSize({ width, height: width === 660 ? 480 : 840 });
+      const create = button(page, ru ? "Новая встреча" : "New meeting");
+      await create.click();
+      await expect(page.locator("#meeting-title")).toBeFocused();
+      await expect(card).toHaveAttribute("data-slot", width === 660 ? "dialog-content" : "popover-content");
+      await page.screenshot({
+        path: join(scratch, `meeting-form-${language}-${theme}-${width}.png`),
+        animations: "disabled",
+      });
+      const box = await card.boundingBox();
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.y).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
+      expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize().height + 1);
+      await page.keyboard.press("Escape");
+      await expect(create).toBeFocused();
+    }
+  }
+  await page.setViewportSize({ width: 1440, height: 840 });
+  await item.click();
+  await button(card, "Edit").click();
+  await button(card, "Add location").click();
+  await card.locator("#meeting-location").fill("Room 42");
+  await button(card, "Add call link").click();
+  await card.locator("#meeting-call-url").fill("http://example.invalid/");
+  await expect(button(card, "Save")).toBeDisabled();
+  await card.locator("#meeting-call-url").fill("https://example.invalid/meet");
+  await button(card, "Add participants").click();
+  await card.locator("#meeting-participants").fill("Alex <alex@example.invalid>");
+  await card.locator("#meeting-description").fill("Agenda");
+  await button(card, "Save").click();
+  await expect(card).toContainText("Room 42");
+  await expect(card).toContainText("Alex · alex@example.invalid");
+  await expect(card.getByRole("link", { name: "Join call" })).toHaveAttribute("href", "https://example.invalid/meet");
+  await button(card, "Link note").click();
+  await button(card, "Back").click();
+  await expect(button(card, "Link note")).toBeFocused();
+  await button(card, "Create note with audio").click();
+  await expect(button(page, "Record")).toBeVisible();
+  const snapshot = await read();
+  const noteId = snapshot.events.find((e) => e.id === id).noteId;
+  expect(snapshot.notes.find((n) => n.id === noteId)).toMatchObject({ audioEntryPending: true, markdown: "" });
+  expect(snapshot.notes.find((n) => n.id === noteId).folderId).toBe(snapshot.meetingFolder);
+  return { workspace, id, noteId, title, extraId, extraTitle };
+}
+
+export async function reopenMeeting(page, ipc, { workspace, id, noteId, title, extraId, extraTitle }, scratch, wav) {
+  await page
+    .context()
+    .newCDPSession(page)
+    .then((session) => session.send("Emulation.setTimezoneOverride", { timezoneId: "Europe/Moscow" }));
+  await page.clock.setFixedTime(date);
+  await page.reload();
+  const read = () => ipc(page, "snapshot", { workspace });
+  const panel = page.getByTestId("calendar-events-panel");
+  await panel.locator(".journal-meeting-link").filter({ hasText: title }).click();
+  await expect(button(page, "Record")).toBeVisible();
+  await button(page, "Audio actions").click();
+  await page.getByRole("menuitem", { name: "Delete block" }).click();
+  await expect.poll(async () => (await read()).notes.find((n) => n.id === noteId).audioEntryPending).toBe(false);
+  await page.locator(".ProseMirror").click();
+  await page.keyboard.insertText("Keep this text");
+  await button(navigation(page), "Meetings").click();
+  const item = page.locator('[data-meeting-id="' + id + '"]').first();
+  await item.click();
+  const card = overlay(page);
+  await button(card, "Add materials").click();
+  await page.getByRole("menuitem", { name: "Link note" }).click();
+  await expect(card.getByPlaceholder("Find a note…")).toBeFocused();
+  await button(card, "Back").click();
+  await expect(button(card, "Add materials")).toBeFocused();
+  await expect(card).toContainText("Agenda");
+  await button(card, "Add materials").click();
+  await page.getByRole("menuitem", { name: "Link note" }).click();
+  await card.getByPlaceholder("Find a note…").fill(extraTitle);
+  await card.getByRole("option", { name: extraTitle }).click();
+  await expect(button(card, "Add materials")).toBeFocused();
+  const links = async () => (await read()).meetingNotes.filter((m) => m.eventId === id).map((m) => m.noteId);
+  await expect.poll(links).toEqual([noteId, extraId]);
+  await button(card, "Note actions for " + extraTitle).click();
+  await page.getByRole("menuitem", { name: "Unlink note" }).click();
+  await expect.poll(links).toEqual([noteId]);
+  await expect(button(card, "Note actions for " + extraTitle)).toHaveCount(0);
+  expect((await read()).notes.find((n) => n.id === extraId)).toMatchObject({ title: extraTitle, deletedAt: null });
+  await card.getByRole("button", { name: /Note actions for/ }).click();
+  await page.getByRole("menuitem", { name: "Add audio" }).click();
+  await expect(page.locator(".ProseMirror")).toContainText("Keep this text");
+  await expect(button(page, "Record")).toBeVisible();
+  if (process.env.PLUMB_TEST_RECORD === "1") {
+    await button(page, "Record").click();
+    await expect(button(page, "Stop recording")).toBeVisible();
+    await page.waitForTimeout(600);
+    await button(page, "Stop recording").click();
+    await expect(page.locator(".ProseMirror audio")).toHaveCount(1);
+    await button(navigation(page), "Meetings").click();
+    await item.click();
+    await card.getByRole("button", { name: /Note actions for/ }).click();
+    await page.getByRole("menuitem", { name: "Add audio" }).click();
+    await expect(button(page, "Record")).toBeVisible();
+    await expect(page.locator(".ProseMirror audio")).toHaveCount(1);
+    const note = (await read()).notes.find((n) => n.id === noteId);
+    expect(note.markdown).toContain("/api/audio/");
+    expect(note.markdown).toContain("Keep this text");
+  }
+
+  const target = page.locator(".kakdela-audio-empty");
+  await target.scrollIntoViewIfNeeded();
+  const box = await target.boundingBox();
+  const source = join(scratch, id + ".wav");
+  const session = await page.context().newCDPSession(page);
+  writeFileSync(source, wav, { flag: "wx" });
+  try {
+    for (const type of ["dragEnter", "dragOver", "drop"]) {
+      await session.send("Input.dispatchDragEvent", {
+        type,
+        x: box.x + 25,
+        y: box.y + 10,
+        data: { items: [], files: [source], dragOperationsMask: 1 },
+      });
+    }
+    const count = process.env.PLUMB_TEST_RECORD === "1" ? 2 : 1;
+    await expect(page.locator(".ProseMirror audio")).toHaveCount(count);
+    await button(navigation(page), "Meetings").click();
+    const note = (await read()).notes.find((n) => n.id === noteId);
+    expect(note.markdown.match(/\/api\/audio\//g)).toHaveLength(count);
+    expect(note.markdown).toContain("Keep this text");
+  } finally {
+    await session.detach();
+    unlinkSync(source);
+  }
+}

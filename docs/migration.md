@@ -57,6 +57,14 @@ lockfiles and notices.
 | Tests | Reuse pure editor/Markdown/task tests and add local scenarios | Keep cloud API, entitlement, server integration and provider tests with KakDela |
 | Licenses | Preserve upstream notices and review dependency metadata | Plumb source uses [AGPL-3.0-only](../LICENSE). The [third-party notices](../THIRD_PARTY_NOTICES.md) document upstream material. |
 
+## Meetings
+
+The [local meetings parity matrix](meetings-parity.md) compares KakDela 3.1.1 with the
+0.10.0 starting point, maps the stage 1 changes and identifies the work for stages
+2–6. See the [calendar architecture](architecture.md#calendar-sources) and
+[local storage contracts](storage.md#meetings-and-materials). The earlier workspace
+port below describes its original scope.
+
 ## Desktop workspace port
 
 The [editor regression audit](editor-audit.md) maps the additional KakDela test sources to the Windows desktop harness and records the local integration fixes in 0.2.1.

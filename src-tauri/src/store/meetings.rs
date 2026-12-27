@@ -18,7 +18,7 @@ pub(crate) fn validate_links(tx: &Transaction) -> Result<()> {
     Ok(())
 }
 pub(super) fn link(tx: &Transaction, ws: &str, event: &str, note: &str) -> Result<()> {
-    if !exists(tx,"SELECT EXISTS(SELECT 1 FROM events e JOIN calendar_spaces c ON c.calendar_id=e.calendar_id JOIN notes n ON n.workspace_id=c.workspace_id WHERE e.id=?1 AND n.id=?2 AND n.workspace_id=?3 AND n.deleted_at IS NULL AND n.day IS NULL AND n.area='notes')",params![event,note,ws])?{return Err(Error::Invalid)}
+    if !exists(tx,"SELECT EXISTS(SELECT 1 FROM active_events e JOIN calendar_spaces c ON c.calendar_id=e.calendar_id JOIN notes n ON n.workspace_id=c.workspace_id WHERE e.id=?1 AND n.id=?2 AND n.workspace_id=?3 AND n.deleted_at IS NULL AND n.day IS NULL AND n.area='notes')",params![event,note,ws])?{return Err(Error::Invalid)}
     tx.execute(
         "INSERT OR IGNORE INTO meeting_notes VALUES(?1,?2)",
         params![event, note],
@@ -55,6 +55,38 @@ fn validate(tx: &Transaction, d: &Value) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn validate_zone(zone: &str) -> Result<()> {
+    if zone.is_empty()
+        || zone.len() > 100
+        || zone.split('/').any(|part| {
+            part.is_empty()
+                || !part
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'+' | b'-'))
+        })
+    {
+        return Err(Error::Invalid);
+    }
+    Ok(())
+}
+
+fn validate_write(tx: &Transaction, d: &Value) -> Result<()> {
+    validate(tx, d)?;
+    validate_zone(d["timeZone"].as_str().ok_or(Error::Invalid)?)?;
+    let rule = &d["rule"];
+    if rule.as_object().is_none_or(|obj| obj.len() != 4)
+        || (rule["unit"] == "WEEKDAY" && rule["interval"] != 1)
+        || ["startTime", "endTime"]
+            .iter()
+            .any(|key| d[*key].as_str().is_none_or(|t| t >= "24:00"))
+        || (d["endDayOffset"] == 0
+            && (d["allDay"] == true || d["endTime"].as_str() <= d["startTime"].as_str()))
+    {
+        return Err(Error::Invalid);
+    }
+    Ok(())
+}
+
 pub(super) fn create(
     tx: &Transaction,
     ws: &str,
@@ -62,17 +94,17 @@ pub(super) fn create(
     series: &str,
     d: &Value,
 ) -> Result<()> {
-    validate(tx, d)?;
-    changed(tx.execute("INSERT INTO meeting_series(id,calendar_id,definition) SELECT ?1,calendar_id,?2 FROM events WHERE id=?3 AND calendar_id IN(SELECT calendar_id FROM calendar_spaces WHERE workspace_id=?4)",params![series,d.to_string(),event,ws])?)?;
+    validate_write(tx, d)?;
+    changed(tx.execute("INSERT INTO meeting_series(id,calendar_id,definition) SELECT ?1,calendar_id,?2 FROM active_events WHERE id=?3 AND calendar_id IN(SELECT calendar_id FROM calendar_spaces WHERE workspace_id=?4)",params![series,d.to_string(),event,ws])?)?;
     tx.execute(
-        "INSERT INTO meeting_slots(series_id,slot,event_id) VALUES(?1,?2,?3)",
+        "INSERT INTO meeting_slots(series_id,slot,event_id,exception) VALUES(?1,?2,?3,1)",
         params![series, d["rule"]["startDate"].as_str(), event],
     )?;
     Ok(())
 }
 
 pub(super) fn set_rule(tx: &Transaction, ws: &str, event: &str, d: Option<&Value>) -> Result<()> {
-    let current:Option<(String,String)>=tx.query_row("SELECT s.series_id,s.slot FROM meeting_slots s JOIN events e ON s.event_id=e.id WHERE e.calendar_id IN(SELECT calendar_id FROM calendar_spaces WHERE workspace_id=?1) AND e.id=?2",params![ws,event],|r|Ok((r.get(0)?,r.get(1)?))).optional()?;
+    let current:Option<(String,String)>=tx.query_row("SELECT s.series_id,s.slot FROM meeting_slots s JOIN active_events e ON s.event_id=e.id WHERE e.calendar_id IN(SELECT calendar_id FROM calendar_spaces WHERE workspace_id=?1) AND e.id=?2",params![ws,event],|r|Ok((r.get(0)?,r.get(1)?))).optional()?;
     let Some((series, slot)) = current else {
         if let Some(d) = d {
             return create(tx, ws, event, &Uuid::new_v4().to_string(), d);
@@ -80,31 +112,25 @@ pub(super) fn set_rule(tx: &Transaction, ws: &str, event: &str, d: Option<&Value
         return Ok(());
     };
     if let Some(d) = d {
-        validate(tx, d)?;
-        tx.execute("UPDATE meeting_series SET definition=?1,revision=revision+1,until_date=NULL WHERE id=?2",params![d.to_string(),series])?;
+        validate_write(tx, d)?;
+        changed(tx.execute("UPDATE meeting_series SET definition=json_set(definition,'$.rule',json(?1)),revision=revision+1,until_date=NULL
+            WHERE id=?2 AND json_extract(definition,'$.rule.startDate')=?3",
+            params![d["rule"].to_string(),series,d["rule"]["startDate"].as_str()])?)?;
     } else {
         tx.execute(
             "UPDATE meeting_series SET until_date=?1,revision=revision+1 WHERE id=?2",
             params![slot, series],
         )?;
     }
-    // Only untouched future occurrences are rebuildable. Never drop linked, moved or deleted slots.
-    let mut statement=tx.prepare("SELECT event_id FROM meeting_slots WHERE series_id=?1 AND slot>?2 AND exception=0 AND event_id IS NOT NULL AND event_id NOT IN (SELECT event_id FROM meeting_notes)")?;
-    let ids = statement
-        .query_map(params![series, slot], |r| r.get::<_, String>(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    for id in ids {
-        tx.execute("DELETE FROM meeting_slots WHERE event_id=?1", [&id])?;
-        tx.execute(
-            "DELETE FROM events WHERE id=?1 AND calendar_id IN(SELECT calendar_id FROM calendar_spaces WHERE workspace_id=?2)",
-            params![id, ws],
-        )?;
-    }
-    Ok(())
+    // The chosen instance survives even when it no longer matches the rule.
+    changed(tx.execute(
+        "UPDATE meeting_slots SET exception=1 WHERE event_id=?1",
+        [event],
+    )?)
 }
 
 pub(super) fn delete_series(tx: &Transaction, ws: &str, event: &str) -> Result<()> {
-    let series:String=tx.query_row("SELECT series_id FROM meeting_slots s JOIN events e ON e.id=s.event_id WHERE e.calendar_id IN(SELECT calendar_id FROM calendar_spaces WHERE workspace_id=?1) AND e.id=?2",params![ws,event],|r|r.get(0))?;
+    let series:String=tx.query_row("SELECT series_id FROM meeting_slots s JOIN active_events e ON e.id=s.event_id WHERE e.calendar_id IN(SELECT calendar_id FROM calendar_spaces WHERE workspace_id=?1) AND e.id=?2",params![ws,event],|r|r.get(0))?;
     tx.execute("DELETE FROM events WHERE id IN(SELECT event_id FROM meeting_slots WHERE series_id=?1) AND calendar_id IN(SELECT calendar_id FROM calendar_spaces WHERE workspace_id=?2)",params![series,ws])?;
     changed(tx.execute("DELETE FROM meeting_series WHERE id=?1", [series])?)
 }

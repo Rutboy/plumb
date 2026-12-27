@@ -62,3 +62,30 @@ it("limits materialization to the requested interval, retaining moved or deleted
   const rows = expandMeetings(data, date("2026-03-27"), date("2026-03-31"), "Europe/Berlin");
   expect(rows.map((r) => r.start)).toEqual(["2026-03-28T08:00:00.000Z", "2026-03-29T07:00:00.000Z"]);
 });
+
+it("makes progress through a full month exceeding one Store batch without dropping or duplicating a slot", () => {
+  const start = date("2026-03-01"),
+    end = date("2026-04-01");
+  const series: NonNullable<Snapshot["series"]> = Array.from({ length: 162 }, (_, i) => ({
+    id: String(i),
+    calendarId: "work",
+    revision: 1,
+    untilDate: null,
+    definition: {
+      title: "Plan",
+      timeZone: "UTC",
+      allDay: true,
+      startTime: "00:00",
+      endTime: "00:00",
+      endDayOffset: 1,
+      rule: { version: 1, unit: "DAY", interval: 1, startDate: start },
+    },
+  }));
+  const first = expandMeetings({ series }, start, end, "UTC", "batch");
+  expect(first).toHaveLength(5000);
+  const slots = first.map(({ seriesId, slot }, i) => ({ seriesId, slot, eventId: String(i) }));
+  const last = expandMeetings({ series, slots }, start, end, "UTC", "batch");
+  expect(last).toHaveLength(22);
+  expect(new Set([...first, ...last].map((row) => row.seriesId + ":" + row.slot)).size).toBe(5022);
+  expect(() => expandMeetings({ series }, start, end, "UTC")).toThrow("Too many meeting occurrences");
+});

@@ -121,6 +121,19 @@ The script uses a temporary WebView2 profile, a loopback proxy that rejects outb
 
 Set `PLUMB_TEST_DOWNLOADS` to the Windows Downloads folder to exercise the Markdown menu action and verify the bytes and distinct filenames. The script uses a unique synthetic title and removes the two verified exports.
 
+### Meetings smoke
+
+Run `npm run test:desktop -- --workspace` for the integrated calendar, series,
+Journal, workspace links, folder setting and restart checks. Run
+`npm run test:desktop -- --meetings` with an explicit disposable
+`PLUMB_TEST_LIBRARY` for the focused Russian/English and light/dark checks.
+Use a fresh library with the default calendar. The script seeds an event on
+a fixed date, exercises grid selection, focus return and compact layout, then
+reopens the pending audio note from the Journal after restarting. It drops a
+synthetic WAV into the editor. Set `PLUMB_TEST_RECORD=1` to also record through
+the simulated microphone before the second upload. The test also edits event details, rejects an HTTP call link, and attaches and detaches a second note while preserving its document. Both scripts leave test
+fixtures in the isolated library.
+
 ### Audio AI smoke
 
 Use a fresh disposable library per scenario. Run `npm run test:desktop -- --ai` with `PLUMB_TEST_RECORD=1` for the microphone, dictation and disconnected retry controls. Run `npm run test:desktop -- --audio-ai` for a synthetic transcript and ready summary across process restarts. The latter seeds SQLite only between processes in the guarded smoke library. It checks insertion, reopen, duplicate avoidance, English/light and Russian/compact dark controls and transcript replacement. Neither smoke sends paid requests.

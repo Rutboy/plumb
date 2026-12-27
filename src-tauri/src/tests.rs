@@ -1407,3 +1407,176 @@ fn moved_wiki_target_is_opaque_until_reunited_including_history() {
     );
     assert_eq!(row["revision"], 3);
 }
+
+// KakDela meetings/v2: obsolete slots stay addressable by identity only when
+// their rule becomes valid again. They are never recreated with another UUID.
+#[test]
+fn meeting_rule_changes_keep_original_slots_materials_and_exceptions() {
+    let dir = tempdir().unwrap();
+    let mut store = Store::open(dir.path().into()).unwrap();
+    let ws = workspace(&mut store);
+    let calendar = store.snapshot(&ws).unwrap()["calendars"][0]["id"].clone();
+    let (series, first, note) = (id(), id(), id());
+    let event = json!({"id":first,"calendarId":calendar,"title":"Plan","start":"2024-01-31","end":"2024-02-01","allDay":true,"timeZone":"UTC","location":"","description":""});
+    let definition = |unit: &str| json!({"rule":{"version":1,"unit":unit,"interval":1,"startDate":"2024-01-31"},"title":"Plan","allDay":true,"timeZone":"UTC","startTime":"00:00","endTime":"00:00","endDayOffset":1});
+    let create = json!({"kind":"createSeries","seriesId":series,"definition":definition("DAY"),"event":event});
+    mutation(&mut store, &ws, create.clone()).unwrap();
+    mutation(&mut store, &ws, create.clone()).unwrap();
+    let mut conflicting = create;
+    conflicting["event"]["title"] = json!("Another title");
+    assert!(matches!(
+        mutation(&mut store, &ws, conflicting),
+        Err(Error::Conflict)
+    ));
+    let expand = |slot: &str, end: &str| json!({"kind":"materializeMeetings","occurrences":[{"seriesId":series,"revision":1,"slot":slot,"start":slot,"end":end}]});
+    for (day, end) in [
+        ("2024-02-01", "2024-02-02"),
+        ("2024-02-02", "2024-02-03"),
+        ("2024-02-29", "2024-03-01"),
+        ("2024-03-31", "2024-04-01"),
+    ] {
+        mutation(&mut store, &ws, expand(day, end)).unwrap();
+    }
+    let before = store.snapshot(&ws).unwrap();
+    let hidden = &before["events"][1]["id"];
+    let moved = &before["events"][2]["id"];
+    mutation(
+        &mut store,
+        &ws,
+        json!({"kind":"linkMeetingNote","noteId":note,"id":hidden,"title":"Minutes"}),
+    )
+    .unwrap();
+    mutation(&mut store,&ws,json!({"kind":"moveEvent","id":moved,"previousStart":"2024-02-02","previousEnd":"2024-02-03","start":"2024-04-02","end":"2024-04-03","allDay":true,"timeZone":"Europe/Berlin"})).unwrap();
+    let set = |unit: &str| json!({"kind":"setRecurrence","id":first,"definition":definition(unit)});
+    mutation(&mut store, &ws, set("MONTH")).unwrap();
+    let month = store.snapshot(&ws).unwrap();
+    assert_eq!(month["events"].as_array().unwrap().len(), 4);
+    assert_eq!(month["events"][1]["start"], "2024-02-29");
+    assert_eq!(month["events"][2]["id"], before["events"][4]["id"]);
+    assert_eq!(month["events"][3]["timeZone"], "Europe/Berlin");
+    assert_eq!(month["meetingNotes"], json!([]));
+    assert!(mutation(&mut store, &ws, json!({"kind":"deleteSeries","id":hidden})).is_err());
+    assert!(mutation(&mut store, &ws, expand("2024-05-01", "2024-05-02")).is_err());
+    assert_eq!(store.snapshot(&ws).unwrap(), month);
+    mutation(
+        &mut store,
+        &ws,
+        json!({"kind":"setRecurrence","id":first,"definition":null}),
+    )
+    .unwrap();
+    let stopped = store.snapshot(&ws).unwrap();
+    assert_eq!(stopped["events"].as_array().unwrap().len(), 2);
+    assert_eq!(&stopped["events"][1]["id"], moved);
+    drop(store);
+    let mut store = Store::open(dir.path().into()).unwrap();
+    mutation(&mut store, &ws, set("DAY")).unwrap();
+    let after = store.snapshot(&ws).unwrap();
+    assert_eq!(&after["events"][1]["id"], hidden);
+    assert_eq!(after["events"][1]["noteId"], note);
+    assert_eq!(after["slots"], before["slots"]);
+    mutation(&mut store, &ws, set("YEAR")).unwrap();
+    mutation(&mut store, &ws, json!({"kind":"deleteSeries","id":first})).unwrap();
+    assert_eq!(store.snapshot(&ws).unwrap()["notes"], month["notes"]);
+    assert_eq!(store.snapshot(&ws).unwrap()["events"], json!([]));
+}
+
+#[test]
+fn meeting_audio_folder_restore_and_primary_note_are_independent_of_calendar() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("live");
+    let mut store = Store::open(root.clone()).unwrap();
+    let ws = workspace(&mut store);
+    let calendar = store.snapshot(&ws).unwrap()["calendars"][0]["id"].clone();
+    let (event, audio, folder, other) = (id(), id(), id(), id());
+    mutation(&mut store,&ws,json!({"kind":"event","event":{"id":event,"calendarId":calendar,"title":"Meeting","start":"2026-12-30","end":"2027-01-02","allDay":true,"location":"","description":""}})).unwrap();
+    mutation(
+        &mut store,
+        &ws,
+        json!({"kind":"folder","id":folder,"name":"Plans"}),
+    )
+    .unwrap();
+    mutation(&mut store, &ws, json!({"kind":"meetingFolder","id":folder})).unwrap();
+    let create =
+        json!({"kind":"linkMeetingNote","id":event,"noteId":audio,"title":"Audio","audio":true});
+    for _ in 0..2 {
+        mutation(&mut store, &ws, create.clone()).unwrap();
+    }
+    drop(store);
+    let mut store = Store::open(root).unwrap();
+    let snapshot = store.snapshot(&ws).unwrap();
+    assert_eq!(snapshot["notes"].as_array().unwrap().len(), 1);
+    assert_eq!(snapshot["notes"][0]["folderId"], folder);
+    assert_eq!(snapshot["notes"][0]["markdown"], "");
+    assert_eq!(snapshot["notes"][0]["audioEntryPending"], true);
+    mutation(&mut store, &ws, json!({"kind":"meetingFolder","id":null})).unwrap();
+    assert_eq!(store.snapshot(&ws).unwrap()["notes"], snapshot["notes"]);
+    mutation(&mut store, &ws, json!({"kind":"meetingFolder","id":folder})).unwrap();
+    mutation(
+        &mut store,
+        &ws,
+        json!({"kind":"moveFolder","id":folder,"area":"archive"}),
+    )
+    .unwrap();
+    assert!(store.snapshot(&ws).unwrap()["meetingFolder"].is_null());
+    mutation(&mut store, &ws, json!({"kind":"trashNote","id":audio})).unwrap();
+    mutation(
+        &mut store,
+        &ws,
+        json!({"kind":"linkMeetingNote","id":event,"noteId":other,"title":"New","audio":true}),
+    )
+    .unwrap();
+    mutation(&mut store, &ws, json!({"kind":"restoreNote","id":audio})).unwrap();
+    let restored = store.snapshot(&ws).unwrap();
+    assert_eq!(restored["events"][0]["noteId"], other);
+    assert_eq!(restored["meetingNotes"].as_array().unwrap().len(), 2);
+    let replacement = restored["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["id"] == other)
+        .unwrap();
+    assert!(replacement["folderId"].is_null());
+    mutation(
+        &mut store,
+        &ws,
+        json!({"kind":"dismissAudioEntry","id":other}),
+    )
+    .unwrap();
+    mutation(
+        &mut store,
+        &ws,
+        json!({"kind":"unlinkMeetingNote","id":event,"noteId":other}),
+    )
+    .unwrap();
+    assert_eq!(store.snapshot(&ws).unwrap()["events"][0]["noteId"], audio);
+    let file = store
+        .import_bytes("meeting.wav", b"RIFF1234WAVEdata")
+        .unwrap();
+    let body = format!("Minutes /api/note-files/{}", file.id);
+    mutation(&mut store,&ws,json!({"kind":"saveNote","id":audio,"revision":0,"title":"Audio","markdown":body,"tags":[],"links":[]})).unwrap();
+    let before = store.snapshot(&ws).unwrap();
+    assert!(before["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|n| n["audioEntryPending"] == false));
+    mutation(
+        &mut store,
+        &ws,
+        json!({"kind":"deleteCalendar","id":calendar}),
+    )
+    .unwrap();
+    let backup = store.backup(dir.path()).unwrap();
+    store.restore(&backup).unwrap();
+    assert_eq!(store.snapshot(&ws).unwrap()["notes"], before["notes"]);
+    assert_eq!(
+        fs::read(
+            store
+                .root
+                .join("media")
+                .join(store.attachment(&file.id).unwrap().filename)
+        )
+        .unwrap(),
+        b"RIFF1234WAVEdata"
+    );
+}

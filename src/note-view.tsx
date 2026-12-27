@@ -112,9 +112,20 @@ export function NoteView(props: Props) {
   const [title, setTitle] = useState(note.title);
   const [markdown, setMarkdown] = useState(note.markdown);
   const [storageStatus, setStorageStatus] = useState<SaveStatus>("saved");
+  const audioDismissed = useRef(false);
+  const [audioDismissFailed, setAudioDismissFailed] = useState(false);
   const [editorDirty, setEditorDirty] = useState(false);
   const [generation, setGeneration] = useState(0);
   const journal = useJournalController();
+  function dismissAudioEntry() {
+    if (!latest.current.note.audioEntryPending || audioDismissed.current) return;
+    audioDismissed.current = true;
+    setAudioDismissFailed(false);
+    void journal.mutate({ kind: "dismissAudioEntry", id: note.id }).catch(() => {
+      audioDismissed.current = false;
+      setAudioDismissFailed(true);
+    });
+  }
   const [aiSurface, setAISurface] = useState<HTMLElement | null>(null);
   const [aiError, setAIError] = useState<ReturnType<typeof aiMessage>>();
   const openAISettings = () => {
@@ -232,6 +243,7 @@ export function NoteView(props: Props) {
             {
               ...latest.current.note,
               ...draft,
+              audioEntryPending: latest.current.note.audioEntryPending && !audioDismissed.current,
               checklist: taskSource.current.checklist,
               taskEpoch: taskSource.current.taskEpoch,
               id: savedId.current ?? latest.current.note.id,
@@ -681,7 +693,10 @@ export function NoteView(props: Props) {
             if (!persistence.dirtySinceEmit) setEditorDirty(false);
           },
           onDirty() {
-            if (active) setEditorDirty(true);
+            if (active) {
+              setEditorDirty(true);
+              dismissAudioEntry();
+            }
           },
           onSettled() {
             if (active) setEditorDirty(false);
@@ -704,9 +719,14 @@ export function NoteView(props: Props) {
 
   useEffect(() => {
     const current = editor.current;
-    if (current && editorState === "ready" && props.audioEntry) {
+    if (
+      current &&
+      editorState === "ready" &&
+      !readonly &&
+      (props.audioEntry || (note.audioEntryPending && !audioDismissed.current))
+    ) {
       queueMicrotask(() => {
-        if (editor.current === current) current.markdownCommands.ensureAudioEntry?.();
+        if (editor.current === current) current.markdownCommands.ensureAudioEntry?.({ additional: props.audioEntry });
       });
       return;
     }
@@ -722,7 +742,7 @@ export function NoteView(props: Props) {
     queueMicrotask(() => {
       if (editor.current === current) current.connectionControl.focusReference(ordinal);
     });
-  }, [editorState, props.referenceToFocus, props.focusTask, props.audioEntry]);
+  }, [editorState, props.referenceToFocus, props.focusTask, props.audioEntry, note.audioEntryPending, readonly]);
 
   const wikiTargets = useMemo(
     () => (connectionsOpen ? localWikiTargets(props.notes, props.folders) : null),
@@ -982,6 +1002,14 @@ export function NoteView(props: Props) {
               />
             )}
           </>
+        )}
+        {audioDismissFailed && !readonly && (
+          <div role="alert" className="text-sm text-muted-foreground">
+            {t("Could not save your changes")}{" "}
+            <Button variant="ghost" onClick={dismissAudioEntry}>
+              {t("Retry")}
+            </Button>
+          </div>
         )}
         <div className="plumb-note-editor-host" data-editor-state={editorState}>
           {editorState === "loading" && (

@@ -1,3 +1,5 @@
+import { useMeetingWrite } from "./use-meeting-write";
+import { focusCalendarTrigger } from "./calendar-focus";
 import { getLanguage } from "@/i18n";
 import { editorText } from "@/i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -19,12 +21,17 @@ import { useJournalNavigation } from "@/components/navigation/journal-navigation
 import { NavigationTooltip } from "@/components/navigation/tooltip-button";
 import { dateKeyInTimeZone, dateKeyToLocalDate, localDateToDateKey, parseDateKey } from "@/lib/date";
 import { defaultMeetingStart, meetingWallFields } from "@/lib/meetings/ui-time";
-import { calendarViews, useMeetingsSession, type MeetingCalendarView, type MeetingSeed } from "./meetings-session";
+import {
+  calendarViews,
+  MeetingRangeStatus,
+  useMeetingsSession,
+  type MeetingCalendarView,
+  type MeetingSeed,
+} from "./meetings-session";
 import { calendarColor } from "./calendar-colors";
 import { MeetingsOverlays } from "./meetings-overlays";
 import type { MeetingAnchor } from "./meeting-overlay";
 import { CalendarTimeZone } from "./calendar-time-zone";
-import { eventsInPeriod } from "@/lib/meetings/materialize";
 import styles from "./meetings.module.css";
 
 const plugins = [dayGrid, timeGrid, list, interaction];
@@ -58,18 +65,6 @@ function selectionPoint(event: MouseEvent | TouchEvent, fallback: HTMLElement): 
   };
 }
 
-function focusCalendarTrigger(...candidates: (HTMLElement | null)[]) {
-  candidates
-    .find(
-      (candidate) =>
-        candidate?.isConnected &&
-        candidate.getClientRects().length &&
-        !candidate.closest("[inert]") &&
-        !(candidate instanceof HTMLButtonElement && candidate.disabled),
-    )
-    ?.focus({ preventScroll: true });
-}
-
 export function MeetingsPage() {
   const s = useMeetingsSession(),
     journal = useJournalController(),
@@ -80,6 +75,7 @@ export function MeetingsPage() {
   const engine = useRef<HTMLDivElement>(null);
   const lastTimeGrid = useRef<{ view: string; zone: string; containsToday: boolean } | null>(null);
   const previousHeading = useRef<HTMLElement | null>(null);
+  const { write, refreshOnly, refreshError } = useMeetingWrite();
   const [saving, setSaving] = useState(false),
     [saveError, setSaveError] = useState("");
   const [datePickerOpen, setDatePickerOpen] = useState(false);
@@ -104,10 +100,7 @@ export function MeetingsPage() {
   }, [controller, s.view]);
   const writable = s.calendars;
   const canCreate = writable.length > 0;
-  const rangeEvents = useMemo(
-    () => (s.period ? eventsInPeriod(s.events, s.period, s.timeZone) : []),
-    [s.events, s.period, s.timeZone],
-  );
+  const { rangeEvents } = s;
   const events = useMemo(() => {
     const query = s.query.trim().toLocaleLowerCase("ru");
     const calendars = new Map(s.calendars.map((calendar) => [calendar.id, calendar]));
@@ -210,7 +203,7 @@ export function MeetingsPage() {
     setSaving(true);
     setSaveError("");
     try {
-      await journal.mutate(event);
+      await write(event);
       if (live.current) setFailed(null);
       return true;
     } catch {
@@ -239,6 +232,7 @@ export function MeetingsPage() {
         id: event.id,
         previousStart: event.start,
         previousEnd: event.end,
+        timeZone: s.timeZone,
         start,
         end,
         allDay,
@@ -366,9 +360,10 @@ export function MeetingsPage() {
           )}
         </div>
       )}
+      <MeetingRangeStatus />
       {saveError && (
         <div className={styles.status} role="alert">
-          <span>{saveError}</span>
+          <span>{refreshError ?? saveError}</span>
           {failed && (
             <Button variant="ghost" disabled={saving} onClick={() => void saveMove(failed)}>
               {editorText("Повторить")}
@@ -377,7 +372,7 @@ export function MeetingsPage() {
         </div>
       )}
       <div className={styles.calendarScroll}>
-        <div ref={engine} className={styles.engine}>
+        <div ref={engine} className={styles.engine} aria-busy={s.rangeState === "pending"}>
           <FullCalendar
             controller={controller}
             plugins={plugins}
@@ -393,9 +388,11 @@ export function MeetingsPage() {
             allDayText={editorText("Весь день")}
             timedText={editorText("Встречи по времени")}
             noEventsContent={
-              s.hidden.length || s.query
-                ? editorText("Нет встреч с выбранными фильтрами")
-                : editorText("В этом периоде встреч нет")
+              s.rangeState !== "ready"
+                ? ""
+                : s.hidden.some((id) => s.calendars.some((c) => c.id === id)) || s.query
+                  ? editorText("Нет встреч с выбранными фильтрами")
+                  : editorText("В этом периоде встреч нет")
             }
             nowIndicator
             nowIndicatorSnap={false}
@@ -411,8 +408,8 @@ export function MeetingsPage() {
             eventShortHeight={40}
             eventInteractive
             navLinks={false}
-            editable={!saving}
-            eventAllow={() => !pending.current}
+            editable={!saving && !refreshOnly}
+            eventAllow={() => !pending.current && !refreshOnly}
             selectable={canCreate && !saving && !s.seed && !s.selectedId}
             highlightClass={styles.selection}
             selectMinDistance={6}

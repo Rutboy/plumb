@@ -36,6 +36,7 @@ pub const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/017_memory.sql"),
     include_str!("../migrations/018_chat_continuation.sql"),
     include_str!("../migrations/019_workspace_preferences.sql"),
+    include_str!("../migrations/020_meeting_materials.sql"),
 ];
 const HISTORY_PAGE_SIZE: usize = 50;
 
@@ -189,7 +190,7 @@ impl Store {
         let meeting_notes = array(
             &self.db,
             "SELECT json_object('eventId',m.event_id,'noteId',m.note_id)
-          FROM meeting_notes m JOIN events e ON e.id=m.event_id JOIN notes n ON n.id=m.note_id
+          FROM meeting_notes m JOIN active_events e ON e.id=m.event_id JOIN notes n ON n.id=m.note_id
           JOIN calendar_spaces c ON c.calendar_id=e.calendar_id AND c.workspace_id=n.workspace_id
           WHERE n.workspace_id=?1 AND n.deleted_at IS NULL ORDER BY m.rowid",
             p,
@@ -197,7 +198,7 @@ impl Store {
         let mut events=array(&self.db,"SELECT json_object('id',id,'calendarId',calendar_id,'title',title,'start',start,'end',end,
           'allDay',json(iif(all_day,'true','false')),'location',location,'description',description,
           'importKey',import_key,'details',json(details),'timeZone',time_zone)
-          FROM events WHERE calendar_id IN (SELECT calendar_id FROM calendar_spaces WHERE workspace_id=?1)
+          FROM active_events WHERE calendar_id IN (SELECT calendar_id FROM calendar_spaces WHERE workspace_id=?1)
           ORDER BY start,id",p)?;
         // The scoped links above already exclude trash and are ordered by rowid.
         // Pick the first visible note once instead of rescanning notes for each event.
@@ -256,7 +257,8 @@ impl Store {
     }
 
     fn notes(&self, workspace: &str) -> Result<Vec<Value>> {
-        array(&self.db, "SELECT json_object('id',id,'title',title,'markdown',markdown,'folderId',folder_id,'day',day,'revision',revision,'updatedAt',updated_at,'deletedAt',deleted_at,'area',area,'checklist',json(checklist),'taskEpoch',task_epoch,'wikiBindings',json(wiki_bindings)) FROM notes WHERE workspace_id=?1 ORDER BY updated_at DESC, rowid DESC", [workspace])
+        array(&self.db, "SELECT json_object('id',id,'title',title,'markdown',markdown,'folderId',folder_id,'day',day,'revision',revision,'updatedAt',updated_at,'deletedAt',deleted_at,'area',area,'checklist',json(checklist),'taskEpoch',task_epoch,'wikiBindings',json(wiki_bindings),
+        'audioEntryPending',json(iif(EXISTS(SELECT 1 FROM pending_audio_entries WHERE note_id=notes.id),'true','false'))) FROM notes WHERE workspace_id=?1 ORDER BY updated_at DESC, rowid DESC", [workspace])
     }
 
     pub fn search(&self, workspace: &str, query: &str) -> Result<Value> {
@@ -675,6 +677,9 @@ pub(crate) fn valid_interval(db: &Connection, start: &str, end: &str, all_day: b
 
 fn save_event(tx: &Transaction, workspace: &str, event: EventInput, importing: bool) -> Result<()> {
     valid_id(&event.id)?;
+    if let Some(zone) = &event.time_zone {
+        meetings::validate_zone(zone)?;
+    }
     let owner = meetings::calendar_anchor(tx, workspace, &event.calendar_id)?;
     valid_interval(tx, &event.start, &event.end, event.all_day)?;
     let details = event.details.unwrap_or_else(|| json!({}));
@@ -703,7 +708,7 @@ fn save_event(tx: &Transaction, workspace: &str, event: EventInput, importing: b
         }
     } else {
         changed(tx.execute(
-            &format!("{insert} ON CONFLICT(id) DO UPDATE SET calendar_id=excluded.calendar_id,title=excluded.title,start=excluded.start,end=excluded.end,all_day=excluded.all_day,location=excluded.location,description=excluded.description,note_id=excluded.note_id,updated_at=excluded.updated_at,details=excluded.details,time_zone=coalesce(excluded.time_zone,events.time_zone) WHERE events.workspace_id=excluded.workspace_id AND events.calendar_id=excluded.calendar_id"),
+            &format!("{insert} ON CONFLICT(id) DO UPDATE SET calendar_id=excluded.calendar_id,title=excluded.title,start=excluded.start,end=excluded.end,all_day=excluded.all_day,location=excluded.location,description=excluded.description,note_id=excluded.note_id,updated_at=excluded.updated_at,details=excluded.details,time_zone=coalesce(excluded.time_zone,events.time_zone) WHERE events.workspace_id=excluded.workspace_id AND events.calendar_id=excluded.calendar_id AND EXISTS(SELECT 1 FROM active_events WHERE id=excluded.id)"),
             bindings,
         )?)?;
     }
@@ -1093,10 +1098,12 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
             id,
             previous_start,
             previous_end,
+            time_zone,
             start,
             end,
             all_day,
         } => {
+            if let Some(zone) = &time_zone { meetings::validate_zone(zone)?; }
             if all_day {
                 valid_day(tx, &start)?;
                 valid_day(tx, &end)?;
@@ -1110,7 +1117,7 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
             )? {
                 return Err(Error::Invalid);
             }
-            if tx.execute("UPDATE events SET start=?5,end=?6,all_day=?7,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE calendar_id IN (SELECT calendar_id FROM calendar_spaces WHERE workspace_id=?1) AND id=?2 AND start=?3 AND end=?4",params![workspace,id,previous_start,previous_end,start,end,all_day])?!=1{return Err(Error::Conflict)}
+            if tx.execute("UPDATE events SET start=?5,end=?6,all_day=?7,time_zone=coalesce(?8,time_zone),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE calendar_id IN (SELECT calendar_id FROM calendar_spaces WHERE workspace_id=?1) AND id=?2 AND start=?3 AND end=?4 AND EXISTS(SELECT 1 FROM active_events WHERE id=?2)",params![workspace,id,previous_start,previous_end,start,end,all_day,time_zone])?!=1{return Err(Error::Conflict)}
         }
         Mutation::MergeJournal {
             epoch,
@@ -1159,6 +1166,12 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
             apply(tx, workspace, Mutation::DeleteNote { id })?;
         }
         Mutation::RestoreNote { id } => {
+            // Keep a surviving or replacement note first in the Journal.
+            let links = tx.prepare("SELECT event_id FROM meeting_notes WHERE note_id=?1")?
+                .query_map([&id], |r| r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            for event in links {
+                tx.execute("UPDATE meeting_notes SET rowid=(SELECT max(rowid)+1 FROM meeting_notes) WHERE event_id=?1 AND note_id=?2", params![event,id])?;
+            }
             changed(tx.execute("UPDATE notes SET deleted_at=NULL WHERE workspace_id=?1 AND id=?2 AND deleted_at IS NOT NULL", params![workspace,id])?)?;
         }
         Mutation::DeleteNote { id } => {
@@ -1174,6 +1187,7 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
             color,
             description,
         } => {
+            if label.trim().encode_utf16().count() > 200 { return Err(Error::Invalid); }
             let owner=if exists(tx,"SELECT EXISTS(SELECT 1 FROM calendars WHERE id=?1)",[&id])?{
               meetings::calendar_anchor(tx,workspace,&id)?
             } else {workspace.to_owned()};
@@ -1220,7 +1234,19 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
         } => {
             valid_id(&series_id)?;
             let id = event.id.clone();
+            // The UI can lose the snapshot read after commit. Recognize an
+            // exact retry without updating the seed or allocating new slots.
             if exists(tx, "SELECT EXISTS(SELECT 1 FROM events WHERE id=?1)", [&id])? {
+                if exists(tx, "SELECT EXISTS(SELECT 1 FROM active_events e
+                    JOIN calendar_spaces c ON c.calendar_id=e.calendar_id
+                    JOIN meeting_slots s ON s.event_id=e.id JOIN meeting_series r ON r.id=s.series_id
+                    WHERE c.workspace_id=?1 AND e.id=?2 AND r.id=?3 AND r.definition=?4
+                    AND e.calendar_id=?5 AND e.title=?6 AND e.start=?7 AND e.end=?8
+                    AND e.all_day=?9 AND e.time_zone IS ?10 AND e.location=?11 AND e.description=?12
+                    AND e.details=?13 AND r.revision=1)",
+                    params![workspace,id,series_id,definition.to_string(),event.calendar_id,event.title.trim(),event.start,event.end,event.all_day,event.time_zone,event.location,event.description,event.details.unwrap_or_else(||json!({})).to_string()])? {
+                    return Ok(Value::Null);
+                }
                 return Err(Error::Conflict);
             }
             save_event(tx, workspace, event, false)?;
@@ -1234,7 +1260,7 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
             meetings::materialize(tx, workspace, occurrences)?
         }
         Mutation::UnlinkMeetingNote { id, note_id } => {
-            changed(tx.execute("DELETE FROM meeting_notes WHERE event_id=?1 AND note_id=?2 AND EXISTS(SELECT 1 FROM events e JOIN calendar_spaces c ON c.calendar_id=e.calendar_id JOIN notes n ON n.workspace_id=c.workspace_id WHERE e.id=?1 AND n.id=?2 AND c.workspace_id=?3)",params![id,note_id,workspace])?)?;
+            changed(tx.execute("DELETE FROM meeting_notes WHERE event_id=?1 AND note_id=?2 AND EXISTS(SELECT 1 FROM active_events e JOIN calendar_spaces c ON c.calendar_id=e.calendar_id JOIN notes n ON n.workspace_id=c.workspace_id WHERE e.id=?1 AND n.id=?2 AND c.workspace_id=?3)",params![id,note_id,workspace])?)?;
         }
         Mutation::MeetingFolder { id } => {
             tx.execute("UPDATE folder_preferences SET meeting_notes=0 WHERE folder_id IN(SELECT id FROM folders WHERE workspace_id=?1)",[workspace])?;
@@ -1245,8 +1271,12 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
                 tx.execute("INSERT INTO folder_preferences(folder_id,meeting_notes) VALUES(?1,1) ON CONFLICT(folder_id) DO UPDATE SET meeting_notes=1",[id])?;
             }
         }
-        Mutation::LinkMeetingNote { id, note_id, title } => {
-            if title.is_some() {
+        Mutation::DismissAudioEntry { id } => {
+            tx.execute("DELETE FROM pending_audio_entries WHERE note_id=?1 AND EXISTS(SELECT 1 FROM notes WHERE id=?1 AND workspace_id=?2 AND deleted_at IS NULL)",params![id,workspace])?;
+        }
+        Mutation::LinkMeetingNote { id, note_id, title, audio } => {
+            if audio && title.is_none() { return Err(Error::Invalid); }
+            if title.is_some() && !exists(tx, "SELECT EXISTS(SELECT 1 FROM meeting_notes WHERE event_id=?1 AND note_id=?2)", params![id,note_id])? {
                 apply(
                     tx,
                     workspace,
@@ -1258,6 +1288,9 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
                         title,
                     },
                 )?;
+                if audio {
+                    tx.execute("INSERT INTO pending_audio_entries VALUES(?1)", [&note_id])?;
+                }
             }
             meetings::link(tx, workspace, &id, &note_id)?;
         }
@@ -1271,7 +1304,7 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
                 save_event(tx, workspace, event, true)?;
             }
         }
-        Mutation::DeleteEvent {id}=>changed(tx.execute("DELETE FROM events WHERE id=?1 AND calendar_id IN (SELECT calendar_id FROM calendar_spaces WHERE workspace_id=?2)",params![id,workspace])?)?,
+        Mutation::DeleteEvent {id}=>changed(tx.execute("DELETE FROM events WHERE id=?1 AND EXISTS(SELECT 1 FROM active_events WHERE id=?1) AND calendar_id IN (SELECT calendar_id FROM calendar_spaces WHERE workspace_id=?2)",params![id,workspace])?)?,
     }
     Ok(Value::Null)
 }

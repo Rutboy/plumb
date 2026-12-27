@@ -23,11 +23,16 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useJournalController } from "@/components/journal/shared/journal-controller";
 import { CalendarFields } from "./calendar-fields";
+import { useMeetingWrite } from "./use-meeting-write";
+import { focusCalendarTrigger } from "./calendar-focus";
 import { uuid } from "@/platform";
 import type { LocalCalendar } from "@/model";
 import styles from "./meetings.module.css";
 export function CalendarDialog({ existing, onClose }: { existing: LocalCalendar | null; onClose(): void }) {
   const journal = useJournalController();
+  const { write, refreshOnly, refreshError } = useMeetingWrite();
+  const [trigger] = useState(() => document.activeElement as HTMLElement | null);
+  const [calendarId] = useState(() => existing?.id ?? uuid());
   const [selected, setSelected] = useState<string[]>(
     existing?.spaceIds ?? [journal.spaces.find((s) => s.isSystem)?.id ?? journal.activeSpace.id],
   );
@@ -42,10 +47,10 @@ export function CalendarDialog({ existing, onClose }: { existing: LocalCalendar 
     setBusy(true);
     setError("");
     try {
-      await journal.mutate(
+      await write(
         remove && existing
           ? { kind: "deleteCalendar", id: existing.id }
-          : { kind: "calendar", id: existing?.id ?? uuid(), name, color, description, spaceIds: selected },
+          : { kind: "calendar", id: calendarId, name, color, description: description.trim(), spaceIds: selected },
       );
       onClose();
     } catch {
@@ -62,7 +67,22 @@ export function CalendarDialog({ existing, onClose }: { existing: LocalCalendar 
           if (!open && !busy) onClose();
         }}
       >
-        <DialogContent className={styles.colors}>
+        <DialogContent
+          className={styles.colors}
+          closeDisabled={busy}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            requestAnimationFrame(() => {
+              const labels = ["Создать календарь", "Открыть навигацию", "Встречи"].map(editorText);
+              focusCalendarTrigger(
+                trigger,
+                ...Array.from(document.querySelectorAll<HTMLButtonElement>("button[aria-label]")).filter((button) =>
+                  labels.includes(button.ariaLabel ?? ""),
+                ),
+              );
+            });
+          }}
+        >
           <form
             className={styles.form}
             onSubmit={(event) => {
@@ -82,7 +102,7 @@ export function CalendarDialog({ existing, onClose }: { existing: LocalCalendar 
               onNameChange={setName}
               color={color}
               onColorChange={setColor}
-              disabled={busy}
+              disabled={busy || refreshOnly}
             />
             <div className={styles.field}>
               <Label htmlFor="calendar-description">{editorText("Описание")}</Label>
@@ -90,14 +110,19 @@ export function CalendarDialog({ existing, onClose }: { existing: LocalCalendar 
                 id="calendar-description"
                 maxLength={4000}
                 value={description}
-                disabled={busy}
+                disabled={busy || refreshOnly}
                 onChange={(event) => setDescription(event.target.value)}
               />
             </div>
-            {error && !confirm && <p role="alert">{error}</p>}
+            {error && !confirm && <p role="alert">{refreshError ?? error}</p>}
             <DialogFooter>
               {existing && (
-                <Button type="button" variant="destructive" disabled={busy} onClick={() => setConfirm(true)}>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  disabled={busy || refreshOnly}
+                  onClick={() => setConfirm(true)}
+                >
                   {editorText("Удалить календарь")}
                 </Button>
               )}
@@ -105,13 +130,22 @@ export function CalendarDialog({ existing, onClose }: { existing: LocalCalendar 
                 {editorText("Отмена")}
               </Button>
               <Button type="submit" disabled={busy || !name.trim() || !selected.length}>
-                {existing ? editorText("Сохранить") : editorText("Создать календарь")}
+                {refreshOnly
+                  ? editorText("Повторить")
+                  : existing
+                    ? editorText("Сохранить")
+                    : editorText("Создать календарь")}
               </Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
-      <AlertDialog open={confirm} onOpenChange={setConfirm}>
+      <AlertDialog
+        open={confirm}
+        onOpenChange={(open) => {
+          if (!busy) setConfirm(open);
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{editorText("Удалить календарь?")}</AlertDialogTitle>
@@ -119,11 +153,11 @@ export function CalendarDialog({ existing, onClose }: { existing: LocalCalendar 
               {editorText("Календарь будет удалён из всех выбранных пространств. Связанные заметки сохранятся.")}
             </AlertDialogDescription>
           </AlertDialogHeader>
-          {error && <p role="alert">{error}</p>}
+          {error && <p role="alert">{refreshError ?? error}</p>}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={busy}>{editorText("Отмена")}</AlertDialogCancel>
             <Button variant="destructive" disabled={busy} onClick={() => void save(true)}>
-              {editorText("Удалить")}
+              {refreshOnly ? editorText("Повторить") : editorText("Удалить")}
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>

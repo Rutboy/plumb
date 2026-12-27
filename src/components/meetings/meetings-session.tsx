@@ -8,7 +8,8 @@ import { meetingsPath } from "@/lib/app-view";
 import { localDateToDateKey, type DateKey } from "@/lib/date";
 import type { EventRecord, LocalCalendar } from "@/model";
 import { timeZoneSchema } from "@/lib/calendar/validation";
-import { expandMeetings } from "@/lib/meetings/materialize";
+import { Button } from "@/components/ui/button";
+import { expandMeetings, eventsInPeriod } from "@/lib/meetings/materialize";
 import { parseDateKey, nextDateKey } from "@/lib/date";
 export type MeetingSeed = {
   start: { date: DateKey; time: string };
@@ -90,20 +91,37 @@ function useSession() {
   const journalDay = journal.view.kind === "day" ? journal.view.date : null;
   const start = journalDay ?? (active ? period?.from : undefined);
   const end = journalDay ? nextDateKey(journalDay) : active ? period?.to : undefined;
+  const rangeEvents = useMemo(
+    () => (active && period ? eventsInPeriod(events, period, timeZone) : []),
+    [active, events, period, timeZone],
+  );
+  const [rangeState, setRangeState] = useState<"ready" | "pending" | "error">("ready");
+  const [attempt, retry] = useState(0);
   useEffect(() => {
-    if (!start || !end || !journal.data.series?.length) return;
-    try {
-      const occurrences = expandMeetings(
-        journal.data,
-        parseDateKey(start),
-        parseDateKey(end),
-        journalDay ? Intl.DateTimeFormat().resolvedOptions().timeZone : timeZone,
-      );
-      if (occurrences.length) void journal.mutate({ kind: "materializeMeetings", occurrences }).catch(journal.report);
-    } catch (e) {
-      journal.report(e);
+    let current = true;
+    async function prepare() {
+      if (start && end && journal.data.series?.length) {
+        const occurrences = expandMeetings(
+          journal.data,
+          parseDateKey(start),
+          parseDateKey(end),
+          journalDay ? Intl.DateTimeFormat().resolvedOptions().timeZone : timeZone,
+          "batch",
+        );
+        if (occurrences.length) {
+          setRangeState("pending");
+          await journal.mutate({ kind: "materializeMeetings", occurrences });
+        }
+      }
+      if (current) setRangeState("ready");
     }
-  }, [start, end, timeZone, journal.data, journalDay]);
+    void prepare().catch(() => {
+      if (current) setRangeState("error");
+    });
+    return () => {
+      current = false;
+    };
+  }, [start, end, timeZone, journal.data, journalDay, attempt]);
   const [hidden, setHidden] = useState<string[]>(() => {
     try {
       const value: unknown = JSON.parse(readPreference(`${preferenceKey}:${journal.activeSpace.id}:hidden`) ?? "[]");
@@ -170,6 +188,9 @@ function useSession() {
     setTimeZone,
     setPeriod,
     period,
+    rangeEvents,
+    rangeState,
+    retryRange: () => retry((n) => n + 1),
     events,
     calendars,
     hidden,
@@ -200,4 +221,23 @@ export function useMeetingsSession() {
   const value = useContext(Context);
   if (!value) throw new Error("MeetingsSessionProvider is required");
   return value;
+}
+
+export function MeetingRangeStatus() {
+  const { rangeState, retryRange } = useMeetingsSession();
+  if (rangeState === "ready") return null;
+  if (rangeState === "pending")
+    return (
+      <p role="status" className="px-3 py-2 text-sm text-muted-foreground">
+        {editorText("Загружаем встречи…")}
+      </p>
+    );
+  return (
+    <div role="alert" className="flex flex-wrap items-center gap-2 px-3 text-sm">
+      {editorText("Не удалось загрузить повторяющиеся встречи.")}
+      <Button variant="ghost" onClick={retryRange}>
+        {editorText("Повторить")}
+      </Button>
+    </div>
+  );
 }

@@ -214,6 +214,7 @@ pub enum Mutation {
         id: String,
         previous_start: String,
         previous_end: String,
+        time_zone: Option<String>,
         start: String,
         end: String,
         all_day: bool,
@@ -265,7 +266,12 @@ pub enum Mutation {
     MeetingFolder {
         id: Option<String>,
     },
+    DismissAudioEntry {
+        id: String,
+    },
     LinkMeetingNote {
+        #[serde(default)]
+        audio: bool,
         id: String,
         note_id: String,
         title: Option<String>,

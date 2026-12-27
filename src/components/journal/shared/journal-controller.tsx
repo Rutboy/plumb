@@ -37,7 +37,7 @@ type Host = {
   canLeave(): Promise<boolean>;
   report(e: unknown): void;
   reload(): Promise<void>;
-  mutate(mutation: Mutation): Promise<void>;
+  mutate(mutation: Mutation, onCommitted?: () => void): Promise<void>;
   updateSpace(space: SpaceSummary): Promise<void>;
   deleteSpace(id: string): Promise<void>;
   renderNote(id: string, onDeleted: () => void, focusTitle: boolean, onFocus: () => void): ReactNode;

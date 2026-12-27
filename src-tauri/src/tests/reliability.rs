@@ -121,6 +121,11 @@ fn historical(root: &Path, version: usize) -> (String, String, String) {
                 INSERT INTO notes(id,workspace_id,title,deleted_at) VALUES('{}','{ws}','Trash','2026-03-01');",id(),id())).unwrap(),
             5=>db.execute_batch(&format!("INSERT INTO folder_preferences VALUES('{folder}',0,'BOARD');")).unwrap(),
             7=>db.execute("UPDATE notes SET checklist=json_array(json_object('id',?1)),task_epoch=3 WHERE id=?2",[&task,&note]).map(|_|()).unwrap(),
+            8 if version == 19 => db.execute_batch(&format!(r#"
+                UPDATE events SET start='2026-01-03',end='2026-01-04';
+                INSERT INTO meeting_series(id,calendar_id,definition)
+                VALUES('{task}','{cal}','{{"rule":{{"version":1,"unit":"WEEKDAY","interval":1,"startDate":"2026-01-03"}},"title":"Event","allDay":true,"timeZone":"UTC","startTime":"00:00","endTime":"00:00","endDayOffset":1}}');
+                INSERT INTO meeting_slots VALUES('{task}','2026-01-03','{event}',0);"#)).unwrap(),
             9=>db.execute_batch("UPDATE folder_preferences SET meeting_notes=1").unwrap(),
             10=>db.execute_batch(&format!("INSERT INTO workspaces VALUES('{board}','Other'); INSERT INTO calendar_links VALUES('{cal}','{board}');")).unwrap(),
             _=>{}
@@ -872,6 +877,7 @@ fn restores_every_user_table_and_attachment_without_merging() {
         json!({"kind":"createSeries","seriesId":series,"definition":definition,"event":event}),
     )
     .unwrap();
+    mutation(&mut store, &ws, json!({"kind":"linkMeetingNote","noteId":id(),"id":event["id"],"title":"Audio","audio":true})).unwrap();
     let other = store
         .import_bytes("second.wav", b"RIFF1234WAVEdata")
         .unwrap();
@@ -1035,7 +1041,7 @@ fn restores_every_user_table_and_attachment_without_merging() {
             .unwrap();
         let tables=live.db.prepare("SELECT name FROM pragma_table_list WHERE schema='expected' AND type='table' AND strict=1").unwrap()
             .query_map([],|row|row.get::<_,String>(0)).unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap();
-        assert_eq!(tables.len(), 50);
+        assert_eq!(tables.len(), 51);
         for table in tables {
             if table == "memory_state" {
                 assert!(live.db.prepare("SELECT 1 FROM memory_state s JOIN expected.memory_state b USING(library) WHERE s.generation>b.generation AND s.enabled=0 AND s.restored=1 AND s.stamp<>b.stamp").unwrap().exists([]).unwrap());

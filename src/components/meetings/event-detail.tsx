@@ -1,5 +1,6 @@
 import { meetingDetailTime, MeetingActionsMenu } from "@/components/meeting-event-presentation";
-import { meetingNoteTitle } from "@/lib/meetings/time";
+import { useMeetingMaterials } from "./use-meeting-materials";
+import { timeZoneSchema } from "@/lib/calendar/validation";
 import type { MeetingDialogMode } from "@/components/meeting-dialog";
 import {
   DropdownMenu,
@@ -9,19 +10,21 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Plus, MoreHorizontal, Upload } from "lucide-react";
 import { editorText } from "@/i18n";
-import { useEffect, useState } from "react";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type { Snapshot } from "@/model";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { Pencil, FileText, ExternalLink, Link2, Unlink } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { NavigationTooltipButton } from "@/components/navigation/tooltip-button";
+import { calendarColor } from "./calendar-colors";
+import { NavigationTooltip, NavigationTooltipButton } from "@/components/navigation/tooltip-button";
 import { useJournalController } from "@/components/journal/shared/journal-controller";
 import { MeetingDialog } from "@/components/meeting-dialog";
-import { MeetingOverlay, type MeetingAnchor } from "./meeting-overlay";
+import { MeetingOverlay, type MeetingAnchor, type MeetingPresentation } from "./meeting-overlay";
 import { MeetingNotePicker } from "./meeting-note-picker";
 import { useMeetingsSession } from "./meetings-session";
 import { notePathForId } from "@/lib/app-view";
-import { local, uuid } from "@/platform";
+import { local } from "@/platform";
 import { eventDetailsSchema } from "@/lib/calendar/event-details";
 import styles from "./meetings.module.css";
 export function EventDetail({
@@ -37,9 +40,15 @@ export function EventDetail({
 }) {
   const journal = useJournalController(),
     s = useMeetingsSession();
+  const presentation: MeetingPresentation = {
+    anchor: useIsMobile() ? null : anchor,
+    side: s.view === "listWeek" || s.view === "timeGridDay" ? "bottom" : "right",
+    returnFocus,
+  };
   const [mode, setMode] = useState<MeetingDialogMode>();
+  const openPickerAfterMenuClose = useRef(false);
+  const materialsHeading = useRef<HTMLHeadingElement>(null);
   const [picker, setPicker] = useState(false),
-    [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const [selectedSpace, setSpaceId] = useState<string>(journal.activeSpace.id);
   const event = journal.data.events.find((e) => e.id === id);
@@ -48,6 +57,20 @@ export function EventDetail({
   const spaceId = permittedSpaces.some((space) => space.id === selectedSpace) ? selectedSpace : journal.activeSpace.id;
   const [loaded, setLoaded] = useState<{ spaceId: string; data: Snapshot } | null>(null);
   const [refresh, retry] = useState(0);
+  const materials = useMeetingMaterials(spaceId, () => {
+    setPicker(false);
+    if (spaceId !== journal.activeSpace.id) retry((n) => n + 1);
+  });
+  const busy = materials.busyMeeting !== null || materials.refreshOnly;
+  const materialTrigger = useRef<HTMLButtonElement>(null);
+  const attachTrigger = useRef<HTMLButtonElement>(null);
+  const wasPicking = useRef(false);
+  useEffect(() => {
+    if (wasPicking.current && !picker && !busy) {
+      (materialTrigger.current ?? attachTrigger.current ?? materialsHeading.current)?.focus({ preventScroll: true });
+    }
+    if (!busy) wasPicking.current = picker;
+  }, [picker, busy]);
   useEffect(() => {
     if (spaceId === journal.activeSpace.id) return;
     let active = true;
@@ -80,44 +103,10 @@ export function EventDetail({
   const notes = linkedNoteIds.flatMap(
     (noteId) => library?.notes.find((note) => note.id === noteId && !note.deletedAt) ?? [],
   );
-  const time = meetingDetailTime(event, s.timeZone);
+  const time = meetingDetailTime(event, timeZoneSchema.safeParse(event.timeZone).data ?? s.timeZone);
   function openNote(noteId: string, audio = false) {
     journal.router.push(notePathForId(noteId, spaceId) + (audio ? "?audio=1" : ""));
     onClose();
-  }
-  async function link(noteId?: string, audio = false, unlink = false) {
-    if (!event || busy || !library) return;
-    const commit = async (mutation: import("@/model").Mutation) => {
-      if (spaceId === journal.activeSpace.id) return journal.mutate(mutation);
-      await local.mutate(spaceId, mutation);
-      retry((n) => n + 1);
-    };
-    setBusy(true);
-    setError("");
-    try {
-      const next = noteId ?? uuid();
-      if (unlink) await commit({ kind: "unlinkMeetingNote", id, noteId: next });
-      else
-        await commit({
-          kind: "linkMeetingNote",
-          id,
-          noteId: next,
-          title: noteId
-            ? undefined
-            : meetingNoteTitle(
-                event.title,
-                new Date(event.start),
-                event.timeZone ?? s.timeZone,
-                event.allDay ? event.start : null,
-              ),
-        });
-      setPicker(false);
-      if (!noteId) openNote(next, audio);
-    } catch {
-      setError(editorText("Не удалось изменить связь. Попробуйте ещё раз."));
-    } finally {
-      setBusy(false);
-    }
   }
   if (mode)
     return (
@@ -127,15 +116,25 @@ export function EventDetail({
         timeZone={s.timeZone}
         meeting={meeting}
         mode={mode}
-        presentation={mode === "move" ? { anchor, returnFocus } : undefined}
+        presentation={mode === "delete" ? undefined : presentation}
         onClose={() => setMode(undefined)}
       />
     );
   return (
     <MeetingOverlay
-      presentation={{ anchor, returnFocus }}
+      presentation={presentation}
       title={meeting.title}
-      locked={busy}
+      closeLabel={editorText("Закрыть карточку встречи")}
+      leading={
+        calendar && (
+          <span
+            className={styles.dot}
+            style={{ "--meeting-calendar-color": calendarColor(calendar.color) } as CSSProperties}
+            aria-hidden="true"
+          />
+        )
+      }
+      locked={materials.busyMeeting !== null}
       onClose={onClose}
       actions={
         <>
@@ -143,6 +142,7 @@ export function EventDetail({
             variant="ghost"
             size="icon"
             aria-label={editorText("Редактировать")}
+            disabled={busy}
             onClick={() => setMode("move")}
           >
             <Pencil />
@@ -190,13 +190,16 @@ export function EventDetail({
 
         <section className={styles.materials} aria-label={editorText("Заметки")}>
           <div className="flex min-w-0 items-center gap-1">
-            <h3 className="flex-1 font-medium">{editorText("Заметки")}</h3>
+            <h3 ref={materialsHeading} tabIndex={-1} className="flex-1 font-medium">
+              {editorText("Заметки")}
+            </h3>
             {permittedSpaces.length > 1 && (
               <Select
                 value={spaceId}
                 disabled={busy || picker}
                 onValueChange={(next) => {
                   setError("");
+                  materials.clearError();
                   setSpaceId(next);
                 }}
               >
@@ -212,25 +215,43 @@ export function EventDetail({
                 </SelectContent>
               </Select>
             )}
-            {!!notes.length && (
+            {!picker && !!notes.length && (
               <DropdownMenu modal={false}>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="icon" disabled={busy} aria-label={editorText("Добавить заметку")}>
-                    <Plus />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" collisionPadding={12} className={styles.actionMenu}>
-                  <DropdownMenuItem onSelect={() => void link()}>
+                <NavigationTooltip label={editorText("Добавить материалы")} side="bottom">
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      ref={materialTrigger}
+                      variant="ghost"
+                      size="icon"
+                      disabled={busy}
+                      aria-label={editorText("Добавить материалы")}
+                    >
+                      <Plus aria-hidden />
+                    </Button>
+                  </DropdownMenuTrigger>
+                </NavigationTooltip>
+                <DropdownMenuContent
+                  align="end"
+                  collisionPadding={12}
+                  className={styles.actionMenu}
+                  onCloseAutoFocus={(event) => {
+                    if (!openPickerAfterMenuClose.current) return;
+                    openPickerAfterMenuClose.current = false;
+                    event.preventDefault();
+                    setPicker(true);
+                  }}
+                >
+                  <DropdownMenuItem onSelect={() => void materials.create(event, false, s.timeZone)}>
                     <FileText aria-hidden="true" />
                     {editorText("Создать заметку")}
                   </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => void link(undefined, true)}>
+                  <DropdownMenuItem onSelect={() => void materials.create(event, true, s.timeZone)}>
                     <Upload aria-hidden="true" />
                     {editorText("Загрузить аудио")}
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     onSelect={() => {
-                      setPicker(true);
+                      openPickerAfterMenuClose.current = true;
                     }}
                   >
                     <Link2 aria-hidden="true" />
@@ -259,8 +280,11 @@ export function EventDetail({
               snapshot={library}
               linkedNoteIds={linkedNoteIds}
               locked={busy}
-              onBack={() => setPicker(false)}
-              onSelect={(noteId) => void link(noteId)}
+              onBack={() => {
+                setPicker(false);
+                materials.clearError();
+              }}
+              onSelect={(noteId) => void materials.commit({ kind: "linkMeetingNote", id, noteId })}
             />
           ) : (
             <>
@@ -287,7 +311,9 @@ export function EventDetail({
                           <Upload aria-hidden="true" />
                           {editorText("Добавить аудио")}
                         </DropdownMenuItem>
-                        <DropdownMenuItem onSelect={() => void link(note.id, false, true)}>
+                        <DropdownMenuItem
+                          onSelect={() => void materials.commit({ kind: "unlinkMeetingNote", id, noteId: note.id })}
+                        >
                           <Unlink aria-hidden="true" />
                           {editorText("Отвязать заметку")}
                         </DropdownMenuItem>
@@ -302,7 +328,7 @@ export function EventDetail({
                     variant="ghost"
                     className="justify-start font-normal"
                     disabled={busy}
-                    onClick={() => void link()}
+                    onClick={() => void materials.create(event, false, s.timeZone)}
                   >
                     <FileText aria-hidden="true" />
                     {editorText("Создать заметку")}
@@ -311,7 +337,7 @@ export function EventDetail({
                     variant="ghost"
                     className="justify-start font-normal"
                     disabled={busy}
-                    onClick={() => void link(undefined, true)}
+                    onClick={() => void materials.create(event, true, s.timeZone)}
                   >
                     <Upload aria-hidden="true" />
                     {editorText("Создать заметку с аудио")}
@@ -320,6 +346,7 @@ export function EventDetail({
                     variant="ghost"
                     className="justify-start font-normal"
                     disabled={busy}
+                    ref={attachTrigger}
                     onClick={() => setPicker(true)}
                   >
                     <Link2 aria-hidden="true" />
@@ -331,6 +358,7 @@ export function EventDetail({
           )}
         </section>
         {error && <p role="alert">{error}</p>}
+        {materials.error}
       </div>
     </MeetingOverlay>
   );

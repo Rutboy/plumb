@@ -89,7 +89,9 @@ export function MeetingFolderSettings({
     } catch (cause) {
       if (mounted.current)
         setError(
-          cause instanceof Error ? cause.message : editorText("Не удалось сохранить папку. Повторите действие."),
+          cause instanceof Error && cause.message
+            ? cause.message
+            : editorText("Не удалось сохранить папку. Повторите действие."),
         );
     } finally {
       pending.current = false;

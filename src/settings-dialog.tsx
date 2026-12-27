@@ -48,6 +48,10 @@ export function SettingsDialog({
 }) {
   const journal = useJournalController();
   const ws = journal.activeSpace.id;
+  // The controller object is re-created on snapshot updates. Keep the loader
+  // stable so a refresh cannot replace an in-progress folder selection.
+  const createFolder = useRef(journal.createNoteFolder);
+  createFolder.current = journal.createNoteFolder;
   const services = useMemo(
     () => ({
       async load() {
@@ -59,9 +63,9 @@ export function SettingsDialog({
         };
       },
       select: (_id: string | undefined, id: string | null) => local.mutate(ws, { kind: "meetingFolder", id }),
-      create: journal.createNoteFolder,
+      create: (name: string, parent: null) => createFolder.current(name, parent),
     }),
-    [ws, journal.createNoteFolder],
+    [ws],
   );
   const [autoDateLinks, setAutoDateLinks] = useState(readAutoDateLinksPreference);
   // Keep the draft and the pending operation above section navigation.
@@ -169,7 +173,7 @@ export function SettingsDialog({
               </>
             )}
             {section === "ai" && <AiSection />}
-            <MeetingFolderSettings spaceId={ws} visible={section === "calendar"} services={services} />
+            <MeetingFolderSettings key={ws} spaceId={ws} visible={section === "calendar"} services={services} />
             {section === "storage" && (
               <div className="grid gap-3">
                 <h3>{t("Backups")}</h3>

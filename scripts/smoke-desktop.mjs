@@ -20,6 +20,7 @@ assert(
 );
 assert(process.env.APPDATA, "APPDATA is required for the disposable-profile check");
 if (
+  process.argv.includes("--meetings") ||
   process.argv.includes("--storage") ||
   process.argv.includes("--storage-window") ||
   process.argv.includes("--ai") ||
@@ -552,6 +553,17 @@ if (process.argv.includes("--chat") || process.argv.includes("--ci-chat")) {
   assert.deepEqual(failures, []);
   assert.deepEqual(network, []);
   console.log("Default workspace WebView2 checks passed.");
+} else if (process.argv.includes("--meetings")) {
+  const { meetingsSmoke, reopenMeeting } = await import("./meetings-smoke.mjs");
+  const profile = join(scratch, "meetings-" + randomUUID());
+  let saved;
+  await run(async (page) => {
+    saved = await meetingsSmoke(page, ipc, scratch);
+  }, profile);
+  await run((page) => reopenMeeting(page, ipc, saved, scratch, silentWav()), profile);
+  assert.deepEqual(failures, []);
+  assert.deepEqual(network, []);
+  console.log("Meetings WebView2 checks passed.");
 } else if (process.argv.includes("--workspace")) {
   const { workspaceSmoke, reopenWorkspace } = await import("./workspace-smoke.mjs");
   const profile = join(scratch, "workspace-" + randomUUID());
