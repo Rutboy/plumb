@@ -2,7 +2,12 @@ export type Language = "en" | "ru";
 export type Theme = "system" | "light" | "dark";
 export type Settings = { language: Language; theme: Theme };
 export type Named = { id: string; name: string };
-export type Bootstrap = { workspaces: Named[]; settings: Settings };
+export type Bootstrap = {
+  workspaces: Named[];
+  settings: Settings;
+  systemWorkspaceId: string;
+  defaultWorkspaceId: string;
+};
 export type Folder = Named & {
   parentId: string | null;
   filter: string | null;
@@ -129,6 +134,7 @@ export type Mutation =
   | { kind: "moveFolder"; id: string; parentId: string | null; area?: Area; destination?: string }
   | { kind: "deleteFolder"; id: string; recursive?: boolean }
   | { kind: "deleteWorkspace"; id: string }
+  | { kind: "defaultWorkspace"; id: string }
   | {
       kind: "mergeJournal";
       epoch: number;

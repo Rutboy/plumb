@@ -1,13 +1,94 @@
 "use client";
-import { editorText } from "@/i18n";
+import { editorText, type Translate } from "@/i18n";
 import { useLayoutEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { Item, ItemActions, ItemContent, ItemTitle } from "@/components/ui/item";
+import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { parseJournalThemePreference } from "@/lib/client/journal-theme";
-import { Monitor, Moon, Sun } from "lucide-react";
+import { LoaderCircle, Monitor, Moon, Sun } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import type { Named } from "@/model";
+import { SettingsHelp } from "./settings-help";
+
+export function DefaultWorkspaceSetting({
+  spaces,
+  selectedSpaceId,
+  selectPreferredSpace,
+  preferenceDirty,
+  preferenceSaving,
+  preferenceError,
+  savePreferredSpace,
+  t,
+}: {
+  spaces: readonly Named[];
+  selectedSpaceId: string;
+  selectPreferredSpace(id: string): void;
+  preferenceDirty: boolean;
+  preferenceSaving: boolean;
+  preferenceError: boolean;
+  savePreferredSpace(): Promise<void>;
+  t: Translate;
+}) {
+  const selectedName = spaces.find((space) => space.id === selectedSpaceId)?.name;
+  return (
+    <div className="grid min-w-0 gap-3">
+      <div className="grid min-w-0 gap-2">
+        <div className="flex min-h-control items-center gap-2">
+          <Label htmlFor="preferred-space">{t("Default workspace")}</Label>
+          <SettingsHelp label={t("About the default workspace")} descriptionId="preferred-space-description">
+            {t("This workspace will open when Plumb starts.")}
+          </SettingsHelp>
+        </div>
+        <Select
+          value={selectedSpaceId}
+          onValueChange={selectPreferredSpace}
+          disabled={preferenceSaving || !spaces.length}
+        >
+          <SelectTrigger
+            id="preferred-space"
+            className="w-full"
+            aria-describedby={
+              preferenceError ? "preferred-space-description preferred-space-error" : "preferred-space-description"
+            }
+            title={selectedName}
+          >
+            <SelectValue placeholder={t("Select a workspace")}>
+              <span className="truncate">{selectedName}</span>
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent position="popper" className="w-(--radix-select-trigger-width)">
+            {spaces.map((space) => (
+              <SelectItem key={space.id} value={space.id} textValue={space.name}>
+                <span className="min-w-0 wrap-anywhere">{space.name}</span>
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      {preferenceError && (
+        <p id="preferred-space-error" role="alert" className="text-sm text-destructive">
+          {t("Could not save the default workspace. Try again.")}
+        </p>
+      )}
+      {preferenceDirty && (
+        <Button
+          type="button"
+          className="w-full md:w-fit"
+          disabled={preferenceSaving}
+          aria-busy={preferenceSaving || undefined}
+          onClick={() => void savePreferredSpace()}
+        >
+          {preferenceSaving && <LoaderCircle className="save-icon-spinning" aria-hidden="true" />}
+          {t(preferenceSaving ? "Saving…" : "Save")}
+        </Button>
+      )}
+    </div>
+  );
+}
 
 export function GeneralSectionView({
   themePreference,

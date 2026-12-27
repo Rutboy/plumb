@@ -24,11 +24,8 @@ pub(crate) fn validate_restored_tree(tx: &Transaction) -> Result<()> {
 
 pub(super) fn delete_workspace(tx: &Transaction, id: &str) -> Result<()> {
     valid_id(id)?;
-    if exists(
-        tx,
-        "SELECT ?1=(SELECT id FROM workspaces ORDER BY rowid LIMIT 1)",
-        [id],
-    )? {
+    let system_workspace = super::system_workspace(tx)?;
+    if id == system_workspace {
         return Err(Error::Invalid);
     }
     for table in ["boards", "notes", "folders"] {
@@ -54,15 +51,16 @@ pub(super) fn delete_workspace(tx: &Transaction, id: &str) -> Result<()> {
             .query_map([&calendar], |r| r.get::<_, String>(0))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         if spaces.is_empty() {
-            spaces.push(tx.query_row(
-                "SELECT id FROM workspaces ORDER BY rowid LIMIT 1",
-                [],
-                |row| row.get(0),
-            )?);
+            spaces.push(system_workspace.clone());
         }
         super::meetings::set_spaces(tx, &calendar, id, spaces)?;
     }
-    changed(tx.execute("DELETE FROM workspaces WHERE id=?1", [id])?)
+    changed(tx.execute("DELETE FROM workspaces WHERE id=?1", [id])?)?;
+    tx.execute(
+        "DELETE FROM workspace_preferences WHERE id=1 AND default_workspace_id=?1",
+        [id],
+    )?;
+    Ok(())
 }
 
 pub(super) fn area(

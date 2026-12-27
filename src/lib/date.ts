@@ -185,13 +185,13 @@ export function noteKey(date: DateKey): string {
 }
 
 /**
- * Default-space entries intentionally retain the original logical key. This is
+ * System workspace entries intentionally retain the original logical key. This is
  * the compatibility boundary that keeps existing local and S3 Markdown
  * canonical without an eager object migration.
  */
 export function journalNoteKey(space: JournalSpace, date: DateKey): string {
   const spaceId = parseSpaceId(space.id);
-  if (space.isDefault) return noteKey(date);
+  if (space.isStorageRoot) return noteKey(date);
   const [year, month] = date.split("-");
   return `notes/spaces/${spaceId}/${year}/${month}/${date}.md`;
 }

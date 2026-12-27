@@ -136,17 +136,17 @@ export function App() {
   const report = useCallback((error: unknown) => setNotice(localizedError(error, tFor(language))), [language]);
   const spaces = useMemo<SpaceSummary[]>(
     () =>
-      bootstrap?.workspaces.map((s, i) => ({
+      bootstrap?.workspaces.map((s) => ({
         ...s,
         id: parseSpaceId(s.id),
         role: "OWNER",
-        isDefault: i === 0,
-        isSystem: i === 0,
+        isDefault: s.id === bootstrap.defaultWorkspaceId,
+        isSystem: s.id === bootstrap.systemWorkspaceId,
       })) ?? [],
-    [bootstrap?.workspaces],
+    [bootstrap?.workspaces, bootstrap?.defaultWorkspaceId, bootstrap?.systemWorkspaceId],
   );
   const activeSpace = spaces.find((s) => s.id === workspace);
-  async function initialize() {
+  async function initialize(afterWorkspaceDeletion = false) {
     // When the underlying library is replaced, the previous editor must never
     // be revived, even if the new snapshot cannot be read.
     const generation = scope.current.generation + 1;
@@ -160,13 +160,8 @@ export function App() {
     setFailure(undefined);
     try {
       const state = await local.bootstrap();
-      let id = state.workspaces[0].id;
-      try {
-        const last = localStorage.getItem("plumb:space");
-        id = state.workspaces.find((s) => s.id === last)?.id ?? id;
-      } catch {}
       const pendingWorkspace = state.workspaces.find((space) => readRecovery(space.id));
-      if (pendingWorkspace) id = pendingWorkspace.id;
+      const id = pendingWorkspace?.id ?? (afterWorkspaceDeletion ? state.systemWorkspaceId : state.defaultWorkspaceId);
       const snapshot = await local.snapshot(id);
       navigationEpoch.current++;
       dataEpoch.current++;
@@ -188,7 +183,7 @@ export function App() {
       } else setRecovery(pending);
       let collapsed = false;
       try {
-        collapsed = localStorage.getItem(journalMeetingPreference(state.workspaces[0].id)) === "true";
+        collapsed = localStorage.getItem(journalMeetingPreference(state.systemWorkspaceId)) === "true";
       } catch {}
       setJournalMeetingsOpen(!collapsed);
       setPath(dayPath({ id }, localDateToDateKey(new Date())));
@@ -324,9 +319,6 @@ export function App() {
       scope.current = { id, generation: generation + 1 };
       setData(current);
       setWorkspace(id);
-      try {
-        localStorage.setItem("plumb:space", id);
-      } catch {}
     }
     setReferenceToFocus(
       ordinal === undefined
@@ -386,7 +378,7 @@ export function App() {
   async function deleteSpace(id: string) {
     if (!(await canLeave())) throw Error();
     await local.mutate(workspace, { kind: "deleteWorkspace", id });
-    if (id === workspace) await initialize();
+    if (id === workspace) await initialize(true);
     else setBootstrap(await local.bootstrap());
   }
   function tagSearch(tag?: string) {
@@ -429,9 +421,20 @@ export function App() {
     try {
       await local.mutate(workspace, { kind: "settings", ...settings });
       setLanguage(settings.language);
-      setBootstrap({ ...bootstrap, settings });
+      setBootstrap((current) => current && { ...current, settings });
     } catch (error) {
       report(error);
+    }
+  }
+
+  async function saveDefaultWorkspace(id: string) {
+    if (libraryBusy.current) throw new Error("busy");
+    libraryBusy.current = true;
+    try {
+      await local.mutate(workspace, { kind: "defaultWorkspace", id });
+      setBootstrap((current) => current && { ...current, defaultWorkspaceId: id });
+    } finally {
+      libraryBusy.current = false;
     }
   }
 
@@ -449,7 +452,7 @@ export function App() {
     }
   }
 
-  async function libraryOperation(restore: boolean) {
+  async function libraryOperation(restore: boolean, preferenceDirty: boolean) {
     if (libraryBusy.current || recovery) return;
     libraryBusy.current = true;
     try {
@@ -458,12 +461,13 @@ export function App() {
         !(await confirmAction(
           t("Restore backup"),
           t("Restore"),
-          t("Select the Plumb backup folder. Restoring will replace the current library."),
+          t("Select the Plumb backup folder. Restoring will replace the current library.") +
+            (preferenceDirty ? " " + t("Your default workspace selection will be lost.") : ""),
         ))
       )
         return;
       if (!(await (guard.current?.() ?? true))) {
-        setSettingsOpen(false);
+        if (!preferenceDirty) setSettingsOpen(false);
         setNotice(t("Could not save your changes"));
         return;
       }
@@ -569,7 +573,8 @@ export function App() {
                   open={journalMeetingsOpen}
                   onOpenChange={(open) => {
                     try {
-                      localStorage.setItem(journalMeetingPreference(spaces[0].id), String(!open));
+                      if (bootstrap)
+                        localStorage.setItem(journalMeetingPreference(bootstrap.systemWorkspaceId), String(!open));
                       setJournalMeetingsOpen(open);
                     } catch (error) {
                       report(error);
@@ -623,7 +628,7 @@ export function App() {
     view,
     viewPath: path,
     spaces,
-    activeSpace: activeSpace ?? { id: workspace as SpaceSummary["id"], role: "OWNER", isDefault: true, name: "" },
+    activeSpace: activeSpace ?? { id: workspace as SpaceSummary["id"], role: "OWNER", isDefault: false, name: "" },
     data,
     language,
     router,
@@ -700,13 +705,15 @@ export function App() {
               <SettingsDialog
                 initialAI={settingsOpen === "ai"}
                 settings={bootstrap.settings}
+                defaultWorkspaceId={bootstrap.defaultWorkspaceId}
                 t={t}
                 onChange={(patch) => void applySettings(patch)}
+                onSaveDefaultWorkspace={saveDefaultWorkspace}
                 onClose={() => {
                   if (!libraryBusy.current) setSettingsOpen(false);
                 }}
-                onRestore={() => void libraryOperation(true)}
-                onBackup={() => void libraryOperation(false)}
+                onRestore={(dirty) => void libraryOperation(true, dirty)}
+                onBackup={(dirty) => void libraryOperation(false, dirty)}
               />
             )}
             {route === "journal" && journalMeeting && (

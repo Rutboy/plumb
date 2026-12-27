@@ -3,7 +3,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { App } from "@/app";
 import { local } from "@/platform";
 import { localDateToDateKey } from "@/lib/date";
-import type { Note, Settings, Snapshot } from "@/model";
+import { dayPath } from "@/lib/app-view";
+import type { Bootstrap, Note, Settings, Snapshot } from "@/model";
 
 const flush = vi.fn<() => Promise<boolean>>();
 vi.mock("@/note-view", () => ({
@@ -22,6 +23,20 @@ vi.mock("@/components/journal/desktop/desktop-journal-shell", async () => {
           <button type="button" onClick={controller.openSettings}>
             Settings
           </button>
+          <div>{controller.viewPath}</div>
+          {controller.spaces.map((space) => (
+            <div key={space.id}>
+              <button
+                type="button"
+                onClick={() => controller.router.push(dayPath(space, localDateToDateKey(new Date())))}
+              >
+                {space.name}
+              </button>
+              <button type="button" onClick={() => void controller.deleteSpace(space.id).catch(controller.report)}>
+                Delete {space.name}
+              </button>
+            </div>
+          ))}
           {children}
         </>
       );
@@ -33,33 +48,43 @@ vi.mock("@/settings-dialog", () => ({
     onRestore,
     onBackup,
     onChange,
+    defaultWorkspaceId,
+    onSaveDefaultWorkspace,
   }: {
-    onRestore(): void;
-    onBackup(): void;
+    onRestore(preferenceDirty: boolean): void;
+    onBackup(preferenceDirty: boolean): void;
     onChange(patch: Partial<Settings>): void;
+    defaultWorkspaceId: string;
+    onSaveDefaultWorkspace(id: string): Promise<void>;
   }) => (
     <>
-      <button type="button" onClick={onBackup}>
+      <button type="button" onClick={() => onBackup(false)}>
         Backup
       </button>
-      <button type="button" onClick={onRestore}>
+      <button type="button" onClick={() => onRestore(false)}>
         Restore
       </button>
       <button type="button" onClick={() => onChange({ language: "ru" })}>
         Use Russian
       </button>
+      <div data-testid="default-workspace">{defaultWorkspaceId}</div>
+      <button type="button" onClick={() => void onSaveDefaultWorkspace(otherWorkspace)}>
+        Make Project default
+      </button>
     </>
   ),
 }));
 vi.mock("sonner", () => ({ Toaster: () => null }));
+const otherWorkspace = "20000000-0000-4000-8000-000000000002";
 afterEach(() => {
   cleanup();
   flush.mockReset();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  localStorage.clear();
 });
 
-function setup() {
+function setup(defaultToProject = false) {
   flush.mockResolvedValue(true);
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
   vi.spyOn(local, "onClose").mockResolvedValue(() => {});
@@ -67,10 +92,16 @@ function setup() {
   vi.spyOn(local, "close").mockResolvedValue(undefined);
   vi.spyOn(local, "restore").mockResolvedValue(true);
   const workspace = crypto.randomUUID();
-  vi.spyOn(local, "bootstrap").mockResolvedValue({
-    workspaces: [{ id: workspace, name: "Personal" }],
+  const state: Bootstrap = {
+    workspaces: [
+      { id: workspace, name: "Personal" },
+      { id: otherWorkspace, name: "Project" },
+    ],
     settings: { theme: "light", language: "en" },
-  });
+    systemWorkspaceId: workspace,
+    defaultWorkspaceId: defaultToProject ? otherWorkspace : workspace,
+  };
+  vi.spyOn(local, "bootstrap").mockImplementation(async () => structuredClone(state));
   const snapshot = (markdown: string): Snapshot => ({
     notes: [
       {
@@ -90,7 +121,7 @@ function setup() {
     calendars: [],
     references: [],
   });
-  return { workspace, snapshot };
+  return { workspace, snapshot, state };
 }
 
 async function answer(name: string, action: string) {
@@ -255,4 +286,94 @@ it("retires the old editor after native restore, even when the new snapshot requ
   expect(read).toHaveBeenCalledTimes(3);
   expect(local.restore).toHaveBeenCalledTimes(1);
   expect(screen.queryByText("Backup restored")).toBeNull();
+});
+
+it("opens today's journal from the saved preference and ignores the legacy last workspace", async () => {
+  const { snapshot, workspace, state } = setup();
+  localStorage.setItem("plumb:space", otherWorkspace);
+  vi.spyOn(local, "snapshot").mockImplementation(async (id) =>
+    snapshot(id === workspace ? "Personal journal" : "Project journal"),
+  );
+  const write = vi.spyOn(local, "mutate").mockImplementation(async (_workspace, change) => {
+    if (change.kind === "defaultWorkspace") state.defaultWorkspaceId = change.id;
+    return undefined as never;
+  });
+  const app = render(<App />);
+  const editor = await screen.findByText("Personal journal");
+  expect(screen.getByText(dayPath({ id: workspace }, localDateToDateKey(new Date())))).toBeVisible();
+  fireEvent.click(screen.getByText("Settings"));
+  fireEvent.click(screen.getByText("Make Project default"));
+  await waitFor(() => expect(screen.getByTestId("default-workspace")).toHaveTextContent(otherWorkspace));
+  expect(write).toHaveBeenCalledExactlyOnceWith(workspace, { kind: "defaultWorkspace", id: otherWorkspace });
+  expect(screen.getByText("Personal journal")).toBe(editor);
+  expect(flush).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("Project"));
+  await screen.findByText("Project journal");
+  fireEvent.click(screen.getByText("Personal"));
+  await screen.findByText("Personal journal");
+  expect(write).toHaveBeenCalledTimes(1);
+  app.unmount();
+  localStorage.setItem("plumb:space", workspace);
+  render(<App />);
+  expect(await screen.findByText("Project journal")).toBeVisible();
+  expect(screen.getByText(dayPath({ id: otherWorkspace }, localDateToDateKey(new Date())))).toBeVisible();
+});
+
+it("leaves the open note and preference intact when deleting the preferred workspace fails", async () => {
+  const { snapshot, workspace, state } = setup(true);
+  const read = vi
+    .spyOn(local, "snapshot")
+    .mockImplementation(async (id) => snapshot(id === workspace ? "Personal journal" : "Project journal"));
+  const write = vi
+    .spyOn(local, "mutate")
+    .mockRejectedValueOnce("not_empty")
+    .mockImplementation(async () => {
+      state.workspaces.pop();
+      state.defaultWorkspaceId = workspace;
+      return undefined as never;
+    });
+  render(<App />);
+  await screen.findByText("Project journal");
+  fireEvent.click(screen.getByText("Personal"));
+  const editor = await screen.findByText("Personal journal");
+  fireEvent.click(screen.getByText("Settings"));
+  fireEvent.click(screen.getByText("Delete Project"));
+  expect(await screen.findByRole("status")).toHaveTextContent("Move the items out of this folder first");
+  expect(screen.getByTestId("default-workspace")).toHaveTextContent(otherWorkspace);
+  expect(screen.getByText("Personal journal")).toBe(editor);
+  fireEvent.click(screen.getByText("Delete Project"));
+  await waitFor(() => expect(screen.getByTestId("default-workspace")).toHaveTextContent(workspace));
+  expect(screen.getByText("Personal journal")).toBe(editor);
+  expect(write).toHaveBeenCalledTimes(2);
+  expect(read).toHaveBeenCalledTimes(2);
+});
+
+it("opens the restored library's preferred workspace and shows its current journal", async () => {
+  const { snapshot, workspace, state } = setup();
+  vi.spyOn(local, "snapshot").mockImplementation(async (id) =>
+    snapshot(id === workspace ? "Before restore" : "Restored journal"),
+  );
+  vi.mocked(local.restore).mockImplementation(async () => {
+    state.defaultWorkspaceId = otherWorkspace;
+    return true;
+  });
+  render(<App />);
+  await screen.findByText("Before restore");
+  fireEvent.click(screen.getByText("Settings"));
+  fireEvent.click(screen.getByText("Restore"));
+  await answer("Restore backup", "Restore");
+  expect(await screen.findByText("Restored journal")).toBeVisible();
+  expect(screen.getByText(dayPath({ id: otherWorkspace }, localDateToDateKey(new Date())))).toBeVisible();
+});
+
+it("offers unsaved text from another workspace before opening the default workspace", async () => {
+  const { snapshot, workspace } = setup(true);
+  const { recoveryWriter } = await import("@/recovery");
+  const original = snapshot("Personal journal");
+  recoveryWriter(workspace, original.notes[0].id)({ title: "Pending", markdown: "Unsaved in Personal" });
+  const read = vi.spyOn(local, "snapshot").mockResolvedValue(original);
+  render(<App />);
+  const recovery = await screen.findByRole("dialog", { name: "Unsaved text" });
+  expect(within(recovery).getByRole("textbox")).toHaveValue("Pending\nUnsaved in Personal");
+  expect(read).toHaveBeenCalledExactlyOnceWith(workspace);
 });

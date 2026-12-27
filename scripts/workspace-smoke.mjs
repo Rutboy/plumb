@@ -5,6 +5,197 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect } from "@playwright/test";
 
+export async function defaultWorkspaceSmoke(page, ipc, scratch) {
+  const boot = () => ipc(page, "bootstrap", { language: "ru" });
+  const initial = await boot();
+  const system = initial.systemWorkspaceId;
+  const personal = initial.workspaces[0].name;
+  expect(initial.workspaces).toHaveLength(1);
+  expect(initial.defaultWorkspaceId).toBe(system);
+  const mutate = (workspace, mutation) => ipc(page, "mutate", { workspace, mutation });
+  const preferred = randomUUID();
+  const other = randomUUID();
+  const longName = "Проект " + "Д".repeat(90);
+  const otherName = "Пустое пространство";
+  const projectJournal = "Today's journal in the preferred workspace";
+  const noteTitle = "Открытая заметка";
+  const nav = page.locator(".journal-navigation-desktop > nav");
+  const settings = page.locator("[data-settings-shell]");
+  const button = (name, root = page) => root.getByRole("button", { name, exact: true });
+  const select = settings.getByRole("combobox", { name: "Пространство по умолчанию" });
+  const options = page.getByRole("listbox");
+  const openSettings = () => button("Настройки", nav).click();
+  const closeSettings = () => button("Закрыть", settings).click();
+  const editor = page.locator(".ProseMirror");
+  await page.setViewportSize({ width: 1100, height: 760 });
+  await mutate(system, { kind: "settings", language: "ru", theme: "light" });
+  await page.reload();
+  await openSettings();
+  await expect(select).toHaveText(personal);
+  await select.press("Enter");
+  await expect(options.getByRole("option")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(select).toBeFocused();
+  await closeSettings();
+
+  await mutate(system, { kind: "workspace", id: preferred, name: longName });
+  await mutate(system, { kind: "workspace", id: other, name: otherName });
+  const date = await page.evaluate(() => {
+    const now = new Date();
+    return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+  });
+  const journal = randomUUID();
+  await mutate(preferred, { kind: "createNote", id: journal, day: date });
+  await mutate(preferred, {
+    kind: "saveNote",
+    id: journal,
+    revision: 0,
+    markdown: projectJournal,
+    title: "",
+    tags: [],
+    links: [],
+  });
+  await mutate(system, { kind: "createNote", id: randomUUID(), title: noteTitle });
+  await page.reload();
+  await button("Заметки", nav).click();
+  const sidebar = page.locator("aside.sidebar");
+  await sidebar.getByRole("link", { name: noteTitle, exact: true }).click();
+  const title = page.locator(".regular-note-title-textarea");
+  await expect(title).toHaveValue(noteTitle);
+  await editor.evaluate((element) => {
+    element.dataset.workspaceSmoke = "original";
+  });
+  await openSettings();
+  await expect(select).toHaveAccessibleDescription("Это пространство будет открываться при запуске Plumb.");
+  await select.press("Enter");
+  await expect(options.getByRole("option")).toHaveCount(3);
+  await expect(options.getByRole("option", { name: personal, exact: true })).toBeFocused();
+  await options.getByRole("option", { name: longName, exact: true }).click();
+  await expect(select).toBeFocused();
+  await expect(select).toHaveAttribute("title", longName);
+  expect((await boot()).defaultWorkspaceId).toBe(system);
+  await button("Хранилище", settings).click();
+  await button("Основные", settings).click();
+  await expect(select).toHaveText(longName);
+  await closeSettings();
+  const discard = page.getByRole("alertdialog", { name: "Закрыть без сохранения?" });
+  await button("Продолжить редактирование", discard).click();
+  await expect(button("Закрыть", settings)).toBeFocused();
+  await expect(select).toHaveText(longName);
+
+  const library = dirname(await ipc(page, "media_root", {}));
+  const lock = new DatabaseSync(join(library, "plumb.sqlite3"), { timeout: 1000 });
+  try {
+    lock.exec("BEGIN IMMEDIATE");
+    await button("Сохранить", settings).click();
+    await expect(settings.getByRole("alert")).toContainText("Не удалось сохранить пространство", { timeout: 15000 });
+    await expect(select).toHaveText(longName);
+    expect(lock.prepare("SELECT count(*) AS count FROM workspace_preferences").get().count).toBe(0);
+  } finally {
+    if (lock.isTransaction) lock.exec("ROLLBACK");
+    lock.close();
+  }
+  await button("Сохранить", settings).click();
+  await expect(button("Сохранить", settings)).toBeHidden();
+  expect((await boot()).defaultWorkspaceId).toBe(preferred);
+  await page.screenshot({ path: join(scratch, "default-workspace-ru-light.png") });
+  await closeSettings();
+  await expect(title).toHaveValue(noteTitle);
+  await expect(editor).toHaveAttribute("data-workspace-smoke", "original");
+
+  await openSettings();
+  await settings.locator("label").filter({ hasText: "Тёмная" }).click();
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  await settings.getByRole("combobox", { name: "Язык" }).click();
+  await options.getByRole("option", { name: "English", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  const english = settings.getByRole("combobox", { name: "Default workspace" });
+  await expect(english).toHaveText(longName);
+  await expect(english).toHaveAccessibleDescription("This workspace will open when Plumb starts.");
+  await page.setViewportSize({ width: 660, height: 480 });
+  await button("General", settings).click();
+  await english.press("Enter");
+  const longOption = options.getByRole("option", { name: longName, exact: true });
+  await expect(longOption).toBeFocused();
+  expect(await longOption.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await page.screenshot({ path: join(scratch, "default-workspace-en-dark.png") });
+  await page.keyboard.press("Escape");
+  await expect(english).toBeFocused();
+  await button("Close", settings).click();
+  await page.setViewportSize({ width: 1100, height: 760 });
+  await sidebar.getByRole("button", { name: /^Workspace:/ }).click();
+  await page.getByRole("menuitem", { name: otherName, exact: true }).click();
+  await expect(sidebar.getByRole("button", { name: "Workspace: " + otherName })).toBeVisible();
+  expect((await boot()).defaultWorkspaceId).toBe(preferred);
+  return { system, preferred, personal, longName, other, otherName, projectJournal, journal };
+}
+
+export async function reopenDefaultWorkspace(
+  page,
+  ipc,
+  { system, preferred, personal, longName, other, otherName, projectJournal, journal },
+) {
+  const boot = () => ipc(page, "bootstrap", { language: "en" });
+  const button = (name, root = page) => root.getByRole("button", { name, exact: true });
+  const settings = page.locator("[data-settings-shell]");
+  const nav = page.locator(".journal-navigation-desktop > nav");
+  const select = settings.getByRole("combobox", { name: "Default workspace" });
+  const editor = page.locator(".ProseMirror");
+  await expect(editor).toHaveText(projectJournal);
+  expect(await boot()).toMatchObject({
+    defaultWorkspaceId: preferred,
+    systemWorkspaceId: system,
+    settings: { language: "en", theme: "dark" },
+  });
+  const switcher = page.locator("aside.sidebar").getByRole("button", { name: /^Workspace:/ });
+  await expect(switcher).toHaveAccessibleName("Workspace: " + longName);
+  await switcher.click();
+  await page.getByRole("menuitem", { name: "Workspace settings for “" + personal + "”", exact: true }).click();
+  const workspaceSettings = page.getByRole("dialog", { name: "Workspace settings" });
+  await expect(workspaceSettings).toBeVisible();
+  await expect(button("Delete workspace", workspaceSettings)).toHaveCount(0);
+  await button("Close", workspaceSettings).click();
+
+  await button("Settings", nav).click();
+  await select.press("Enter");
+  await page.getByRole("option", { name: otherName, exact: true }).click();
+  await button("Save", settings).click();
+  await expect(button("Save", settings)).toBeHidden();
+  await button("Close", settings).click();
+  expect((await boot()).defaultWorkspaceId).toBe(other);
+  await switcher.click();
+  await page.getByRole("menuitem", { name: "Workspace settings for “" + otherName + "”", exact: true }).click();
+  await button("Delete workspace", workspaceSettings).click();
+  await button("Delete", page.getByRole("alertdialog")).click();
+  await expect(workspaceSettings).toBeHidden();
+  await expect(editor).toHaveText(projectJournal);
+  await button("Settings", nav).click();
+  await expect(select).toHaveText(personal);
+  expect((await boot()).defaultWorkspaceId).toBe(system);
+  await button("Close", settings).click();
+
+  // Model a surviving WebView recovery buffer for an unacknowledged edit.
+  const pending = { id: journal, copyId: randomUUID(), title: "Recovered project", markdown: "Unsaved project text" };
+  await page.evaluate(
+    ({ preferred, pending }) => {
+      localStorage.setItem("plumb:pending:" + preferred, JSON.stringify(pending));
+    },
+    { preferred, pending },
+  );
+}
+
+export async function recoverPreferredWorkspace(page, ipc, { system, preferred, journal, projectJournal }) {
+  const recovery = page.getByRole("dialog", { name: "Unsaved text" });
+  await expect(recovery.getByRole("textbox")).toHaveValue("Recovered project\nUnsaved project text");
+  await recovery.getByRole("button", { name: "Save a copy" }).click();
+  await expect(page.locator(".ProseMirror")).toHaveText("Unsaved project text");
+  const snapshot = await ipc(page, "snapshot", { workspace: preferred });
+  expect(snapshot.notes.find((note) => note.id === journal).markdown).toBe(projectJournal);
+  expect(snapshot.notes.find((note) => note.title === "Recovered project").markdown).toBe("Unsaved project text");
+  const state = await ipc(page, "bootstrap", { language: "en" });
+  expect(state.defaultWorkspaceId).toBe(system);
+}
+
 // Reference fixtures and interactions from e2e/visual/ui.spec.ts, sidebar,
 // journal, folder-preferences, note-search, smart-folders, tasks and kanban.
 export async function workspaceSmoke(page, ipc, scratch) {

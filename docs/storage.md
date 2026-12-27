@@ -5,6 +5,7 @@ Tauri resolves the standard application data directory for identifier `app.plumb
 | Tables | Contents |
 | --- | --- |
 | `settings`, `workspaces` | Theme, persisted language and personal workspace metadata |
+| `workspace_preferences` | Optional UUID of the workspace selected for startup |
 | `folders`, `notes` | Folder hierarchy, saved-search folders, regular notes, journal date keys, archive, templates and trash |
 | `note_versions` | Earlier note Markdown and titles, tied to the note revision |
 | `references_index`, `note_search` | Local tag/wiki projections and Unicode title/body FTS index |
@@ -53,6 +54,8 @@ For local meetings, timed values store instants and the authored IANA zone. Seri
 ## Commits and interruption
 
 SQLite uses foreign keys, WAL and FULL synchronization. Each migration and its `user_version` change share a transaction. First launch prepares a new database under a temporary name. Existing libraries pass version, table layout, `quick_check` and foreign key checks before upgrade. An empty file, an unknown schema or a missing database beside managed media stops opening. Preserve the whole directory including WAL and SHM if opening fails. Resolve access or lock problems and use Retry. Never delete the WAL as a repair step.
+
+[Migration 19](../src-tauri/migrations/019_workspace_preferences.sql) adds an optional startup workspace preference without rewriting workspaces, theme, language or note data. The store accepts an existing workspace UUID through the typed `defaultWorkspace` mutation. The preference is a soft reference so an absent or invalid value can fall back to the original workspace without blocking access to the rest of the library. Successful deletion clears a matching preference in the same transaction. Workspace ownership and protection still use the original workspace identity. Backups from schema 19 onward include the preference. Restoring an older backup clears the live preference and uses the original workspace from that backup.
 
 On open, Plumb compares the FTS rows with live titles and bodies and rebuilds divergent rows transactionally. The first snapshot of a workspace checks tags and wiki targets using the application's Markdown parsers. Repairs use the source revision and leave note bytes, timestamps and history untouched. These checks do not reconstruct damaged primary records.
 

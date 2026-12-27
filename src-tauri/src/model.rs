@@ -115,6 +115,9 @@ pub enum Mutation {
         language: String,
         theme: String,
     },
+    DefaultWorkspace {
+        id: String,
+    },
     Folder {
         id: String,
         parent_id: Option<String>,

@@ -27,11 +27,7 @@ import type { SpaceSummary } from "@/lib/space";
 import { cn } from "@/lib/utils";
 import styles from "./tasks.module.css";
 
-export function taskSourceHref(
-  task: TaskItem,
-  space: Pick<SpaceSummary, "id" | "isDefault">,
-  returnTo?: string,
-): string {
+export function taskSourceHref(task: TaskItem, space: Pick<SpaceSummary, "id">, returnTo?: string): string {
   const source =
     task.source.kind === "REGULAR"
       ? notePathForId(task.source.noteId ?? "", task.spaceId, returnTo)

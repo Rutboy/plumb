@@ -14,6 +14,7 @@ use uuid::Uuid;
 const TABLES: &[&str] = &[
     "settings",
     "workspaces",
+    "workspace_preferences",
     "folders",
     "notes",
     "note_versions",
@@ -65,6 +66,7 @@ const TABLES: &[&str] = &[
 
 fn backup_has_table(version: i64, table: &str) -> bool {
     match table {
+        "workspace_preferences" => version >= 19,
         "chat_web_blocked" | "chat_web_dismissal" | "chat_followup_files" => version >= 18,
         "memory_state" | "memory_facts" | "memory_changes" | "memory_origins"
         | "memory_operations" | "memory_runs" | "memory_suppression" => version >= 17,
@@ -607,7 +609,7 @@ impl Store {
                          DROP TABLE temp.restore_tasks;",
                     )?;
                 } else {
-                    tx.execute_batch(&format!("INSERT INTO main.{table} SELECT * FROM temp.restore_{table}; DROP TABLE temp.restore_{table};"))?;
+                    tx.execute_batch(&format!("INSERT INTO main.{table} SELECT * FROM temp.restore_{table} ORDER BY rowid; DROP TABLE temp.restore_{table};"))?;
                 }
             }
             if version < 17 {

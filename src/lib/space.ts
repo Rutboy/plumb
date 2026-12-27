@@ -23,8 +23,9 @@ export interface SpaceSummary {
   id: SpaceId;
   name: string;
   role: SpaceRole;
+  /** The workspace selected for ordinary startup. */
   isDefault: boolean;
-  /** The actor's original personal Space, protected independently of preference. */
+  /** The original personal workspace, protected independently of preference. */
   isSystem?: boolean;
   /** Missing only in older cached account DTOs; fresh server summaries include it. */
   memberCount?: number;
@@ -42,11 +43,11 @@ export function assertSpaceContentWrite(space: Pick<SpaceSummary, "role">): void
 
 export interface JournalSpace {
   id: SpaceId;
-  /** Storage layout only: true for the storage owner's original Space. */
-  isDefault: boolean;
+  /** Historical journal storage layout, independent of the startup workspace. */
+  isStorageRoot: boolean;
 }
 
-export function journalSpace(id: string, defaultSpaceId: string): JournalSpace {
+export function journalSpace(id: string, systemSpaceId: string): JournalSpace {
   const parsedId = parseSpaceId(id);
-  return { id: parsedId, isDefault: parsedId === parseSpaceId(defaultSpaceId) };
+  return { id: parsedId, isStorageRoot: parsedId === parseSpaceId(systemSpaceId) };
 }

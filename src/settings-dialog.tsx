@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Button } from "./components/ui/button";
 import { Dialog } from "./components/ui/dialog";
 import { Item, ItemActions, ItemContent, ItemTitle } from "./components/ui/item";
@@ -6,7 +6,17 @@ import { Label } from "./components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./components/ui/select";
 import { AiSection } from "./components/settings/ai-section";
 import { SettingsShell } from "./components/settings/settings-shell";
-import { GeneralSectionView } from "./components/settings/general-section";
+import { DefaultWorkspaceSetting, GeneralSectionView } from "./components/settings/general-section";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "./components/ui/alert-dialog";
 import { MeetingFolderSettings } from "./components/meeting-folder-settings";
 import { useJournalController } from "./components/journal/shared/journal-controller";
 import { folderSummary } from "./lib/client/note-folders";
@@ -18,18 +28,22 @@ import type { Settings } from "./model";
 export function SettingsDialog({
   initialAI,
   settings,
+  defaultWorkspaceId,
   t,
   onChange,
+  onSaveDefaultWorkspace,
   onBackup,
   onRestore,
   onClose,
 }: {
   initialAI?: boolean;
   settings: Settings;
+  defaultWorkspaceId: string;
   t: Translate;
   onChange(patch: Partial<Settings>): void;
-  onBackup(): void;
-  onRestore(): void;
+  onSaveDefaultWorkspace(id: string): Promise<void>;
+  onBackup(preferenceDirty: boolean): void;
+  onRestore(preferenceDirty: boolean): void;
   onClose(): void;
 }) {
   const journal = useJournalController();
@@ -50,16 +64,48 @@ export function SettingsDialog({
     [ws, journal.createNoteFolder],
   );
   const [autoDateLinks, setAutoDateLinks] = useState(readAutoDateLinksPreference);
+  // Keep the draft and the pending operation above section navigation.
+  const [preferenceDraft, setPreferenceDraft] = useState<string | null>(null);
+  const [preferenceSaving, setPreferenceSaving] = useState(false);
+  const [preferenceError, setPreferenceError] = useState(false);
+  const [discardPreferenceOpen, setDiscardPreferenceOpen] = useState(false);
+  const discardReturnFocus = useRef<HTMLElement | null>(null);
+  const selectedSpaceId = preferenceDraft ?? defaultWorkspaceId;
+  const preferenceDirty = selectedSpaceId !== defaultWorkspaceId;
+
+  function selectPreferredSpace(id: string) {
+    setPreferenceDraft(id === defaultWorkspaceId ? null : id);
+    setPreferenceError(false);
+  }
+
+  async function savePreferredSpace() {
+    if (!preferenceDirty || preferenceSaving || !selectedSpaceId) return;
+    setPreferenceSaving(true);
+    setPreferenceError(false);
+    try {
+      await onSaveDefaultWorkspace(selectedSpaceId);
+      setPreferenceDraft(null);
+    } catch {
+      setPreferenceError(true);
+    } finally {
+      setPreferenceSaving(false);
+    }
+  }
+
   return (
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open) onClose();
+        if (open || preferenceSaving || discardPreferenceOpen) return;
+        if (preferenceDirty) {
+          discardReturnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+          setDiscardPreferenceOpen(true);
+        } else onClose();
       }}
     >
       <SettingsShell
         initialSection={initialAI ? "ai" : undefined}
-        closingDisabled={false}
+        closingDisabled={preferenceSaving}
         onCloseAutoFocus={
           initialAI
             ? (event) => {
@@ -110,6 +156,16 @@ export function SettingsDialog({
                     </SelectContent>
                   </Select>
                 </Item>
+                <DefaultWorkspaceSetting
+                  spaces={journal.spaces}
+                  selectedSpaceId={selectedSpaceId}
+                  selectPreferredSpace={selectPreferredSpace}
+                  preferenceDirty={preferenceDirty}
+                  preferenceSaving={preferenceSaving}
+                  preferenceError={preferenceError}
+                  savePreferredSpace={savePreferredSpace}
+                  t={t}
+                />
               </>
             )}
             {section === "ai" && <AiSection />}
@@ -118,10 +174,10 @@ export function SettingsDialog({
               <div className="grid gap-3">
                 <h3>{t("Backups")}</h3>
                 <div className="flex flex-wrap gap-2">
-                  <Button variant="outline" onClick={onBackup}>
+                  <Button variant="outline" disabled={preferenceSaving} onClick={() => onBackup(preferenceDirty)}>
                     {t("Create backup")}
                   </Button>
-                  <Button variant="outline" onClick={onRestore}>
+                  <Button variant="outline" disabled={preferenceSaving} onClick={() => onRestore(preferenceDirty)}>
                     {t("Restore backup")}
                   </Button>
                 </div>
@@ -130,6 +186,25 @@ export function SettingsDialog({
           </>
         )}
       </SettingsShell>
+      <AlertDialog open={discardPreferenceOpen} onOpenChange={setDiscardPreferenceOpen}>
+        <AlertDialogContent
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            discardReturnFocus.current?.focus({ preventScroll: true });
+          }}
+        >
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("Close without saving?")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("Your default workspace selection will be lost.")}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("Continue editing")}</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={onClose}>
+              {t("Close without saving")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Dialog>
   );
 }

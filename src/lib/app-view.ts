@@ -20,7 +20,7 @@ export type TasksView = { kind: "tasks"; filter: TaskView };
 export type ChatView = { kind: "chat"; conversationId?: string };
 export type MeetingsView = { kind: "meetings"; date: DateKey };
 export type AppView = (JournalView | RegularNotesView | TasksView | ChatView | MeetingsView) & { spaceId?: SpaceId };
-type RouteSpace = { id: string; isDefault?: boolean };
+type RouteSpace = { id: string };
 
 function tasksViewFromPathname(pathname: string): TasksView | null {
   const match = pathname.match(/^\/tasks(?:\/([^/]+))?\/?$/);

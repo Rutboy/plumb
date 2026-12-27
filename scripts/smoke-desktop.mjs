@@ -24,13 +24,14 @@ if (
   process.argv.includes("--storage-window") ||
   process.argv.includes("--ai") ||
   process.argv.includes("--chat") ||
-  process.argv.includes("--audio-ai")
+  process.argv.includes("--audio-ai") ||
+  process.argv.includes("--workspace-preference")
 ) {
-  assert(process.env.PLUMB_TEST_LIBRARY, "Crash and AI tests require an explicit disposable PLUMB_TEST_LIBRARY");
+  assert(process.env.PLUMB_TEST_LIBRARY, "This test requires an explicit disposable PLUMB_TEST_LIBRARY");
   assert.notEqual(
     resolve(process.env.PLUMB_TEST_LIBRARY).toLowerCase(),
     join(process.env.APPDATA, "app.plumb.desktop").toLowerCase(),
-    "Crash and AI tests cannot target the standard Plumb directory",
+    "This test cannot target the standard Plumb directory",
   );
 }
 const scratch = resolve(".tooling", "desktop-smoke");
@@ -51,6 +52,9 @@ if (profiling) {
 }
 if (existsSync(join(library, "plumb.sqlite3")))
   assert(existsSync(marker), "Use a disposable Windows account or a fresh Plumb library");
+if (process.argv.includes("--workspace-preference")) {
+  assert(!existsSync(join(library, "plumb.sqlite3")), "Workspace preference checks require an empty library");
+}
 mkdirSync(library, { recursive: true });
 writeFileSync(marker, "Created for the local Plumb installed-app test.\n");
 mkdirSync(scratch, { recursive: true });
@@ -534,6 +538,20 @@ if (process.argv.includes("--chat") || process.argv.includes("--ci-chat")) {
   await run((page) => reopenMoved(page, moveTitle, fixture));
   assert.deepEqual(failures, []);
   assert.deepEqual(network, []);
+} else if (process.argv.includes("--workspace-preference")) {
+  const { defaultWorkspaceSmoke, reopenDefaultWorkspace, recoverPreferredWorkspace } = await import(
+    "./workspace-smoke.mjs"
+  );
+  const profile = join(scratch, "workspace-preference-" + randomUUID());
+  let saved;
+  await run(async (page) => {
+    saved = await defaultWorkspaceSmoke(page, ipc, scratch);
+  }, profile);
+  await run((page) => reopenDefaultWorkspace(page, ipc, saved), profile);
+  await run((page) => recoverPreferredWorkspace(page, ipc, saved), profile);
+  assert.deepEqual(failures, []);
+  assert.deepEqual(network, []);
+  console.log("Default workspace WebView2 checks passed.");
 } else if (process.argv.includes("--workspace")) {
   const { workspaceSmoke, reopenWorkspace } = await import("./workspace-smoke.mjs");
   const profile = join(scratch, "workspace-" + randomUUID());

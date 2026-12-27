@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 mod performance;
 mod reliability;
+mod workspace_preferences;
 pub(crate) use reliability::checkpoint;
 
 fn id() -> String {

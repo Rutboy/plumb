@@ -95,6 +95,17 @@ The reference contracts in `docs/spaces.md`, `docs/note-connections.md` and `doc
 
 The former navigation, calendar grid and separate task board are removed. This includes `src/{journal-navigation,note-list-actions,calendar,calendar-form,task-board}.tsx`, `src/task-dates.ts`, `src/{meetings,tasks}.css` and the matching inline views in `src/app.tsx`. The native API no longer creates independent board tasks. Legacy table contents are retained only for data preservation.
 
+### Default workspace
+
+The reference is KakDela 3.1.1 at `3352679a0c42151764ebebb6d788dff994d4bc78`. Plumb moves the account preference to General because the local library has no account. The startup journal uses the library preference, and note recovery takes priority.
+
+| KakDela source | Plumb destination | Adaptation |
+| --- | --- | --- |
+| `components/settings/account-section.tsx` | `src/components/settings/general-section.tsx` | Reuses the labeled Select, help, pending Save button and inline failure state. English and Russian copy describe Plumb startup. A trigger-width popup wraps long names in compact windows. |
+| `components/settings/use-settings-controller.ts`, `components/settings-dialog.tsx` | `src/settings-dialog.tsx`, `src/app.tsx` | Keeps the draft above section navigation, applies it on successful Save and confirms discard on close. The save callback uses the existing typed platform mutation and refreshes the effective preference in place. |
+| `docs/spaces.md`, `app/api/account/preferences/route.ts` | `src/model.ts`, `src-tauri/migrations/019_workspace_preferences.sql`, `src-tauri/src/store.rs`, `src-tauri/src/store/tree.rs`, `src-tauri/src/media.rs` | SQLite replaces account membership, HTTP and the replica cache. The store validates that the workspace exists and clears the preference atomically on deletion. Backup and restore use the library's preference and preserve the original workspace. |
+| `components/settings-dialog.test.tsx` (Account preferred Space) | `tests/default-workspace-settings.test.tsx`, `tests/workspace-recovery.test.tsx`, `src-tauri/src/tests/workspace_preferences.rs`, `scripts/workspace-smoke.mjs` | Ports wide and compact Save, retry and discard assertions. Exercises the local startup, migration, deletion and backup boundaries with synthetic data. |
+
 ## Editor AI and connections
 
 The source is KakDela 3.1.1 at `3352679a0c42151764ebebb6d788dff994d4bc78`. Plumb started at 0.2.10, `b28bc27fe907cde5eb1a45dc6dbc5c8ee0290188`. Both checkouts matched remote HEAD and were clean. See [architecture](architecture.md#optional-editor-ai) and [storage](storage.md#ai-connections-and-note-revisions).

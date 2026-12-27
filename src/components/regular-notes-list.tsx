@@ -220,13 +220,7 @@ export function RegularNotesList({
         if (created && folderEditor.parentId) changeExpansion(folderEditor.parentId, true);
         if (created && folderEditor.viewMode === "BOARD") {
           if (onOpenFolder) onOpenFolder(created);
-          else
-            router.push(
-              folderPath(
-                activeSpace ?? { id: "00000000-0000-4000-8000-000000000000" as SpaceSummary["id"], isDefault: true },
-                created.id,
-              ),
-            );
+          else router.push(folderPath(activeSpace ?? { id: "00000000-0000-4000-8000-000000000000" }, created.id));
           onNavigate?.();
         }
       } else {
@@ -383,7 +377,6 @@ export function RegularNotesList({
                       href={folderPath(
                         activeSpace ?? {
                           id: "00000000-0000-4000-8000-000000000000" as SpaceSummary["id"],
-                          isDefault: true,
                         },
                         folder.id,
                       )}

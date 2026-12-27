@@ -35,6 +35,7 @@ pub const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/016_chat_files.sql"),
     include_str!("../migrations/017_memory.sql"),
     include_str!("../migrations/018_chat_continuation.sql"),
+    include_str!("../migrations/019_workspace_preferences.sql"),
 ];
 const HISTORY_PAGE_SIZE: usize = 50;
 
@@ -147,16 +148,30 @@ impl Store {
                 },
             )?;
         }
-        tx.commit()?;
         let workspaces = array(
-            &self.db,
+            &tx,
             "SELECT json_object('id',id,'name',name) FROM workspaces ORDER BY rowid",
             [],
         )?;
-        let settings = self.db.query_row("SELECT language, theme FROM settings WHERE id=1", [], |row| {
+        let system_workspace_id = system_workspace(&tx)?;
+        let default_workspace_id: String = tx.query_row(
+            "SELECT coalesce((
+                SELECT w.id FROM workspace_preferences p
+                JOIN workspaces w ON w.id=p.default_workspace_id WHERE p.id=1
+            ), ?1)",
+            [&system_workspace_id],
+            |row| row.get(0),
+        )?;
+        let settings = tx.query_row("SELECT language, theme FROM settings WHERE id=1", [], |row| {
             Ok(json!({ "language": row.get::<_, String>(0)?, "theme": row.get::<_, String>(1)? }))
         })?;
-        Ok(json!({ "workspaces": workspaces, "settings": settings }))
+        tx.commit()?;
+        Ok(json!({
+            "workspaces": workspaces,
+            "settings": settings,
+            "systemWorkspaceId": system_workspace_id,
+            "defaultWorkspaceId": default_workspace_id,
+        }))
     }
 
     pub fn snapshot(&self, workspace: &str) -> Result<Value> {
@@ -422,6 +437,14 @@ pub(crate) fn array(
 
 fn exists(db: &Connection, sql: &str, params: impl rusqlite::Params) -> Result<bool> {
     Ok(db.query_row(sql, params, |row| row.get(0))?)
+}
+
+fn system_workspace(db: &Connection) -> Result<String> {
+    Ok(db.query_row(
+        "SELECT id FROM workspaces ORDER BY rowid LIMIT 1",
+        [],
+        |row| row.get(0),
+    )?)
 }
 
 pub(crate) fn valid_id(id: &str) -> Result<()> {
@@ -779,6 +802,17 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
             tx.execute(
                 "UPDATE settings SET language=?1,theme=?2 WHERE id=1",
                 params![language, theme],
+            )?;
+        }
+        Mutation::DefaultWorkspace { id } => {
+            valid_workspace_id(&id)?;
+            if !exists(tx, "SELECT EXISTS(SELECT 1 FROM workspaces WHERE id=?1)", [&id])? {
+                return Err(Error::Invalid);
+            }
+            tx.execute(
+                "INSERT INTO workspace_preferences (id, default_workspace_id) VALUES (1, ?1)
+                 ON CONFLICT(id) DO UPDATE SET default_workspace_id=excluded.default_workspace_id",
+                [&id],
             )?;
         }
         Mutation::DeleteWorkspace { id } => tree::delete_workspace(tx, &id)?,
