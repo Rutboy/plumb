@@ -47,3 +47,7 @@ windows-core = "0.62"
 [dev-dependencies]
 zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 tempfile = "3"
+
+# Keep the bounded document extractor responsive during native debug builds and tests.
+[profile.dev.package.wasmi]
+opt-level = 2
