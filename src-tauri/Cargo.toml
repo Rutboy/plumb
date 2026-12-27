@@ -17,7 +17,8 @@ members = ["extractor"]
 resolver = "2"
 
 [dependencies]
-wasmi = { version = "2", default-features = false, features = ["std", "validate"] }
+# Let Wasmi use loop dispatch on builds without reliable tail-call optimization.
+wasmi = { version = "2", default-features = false, features = ["auto-dispatch", "std", "validate"] }
 base64 = "0.23"
 pulldown-cmark = { version = "0.13", default-features = false }
 opus-decoder = "0.1.1"
