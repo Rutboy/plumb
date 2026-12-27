@@ -188,3 +188,157 @@ fn independent_windows_and_access() {
     db::failure(&mut s.db, &next, "revoked", 0).unwrap();
     assert!(!db::current(&s.db, &next).unwrap());
 }
+
+#[test]
+fn providers_with_identical_keys_are_independent_across_restart() {
+    use crate::store::subscriptions as feeds;
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("live");
+    let mut store = Store::open(path.clone()).unwrap();
+    let ws = workspace(&mut store);
+    let generic = connect(&mut store, &ws, "same-source");
+    let handle = id();
+    store
+        .db
+        .execute("INSERT INTO dav_credentials VALUES(?)", [&handle])
+        .unwrap();
+    db::connect(
+        &mut store.db,
+        &ws,
+        db::Account {
+            provider: "YANDEX",
+            identity: "same-source",
+            login: "person@company.test",
+            origin: "https://caldav.yandex.ru",
+            handle: &handle,
+            revision: None,
+        },
+        &[db::Calendar {
+            key: "one".into(),
+            name: "Calendar".into(),
+            primary: false,
+            capabilities: json!({}),
+        }],
+    )
+    .unwrap();
+    let feed = super::subscriptions::fixture(&mut store, &ws, None, "independent");
+    drop(store);
+    let mut store = Store::open(path).unwrap();
+    let integrations = db::settings(&store.db).unwrap();
+    assert_eq!(integrations["integrations"].as_array().unwrap().len(), 2);
+    let mut yandex = db::due(&store.db, "YANDEX").unwrap().unwrap();
+    let other = window(&store, "2030-01-01", "2030-02-01");
+    assert_eq!(other.cal, generic);
+    assert_ne!(other.cal, yandex.cal);
+    assert_eq!(other.collection, yandex.collection);
+    yandex.from = other.from.clone();
+    yandex.to = other.to.clone();
+    store
+        .db
+        .execute(
+            "INSERT INTO dav_windows(calendar_id,first,until_day) VALUES(?,?,?)",
+            [&yandex.cal, &yandex.from, &yandex.to],
+        )
+        .unwrap();
+    for poll in [&other, &yandex] {
+        db::publish(&mut store.db, poll, vec![item("20300102")], &[]).unwrap();
+    }
+    let snapshot = store.snapshot(&ws).unwrap();
+    let matches: Vec<_> = snapshot["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["title"] == "Meeting")
+        .collect();
+    assert_eq!(matches.len(), 2);
+    assert_ne!(matches[0]["id"], matches[1]["id"]);
+    let pending = window(&store, "2030-02-01", "2030-03-01");
+    let denied = db::due(&store.db, "YANDEX").unwrap().unwrap();
+    db::failure(&mut store.db, &denied, "retry", 1200).unwrap();
+    assert!(db::due(&store.db, "YANDEX").unwrap().is_none());
+    assert!(db::current(&store.db, &pending).unwrap());
+    db::publish(&mut store.db, &pending, vec![], &[]).unwrap();
+    store
+        .db
+        .execute(
+            "UPDATE ics_subscriptions SET next_poll=0 WHERE calendar_id=?",
+            [&feed],
+        )
+        .unwrap();
+    let due = feeds::due(&store.db).unwrap().unwrap();
+    assert_eq!(due.cal, feed);
+    feeds::success(&mut store.db, &due, None, None, None).unwrap();
+    let interval: i64 = store
+        .db
+        .query_row(
+            "SELECT next_poll-last_success FROM ics_subscriptions WHERE calendar_id=?",
+            [&feed],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(interval, 900);
+    db::change(&mut store.db, "YANDEX", &denied.revision, None).unwrap();
+    assert!(db::publish(&mut store.db, &denied, vec![], &[]).is_err());
+    let remaining = store.snapshot(&ws).unwrap();
+    let events = remaining["events"].as_array().unwrap();
+    assert!(events.iter().any(|e| e["calendarId"] == generic));
+    assert!(events.iter().any(|e| e["calendarId"] == feed));
+    assert!(!events.iter().any(|e| e["calendarId"] == yandex.cal));
+}
+
+#[test]
+fn scheduler_covers_both_utc_windows_and_only_refreshes_expired_periods() {
+    let dir = tempdir().unwrap();
+    let mut store = Store::open(dir.path().join("live")).unwrap();
+    let ws = workspace(&mut store);
+    connect(&mut store, &ws, "a");
+    let dates: (String, String, String) = store
+        .db
+        .query_row(
+            "SELECT date('now','-30 days'),date('now','+30 days'),date('now','+90 days')",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
+    let first = db::due(&store.db, PROVIDER).unwrap().unwrap();
+    assert_eq!((&first.from, &first.to), (&dates.0, &dates.1));
+    db::publish(&mut store.db, &first, vec![], &[]).unwrap();
+    let second = db::due(&store.db, PROVIDER).unwrap().unwrap();
+    assert_eq!((&second.from, &second.to), (&dates.1, &dates.2));
+    db::publish(&mut store.db, &second, vec![], &[]).unwrap();
+    assert!(db::due(&store.db, PROVIDER).unwrap().is_none());
+    let far = ("2101-07-12", "2101-07-13");
+    for _ in 0..2 {
+        assert!(!db::range(&store.db, &ws, far.0, far.1).unwrap());
+    }
+    let pending = db::due(&store.db, PROVIDER).unwrap().unwrap();
+    assert_eq!(pending.from, "2101-06-30");
+    assert_eq!(pending.to, "2101-08-02");
+    db::publish(&mut store.db, &pending, vec![], &[]).unwrap();
+    assert!(db::range(&store.db, &ws, far.0, far.1).unwrap());
+    assert!(db::due(&store.db, PROVIDER).unwrap().is_none());
+    store
+        .db
+        .execute(
+            "UPDATE dav_windows SET confirmed=unixepoch()-300 WHERE first=?",
+            [&first.from],
+        )
+        .unwrap();
+    let refresh = db::due(&store.db, PROVIDER).unwrap().unwrap();
+    assert_eq!(refresh.from, first.from);
+    db::publish(&mut store.db, &refresh, vec![], &[]).unwrap();
+    assert!(db::due(&store.db, PROVIDER).unwrap().is_none());
+    store
+        .db
+        .execute(
+            "UPDATE dav_windows SET confirmed=unixepoch()-300 WHERE first=?",
+            [&pending.from],
+        )
+        .unwrap();
+    assert!(db::due(&store.db, PROVIDER).unwrap().is_none());
+    assert!(!db::range(&store.db, &ws, far.0, far.1).unwrap());
+    assert_eq!(
+        db::due(&store.db, PROVIDER).unwrap().unwrap().from,
+        pending.from
+    );
+}

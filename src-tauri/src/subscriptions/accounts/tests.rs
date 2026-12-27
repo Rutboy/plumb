@@ -282,3 +282,137 @@ fn bounded_recurrence_padding_and_resource_errors() {
     assert!(read(&input.replace("END:VEVENT", "SUMMARY:synthetic-pass\nEND:VEVENT")).is_err());
     assert!(read(&xml(&event("a.ics", "synthetic-pass"))).is_err());
 }
+
+#[cfg(any(windows, target_os = "macos"))]
+#[tokio::test]
+async fn direct_collection_refresh_and_snapshot_privacy() {
+    use crate::subscriptions::{transport, wire};
+    let _guard = crate::ai::VAULT_TEST.lock().await;
+    let dir = tempfile::tempdir().unwrap();
+    let (state, ws) = wire::library(dir.path());
+    let path = "/synthetic-private-collection/";
+    let properties = xml(&response(
+        path,
+        r#"<d:resourcetype><c:calendar/></d:resourcetype><d:displayname>Fixture</d:displayname><c:supported-calendar-component-set><c:comp name="VEVENT"/></c:supported-calendar-component-set><d:current-user-privilege-set><d:privilege><d:read/></d:privilege><d:privilege><d:write-content/></d:privilege></d:current-user-privilege-set>"#,
+    ));
+    let before = xml(&event("before.ics", "W/\"weak\"")).replace("20260611", "21010712");
+    let after = before
+        .replace("before.ics", "after.ics")
+        .replace("SUMMARY:Test", "SUMMARY:Restored");
+    let mut replies = vec![(207, String::new(), properties.clone())];
+    for report in [
+        xml(""),
+        xml(""),
+        before.clone(),
+        before.replace("END:VEVENT", ""),
+        before.replace("SUMMARY:Test", "STATUS:CANCELLED"),
+        after,
+    ] {
+        replies.push((207, String::new(), properties.clone()));
+        replies.push((207, String::new(), report));
+    }
+    let (url, root, server) = wire::fixture(replies);
+    let run = async {
+        let mut input = secret();
+        input.server = format!("{}{path}", url.trim_end_matches('/'));
+        connect(&state, &ws, input, None).await.unwrap();
+        let next = || {
+            db::due(&state.store().unwrap().db, "CALDAV")
+                .unwrap()
+                .unwrap()
+        };
+        for _ in 0..2 {
+            sync(&state, "CALDAV", &next()).await.unwrap();
+        }
+        let far =
+            || db::range(&state.store().unwrap().db, &ws, "2101-07-12", "2101-07-13").unwrap();
+        assert!(!far());
+        let requested = next();
+        assert_eq!(requested.from, "2101-06-30");
+        sync(&state, "CALDAV", &requested).await.unwrap();
+        assert!(far());
+        let events = || state.store().unwrap().snapshot(&ws).unwrap()["events"].clone();
+        let saved = events();
+        assert_eq!(saved[0]["title"], "Test");
+        {
+            let store = state.store().unwrap();
+            let capabilities: String = store
+                .db
+                .query_row("SELECT capabilities FROM dav_calendars", [], |r| r.get(0))
+                .unwrap();
+            let caps: Value = serde_json::from_str(&capabilities).unwrap();
+            assert_eq!(
+                caps,
+                json!({"known":true,"read":true,"vevent":true,"create":false,"update":true,"delete":false})
+            );
+            assert_eq!(
+                store
+                    .db
+                    .query_row("SELECT etag FROM dav_resources", [], |r| r
+                        .get::<_, String>(0))
+                    .unwrap(),
+                "W/\"weak\""
+            );
+        }
+        let expire = || {
+            state
+                .store()
+                .unwrap()
+                .db
+                .execute(
+                    "UPDATE dav_windows SET confirmed=unixepoch()-301 WHERE first=?",
+                    [&requested.from],
+                )
+                .unwrap();
+            assert!(!far());
+            next()
+        };
+        let stale = expire();
+        assert_eq!(sync(&state, "CALDAV", &stale).await, Err(INVALID));
+        assert_eq!(events(), saved);
+        assert!(!far());
+        assert_eq!(next().generation, stale.generation);
+        sync(&state, "CALDAV", &next()).await.unwrap();
+        assert_eq!(events(), json!([]));
+        sync(&state, "CALDAV", &expire()).await.unwrap();
+        assert_eq!(events()[0]["id"], saved[0]["id"]);
+        assert_eq!(events()[0]["title"], "Restored");
+        let mut store = state.store().unwrap();
+        let backup = store.backup(dir.path()).unwrap();
+        let input = secret();
+        let auth = input.auth();
+        let check = |bytes: &[u8]| {
+            for marker in [
+                input.password.as_str(),
+                &auth[6..],
+                path,
+                "before.ics",
+                "after.ics",
+            ] {
+                assert!(
+                    !bytes
+                        .windows(marker.len())
+                        .any(|part| part == marker.as_bytes()),
+                    "private DAV data escaped"
+                );
+            }
+        };
+        check(&serde_json::to_vec(&db::settings(&store.db).unwrap()).unwrap());
+        check(&serde_json::to_vec(&store.snapshot(&ws).unwrap()).unwrap());
+        for file in [
+            store.root.join("plumb.sqlite3"),
+            store.root.join("plumb.sqlite3-wal"),
+            backup.join("plumb.sqlite3"),
+        ] {
+            check(&std::fs::read(file).unwrap());
+        }
+        db::change(&mut store.db, "CALDAV", &requested.revision, None).unwrap();
+    };
+    transport::TEST_ROOT.scope(root, run).await;
+    collect(&state).unwrap();
+    let requests = server.join().unwrap();
+    assert_eq!(
+        requests.iter().filter(|r| r.starts_with("REPORT ")).count(),
+        6
+    );
+}
