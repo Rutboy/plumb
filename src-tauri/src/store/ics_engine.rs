@@ -23,10 +23,6 @@ impl Engine {
         ctx.with(|ctx| -> rquickjs::Result<()> {
             let globals = ctx.globals();
             globals.set(
-                "nativeSize",
-                Function::new(ctx.clone(), |s: String| s.len() as i32)?,
-            )?;
-            globals.set(
                 "nativeDigest",
                 Function::new(ctx.clone(), |s: String| crate::ai::jobs::digest(s))?,
             )?;
@@ -65,6 +61,11 @@ impl Engine {
         serde_json::from_str(&raw).map_err(|_| Error::Invalid)
     }
     pub fn parse(&self, body: &str, zone: &str, strict: bool) -> Result<Value> {
+        // Check UTF-8 bytes before copying the file into QuickJS. Passing
+        // the whole string back to Rust just to count it doubles peak input.
+        if body.len() > 32 * 1024 * 1024 {
+            return Err(Error::TooLarge);
+        }
         let raw = self
             .0
             .with(|ctx| -> rquickjs::Result<String> {

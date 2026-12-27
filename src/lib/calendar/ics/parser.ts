@@ -9,7 +9,6 @@ const ICS_MAX_BYTES = 32 * 1024 * 1024;
 const ICS_MAX_EVENTS = 5000;
 class CalendarImportError extends Error {}
 declare const nativeDigest: ((s: string) => string) | undefined;
-declare const nativeSize: ((s: string) => number) | undefined;
 export type CalendarItem = {
   uid: string;
   hash: string;
@@ -49,24 +48,41 @@ function latestMaster(events: ICAL.Component[]) {
     )[0];
 }
 
+function* contentLines(body: string) {
+  let start = body.charCodeAt(0) === 0xfeff ? 1 : 0;
+  let previous = "";
+  while (start < body.length) {
+    const lf = body.indexOf("\n", start);
+    const end = lf < 0 ? body.length : lf;
+    const line = body.slice(start, body[end - 1] === "\r" ? end - 1 : end);
+    if (line.startsWith(" ") || line.startsWith("\t")) previous += line.slice(1);
+    else {
+      if (previous) yield previous;
+      previous = line;
+    }
+    start = end + 1;
+  }
+  if (previous) yield previous;
+}
+
 /** A UID group retains the full RFC5545 source, including overrides. This is
  * never translated into the narrower native task recurrence language. No URLs
  * or attachments in the document are dereferenced. Called in an isolated child. */
 export function parseCalendarDocument(body: string, timeZone: string, strict = false): CalendarDocument {
   try {
     timeZoneSchema.parse(timeZone);
-    if ((typeof nativeSize === "undefined" ? new TextEncoder().encode(body).length : nativeSize(body)) > ICS_MAX_BYTES)
+    // The native host checks byte length before entering the JS runtime.
+    if (typeof TextEncoder !== "undefined" && new TextEncoder().encode(body).length > ICS_MAX_BYTES)
       throw new CalendarImportError("CALENDAR_LIMIT");
     if (!body || body.includes("\u0000")) throw invalidIcs();
-    if (strict) {
-      // ical.js tolerates mismatched END tags. Never infer deletions from
-      // an unbalanced tree or a response containing several calendars.
-      const stack: string[] = [];
-      let roots = 0;
-      for (const line of body
-        .replace(/^\uFEFF/, "")
-        .replace(/\r?\n[ \t]/g, "")
-        .split(/\r?\n/)) {
+    // Scan physical lines once. Full-document regexp replace/split can spend
+    // the interpreter budget on a single large, unrelated extension property.
+    const stack: string[] = [];
+    let roots = 0;
+    for (const line of contentLines(body)) {
+      if (strict) {
+        // ical.js tolerates mismatched END tags. Never infer deletions from
+        // an unbalanced tree or a response containing several calendars.
         if (!line.trim()) continue;
         const tag = /^(BEGIN|END):([A-Z0-9-]+)$/i.exec(line);
         if (!tag) {
@@ -76,38 +92,35 @@ export function parseCalendarDocument(body: string, timeZone: string, strict = f
           )
             throw invalidIcs();
           if (!stack.length || !line.includes(":") || /^\s*(BEGIN|END)\b/i.test(line)) throw invalidIcs();
-          continue;
+        } else {
+          const kind = tag[2].toLowerCase();
+          if (tag[1].toUpperCase() === "BEGIN") {
+            const parent = stack.at(-1);
+            const valid =
+              parent === undefined
+                ? kind === "vcalendar" && ++roots === 1
+                : parent === "vcalendar"
+                  ? ["vevent", "vtimezone", "vtodo", "vjournal", "vfreebusy"].includes(kind)
+                  : parent === "vtimezone"
+                    ? kind === "standard" || kind === "daylight"
+                    : (parent === "vevent" || parent === "vtodo") && kind === "valarm";
+            if (!valid) throw invalidIcs();
+            stack.push(kind);
+          } else if (stack.pop() !== kind) throw invalidIcs();
         }
-        const kind = tag[2].toLowerCase();
-        if (tag[1].toUpperCase() === "BEGIN") {
-          const parent = stack.at(-1);
-          const valid =
-            parent === undefined
-              ? kind === "vcalendar" && ++roots === 1
-              : parent === "vcalendar"
-                ? ["vevent", "vtimezone", "vtodo", "vjournal", "vfreebusy"].includes(kind)
-                : parent === "vtimezone"
-                  ? kind === "standard" || kind === "daylight"
-                  : (parent === "vevent" || parent === "vtodo") && kind === "valarm";
-          if (!valid) throw invalidIcs();
-          stack.push(kind);
-        } else if (stack.pop() !== kind) throw invalidIcs();
       }
-      if (stack.length || roots !== 1) throw invalidIcs();
-    }
-    // ical.js intentionally coerces INTERVAL=0 to 1 during parse. Refuse that
-    // malformed source before hydration can erase the original invalid value.
-    for (const line of body.replace(/\r?\n[ \t]/g, "").split(/\r?\n/)) {
+      // Reject malformed counts before ical.js coerces INTERVAL=0 to 1.
       if (!/^RRULE(?:;[^:]*)?:/i.test(line)) continue;
       for (const match of line.slice(line.indexOf(":") + 1).matchAll(/(?:^|;)(?:INTERVAL|COUNT)=([^;]*)/gi)) {
         if (!/^\d+$/.test(match[1]) || !Number.isSafeInteger(Number(match[1])) || Number(match[1]) < 1)
           throw invalidIcs();
       }
     }
+    if (strict && (stack.length || roots !== 1)) throw invalidIcs();
     const root = new ICAL.Component(ICAL.parse(body.replace(/^\uFEFF/, "")));
     if (
       root.name !== "vcalendar" ||
-      !/END:VCALENDAR\s*$/i.test(body) ||
+      body.trimEnd().slice(-"END:VCALENDAR".length).toUpperCase() !== "END:VCALENDAR" ||
       root.getFirstPropertyValue("version") !== "2.0"
     )
       throw invalidIcs();

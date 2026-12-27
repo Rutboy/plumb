@@ -169,6 +169,7 @@ describe("iCalendar staging and lossless recurrence", () => {
   it.each([
     "RRULE:FREQ=INVALID",
     "RRULE:FREQ=DAILY;INTERVAL=0",
+    "RRULE:FREQ=DAILY;INTER\r\n VAL=0",
     "RDATE;VALUE=PERIOD:20261122T100000Z/20261122T090000Z",
   ])("rejects invalid recurrence data before publishing: %s", (rule) => {
     expect(() =>
