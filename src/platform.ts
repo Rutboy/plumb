@@ -294,6 +294,13 @@ export const local = {
     invoke<Version>("history", { workspace, id, request: { kind: "snapshot", revision } }),
   pickAttachments: (kind?: Attachment["kind"]) => invoke<Attachment[]>("pick_attachments", { kind }),
   importDrop: (ticket: string, audioOnly: boolean) => invoke<Attachment[]>("import_drop", { ticket, audioOnly }),
+  calendarAccounts: (workspace: string, request: import("./lib/calendar/types").CalendarAccountRequest) =>
+    invoke<import("./lib/calendar/types").CalendarSettingsDTO | { problem: string }>("calendar_accounts", {
+      workspace,
+      request,
+    }),
+  calendarCoverage: (workspace: string, from: string, to: string) =>
+    invoke<boolean>("calendar_accounts", { workspace, request: { kind: "range", from, to } }),
   readCalendar: (workspace: string, id: string, zone: string, ticket?: string) =>
     invoke<CalendarJob | null>("read_calendar", { workspace, id, zone, ticket }),
   calendarJob: (workspace: string, request: CalendarRequest) =>

@@ -1,7 +1,7 @@
 import { getLanguage } from "@/i18n";
 import { editorText } from "@/i18n";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { ArrowUpRight, BookOpen, Link2, FileUp, MoreHorizontal, Plus } from "lucide-react";
+import { ArrowUpRight, BookOpen, CalendarPlus, Link2, FileUp, MoreHorizontal, Plus } from "lucide-react";
 import { useJournalController } from "@/components/journal/shared/journal-controller";
 import { useJournalNavigation } from "@/components/navigation/journal-navigation-state";
 import {
@@ -199,7 +199,7 @@ export function MeetingsContext({
               )
             }
           >
-            {calendars.filter((c) => !c.subscription).map(row)}
+            {calendars.filter((c) => !c.subscription && !c.dav).map(row)}
           </SidebarSection>
           <SidebarSection
             name={editorText("Подключённые")}
@@ -218,6 +218,10 @@ export function MeetingsContext({
                   </NavigationTooltipButton>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" collisionPadding={12} className={styles.actionMenu}>
+                  <DropdownMenuItem onSelect={() => s.setConnections({ trigger: connectionTrigger.current })}>
+                    <CalendarPlus size={16} aria-hidden="true" />
+                    {editorText("Внешний календарь")}
+                  </DropdownMenuItem>
                   <DropdownMenuItem
                     onSelect={() => s.setImportOpen({ subscription: false, trigger: connectionTrigger.current })}
                   >
@@ -234,7 +238,7 @@ export function MeetingsContext({
               </DropdownMenu>
             }
           >
-            {calendars.filter((c) => c.subscription).map(row)}
+            {calendars.filter((c) => c.subscription || c.dav).map(row)}
           </SidebarSection>
           {query && !calendars.length && s.rangeState === "ready" && (
             <p className="sidebar-state" role="status">

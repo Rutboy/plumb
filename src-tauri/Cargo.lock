@@ -2898,14 +2898,19 @@ dependencies = [
 
 [[package]]
 name = "plumb"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "base64 0.23.1",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "jiff",
  "keyring",
  "opus-decoder",
+ "percent-encoding",
  "pulldown-cmark",
  "reqwest",
+ "roxmltree",
  "rquickjs",
  "rusqlite",
  "serde",
@@ -2920,6 +2925,7 @@ dependencies = [
  "tempfile",
  "tiktoken-rs",
  "tokio",
+ "tokio-native-tls",
  "uuid",
  "wasmi",
  "webview2-com",

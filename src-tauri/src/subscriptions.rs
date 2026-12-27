@@ -1,4 +1,6 @@
 //! One native scheduler for the open library. No WebView fetch or per-view timer.
+pub(crate) mod accounts;
+mod dav;
 mod transport;
 use crate::{
     ai::{jobs::digest, Vault},
@@ -17,8 +19,68 @@ use zeroize::Zeroizing;
 static JOBS: Mutex<()> = Mutex::const_new(());
 const CREDENTIALS: Failure = ("credentials", 0);
 
+// RFC 2104, fixed 32-byte random key. MAC the normalized URL digest so
+// schema 22 can migrate without reading, recovering or guessing any URL.
+fn mac(key: &[u8; 32], hash: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut inner = Zeroizing::new([0x36u8; 64]);
+    let mut outer = Zeroizing::new([0x5cu8; 64]);
+    for (i, b) in key.iter().enumerate() {
+        inner[i] ^= b;
+        outer[i] ^= b
+    }
+    let data = Sha256::new()
+        .chain_update(*inner)
+        .chain_update(hash.as_bytes())
+        .finalize();
+    let result = Sha256::new()
+        .chain_update(*outer)
+        .chain_update(data)
+        .finalize();
+    result.iter().map(|b| format!("{b:02x}")).collect()
+}
+fn key(vault: &Vault, create: bool) -> Result<Zeroizing<[u8; 32]>> {
+    let entry = vault.entry("fingerprint-v1").map_err(|_| Error::File)?;
+    let mut key = Zeroizing::new([0; 32]);
+    match entry.get_secret() {
+        Ok(bytes) if bytes.len() == 32 => key.copy_from_slice(&Zeroizing::new(bytes)),
+        Err(keyring::Error::NoEntry) if create => {
+            for chunk in key.chunks_mut(16) {
+                chunk.copy_from_slice(uuid::Uuid::new_v4().as_bytes())
+            }
+            entry.set_secret(&*key).map_err(|_| Error::File)?;
+            if entry.get_secret().map_err(|_| Error::File)? != *key {
+                return Err(Error::File);
+            }
+        }
+        _ => return Err(Error::File),
+    }
+    Ok(key)
+}
+fn link_key(state: &AppState) -> Result<Zeroizing<[u8; 32]>> {
+    let k = key(&vault(state)?, true)?;
+    let mut store = state.store()?;
+    let tx = store.db.transaction()?;
+    let hashes = tx
+        .prepare("SELECT hash FROM legacy_links")?
+        .query_map([], |r| r.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for hash in hashes {
+        let next = mac(&k, &hash);
+        tx.execute(
+            "UPDATE ics_subscriptions SET fingerprint=? WHERE fingerprint=?",
+            [&next, &hash],
+        )?;
+        tx.execute(
+            "UPDATE calendar_imports SET fingerprint=? WHERE source IS NOT NULL AND fingerprint=?",
+            [&next, &hash],
+        )?;
+    }
+    tx.execute("DELETE FROM legacy_links", [])?;
+    tx.commit()?;
+    Ok(k)
+}
 // Normalized URLs are ASCII. Split below Credential Manager's blob limit.
-// The digest check rejects partial writes even across a process exit.
 fn save(vault: &Vault, handle: &str, url: &str) -> Result<()> {
     valid_id(handle)?;
     for (i, chunk) in url.as_bytes().chunks(2048).enumerate() {
@@ -35,6 +97,14 @@ fn save(vault: &Vault, handle: &str, url: &str) -> Result<()> {
     Ok(())
 }
 fn load(vault: &Vault, handle: &str, hash: &str) -> std::result::Result<reqwest::Url, Failure> {
+    read_url(vault, handle, hash, None)
+}
+fn read_url(
+    vault: &Vault,
+    handle: &str,
+    hash: &str,
+    k: Option<&[u8; 32]>,
+) -> std::result::Result<reqwest::Url, Failure> {
     valid_id(handle).map_err(|_| CREDENTIALS)?;
     let mut raw = Zeroizing::new(String::new());
     for i in 0..2 {
@@ -43,7 +113,8 @@ fn load(vault: &Vault, handle: &str, hash: &str) -> std::result::Result<reqwest:
             .map_err(|_| CREDENTIALS)?;
         let part = Zeroizing::new(entry.get_secret().map_err(|_| CREDENTIALS)?);
         raw.push_str(std::str::from_utf8(&part).map_err(|_| CREDENTIALS)?);
-        if digest(raw.as_bytes()) == hash {
+        let d = digest(raw.as_bytes());
+        if k.map_or_else(|| d.clone(), |k| mac(k, &d)) == hash {
             return transport::normalize(&raw).ok_or(CREDENTIALS);
         }
     }
@@ -95,13 +166,14 @@ pub async fn stage(
 ) -> Result<Value> {
     let url = transport::normalize(raw).ok_or(Error::Invalid)?;
     let _guard = JOBS.lock().await;
+    let key = link_key(state)?;
     let status = db::stage(
         &mut state.store()?.db,
         ws,
         id,
         zone,
         target,
-        &digest(url.as_str()),
+        &mac(&key, &digest(url.as_str())),
     )?;
     let input = db::job(&state.store()?.db, ws, id, "parsing")?;
     if let Some(job) = input {
@@ -135,9 +207,12 @@ async fn url(
     let store = vault(state).map_err(|_| CREDENTIALS)?;
     let handle = handle.to_owned();
     let hash = hash.to_owned();
-    tauri::async_runtime::spawn_blocking(move || load(&store, &handle, &hash))
-        .await
-        .map_err(|_| CREDENTIALS)?
+    tauri::async_runtime::spawn_blocking(move || {
+        let k = key(&store, false).map_err(|_| CREDENTIALS)?;
+        read_url(&store, &handle, &hash, Some(&k))
+    })
+    .await
+    .map_err(|_| CREDENTIALS)?
 }
 async fn preview(
     state: &AppState,
@@ -165,6 +240,7 @@ async fn preview(
 }
 pub async fn advance(state: &AppState, ws: &str, id: &str, publish: bool) -> Result<Value> {
     let _guard = JOBS.lock().await;
+    link_key(state)?;
     let input = db::job(
         &state.store()?.db,
         ws,
@@ -188,24 +264,38 @@ pub async fn advance(state: &AppState, ws: &str, id: &str, publish: bool) -> Res
         )
         .await
         .map_err(|_| Error::File)?;
-        let slots = db::capture(&state.store()?.db, job.source["target"].as_str())?;
         let raw = job.document.take().ok_or(Error::Invalid)?;
-        let snapshot = tauri::async_runtime::spawn_blocking(move || {
-            db::prepare(
-                serde_json::from_str(&raw).map_err(|_| Error::Invalid)?,
-                slots,
-            )
-        })
-        .await
-        .map_err(|_| Error::Invalid)??;
-        db::publish(&mut state.store()?.db, ws, id, &job, snapshot)
+        for attempt in 0..2 {
+            let slots = {
+                let store = state.store()?;
+                if !db::job(&store.db, ws, id, "queued")?.is_some_and(|j| j.source == job.source) {
+                    return ics::status(&store.db, ws, Some(id));
+                }
+                db::capture(&store.db, job.source["target"].as_str())?
+            };
+            let bytes = raw.clone();
+            let snapshot = tauri::async_runtime::spawn_blocking(move || {
+                db::prepare(
+                    serde_json::from_str(&bytes).map_err(|_| Error::Invalid)?,
+                    slots,
+                )
+            })
+            .await
+            .map_err(|_| Error::Database)??;
+            match db::publish(&mut state.store()?.db, ws, id, &job, snapshot) {
+                Err(Error::Conflict) if attempt == 0 => continue,
+                result => return result,
+            }
+        }
+        Err(Error::Conflict)
     }
     .await;
     match published {
         Ok(status) => Ok(status),
         Err(error) => {
             let code = match error {
-                Error::Conflict | Error::Missing => "conflict",
+                Error::Conflict | Error::Database => "local",
+                Error::Missing => "conflict",
                 Error::File => "credentials",
                 _ => "format",
             };
@@ -216,8 +306,8 @@ pub async fn advance(state: &AppState, ws: &str, id: &str, publish: bool) -> Res
 
 async fn update(state: &AppState, p: &db::Poll) -> std::result::Result<(), Failure> {
     let secret = url(state, &p.handle, &p.fingerprint).await?;
-    if !db::current(&state.store().map_err(|_| INVALID)?.db, p).map_err(|_| INVALID)? {
-        return Err(INVALID);
+    if !db::current(&state.store().map_err(|_| LOCAL)?.db, p).map_err(|_| LOCAL)? {
+        return Err(transport::STALE);
     }
     let res = transport::get(secret, p.etag.as_deref(), p.modified.as_deref(), || {
         state
@@ -225,31 +315,56 @@ async fn update(state: &AppState, p: &db::Poll) -> std::result::Result<(), Failu
             .is_ok_and(|s| db::current(&s.db, p).unwrap_or(false))
     })
     .await?;
-    let snapshot = if let Some(body) = res.body {
-        let slots = db::capture(&state.store().map_err(|_| INVALID)?.db, Some(&p.cal))
-            .map_err(|_| INVALID)?;
-        let doc = parse(body, p.zone.clone()).await?;
-        Some(
-            tauri::async_runtime::spawn_blocking(move || db::prepare(doc, slots))
-                .await
-                .map_err(|_| INVALID)?
-                .map_err(|_| INVALID)?,
-        )
-    } else {
-        None
+    let doc = match res.body {
+        Some(body) => Some(parse(body, p.zone.clone()).await?),
+        None => None,
     };
-    db::success(
-        &mut state.store().map_err(|_| INVALID)?.db,
-        p,
-        snapshot,
-        res.etag.as_deref(),
-        res.modified.as_deref(),
-    )
-    .map_err(|_| INVALID)
+    for attempt in 0..2 {
+        let slots = {
+            let store = state.store().map_err(|_| LOCAL)?;
+            if !db::current(&store.db, p).map_err(|_| LOCAL)? {
+                return Err(transport::STALE);
+            }
+            db::capture(&store.db, Some(&p.cal)).map_err(|_| LOCAL)?
+        };
+        let snapshot = if let Some(doc) = doc.clone() {
+            Some(
+                tauri::async_runtime::spawn_blocking(move || db::prepare(doc, slots))
+                    .await
+                    .map_err(|_| LOCAL)?
+                    .map_err(|_| INVALID)?,
+            )
+        } else {
+            None
+        };
+        match db::success(
+            &mut state.store().map_err(|_| LOCAL)?.db,
+            p,
+            snapshot,
+            res.etag.as_deref(),
+            res.modified.as_deref(),
+        ) {
+            Ok(()) => return Ok(()),
+            Err(Error::Conflict) if attempt == 0 => continue,
+            Err(_) => return Err(LOCAL),
+        }
+    }
+    Err(LOCAL)
 }
+const LOCAL: Failure = ("local", 0);
 
 async fn tick(app: &AppHandle) -> Result<()> {
     let state = app.state::<AppState>();
+    if state
+        .store()?
+        .db
+        .query_row("SELECT EXISTS(SELECT 1 FROM legacy_links)", [], |r| {
+            r.get::<_, bool>(0)
+        })?
+    {
+        let _guard = JOBS.lock().await;
+        link_key(&state)?;
+    }
     let queued: Option<(String, String)> = state
         .store()?
         .db
@@ -274,13 +389,26 @@ async fn tick(app: &AppHandle) -> Result<()> {
     drop(guard);
     if let Some(poll) = poll {
         if let Err((code, retry)) = update(&state, &poll).await {
-            db::failure(&state.store()?.db, &poll, code, retry)?;
+            if code != "stale" {
+                db::failure(&state.store()?.db, &poll, code, retry)?;
+            }
         }
         let _ = app.emit("plumb-calendars", ());
     }
     Ok(())
 }
 pub fn start(app: AppHandle) {
+    // One lane per supported provider, plus the independent feed lane.
+    // Each serial lane rotates calendars and windows, even after errors.
+    for provider in ["YANDEX", "CALDAV"] {
+        let handle = app.clone();
+        tauri::async_runtime::spawn(async move {
+            loop {
+                let worked = accounts::tick(&handle, provider).await.unwrap_or(false);
+                tokio::time::sleep(Duration::from_secs(if worked { 1 } else { 5 })).await;
+            }
+        });
+    }
     tauri::async_runtime::spawn(async move {
         loop {
             tokio::time::sleep(Duration::from_secs(5)).await;
@@ -318,4 +446,17 @@ fn isolated_subscription_credentials() {
     assert!(load(&fresh, &a, &digest(&first)).is_err());
     assert!(load(&fresh, &b, &digest(second)).is_ok());
     erase(&fresh, &b).unwrap();
+}
+
+#[cfg(all(test, any(windows, target_os = "macos")))]
+mod wire;
+
+#[test]
+fn hmac_matches_rfc4231() {
+    let mut key = [0u8; 32];
+    key[..20].fill(0x0b);
+    assert_eq!(
+        mac(&key, "Hi There"),
+        "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"
+    );
 }

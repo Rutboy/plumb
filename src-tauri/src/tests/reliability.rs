@@ -1043,8 +1043,31 @@ fn restores_every_user_table_and_attachment_without_merging() {
             .unwrap();
         let tables=live.db.prepare("SELECT name FROM pragma_table_list WHERE schema='expected' AND type='table' AND strict=1").unwrap()
             .query_map([],|row|row.get::<_,String>(0)).unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap();
-        assert_eq!(tables.len(), 57);
+        assert_eq!(tables.len(), 64);
         for table in tables {
+            if table == "calendar_epoch" {
+                assert!(live.db.prepare("SELECT 1 FROM main.calendar_epoch a CROSS JOIN expected.calendar_epoch b WHERE a.value<>b.value").unwrap().exists([]).unwrap());
+                continue;
+            }
+            if matches!(
+                table.as_str(),
+                "dav_accounts"
+                    | "dav_credentials"
+                    | "dav_windows"
+                    | "dav_calendars"
+                    | "dav_resources"
+                    | "legacy_links"
+            ) {
+                assert!(!live
+                    .db
+                    .prepare(&format!(
+                        "SELECT 1 FROM expected.{table} UNION ALL SELECT 1 FROM main.{table}"
+                    ))
+                    .unwrap()
+                    .exists([])
+                    .unwrap());
+                continue;
+            }
             if table == "ics_credentials" {
                 assert!(!live.db.prepare("SELECT 1 FROM expected.ics_credentials UNION ALL SELECT 1 FROM main.ics_credentials").unwrap().exists([]).unwrap());
                 continue;

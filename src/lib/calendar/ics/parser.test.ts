@@ -244,3 +244,14 @@ it("prefers DTSTAMP at equal SEQUENCE and respects cancellation of the whole UID
   expect(doc.items[0].cancelled).toBe(true);
   expect(expandCalendarItem(doc.items[0], [], "2026-01-01", "2026-01-02", "UTC")).toEqual([]);
 });
+
+it("never authorizes subscription deletion from an iTIP message", () => {
+  const data = event("UID:a\r\nDTSTART:20261121T100000Z");
+  for (const method of ["REQUEST", "CANCEL", "REPLY", "ADD", "COUNTER", "REFRESH", "DECLINECOUNTER"]) {
+    const message = calendar(data, "METHOD:" + method + "\r\n");
+    expect(parseCalendarDocument(message, "UTC").items).toHaveLength(1);
+    expect(() => parseCalendarDocument(message, "UTC", true)).toThrow();
+  }
+  expect(parseCalendarDocument(calendar(""), "UTC", true).items).toHaveLength(0);
+  expect(parseCalendarDocument(calendar(data, "METHOD:PUBLISH\r\n"), "UTC", true).items).toHaveLength(1);
+});

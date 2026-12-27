@@ -22,7 +22,12 @@ export function normalizeICalendar(
   timeZone: string,
   actorEmail: string,
   to: DateKey = addCalendarDaysToDateKey(date, 1),
-  options?: { existingIdentities?: readonly string[]; includeOriginalDate?: boolean; includeCivilDates?: boolean },
+  options?: {
+    existingIdentities?: readonly string[];
+    includeOriginalDate?: boolean;
+    includeCivilDates?: boolean;
+    uniqueSlots?: boolean;
+  },
 ): CalendarEventDTO[] {
   const existingIdentities = options?.existingIdentities;
   // Public/provider window reads keep their 62-day budget. Reconciliation of
@@ -267,6 +272,7 @@ export function normalizeICalendar(
       for (const event of group) {
         const key = event.isRecurrenceException() ? recurrenceKey(event.recurrenceId) : "master";
         const previous = revisions.get(key);
+        if (previous && options?.uniqueSlots) throw new CalendarInvalidResponseError();
         if (
           !previous ||
           rank(event)[0] > rank(previous)[0] ||

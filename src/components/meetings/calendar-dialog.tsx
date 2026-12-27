@@ -32,8 +32,10 @@ import styles from "./meetings.module.css";
 export function CalendarDialog({
   existing,
   onClose,
+  onConnections,
   onReplace,
 }: {
+  onConnections?: (trigger: HTMLElement | null) => void;
   onReplace?: (id: string, trigger: HTMLElement | null) => void;
   existing: LocalCalendar | null;
   onClose(): void;
@@ -109,6 +111,7 @@ export function CalendarDialog({
               spaces={journal.spaces}
               selectedSpaces={selected}
               onSpacesChange={setSelected}
+              nameLocked={Boolean(existing?.dav)}
               name={name}
               onNameChange={setName}
               color={color}
@@ -125,6 +128,11 @@ export function CalendarDialog({
                 onChange={(event) => setDescription(event.target.value)}
               />
             </div>
+            {existing?.dav && (
+              <Button variant="ghost" type="button" disabled={busy} onClick={() => onConnections?.(trigger)}>
+                {editorText("Настройки подключения")}
+              </Button>
+            )}
             {subscription && (
               <div className={styles.field}>
                 <p className="ui-meta">
@@ -159,7 +167,7 @@ export function CalendarDialog({
             )}
             {error && !confirm && <p role="alert">{refreshError ?? error}</p>}
             <DialogFooter>
-              {existing && !subscription && (
+              {existing && !existing.dav && !subscription && (
                 <Button
                   type="button"
                   variant="destructive"

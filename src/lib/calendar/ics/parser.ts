@@ -124,6 +124,11 @@ export function parseCalendarDocument(body: string, timeZone: string, strict = f
       root.getFirstPropertyValue("version") !== "2.0"
     )
       throw invalidIcs();
+    if (strict) {
+      const methods = root.getAllProperties("method");
+      if (methods.length > 1 || methods.some((m) => String(m.getFirstValue()).toUpperCase() !== "PUBLISH"))
+        throw invalidIcs();
+    }
     const components = root.getAllSubcomponents("vevent");
     if (strict && !components.length && root.getAllSubcomponents().some((c) => c.name !== "vtimezone"))
       throw invalidIcs();

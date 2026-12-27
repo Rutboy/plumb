@@ -452,7 +452,7 @@ export function App() {
   }
   async function createJournalMeeting() {
     try {
-      const current = data.calendars.find((c) => !c.subscription);
+      const current = data.calendars.find((c) => !c.subscription && !c.dav);
       const calendarId = current?.id ?? uuid();
       if (!current) await mutate({ kind: "calendar", id: calendarId, name: t("Calendar") });
       setJournalMeeting({ calendarId, mode: "create" });

@@ -163,6 +163,8 @@ fn sync_lifecycle_and_privacy() {
 #[test]
 fn strict_snapshot_and_retry() {
     for body in [
+        BODY.replace("VERSION:2.0", "VERSION:2.0\r\nMETHOD:REQUEST"),
+        BODY.replace("VERSION:2.0", "VERSION:2.0\r\nMETHOD:CANCEL"),
         BODY.replace("BEGIN:VEVENT\r\n", "")
             .replace("END:VEVENT\r\n", ""),
         EMPTY.replace(

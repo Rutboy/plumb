@@ -8,6 +8,7 @@ use std::fs;
 use tempfile::tempdir;
 use uuid::Uuid;
 
+mod caldav;
 mod calendar_import;
 mod performance;
 mod reliability;

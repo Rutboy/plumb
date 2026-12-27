@@ -1,3 +1,7 @@
+import { returnConnectionFocus } from "./calendar-focus";
+import { CalendarSettings } from "@/components/calendar-settings";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { CalendarImportDialog } from "./calendar-import-dialog";
 import { editorText } from "@/i18n";
@@ -26,15 +30,50 @@ export function MeetingsOverlays({
   returnEventFocus,
 }: CreatePresentation & { eventAnchor: MeetingAnchor | null; returnEventFocus(): void }) {
   const s = useMeetingsSession();
+  const [connectionPending, setConnectionPending] = useState(false);
   const { setCalendarDialog } = s;
   const closeCalendar = useCallback(() => setCalendarDialog(null), [setCalendarDialog]);
   return (
     <>
+      {s.connections && (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open && !connectionPending) s.setConnections(null);
+          }}
+        >
+          <DialogContent
+            className="sm:max-w-2xl"
+            closeDisabled={connectionPending}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              returnConnectionFocus(s.connections?.trigger ?? null);
+            }}
+          >
+            <DialogHeader>
+              <DialogTitle>{editorText("Подключённые календари")}</DialogTitle>
+              <DialogDescription>
+                {editorText(
+                  "Выберите календари для синхронизации. Пространства можно изменить в настройках каждого календаря.",
+                )}
+              </DialogDescription>
+            </DialogHeader>
+            <CalendarSettings workspace={s.workspace} onPendingChange={setConnectionPending} />
+            <Button variant="ghost" disabled={connectionPending} onClick={() => s.setConnections(null)}>
+              {editorText("Готово")}
+            </Button>
+          </DialogContent>
+        </Dialog>
+      )}
       {s.importOpen && <CalendarImportDialog {...s.importOpen} onClose={() => s.setImportOpen(null)} />}
       {s.calendarDialog && (
         <CalendarDialog
           key={s.calendarDialog === "new" ? "new" : s.calendarDialog.id}
           existing={s.calendarDialog === "new" ? null : s.calendarDialog}
+          onConnections={(trigger) => {
+            closeCalendar();
+            s.setConnections({ trigger });
+          }}
           onReplace={(target, trigger) => {
             closeCalendar();
             s.setImportOpen({ subscription: true, target, trigger });
@@ -64,7 +103,7 @@ export function MeetingsOverlays({
 function CreateMeeting({ onCloseCreate, returnCreateFocus, onDraftRange }: CreatePresentation) {
   const s = useMeetingsSession();
 
-  const writable = s.calendars.filter((c) => !c.subscription);
+  const writable = s.calendars.filter((c) => !c.subscription && !c.dav);
   const [calendarId, setCalendarId] = useState(writable[0]?.id ?? "");
   const anchor = useIsMobile() ? null : (s.seed?.anchor ?? null);
   const presentation = useMemo(() => ({ anchor, returnFocus: returnCreateFocus }), [anchor, returnCreateFocus]);

@@ -27,3 +27,28 @@ export type CalendarEventDTO = {
   calendarName: string;
   htmlLink?: string;
 };
+
+export type CalendarProviderKindDTO = "YANDEX" | "CALDAV";
+export type CalendarIntegrationDTO = {
+  provider: CalendarProviderKindDTO;
+  revision: string;
+  account: string;
+  serverUrl: string | null;
+  error: string | null;
+  needsReconnect: boolean;
+  calendars: { id: string; name: string; primary?: boolean; problem: string | null; lastSuccess: number | null }[];
+  selectedCalendarIds: string[];
+};
+export type CalendarSettingsDTO = { integrations: CalendarIntegrationDTO[] };
+export type CalendarAccountRequest =
+  | { kind: "settings" }
+  | {
+      kind: "connect";
+      provider: CalendarProviderKindDTO;
+      login: string;
+      password: string;
+      server?: string;
+      revision?: string;
+    }
+  | { kind: "select"; provider: CalendarProviderKindDTO; revision: string; calendar: string; selected: boolean }
+  | { kind: "disconnect"; provider: CalendarProviderKindDTO; revision: string };

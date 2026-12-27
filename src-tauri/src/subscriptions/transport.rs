@@ -1,5 +1,17 @@
-//! One short-lived client per GET. Do not retain reqwest errors (they contain URLs).
-use reqwest::{header::HeaderMap, Client, Url};
+//! One short-lived, verified TLS connection per calendar request. Do not retain reqwest errors (they contain URLs).
+use hyper::{body::Bytes, client::conn::http1, Request};
+#[cfg(test)]
+use reqwest::Client;
+use reqwest::{header::HeaderMap, Url};
+use tokio_native_tls::{native_tls, TlsConnector};
+#[cfg(test)]
+tokio::task_local! { pub(super) static TEST_ROOT: native_tls::Certificate; }
+pub(super) const STALE: Failure = ("stale", 0);
+pub(super) enum Read<'a> {
+    Feed(Option<&'a str>, Option<&'a str>),
+    Properties(&'a str, bool, String),
+    Report(&'a str, String),
+}
 use std::{
     net::{IpAddr, SocketAddr},
     time::Duration,
@@ -110,47 +122,168 @@ pub(super) async fn get(
     modified: Option<&str>,
     current: impl Fn() -> bool,
 ) -> Result<Response, Failure> {
+    send(&url, Read::Feed(etag, modified), current).await
+}
+
+pub(super) async fn send(
+    url: &Url,
+    read: Read<'_>,
+    current: impl Fn() -> bool,
+) -> Result<Response, Failure> {
     deadline(Duration::from_secs(10), async {
         let host = url.host_str().ok_or(NETWORK)?.trim_matches(['[', ']']);
         let port = url.port_or_known_default().ok_or(NETWORK)?;
-        let addrs: Vec<_> = tokio::net::lookup_host((host, port))
+        if url.scheme() != "https" || !current() {
+            return Err(STALE);
+        }
+        let tls = native_tls::TlsConnector::builder();
+        let lookup = host;
+        #[cfg(test)]
+        let (lookup, tls) = if host == "fixture.example.test" && TEST_ROOT.try_with(|_| ()).is_ok()
+        {
+            let mut tls = tls;
+            TEST_ROOT.with(|root| {
+                tls.add_root_certificate(root.clone());
+            });
+            ("localhost", tls)
+        } else {
+            (lookup, tls)
+        };
+        let addresses: Vec<_> = tokio::net::lookup_host((lookup, port))
             .await
             .map_err(|_| NETWORK)?
             .collect();
-        if !pinned(&addrs) {
+        let permitted = pinned(&addresses);
+        #[cfg(test)]
+        let permitted =
+            permitted || (lookup != host && addresses.iter().all(|a| a.ip().is_loopback()));
+        if !permitted || addresses.len() > 64 {
             return Err(NETWORK);
         }
-        let client = Client::builder()
-            .https_only(true)
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .resolve_to_addrs(host, &addrs)
-            .build()
+        let stream = tokio::net::TcpStream::connect(&addresses[..])
+            .await
             .map_err(|_| NETWORK)?;
-        let mut req = client
-            .get(url.clone())
-            .header("Accept-Encoding", "identity")
-            .header("Cache-Control", "no-store");
-        if let Some(tag) = etag {
-            req = req.header("If-None-Match", tag);
-        }
-        if let Some(last) = modified {
-            req = req.header("If-Modified-Since", last);
-        }
-        if !current() {
-            return Err(NETWORK);
-        }
-        let response = req.send().await.map_err(|_| NETWORK)?;
-        let peer = response.remote_addr().ok_or(NETWORK)?;
-        if !addrs
+        let peer = stream.peer_addr().map_err(|_| NETWORK)?;
+        if !addresses
             .iter()
             .any(|a| a.ip() == peer.ip().to_canonical() && a.port() == peer.port())
         {
             return Err(NETWORK);
         }
-        receive(response, &url, etag.is_some() || modified.is_some()).await
+        let connector = TlsConnector::from(tls.build().map_err(|_| NETWORK)?);
+        let stream = connector.connect(host, stream).await.map_err(|_| NETWORK)?;
+        let (mut client, connection) = http1::handshake(hyper_util::rt::TokioIo::new(stream))
+            .await
+            .map_err(|_| NETWORK)?;
+        // Dropping the request (including deadline expiry) closes this exact socket.
+        struct Driver(tokio::task::JoinHandle<()>);
+        impl Drop for Driver {
+            fn drop(&mut self) {
+                self.0.abort()
+            }
+        }
+        let _driver = Driver(tokio::spawn(async move {
+            let _ = connection.await;
+        }));
+        let (authority, path) = url.as_str()[8..].split_once('/').ok_or(INVALID)?;
+        let mut builder = Request::builder()
+            .uri(format!("/{path}"))
+            .header("host", authority)
+            .header("accept-encoding", "identity")
+            .header("cache-control", "no-store")
+            .header("connection", "close");
+        let conditional = matches!(read, Read::Feed(Some(_), _) | Read::Feed(_, Some(_)));
+        let dav = !matches!(read, Read::Feed(..));
+        let report = matches!(read, Read::Report(..));
+        let depth_one = report || matches!(read, Read::Properties(_, true, _));
+        let body = match read {
+            Read::Feed(tag, date) => {
+                if let Some(tag) = tag {
+                    builder = builder.header("if-none-match", tag)
+                }
+                if let Some(date) = date {
+                    builder = builder.header("if-modified-since", date)
+                }
+                String::new()
+            }
+            Read::Properties(auth, _, body) | Read::Report(auth, body) => {
+                let mut value =
+                    reqwest::header::HeaderValue::from_str(auth).map_err(|_| INVALID)?;
+                value.set_sensitive(true);
+                builder = builder
+                    .method(if report { "REPORT" } else { "PROPFIND" })
+                    .header("depth", if depth_one { "1" } else { "0" })
+                    .header("content-type", "application/xml; charset=utf-8")
+                    .header("authorization", value);
+                body
+            }
+        };
+        let request = builder
+            .body(http_body_util::Full::new(Bytes::from(body)))
+            .map_err(|_| INVALID)?;
+        if !current() {
+            return Err(STALE);
+        }
+        let response = client
+            .send_request(request)
+            .await
+            .map_err(|_| NETWORK)?
+            .map(reqwest::Body::wrap)
+            .into();
+        if dav {
+            receive_dav(response).await
+        } else {
+            receive(response, url, conditional).await
+        }
     })
     .await
+}
+async fn receive_dav(mut res: reqwest::Response) -> Result<Response, Failure> {
+    const MAX: usize = 20_000_000;
+    let h = res.headers();
+    if h.contains_key("content-range")
+        || h.get_all("content-encoding")
+            .iter()
+            .any(|v| v != "identity")
+    {
+        return Err(INVALID);
+    }
+    match res.status().as_u16() {
+        207 => (),
+        401 => return Err(("unauthorized", 0)),
+        403 => return Err(("access", 0)),
+        404 => return Err(("missing", 0)),
+        429 | 503 => {
+            return Err((
+                "retry",
+                retry(
+                    &header(h, "retry-after").unwrap_or_default(),
+                    jiff::Timestamp::now().as_second(),
+                ),
+            ))
+        }
+        206 | 200 => return Err(INVALID),
+        _ => return Err(NETWORK),
+    }
+    let length = res.content_length();
+    if length.is_some_and(|n| n > MAX as u64) {
+        return Err(("limit", 0));
+    }
+    let mut data = Vec::new();
+    while let Some(chunk) = res.chunk().await.map_err(|_| NETWORK)? {
+        if data.len() + chunk.len() > MAX {
+            return Err(("limit", 0));
+        }
+        data.extend_from_slice(&chunk);
+    }
+    if length.is_some_and(|n| n != data.len() as u64) {
+        return Err(INVALID);
+    }
+    Ok(Response {
+        body: Some(String::from_utf8(data).map_err(|_| INVALID)?),
+        etag: None,
+        modified: None,
+    })
 }
 async fn deadline(
     duration: Duration,
@@ -286,7 +419,32 @@ mod tests {
         assert!(!pinned(&[addr, "[::1]:443".parse().unwrap()]));
         assert_eq!(retry("Sun, 06 Nov 1994 08:49:37 GMT", 784111700), 77);
     }
-    // Only this test client dials loopback. Production accepts no injected resolver.
+    #[tokio::test]
+    async fn report_requires_untruncated_multistatus() {
+        for (status, code) in [
+            (200, "format"),
+            (206, "format"),
+            (301, "network"),
+            (401, "unauthorized"),
+            (403, "access"),
+            (404, "missing"),
+            (429, "retry"),
+            (503, "retry"),
+        ] {
+            let response = hyper::Response::builder()
+                .status(status)
+                .body(String::new())
+                .unwrap();
+            assert_eq!(receive_dav(response.into()).await.err().unwrap().0, code);
+        }
+        let response = hyper::Response::builder()
+            .status(207)
+            .header("content-range", "bytes 0-19/30")
+            .body(String::new())
+            .unwrap();
+        assert_eq!(receive_dav(response.into()).await.err(), Some(INVALID));
+    }
+    // Only test clients dial loopback. Production accepts no injected resolver.
     async fn synthetic(status: u16, headers: &str, body: &str) -> Result<Response, Failure> {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();

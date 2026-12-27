@@ -69,3 +69,20 @@ export function reconcile(raw: string, stored: string) {
   }
   return JSON.stringify(result);
 }
+
+// A DAV resource owns exactly one UID. Validate even cancelled and padded
+// components before an empty projection can be considered authoritative.
+export function report(body: string, from: string, to: string, login: string) {
+  const doc = parseCalendarDocument(body, "UTC", true);
+  if (doc.items.length !== 1 || doc.invalidCount) throw Error();
+  const rows = normalizeICalendar(
+    [body],
+    { id: "dav", name: "CalDAV", primary: false },
+    parseDateKey(from),
+    "UTC",
+    login.includes("@") ? login : "",
+    parseDateKey(to),
+    { includeOriginalDate: true, includeCivilDates: true, uniqueSlots: true },
+  );
+  return JSON.stringify([doc.items[0].uid, rows]);
+}

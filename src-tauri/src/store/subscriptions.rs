@@ -13,7 +13,7 @@ use uuid::Uuid;
 pub(super) fn editable(db: &Connection, id: &str) -> Result<()> {
     if exists(
         db,
-        "SELECT EXISTS(SELECT 1 FROM events JOIN ics_subscriptions USING(calendar_id) WHERE id=?)",
+        "SELECT EXISTS(SELECT 1 FROM events JOIN external_calendars USING(calendar_id) WHERE id=?)",
         [id],
     )? {
         return Err(Error::Invalid);
@@ -23,7 +23,7 @@ pub(super) fn editable(db: &Connection, id: &str) -> Result<()> {
 pub(super) fn writable(db: &Connection, cal: &str) -> Result<()> {
     if exists(
         db,
-        "SELECT EXISTS(SELECT 1 FROM ics_subscriptions WHERE calendar_id=?)",
+        "SELECT EXISTS(SELECT 1 FROM external_calendars WHERE calendar_id=?)",
         [cal],
     )? {
         return Err(Error::Invalid);

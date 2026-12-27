@@ -23,6 +23,7 @@
     "allow-import-drop",
     "allow-read-calendar",
     "allow-calendar-import",
+    "allow-calendar-accounts",
     "allow-paste-attachment",
     "allow-save-attachment",
     "allow-save-note-markdown",

@@ -20,6 +20,7 @@ assert(
 );
 assert(process.env.APPDATA, "APPDATA is required for the disposable-profile check");
 if (
+  process.argv.includes("--calendar-wire") ||
   process.argv.includes("--meetings") ||
   process.argv.includes("--subscriptions") ||
   process.argv.includes("--calendar-import") ||
@@ -555,6 +556,61 @@ if (process.argv.includes("--chat") || process.argv.includes("--ci-chat")) {
   assert.deepEqual(failures, []);
   assert.deepEqual(network, []);
   console.log("Default workspace WebView2 checks passed.");
+} else if (process.argv.includes("--calendar-wire")) {
+  const { copyFileSync, readdirSync, constants } = await import("node:fs");
+  const db = join(library, "plumb.sqlite3");
+  assert(!existsSync(db), "Use a fresh disposable Tauri library");
+  const output = join(scratch, "wire-" + randomUUID());
+  mkdirSync(output);
+  await runFile(
+    "cargo",
+    ["test", "--locked", "--manifest-path", "src-tauri/Cargo.toml", "--lib", "export_wire_snapshot", "--", "--ignored"],
+    { env: { ...process.env, PLUMB_WIRE_EXPORT: output } },
+  );
+  const [backup] = readdirSync(output);
+  assert(backup?.startsWith("Plumb-"));
+  // Use the entire sanitized backup from the TLS tests. Never inject parsed
+  // events or credentials into the live app.
+  copyFileSync(join(output, backup, "plumb.sqlite3"), db, constants.COPYFILE_EXCL);
+  const profile = join(scratch, "calendar-wire-" + randomUUID());
+  await run(async (page) => {
+    const workspace = (await ipc(page, "bootstrap", { language: "en" })).defaultWorkspaceId;
+    const data = await ipc(page, "snapshot", { workspace });
+    expect(data.events).toHaveLength(2);
+    expect(data.events.map((e) => e.title).sort()).toEqual(["Changed", "Test"]);
+    await page.clock.setFixedTime(new Date("2026-06-11T12:00:00Z"));
+    await page.setViewportSize({ width: 1440, height: 840 });
+    await page.reload();
+    await page
+      .locator(".journal-navigation-desktop > nav")
+      .getByRole("button", { name: "Meetings", exact: true })
+      .click();
+    for (const event of data.events) {
+      expect(event.readOnly).toBe(true);
+      const item = page.locator('[data-meeting-id="' + event.id + '"]').first();
+      await expect(item).toBeVisible();
+      await item.click();
+      const card = page.locator("[data-meeting-overlay]");
+      await expect(card).toContainText(event.title);
+      await expect(card.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
+      await page.keyboard.press("Escape");
+    }
+    await expect(page.getByText("External calendar data for this period may be incomplete.")).toBeVisible();
+    await page.getByRole("button", { name: "Add connected calendar" }).click();
+    await page.getByRole("menuitem", { name: "External calendar" }).click();
+    const dialog = page.getByRole("dialog", { name: "Connected calendars" });
+    await expect(dialog.getByText("Reconnect required")).toBeVisible();
+    await dialog.getByRole("button", { name: "Disconnect", exact: true }).click();
+    await expect(dialog.getByText("Reconnect required")).toHaveCount(0);
+  }, profile);
+  await run(async (page) => {
+    const workspace = (await ipc(page, "bootstrap", { language: "en" })).defaultWorkspaceId;
+    const data = await ipc(page, "snapshot", { workspace });
+    expect(data.events.map((e) => e.title)).toEqual(["Changed"]);
+  }, profile);
+  assert.deepEqual(failures, []);
+  assert.deepEqual(network, []);
+  console.log("Verified HTTPS calendars, offline display and local disconnect after restart.");
 } else if (process.argv.includes("--subscriptions")) {
   const { subscriptionSmoke } = await import("./calendar-import-smoke.mjs");
   await subscriptionSmoke({ run, ipc, library, profile: join(scratch, "subscriptions-" + randomUUID()) });

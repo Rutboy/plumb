@@ -129,6 +129,10 @@ Run `npm test -- src/lib/calendar/ics src/components/meetings/calendar-import-di
 
 ### Meetings smoke
 
+For CalDAV run `npm run rust:test -- --lib caldav` and `npm run rust:test -- --lib subscriptions`. The Windows and macOS transport fixtures require OpenSSL (Git for Windows supplies it), a working native credential store with free space, and local loopback sockets. They generate a temporary CA, trust it only inside a scoped test task and resolve a synthetic host via the OS localhost resolver. No root is installed. The fixture and resolver exception are compiled only in Rust tests.
+
+On Windows, use a fresh isolated executable and matching library for `npm run test:desktop -- --calendar-wire`. The harness runs the TLS tests, copies their entire sanitized backup into an empty profile, checks both read-only calendars in WebView2 and disconnects CalDAV offline before reopening. This complements the crash-boundary fixtures below. The meetings smoke also opens both account settings entry points and checks compact layouts, rejected URLs and focus restoration. Real provider checks require explicitly authorized disposable accounts. Keep live account data out of screenshots and logs.
+
 For subscriptions run `npm run rust:test -- --lib subscriptions` and the full migration suite. The OS tests write temporary entries and require a working credential store with free capacity. Use `npm run test:desktop -- --subscriptions` with a disposable Windows executable and matching disposable library as above. It stages a generated link in the real vault, supplies a synthetic prepared document between processes, then exercises preview recovery, read-only details, audio notes, link replacement and disconnect. The test never fetches a real calendar. The separate Rust transport tests handle synthetic response codes and stream limits. The meetings smoke checks URL errors, focus return and layout in both languages and themes.
 
 Run `npm run test:desktop -- --workspace` for the integrated calendar, series,

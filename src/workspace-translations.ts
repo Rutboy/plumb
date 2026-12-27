@@ -1,4 +1,56 @@
 export const workspaceTranslations: Record<string, string> = {
+  "Встречи изменились во время синхронизации. Plumb повторит попытку.":
+    "Meetings changed during sync. Plumb will try again.",
+  "Данные внешних календарей за этот период могут быть неполными.":
+    "External calendar data for this period may be incomplete.",
+  "Настройки подключения": "Connection settings",
+  "Выберите календари для синхронизации. Пространства можно изменить в настройках каждого календаря.":
+    "Choose which calendars to sync. Change workspaces in each calendar’s settings.",
+  "Подключённые календари": "Connected calendars",
+  "Внешний календарь": "External calendar",
+  "Не удалось загрузить настройки календаря.": "Could not load calendar settings.",
+  "Сервер календаря недоступен. Попробуйте подключиться позже.": "Calendar server unavailable. Try connecting later.",
+  "Подключение изменилось. Обновите настройки и попробуйте ещё раз.":
+    "The connection changed. Reload settings and try again.",
+  "Сервер вернул неполные данные календаря.": "The server returned incomplete calendar data.",
+  "Системное хранилище паролей недоступно.": "The system credential store is unavailable.",
+  "Неверный логин или пароль. Проверьте данные и попробуйте ещё раз.":
+    "Incorrect login or password. Check your credentials and try again.",
+  "Этот адрес сервера нельзя использовать. Укажите публичный адрес календаря с HTTPS.":
+    "This server address is not allowed. Enter a public HTTPS calendar address.",
+  "Доступных календарей нет. Проверьте календарь в вашем сервисе.":
+    "No calendars available. Check your calendar service.",
+  "Синхронизация…": "Syncing…",
+  "Не удалось обновить календарь": "Calendar update failed",
+  Основной: "Primary",
+  "Календари:": "Calendars",
+  Подключить: "Connect",
+  "Подключение…": "Connecting…",
+  "Пароль или пароль приложения": "Password or app password",
+  "Пароль приложения": "App password",
+  Логин: "Login",
+  "Адрес сервера": "Server address",
+  "Укажите адрес сервера или календаря с HTTPS, логин и пароль приложения вашего сервиса.":
+    "Enter the HTTPS address of the server or calendar, your login and the app password for your service.",
+  "Для Яндекс 360 укажите полный адрес почты с вашим доменом. Адрес сервера уже задан.":
+    "For Yandex 360, enter your full email address with your domain. The server address is preset.",
+  "Создать пароль приложения": "Create an app password",
+  "Создайте в Яндекс ID пароль приложения для календаря. Используйте его вместо основного пароля аккаунта.":
+    "Create a Calendar app password in Yandex ID. Use it instead of your account password.",
+  "Сервис временно недоступен. Выбранные календари сохранены. Попробуйте ещё раз позже.":
+    "Service temporarily unavailable. Your selection is saved. Try again later.",
+  "Подключите аккаунт заново, чтобы получать обновления.": "Reconnect your account to receive updates.",
+  "Не подключён": "Not connected",
+  Подключён: "Connected",
+  "Нужно подключить заново": "Reconnect required",
+  Отключить: "Disconnect",
+  "Подключить другой CalDAV": "Connect another CalDAV",
+  "Подключить Яндекс Календарь": "Connect Yandex Calendar",
+  "Подключить заново": "Reconnect",
+  "Загружаем настройки календаря": "Loading calendar settings",
+  "Подключайте сторонние календари для работы с ними в Plumb": "Connect external calendars to use them in Plumb",
+  "Другой CalDAV": "Other CalDAV",
+  "Яндекс Календарь": "Yandex Calendar",
   "Только чтение": "Read only",
   Подключённые: "Connected",
   "Добавить подключённый календарь": "Add connected calendar",

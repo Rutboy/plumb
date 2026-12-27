@@ -176,7 +176,7 @@ regex-syntax@0.8.12 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | 
 regex@1.13.2 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/regex/1.13.2/download | LICENSE-APACHE, LICENSE-MIT
 reqwest@0.13.5 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/reqwest/0.13.5/download | LICENSE-APACHE, LICENSE-MIT
 rfd@0.18.0 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/rfd/0.18.0/download | LICENSE, src/backend/xdg_desktop_portal/window_identifier/LICENSE
-roxmltree@0.21.3 | MIT OR Apache-2.0 | Embedded document extractor | https://crates.io/api/v1/crates/roxmltree/0.21.3/download | LICENSE-APACHE, LICENSE-MIT
+roxmltree@0.21.3 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64, Embedded document extractor | https://crates.io/api/v1/crates/roxmltree/0.21.3/download | LICENSE-APACHE, LICENSE-MIT
 rquickjs-core@0.15.0 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/rquickjs-core/0.15.0/download | upstream rquickjs-MIT.txt (https://github.com/DelSkayn/rquickjs/blob/65683b3eb73a1818287357ddf2c3fddd23d281d4/LICENSE)
   Distribution terms used: MIT
 rquickjs-sys@0.15.0 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/rquickjs-sys/0.15.0/download | quickjs/LICENSE, vendor/wasi-libc/NOTICE.md, upstream rquickjs-MIT.txt (https://github.com/DelSkayn/rquickjs/blob/65683b3eb73a1818287357ddf2c3fddd23d281d4/LICENSE), upstream quickjs-MIT.txt (https://docs.rs/crate/rquickjs-sys/0.15.0/source/quickjs/LICENSE)

@@ -63,6 +63,7 @@ export type WikiRenamePlan = {
 };
 export type WikiRenameSave = { revision: number; markdown: string; wikiTarget: string; sources: Note[] };
 export type LocalCalendar = Named & {
+  dav?: { provider: string; generation: number; problem: string | null } | null;
   subscription?: { lastSuccess: number; problem: string | null } | null;
   spaceIds?: string[];
   color?: string;

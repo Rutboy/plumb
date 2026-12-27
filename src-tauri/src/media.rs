@@ -31,9 +31,12 @@ const TABLES: &[&str] = &[
     "meeting_series",
     "meeting_slots",
     "ics_subscriptions",
+    "dav_accounts",
+    "dav_calendars",
     "ics_files",
     "ics_items",
     "ics_instances",
+    "dav_resources",
     "calendar_imports",
     "meeting_notes",
     "calendar_links",
@@ -72,6 +75,7 @@ const TABLES: &[&str] = &[
 
 fn backup_has_table(version: i64, table: &str) -> bool {
     match table {
+        "dav_accounts" | "dav_calendars" | "dav_resources" => version >= 23,
         "ics_subscriptions" => version >= 22,
         "ics_files" | "ics_items" | "ics_instances" | "calendar_imports" => version >= 21,
         "pending_audio_entries" => version >= 20,
@@ -463,8 +467,13 @@ impl Store {
                 .backup("main", &database, None::<fn(rusqlite::backup::Progress)>)?;
             let mut snapshot = Connection::open(&database)?;
             snapshot.execute_batch("PRAGMA journal_mode=DELETE; PRAGMA secure_delete=ON; DELETE FROM calendar_imports WHERE state<>'completed';
-            UPDATE calendar_imports SET source=NULL WHERE source IS NOT NULL;
+            UPDATE calendar_imports SET source=NULL,fingerprint='' WHERE source IS NOT NULL;
             DELETE FROM ics_credentials;
+            DELETE FROM dav_credentials;
+            DELETE FROM dav_windows;
+            UPDATE dav_accounts SET handle=NULL,problem='credentials';
+            UPDATE ics_subscriptions SET fingerprint=lower(hex(randomblob(32))) WHERE fingerprint IN (SELECT hash FROM legacy_links);
+            DELETE FROM legacy_links;
             UPDATE ics_subscriptions SET handle=NULL,etag=NULL,modified=NULL,problem='credentials';
             VACUUM;")?;
             crate::store::check_database(&snapshot, true)?;
@@ -606,6 +615,17 @@ impl Store {
             CREATE TEMP TABLE live_privacy AS SELECT * FROM memory_state;
             CREATE TEMP TABLE forgotten AS SELECT marker FROM memory_suppression;",
             )?;
+            tx.execute_batch("UPDATE calendar_epoch SET value=lower(hex(randomblob(16)));DELETE FROM legacy_links;DELETE FROM dav_windows;")?;
+            if version >= 23 {
+                tx.execute_batch("UPDATE temp.restore_dav_accounts SET handle=NULL,problem='credentials',revision=lower(hex(randomblob(16)));
+             UPDATE temp.restore_dav_calendars SET retry=0;")?;
+            }
+            if version == 22 {
+                tx.execute_batch("UPDATE temp.restore_calendar_imports SET fingerprint=''
+              WHERE source IS NOT NULL OR fingerprint IN (SELECT fingerprint FROM temp.restore_ics_subscriptions)
+              OR json_extract(result,'$.calendarId') IN (SELECT calendar_id FROM temp.restore_ics_subscriptions);
+             UPDATE temp.restore_ics_subscriptions SET fingerprint=lower(hex(randomblob(32)));")?;
+            }
             if version == 21 {
                 tx.execute_batch(
                     "ALTER TABLE temp.restore_calendar_imports ADD COLUMN source TEXT;",

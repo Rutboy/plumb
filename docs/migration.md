@@ -51,19 +51,30 @@ lockfiles and notices.
 | History and trash | Adapt note revisions, retention and restore | Transactional revisions, recoverable deletion and explicit local backups |
 | Settings | Adapt display preferences | Local language and theme without a restart |
 | Network services | Exclude auth, billing, ads, analytics, public pages, sharing and memberships | First launch directly into the workspace |
-| Workers | Exclude import queues, calendar sync, server AI workers, S3 repair/GC, policy and payment workers | Synchronous local transactions, retryable file operations and bounded ICS expansion |
+| Workers | Exclude hosted import queues, hosted calendar sync, server AI workers, S3 repair/GC, policy and payment workers | Synchronous local transactions, retryable file operations and bounded ICS expansion |
 | AI | Port editor text, audio, Chat, voice input, optional web search, saving replies, workspace reads, actions, attachments and memory | OpenAI and OpenRouter through the local native boundary |
-| Later | Calendar integrations, sync and collaboration | Deferred |
+| Later | External calendar writes, library sync and collaboration | Deferred |
 | Tests | Reuse pure editor/Markdown/task tests and add local scenarios | Keep cloud API, entitlement, server integration and provider tests with KakDela |
 | Licenses | Preserve upstream notices and review dependency metadata | Plumb source uses [AGPL-3.0-only](../LICENSE). The [third-party notices](../THIRD_PARTY_NOTICES.md) document upstream material. |
 
 ## Meetings
 
 The [local meetings parity matrix](meetings-parity.md) compares KakDela 3.1.1 with the
-0.10.0 starting point, maps the first three stages and identifies the work for stages
-4–6. See the [calendar architecture](architecture.md#calendar-sources) and
+0.10.0 starting point, maps the first four stages and identifies the work for stages
+5–6. See the [calendar architecture](architecture.md#calendar-sources) and
 [local storage contracts](storage.md#meetings-and-materials). The earlier workspace
 port below describes its original scope.
+
+### Stage 4 · Yandex and CalDAV reads
+
+Reference [KakDela 3.1.1](https://github.com/Rutboy/kakdela/tree/3352679a0c42151764ebebb6d788dff994d4bc78). Plumb started at 0.12.0, `73a40377826a91d3549157b708c029dd58ff08df`.
+
+| KakDela | Plumb | Desktop adaptation |
+| --- | --- | --- |
+| `components/calendar-settings{,-view}.tsx`, `components/meetings/{meetings-context,meetings-overlays,calendar-dialog}.tsx` | Same paths under `src/`, `src/settings-dialog.tsx` | Both entry points use CalendarSettingsView. The controller replaces authenticated routes with typed native calls, preserves the folder preference and omits sharing, AI grants and legal controls. |
+| `lib/calendar/{caldav/source,caldav/transport,caldav/server-url,caldav/write-policy,https-transport,yandex/config,generic/config,registry,service}.ts` | `src/platform.ts`, `src-tauri/src/subscriptions/{accounts,dav,transport}.rs` | The WebView has no DAV network access. Rust pins a socket before authentication, limits XML and validates multistatus responses. Only capabilities cross into storage. |
+| `lib/meetings/{provider-schedule,sync,apply-projection}.ts`, `lib/calendar/caldav/ical.ts` | `src-tauri/src/{subscriptions,store/caldav,store/ics_engine}.rs`, migration 23, `src/lib/calendar/{ics/engine,caldav/ical}.ts` | SQLite windows, revisions, the local scheduler and the isolated RFC engine replace server actors, leases and projection jobs. |
+| `components/calendar-settings.test.tsx`, `lib/calendar/caldav/source.test.ts` | `src/components/calendar-settings.test.tsx`, `src-tauri/src/{subscriptions/accounts/tests,subscriptions/wire,tests/caldav}.rs`, `scripts/{meetings-smoke,smoke-desktop}.mjs` | Synthetic controllers, authenticated local TLS fixtures and disposable WebView2 libraries exercise read contracts. Token refresh, server grants and write tests stay with KakDela. |
 
 ### Stage 3 · ICS subscriptions
 

@@ -1,3 +1,4 @@
+import { CalendarSettings } from "./components/calendar-settings";
 import { useMemo, useRef, useState } from "react";
 import { Button } from "./components/ui/button";
 import { Dialog } from "./components/ui/dialog";
@@ -70,6 +71,7 @@ export function SettingsDialog({
   const [autoDateLinks, setAutoDateLinks] = useState(readAutoDateLinksPreference);
   // Keep the draft and the pending operation above section navigation.
   const [preferenceDraft, setPreferenceDraft] = useState<string | null>(null);
+  const [connectionPending, setConnectionPending] = useState(false);
   const [preferenceSaving, setPreferenceSaving] = useState(false);
   const [preferenceError, setPreferenceError] = useState(false);
   const [discardPreferenceOpen, setDiscardPreferenceOpen] = useState(false);
@@ -100,7 +102,7 @@ export function SettingsDialog({
     <Dialog
       open
       onOpenChange={(open) => {
-        if (open || preferenceSaving || discardPreferenceOpen) return;
+        if (open || connectionPending || preferenceSaving || discardPreferenceOpen) return;
         if (preferenceDirty) {
           discardReturnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
           setDiscardPreferenceOpen(true);
@@ -109,7 +111,7 @@ export function SettingsDialog({
     >
       <SettingsShell
         initialSection={initialAI ? "ai" : undefined}
-        closingDisabled={preferenceSaving}
+        closingDisabled={connectionPending || preferenceSaving}
         onCloseAutoFocus={
           initialAI
             ? (event) => {
@@ -174,6 +176,12 @@ export function SettingsDialog({
             )}
             {section === "ai" && <AiSection />}
             <MeetingFolderSettings key={ws} spaceId={ws} visible={section === "calendar"} services={services} />
+            <CalendarSettings
+              key={"calendar-" + ws}
+              workspace={ws}
+              visible={section === "calendar"}
+              onPendingChange={setConnectionPending}
+            />
             {section === "storage" && (
               <div className="grid gap-3">
                 <h3>{t("Backups")}</h3>

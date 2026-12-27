@@ -492,7 +492,7 @@ pub fn read_page(
         valid_id(cursor)?;
     }
     let mut stmt=db.prepare("SELECT i.id,i.calendar_id,i.definition,f.zones,i.until_date FROM ics_items i JOIN ics_files f ON i.file_id=f.id
-      JOIN calendar_spaces s ON s.calendar_id=i.calendar_id WHERE s.workspace_id=? AND i.recurring AND NOT i.deleted AND i.id>? AND (NOT ? OR i.calendar_id NOT IN (SELECT calendar_id FROM ics_subscriptions)) ORDER BY i.id LIMIT 129")?;
+      JOIN calendar_spaces s ON s.calendar_id=i.calendar_id WHERE s.workspace_id=? AND i.recurring AND NOT i.deleted AND i.id>? AND (NOT ? OR i.calendar_id NOT IN (SELECT calendar_id FROM external_calendars)) ORDER BY i.id LIMIT 129")?;
     let mut rows = stmt.query(params![ws, after.unwrap_or_default(), chat])?;
     let mut page = Page {
         stamp: stamp(db, ws)?,
@@ -652,10 +652,18 @@ pub fn validate_backup(db: &Connection) -> Result<()> {
     let bad="SELECT EXISTS(
         SELECT 1 FROM ics_items WHERE json_extract(definition,'$.version') IS NOT 1
         OR json_extract(definition,'$.uid') IS NOT uid OR uid='' OR length(uid)>1024
-        OR json_extract(definition,'$.recurring') IS NOT recurring OR recurring NOT IN(0,1) OR deleted NOT IN(0,1)
+        OR (calendar_id IN (SELECT calendar_id FROM dav_calendars) AND
+          (recurring<>0 OR deleted<>0 OR length(fingerprint)<>64 OR NOT EXISTS(
+           SELECT 1 FROM dav_resources r WHERE r.item_id=ics_items.id AND length(r.href_hash)=64 AND coalesce(length(r.etag),0)<=1024)))
+        OR (calendar_id NOT IN (SELECT calendar_id FROM dav_calendars) AND (
+        json_extract(definition,'$.recurring') IS NOT recurring OR recurring NOT IN(0,1) OR deleted NOT IN(0,1)
         OR json_extract(definition,'$.hash') IS NOT fingerprint OR length(fingerprint)<>64
         OR json_type(definition,'$.cancelled') NOT IN ('true','false')
-        OR coalesce(json_extract(definition,'$.ical'),'') NOT LIKE 'BEGIN:VCALENDAR%BEGIN:VEVENT%END:VEVENT%END:VCALENDAR%'
+        OR coalesce(json_extract(definition,'$.ical'),'') NOT LIKE 'BEGIN:VCALENDAR%BEGIN:VEVENT%END:VEVENT%END:VCALENDAR%'))
+        UNION ALL SELECT 1 FROM dav_resources r JOIN ics_items i ON i.id=r.item_id WHERE i.calendar_id NOT IN (SELECT calendar_id FROM dav_calendars)
+        UNION ALL SELECT 1 FROM dav_calendars JOIN ics_subscriptions USING(calendar_id)
+        UNION ALL SELECT 1 FROM dav_calendars WHERE selected NOT IN (0,1) OR available NOT IN (0,1)
+        UNION ALL SELECT 1 FROM dav_calendars WHERE selected AND available GROUP BY account_id HAVING count(*)>100
         UNION ALL SELECT 1 FROM ics_files WHERE json_type(zones)<>'array'
         UNION ALL SELECT 1 FROM ics_instances x JOIN ics_items i ON i.id=x.item_id
         WHERE json_extract(identity,'$[0]') IS NOT uid OR json_array_length(identity)<>2

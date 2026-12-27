@@ -98,7 +98,7 @@ export function MeetingsPage() {
   useEffect(() => {
     if (controller.view && controller.view.type !== s.view) controller.changeView(s.view);
   }, [controller, s.view]);
-  const writable = s.calendars.filter((c) => !c.subscription);
+  const writable = s.calendars.filter((c) => !c.subscription && !c.dav);
   const canCreate = writable.length > 0;
   const { rangeEvents } = s;
   const events = useMemo(() => {

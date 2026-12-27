@@ -64,6 +64,7 @@ fn main() {
             "import_drop",
             "read_calendar",
             "calendar_import",
+            "calendar_accounts",
             "paste_attachment",
             "save_attachment",
             "save_note_markdown",

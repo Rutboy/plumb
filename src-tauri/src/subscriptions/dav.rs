@@ -1,0 +1,467 @@
+//! Same-origin DAV discovery and authoritative calendar-query responses.
+use super::transport::{self, Failure, Read, INVALID};
+use crate::ai::jobs::digest;
+use reqwest::Url;
+use roxmltree::{Document, Node};
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+const D: &str = "DAV:";
+const C: &str = "urn:ietf:params:xml:ns:caldav";
+const UNSAFE: Failure = ("unsafe", 0);
+type Result<T> = std::result::Result<T, Failure>;
+
+fn decoded(raw: &str) -> Result<String> {
+    if raw.is_empty()
+        || raw.len() > 4096
+        || raw.contains(['?', '#', '\\'])
+        || raw.chars().any(|c| c.is_control() || c.is_whitespace())
+    {
+        return Err(UNSAFE);
+    }
+    for (i, b) in raw.bytes().enumerate() {
+        if b == b'%'
+            && !raw
+                .as_bytes()
+                .get(i + 1..i + 3)
+                .is_some_and(|p| p.iter().all(u8::is_ascii_hexdigit))
+        {
+            return Err(UNSAFE);
+        }
+    }
+    raw.split('/')
+        .map(|s| {
+            let v = percent_encoding::percent_decode_str(s)
+                .decode_utf8()
+                .map_err(|_| UNSAFE)?;
+            if matches!(&*v, "." | "..")
+                || v.contains(['/', '\\', '%', '?', '#'])
+                || v.chars().any(|c| c.is_control() || c.is_whitespace())
+            {
+                return Err(UNSAFE);
+            }
+            Ok(v)
+        })
+        .collect::<Result<Vec<_>>>()
+        .map(|v| v.join("/"))
+}
+pub(super) fn server(raw: &str) -> Result<Url> {
+    if raw.len() > 2048
+        || !raw
+            .get(..8)
+            .is_some_and(|s| s.eq_ignore_ascii_case("https://"))
+    {
+        return Err(UNSAFE);
+    }
+    decoded(raw)?;
+    transport::normalize(raw).ok_or(UNSAFE)
+}
+fn resolve(raw: &str, base: &Url) -> Result<Url> {
+    decoded(raw)?;
+    if raw.starts_with("//")
+        || raw
+            .split_once("://")
+            .is_some_and(|(_, r)| r.split('/').next().unwrap_or("").contains('@'))
+    {
+        return Err(UNSAFE);
+    }
+    let url = base.join(raw).map_err(|_| UNSAFE)?;
+    if url.origin() != base.origin() || transport::normalize(url.as_str()).is_none() {
+        return Err(UNSAFE);
+    }
+    Ok(url)
+}
+fn path(url: &Url) -> Result<String> {
+    let path = decoded(url.path())?;
+    Ok(path.strip_suffix('/').unwrap_or(&path).to_owned())
+}
+pub(super) fn identity(url: &Url) -> Result<String> {
+    Ok(digest(format!(
+        "{}{}",
+        url.origin().ascii_serialization(),
+        path(url)?
+    )))
+}
+fn scalar(n: Node) -> Result<String> {
+    if n.children().any(|c| !c.is_text()) {
+        return Err(INVALID);
+    }
+    Ok(n.children().filter_map(|c| c.text()).collect())
+}
+fn only<'a>(n: Node<'a, 'a>, name: &str) -> Result<Node<'a, 'a>> {
+    let mut v = n.children().filter(|c| c.has_tag_name((D, name)));
+    let item = v.next().ok_or(INVALID)?;
+    if v.next().is_some() {
+        return Err(INVALID);
+    }
+    Ok(item)
+}
+fn status(n: Node) -> Result<u16> {
+    let raw = scalar(n)?;
+    let mut words = raw.split_ascii_whitespace();
+    if !matches!(words.next(), Some("HTTP/1.1" | "HTTP/1.0" | "HTTP/2")) {
+        return Err(INVALID);
+    }
+    words.next().ok_or(INVALID)?.parse().map_err(|_| INVALID)
+}
+type Props<'a> = HashMap<(&'a str, &'a str), Node<'a, 'a>>;
+fn multi(xml: &str, report: bool, mut visit: impl FnMut(&str, Props) -> Result<()>) -> Result<()> {
+    if xml.contains("<!DOCTYPE") {
+        return Err(INVALID);
+    }
+    let doc = Document::parse_with_options(
+        xml,
+        roxmltree::ParsingOptions {
+            allow_dtd: false,
+            nodes_limit: 200_000,
+            entity_resolver: None,
+        },
+    )
+    .map_err(|_| INVALID)?;
+    let root = doc.root_element();
+    if !root.has_tag_name((D, "multistatus"))
+        || root
+            .descendants()
+            .any(|n| n.ancestors().take(33).count() > 32 || n.has_tag_name((D, "error")))
+    {
+        return Err(INVALID);
+    }
+    let mut count = 0;
+    for response in root.children() {
+        if response.is_comment()
+            || (response.is_text() && response.text().unwrap_or("").trim().is_empty())
+        {
+            continue;
+        }
+        if !response.has_tag_name((D, "response")) {
+            return Err(INVALID);
+        }
+        count += 1;
+        if count > 10_000 {
+            return Err(INVALID);
+        }
+        if response
+            .children()
+            .any(|n| n.is_text() && !n.text().unwrap_or("").trim().is_empty())
+        {
+            return Err(INVALID);
+        }
+        let href = scalar(only(response, "href")?)?;
+        let mut props = HashMap::new();
+        for stat in response.children().filter(Node::is_element) {
+            if stat.has_tag_name((D, "href")) || stat.has_tag_name((D, "responsedescription")) {
+                continue;
+            }
+            if stat.has_tag_name((D, "status")) && status(stat)? == 200 {
+                continue;
+            }
+            if !stat.has_tag_name((D, "propstat")) {
+                return Err(INVALID);
+            }
+            if stat.children().any(|n| {
+                n.is_element()
+                    && !["status", "prop", "responsedescription"]
+                        .iter()
+                        .any(|name| n.has_tag_name((D, *name)))
+            }) {
+                return Err(INVALID);
+            }
+            let code = status(only(stat, "status")?)?;
+            let prop = only(stat, "prop")?;
+            if !prop.children().any(|n| n.is_element()) {
+                return Err(INVALID);
+            }
+            for p in prop.children().filter(Node::is_element) {
+                let tag = p.tag_name();
+                let key = (tag.namespace().unwrap_or(""), tag.name());
+                if code != 200 {
+                    // A missing optional property cannot negate valid calendar-data.
+                    if report && key == (D, "getetag") {
+                        continue;
+                    }
+                    if !report && code == 404 {
+                        continue;
+                    }
+                    if matches!(code, 401 | 403) {
+                        return Err(("access", 0));
+                    }
+                    return Err(INVALID);
+                }
+                if props.insert(key, p).is_some() {
+                    return Err(INVALID);
+                }
+            }
+        }
+        visit(&href, props)?;
+    }
+    Ok(())
+}
+
+pub(super) struct Resource {
+    pub(super) href: String,
+    pub(super) etag: Option<String>,
+    pub(super) text: String,
+}
+pub(super) fn resources(xml: &str, base: &Url) -> Result<Vec<Resource>> {
+    let parent = format!("{}/", path(base)?);
+    let mut dir = base.clone();
+    if !dir.path().ends_with('/') {
+        dir.set_path(&format!("{}/", dir.path()))
+    }
+    let mut objects = BTreeMap::<String, Resource>::new();
+    multi(xml, true, |raw, p| {
+        let url = resolve(raw, &dir)?;
+        if !path(&url)?
+            .strip_prefix(&parent)
+            .is_some_and(|v| !v.is_empty() && !v.contains('/'))
+        {
+            return Err(UNSAFE);
+        }
+        let href = identity(&url)?;
+        let text = scalar(*p.get(&(C, "calendar-data")).ok_or(INVALID)?)?;
+        let etag = p.get(&(D, "getetag")).map(|n| scalar(*n)).transpose()?;
+        if text.is_empty()
+            || text.len() > 5_000_000
+            || etag
+                .as_ref()
+                .is_some_and(|s| s.len() > 1024 || s.chars().any(char::is_control))
+        {
+            return Err(INVALID);
+        }
+        if let Some(old) = objects.get(&href) {
+            if text != old.text || etag != old.etag {
+                return Err(INVALID);
+            }
+        } else {
+            objects.insert(href.clone(), Resource { href, etag, text });
+        }
+        Ok(())
+    })?;
+    Ok(objects.into_values().collect())
+}
+
+pub(super) struct Collection {
+    pub(super) url: Url,
+    pub(super) id: String,
+    pub(super) name: String,
+    pub(super) capabilities: Value,
+}
+pub(super) struct Discovery {
+    pub(super) source: String,
+    pub(super) calendars: Vec<Collection>,
+}
+struct Entry {
+    url: Url,
+    principal: Option<Url>,
+    home: Option<Url>,
+    calendar: Option<Collection>,
+}
+fn entries(xml: &str, base: &Url, list: bool) -> Result<Vec<Entry>> {
+    let mut entries = Vec::new();
+    let mut seen = HashSet::new();
+    multi(xml, false, |raw, p| {
+        let url = resolve(raw, base)?;
+        let id = identity(&url)?;
+        if !seen.insert(id.clone()) {
+            return Err(INVALID);
+        }
+        let link = |key| {
+            p.get(&key)
+                .map(|n| resolve(&scalar(only(*n, "href")?)?, base))
+                .transpose()
+        };
+        let principal = link((D, "current-user-principal"))?;
+        let home = link((C, "calendar-home-set"))?;
+        let kind = p.get(&(D, "resourcetype"));
+        if list && kind.is_none() {
+            return Err(INVALID);
+        }
+        let component = p.get(&(C, "supported-calendar-component-set"));
+        let vevent = component.is_some_and(|v| {
+            v.children()
+                .any(|n| n.has_tag_name((C, "comp")) && n.attribute("name") == Some("VEVENT"))
+        });
+        let calendar = if kind
+            .is_some_and(|v| v.children().any(|n| n.has_tag_name((C, "calendar"))))
+            && (component.is_none() || vevent)
+        {
+            let privileges = p.get(&(D, "current-user-privilege-set"));
+            let has = |names: &[&str]| {
+                privileges.is_some_and(|v| {
+                    v.children()
+                        .filter(|n| n.has_tag_name((D, "privilege")))
+                        .any(|n| {
+                            n.children()
+                                .any(|c| names.iter().any(|s| c.has_tag_name((D, *s))))
+                        })
+                })
+            };
+            let known = vevent
+                && privileges
+                    .is_some_and(|v| v.children().any(|n| n.has_tag_name((D, "privilege"))));
+            let capabilities = json!({"known":known,"vevent":vevent,"read":has(&["read","all"]),"create":known&&has(&["all","write","bind"]),"update":known&&has(&["all","write","write-content"]),"delete":known&&has(&["all","write","unbind"])});
+            let name = p
+                .get(&(D, "displayname"))
+                .map(|n| scalar(*n))
+                .transpose()?
+                .unwrap_or_default();
+            let name = name.trim();
+            if name.encode_utf16().count() > 200 || name.chars().any(char::is_control) {
+                return Err(INVALID);
+            }
+            Some(Collection {
+                id,
+                url: url.clone(),
+                name: if name.is_empty() {
+                    "Без названия"
+                } else {
+                    name
+                }
+                .to_owned(),
+                capabilities,
+            })
+        } else {
+            None
+        };
+        entries.push(Entry {
+            url,
+            principal,
+            home,
+            calendar,
+        });
+        Ok(())
+    })?;
+    if entries.is_empty() {
+        return Err(INVALID);
+    }
+    Ok(entries)
+}
+pub(super) struct Session<'a> {
+    pub(super) base: &'a Url,
+    pub(super) auth: &'a str,
+    pub(super) login: &'a str,
+    pub(super) current: &'a (dyn Fn() -> bool + Sync),
+}
+impl Session<'_> {
+    async fn properties(&self, url: &Url, list: bool) -> Result<Vec<Entry>> {
+        let props = if list {
+            ""
+        } else {
+            "<d:current-user-principal/><c:calendar-home-set/>"
+        };
+        let body = format!(
+            r#"<d:propfind xmlns:d="DAV:" xmlns:c="{C}"><d:prop>{props}<d:resourcetype/><d:displayname/><c:supported-calendar-component-set/><d:current-user-privilege-set/></d:prop></d:propfind>"#
+        );
+        let response =
+            transport::send(url, Read::Properties(self.auth, list, body), self.current).await?;
+        entries(&response.body.ok_or(INVALID)?, url, list)
+    }
+    async fn one(&self, url: &Url) -> Result<Entry> {
+        let target = path(url)?;
+        self.properties(url, false)
+            .await?
+            .into_iter()
+            .find(|e| path(&e.url).ok().as_ref() == Some(&target))
+            .ok_or(INVALID)
+    }
+    pub(super) async fn discover(&self) -> Result<Discovery> {
+        let root = self.base.join("/").map_err(|_| UNSAFE)?;
+        let mut result = self.one(self.base).await;
+        if self.base != &root
+            && (matches!(result, Err(("missing" | "format", _)))
+                || result.as_ref().is_ok_and(|e| {
+                    e.home.is_none() && e.principal.is_none() && e.calendar.is_none()
+                }))
+        {
+            result = self.one(&root).await;
+        }
+        if matches!(result, Err(("unauthorized", _))) && self.base != &root {
+            // Access to one collection can be withdrawn independently.
+            if matches!(self.one(&root).await, Err(("unauthorized", _))) {
+                return Err(("revoked", 0));
+            }
+        }
+        let entry = result.map_err(|e| {
+            if e.0 == "unauthorized" && self.base == &root {
+                ("revoked", 0)
+            } else {
+                e
+            }
+        })?;
+        let (source, home) = if let Some(principal) = entry.principal {
+            let home = self.one(&principal).await?.home.ok_or(INVALID)?;
+            (
+                digest(json!([self.login, identity(&principal)?, identity(&home)?]).to_string()),
+                home,
+            )
+        } else if let Some(home) = entry.home {
+            (
+                digest(json!([self.login, identity(&home)?]).to_string()),
+                home,
+            )
+        } else {
+            let cal = entry.calendar.ok_or(INVALID)?;
+            return Ok(Discovery {
+                source: digest(json!([self.login, cal.id]).to_string()),
+                calendars: vec![cal],
+            });
+        };
+        let mut calendars: Vec<_> = self
+            .properties(&home, true)
+            .await?
+            .into_iter()
+            .filter_map(|e| e.calendar)
+            .collect();
+        if calendars.is_empty() {
+            return Err(("empty", 0));
+        }
+        calendars.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(Discovery { source, calendars })
+    }
+    pub(super) async fn report(&self, url: &Url, from: &str, to: &str) -> Result<String> {
+        let stamp = |date: &str, offset: i64| -> Result<String> {
+            let t = format!("{date}T00:00:00Z")
+                .parse::<jiff::Timestamp>()
+                .map_err(|_| INVALID)?;
+            Ok(jiff::Timestamp::from_second(t.as_second() + offset * 3600)
+                .map_err(|_| INVALID)?
+                .strftime("%Y%m%dT%H%M%SZ")
+                .to_string())
+        };
+        let body = format!(
+            r#"<c:calendar-query xmlns:d="DAV:" xmlns:c="{C}"><d:prop><d:getetag/><c:calendar-data/></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT"><c:time-range start="{}" end="{}"/></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>"#,
+            stamp(from, -26)?,
+            stamp(to, 26)?
+        );
+        transport::send(url, Read::Report(self.auth, body), self.current)
+            .await?
+            .body
+            .ok_or(INVALID)
+    }
+}
+
+#[test]
+fn direct_collection_and_capability_policy() {
+    let base = server("https://example.test/team%40domain/").unwrap();
+    let xml = r#"<multistatus xmlns="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><response><href>/team@domain</href><propstat><prop><resourcetype><c:calendar/></resourcetype><c:supported-calendar-component-set><c:comp name="VEVENT"/></c:supported-calendar-component-set><current-user-privilege-set><privilege><read/></privilege><privilege><bind/></privilege></current-user-privilege-set></prop><status>HTTP/1.1 200 OK</status></propstat></response></multistatus>"#;
+    let mut direct = entries(xml, &base, false).unwrap();
+    let c = direct.pop().unwrap().calendar.unwrap();
+    assert_eq!(identity(&base).unwrap(), c.id);
+    assert_eq!(
+        c.capabilities,
+        json!({"read":true,"known":true,"vevent":true,"create":true,"update":false,"delete":false})
+    );
+    assert!(entries(&xml.replace("VEVENT", "VTODO"), &base, false)
+        .unwrap()
+        .pop()
+        .unwrap()
+        .calendar
+        .is_none());
+    assert!(entries(
+        &xml.replace("/team@domain", "https://else.example/"),
+        &base,
+        false
+    )
+    .is_err());
+    assert!(entries(&xml.replace("200 OK", "403 Forbidden"), &base, true).is_err());
+}

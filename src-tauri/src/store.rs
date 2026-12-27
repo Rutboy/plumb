@@ -5,6 +5,7 @@ use std::{collections::HashSet, fs, path::PathBuf, time::Duration};
 use uuid::Uuid;
 
 pub(crate) mod actions;
+pub(crate) mod caldav;
 pub(crate) mod ics;
 pub(crate) mod ics_engine;
 pub(crate) mod meetings;
@@ -42,6 +43,7 @@ pub const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/020_meeting_materials.sql"),
     include_str!("../migrations/021_calendar_import.sql"),
     include_str!("../migrations/022_calendar_subscriptions.sql"),
+    include_str!("../migrations/023_calendar_accounts.sql"),
 ];
 const HISTORY_PAGE_SIZE: usize = 50;
 
@@ -205,9 +207,10 @@ impl Store {
         let columns = array(&self.db,"SELECT json_object('id',c.id,'folderId',c.folder_id,'position',c.position,'name',c.name) FROM kanban_columns c JOIN folders f ON f.id=c.folder_id WHERE f.workspace_id=?1 ORDER BY c.position,c.id",p)?;
         let positions = array(&self.db,"SELECT json_object('id',p.note_id,'kanbanColumnId',p.column_id,'kanbanPosition',p.position) FROM card_positions p JOIN notes n ON n.id=p.note_id WHERE n.workspace_id=?1 ORDER BY p.position,p.note_id",p)?;
         let calendars=array(&self.db,"SELECT json_object('id',id,'name',name,'color',color,'description',description,
+          'dav',json((SELECT json_object('provider',provider,'problem',coalesce(connection_problem,problem),'generation',generation) FROM visible_dav WHERE calendar_id=c.id)),
           'subscription',json((SELECT json_object('lastSuccess',last_success,'problem',problem) FROM ics_subscriptions WHERE calendar_id=c.id)),
           'spaceIds',json((SELECT json_group_array(s.workspace_id ORDER BY w.rowid) FROM calendar_spaces s JOIN workspaces w ON w.id=s.workspace_id WHERE s.calendar_id=c.id)))
-          FROM calendars c WHERE id IN (SELECT calendar_id FROM calendar_spaces WHERE workspace_id=?1) ORDER BY rowid",p)?;
+          FROM calendars c WHERE (id NOT IN (SELECT calendar_id FROM dav_calendars) OR id IN (SELECT calendar_id FROM visible_dav)) AND id IN (SELECT calendar_id FROM calendar_spaces WHERE workspace_id=?1) ORDER BY rowid",p)?;
         let (series, slots) = meetings::schedule(&self.db, workspace)?;
         let meeting_notes = array(
             &self.db,
@@ -219,7 +222,7 @@ impl Store {
         )?;
         let mut events=array(&self.db,"SELECT json_object('id',id,'calendarId',calendar_id,'title',title,'start',start,'end',end,
           'allDay',json(iif(all_day,'true','false')),'location',location,'description',description,
-          'readOnly',json(iif(calendar_id IN (SELECT calendar_id FROM ics_subscriptions),'true','false')),
+          'readOnly',json(iif(calendar_id IN (SELECT calendar_id FROM external_calendars),'true','false')),
           'importKey',import_key,'details',json(details),'timeZone',time_zone,
           'icsSeries',(SELECT item_id FROM ics_instances x JOIN ics_items i ON i.id=x.item_id WHERE x.event_id=active_events.id AND i.recurring),
           'sourceTime',json((SELECT source_time FROM ics_instances x WHERE x.event_id=active_events.id AND NOT moved)))
@@ -1264,6 +1267,7 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
             let owner=if exists(tx,"SELECT EXISTS(SELECT 1 FROM calendars WHERE id=?1)",[&id])?{
               meetings::calendar_anchor(tx,workspace,&id)?
             } else {workspace.to_owned()};
+            if exists(tx,"SELECT EXISTS(SELECT 1 FROM calendars JOIN dav_calendars ON id=calendar_id WHERE id=? AND name<>?)",params![id,label.trim()])?{return Err(Error::Invalid)}
             save_named(tx, "calendars", &owner, &id, &label)?;
             if let Some(ids)=space_ids {meetings::set_spaces(tx,&id,&owner,ids)?;}
             if color
@@ -1369,6 +1373,7 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
             meetings::link(tx, workspace, &id, &note_id)?;
         }
         Mutation::DeleteCalendar { id } => {
+          if exists(tx,"SELECT EXISTS(SELECT 1 FROM dav_calendars WHERE calendar_id=?)",[&id])?{return Err(Error::Invalid)}
           let owner=meetings::calendar_anchor(tx,workspace,&id)?;
           delete_named(tx,"calendars",&owner,&id)?;
         }

@@ -291,6 +291,16 @@ async fn read_calendar(
 }
 
 #[tauri::command]
+async fn calendar_accounts(
+    state: State<'_, AppState>,
+    app: tauri::AppHandle,
+    workspace: String,
+    request: subscriptions::accounts::Request,
+) -> Result<Value> {
+    subscriptions::accounts::command(&state, &app, &workspace, request).await
+}
+
+#[tauri::command]
 async fn calendar_import(
     state: State<'_, AppState>,
     workspace: String,
@@ -613,6 +623,7 @@ pub fn run() {
             import_drop,
             read_calendar,
             calendar_import,
+            calendar_accounts,
             paste_attachment,
             save_attachment,
             save_note_markdown,

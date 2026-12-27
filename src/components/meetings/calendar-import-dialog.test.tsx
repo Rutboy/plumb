@@ -5,14 +5,21 @@ import { setLanguage } from "@/i18n";
 import type { CalendarJob, CalendarRequest } from "@/model";
 import { CalendarImportDialog } from "./calendar-import-dialog";
 
-const host = vi.hoisted(() => ({ request: vi.fn(), read: vi.fn(), reload: vi.fn(), close: vi.fn(), check: vi.fn() }));
+const host = vi.hoisted(() => ({
+  drop: vi.fn(),
+  request: vi.fn(),
+  read: vi.fn(),
+  reload: vi.fn(),
+  close: vi.fn(),
+  check: vi.fn(),
+}));
 vi.mock("@/platform", () => ({
   uuid: () => "request",
   local: {
     readCalendar: host.read,
     calendarJob: host.request,
     checkCalendar: host.check,
-    onDrop: async () => () => {},
+    onDrop: host.drop,
   },
 }));
 vi.mock("@/components/journal/shared/journal-controller", () => ({
@@ -53,6 +60,7 @@ function open() {
 const button = (name: string) => screen.getByRole("button", { name });
 beforeEach(() => {
   vi.resetAllMocks();
+  host.drop.mockResolvedValue(() => {});
   setLanguage("ru");
   vi.stubGlobal(
     "ResizeObserver",
@@ -179,4 +187,10 @@ it("restores replacement with a mandatory warning and no editable destination", 
   expect(await screen.findByText("Связанные заметки сохранятся.")).toBeTruthy();
   expect(screen.getByRole("alert").textContent).toContain("обновит события");
   expect(screen.queryByLabelText("Название календаря")).toBeNull();
+});
+
+it.each([undefined, "old"])("does not register native file drops in URL forms (%s)", async (target) => {
+  render(<CalendarImportDialog subscription target={target} onClose={host.close} />);
+  await waitFor(() => expect(document.activeElement?.id).toBe("calendar-subscription-url"));
+  expect(host.drop).not.toHaveBeenCalled();
 });

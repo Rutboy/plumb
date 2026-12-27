@@ -20,6 +20,8 @@ export function subscriptionProblem(code?: string | null) {
       return t("Размер календаря превышает 5 МБ.");
     case "invalid":
       return t("Укажите ссылку HTTPS или webcal без логина, пароля и фрагмента.");
+    case "local":
+      return t("Встречи изменились во время синхронизации. Plumb повторит попытку.");
     case "conflict":
       return t("Календарь уже подключён или изменился.");
     default:
@@ -27,7 +29,7 @@ export function subscriptionProblem(code?: string | null) {
   }
 }
 
-export function useCalendarImportJob(zone: string, onClose: () => void) {
+export function useCalendarImportJob(zone: string, onClose: () => void, subscription: boolean) {
   const { activeSpace, reload } = useJournalController();
   const workspace = activeSpace.id;
   const [job, setJob] = useState<CalendarJob | null>(null);
@@ -184,7 +186,7 @@ export function useCalendarImportJob(zone: string, onClose: () => void) {
     }
   }
   useEffect(() => {
-    if (busy || (job && job.state !== "failed")) return;
+    if ((job?.subscription ?? subscription) || busy || (job && job.state !== "failed")) return;
     const listen = local.onDrop((drop) => {
       if (document.elementFromPoint(drop.x, drop.y)?.closest("[data-calendar-import]"))
         void choose(undefined, drop.ticket);
@@ -192,7 +194,7 @@ export function useCalendarImportJob(zone: string, onClose: () => void) {
     return () => {
       void listen.then((stop) => stop());
     };
-  }, [busy, job, zone]);
+  }, [busy, job, zone, subscription]);
   async function cancel() {
     if (!job) return;
     pending.current = { kind: "cancel", id: job.id };

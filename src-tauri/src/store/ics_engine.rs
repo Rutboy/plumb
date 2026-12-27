@@ -47,6 +47,25 @@ impl Engine {
     pub fn prepare(&self, body: &str, zone: &str) -> Result<Value> {
         self.parse(body, zone, false)
     }
+    pub fn report(
+        &self,
+        body: &str,
+        from: &str,
+        to: &str,
+        login: &str,
+    ) -> Result<(String, Vec<Value>)> {
+        let raw = self
+            .0
+            .with(|ctx| -> rquickjs::Result<String> {
+                ctx.eval::<Function, _>("CalendarEngine.report")?
+                    .call((body, from, to, login))
+            })
+            .map_err(|_| Error::Invalid)?;
+        if raw.len() > 32 * 1024 * 1024 {
+            return Err(Error::TooLarge);
+        }
+        serde_json::from_str(&raw).map_err(|_| Error::Invalid)
+    }
     pub fn reconcile(&self, doc: &str, slots: &str) -> Result<Vec<(String, Vec<Value>)>> {
         let raw = self
             .0

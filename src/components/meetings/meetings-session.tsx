@@ -99,7 +99,7 @@ function useSession() {
     () => (active && period ? eventsInPeriod(events, period, timeZone) : []),
     [active, events, period, timeZone],
   );
-  const [rangeState, setRangeState] = useState<"ready" | "pending" | "error">("ready");
+  const [rangeState, setRangeState] = useState<"ready" | "pending" | "error" | "stale">("ready");
   const covered = useRef("");
   const [attempt, retry] = useState(0);
   useEffect(() => {
@@ -143,7 +143,11 @@ function useSession() {
           return;
         }
       }
-      if (current) setRangeState("ready");
+      if (start && end && calendars.some((c) => c.dav)) {
+        setRangeState("pending");
+        const fresh = await local.calendarCoverage(journal.activeSpace.id, start, end);
+        if (current) setRangeState(fresh ? "ready" : "stale");
+      } else if (current) setRangeState("ready");
     }
     void prepare().catch(() => {
       if (current) setRangeState("error");
@@ -184,6 +188,7 @@ function useSession() {
     if (selectedId && !journal.data.events.some((e) => e.id === selectedId)) selectId(null);
   }, [selectedId, journal.data.events]);
   const eventTrigger = useRef<HTMLElement | null>(null);
+  const [connections, setConnections] = useState<{ trigger: HTMLElement | null } | null>(null);
   const [importOpen, setImportOpen] = useState<{
     subscription: boolean;
     target?: string;
@@ -243,6 +248,9 @@ function useSession() {
     setSeed,
     calendarDialog,
     setCalendarDialog,
+    workspace: journal.activeSpace.id,
+    connections,
+    setConnections,
     importOpen,
     setImportOpen,
   };
@@ -264,6 +272,12 @@ export function useMeetingsSession() {
 export function MeetingRangeStatus() {
   const { rangeState, retryRange } = useMeetingsSession();
   if (rangeState === "ready") return null;
+  if (rangeState === "stale")
+    return (
+      <p role="status" className="px-3 py-2 text-sm text-muted-foreground">
+        {editorText("Данные внешних календарей за этот период могут быть неполными.")}
+      </p>
+    );
   if (rangeState === "pending")
     return (
       <p role="status" className="px-3 py-2 text-sm text-muted-foreground">

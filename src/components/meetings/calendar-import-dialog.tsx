@@ -1,4 +1,4 @@
-import { focusCalendarTrigger } from "./calendar-focus";
+import { returnConnectionFocus } from "./calendar-focus";
 import { local } from "@/platform";
 import { editorText } from "@/i18n";
 import { useEffect, useRef, useState } from "react";
@@ -146,7 +146,7 @@ export function CalendarImportDialog({
   const journal = useJournalController();
   const { timeZone } = useMeetingsSession();
   const { job, subscribe, clearProblem, problem, filename, busy, retry, choose, cancel, confirm, close } =
-    useCalendarImportJob(timeZone, onClose);
+    useCalendarImportJob(timeZone, onClose, subscription);
   const [url, setUrl] = useState("");
   const isFile = !(job?.subscription ?? subscription);
   const replacement = job ? job.target : initialTarget;
@@ -179,7 +179,7 @@ export function CalendarImportDialog({
       job?.filename.replace(/\.ics$/i, "") ||
       (isFile ? "iCalendar" : editorText("Календарь по ссылке"))
     ).slice(0, 200);
-  const selected = journal.data.calendars.find((c) => !c.subscription && c.id === target);
+  const selected = journal.data.calendars.find((c) => !c.subscription && !c.dav && c.id === target);
   const workspace = journal.activeSpace.id;
   const id = job?.id;
   const key = selected && id && job?.state === "ready" ? JSON.stringify([id, target, version]) : null;
@@ -303,7 +303,7 @@ export function CalendarImportDialog({
               <SelectContent>
                 <SelectItem value="new">{editorText("Новый календарь")}</SelectItem>
                 {journal.data.calendars
-                  .filter((c) => !c.subscription)
+                  .filter((c) => !c.subscription && !c.dav)
                   .map((c) => (
                     <SelectItem key={c.id} value={c.id}>
                       {c.name}
@@ -455,19 +455,7 @@ export function CalendarImportDialog({
         overlayClassName="bg-black/20 dark:bg-black/40 supports-backdrop-filter:backdrop-blur-none"
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          requestAnimationFrame(() => {
-            if (document.activeElement?.closest('[data-slot="dialog-content"]')) return;
-            const labels = ["Открыть навигацию", "Встречи"].map(editorText);
-            focusCalendarTrigger(
-              trigger,
-              ...Array.from(document.querySelectorAll<HTMLButtonElement>("button[aria-label]")).filter(
-                (button) => button.ariaLabel === editorText("Добавить подключённый календарь"),
-              ),
-              ...Array.from(document.querySelectorAll<HTMLButtonElement>("button[aria-label]")).filter((button) =>
-                labels.includes(button.ariaLabel ?? ""),
-              ),
-            );
-          });
+          returnConnectionFocus(trigger);
         }}
         onOpenAutoFocus={(event) => {
           event.preventDefault();

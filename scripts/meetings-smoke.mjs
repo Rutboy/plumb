@@ -11,6 +11,9 @@ const date = new Date("2027-10-18T09:00:00+03:00");
 
 export async function meetingsSmoke(page, ipc, scratch) {
   const workspace = (await ipc(page, "bootstrap", { language: "ru" })).defaultWorkspaceId;
+  expect(await ipc(page, "calendar_accounts", { workspace, request: { kind: "settings" } })).toEqual({
+    integrations: [],
+  });
   const mutate = (mutation) => ipc(page, "mutate", { workspace, mutation });
   const read = () => ipc(page, "snapshot", { workspace });
   await page
@@ -53,6 +56,15 @@ export async function meetingsSmoke(page, ipc, scratch) {
     await button(navigation(page), ru ? "Встречи" : "Meetings").click();
     await expect(item).toBeVisible();
     const context = page.locator("[data-context=meetings]");
+    await button(navigation(page), ru ? "Настройки" : "Settings").click();
+    const settings = page.locator("[data-settings-shell]");
+    await button(settings, ru ? "Встречи" : "Meetings").click();
+    await expect(settings.locator("#meeting-folder")).toBeVisible();
+    await button(settings, ru ? "Подключить Яндекс Календарь" : "Connect Yandex Calendar").click();
+    await expect(settings.locator("#calendar-yandex-username")).toBeFocused();
+    await button(settings, ru ? "Отмена" : "Cancel").click();
+    await expect(settings.locator("#calendar-yandex-connect")).toBeFocused();
+    await button(settings, ru ? "Закрыть" : "Close").click();
     await importScreens(page, context, language, theme, scratch);
     await button(context, ru ? "Открыть поиск" : "Open search").click();
     const search = context.locator('input[type="search"]');
@@ -221,6 +233,35 @@ async function importScreens(page, context, language, theme, scratch) {
   const ru = language === "ru";
   const dialog = page.locator("[data-calendar-import]");
   const open = button(context, ru ? "Добавить подключённый календарь" : "Add connected calendar");
+  await open.click();
+  await page.getByRole("menuitem", { name: ru ? "Внешний календарь" : "External calendar" }).click();
+  const connections = page.getByRole("dialog", { name: ru ? "Подключённые календари" : "Connected calendars" });
+  await button(connections, ru ? "Подключить Яндекс Календарь" : "Connect Yandex Calendar").click();
+  await expect(connections.locator("#calendar-yandex-password")).toHaveAttribute("type", "password");
+  await expect(connections.locator("#calendar-yandex-server")).toHaveCount(0);
+  await button(connections, ru ? "Подключить другой CalDAV" : "Connect another CalDAV").click();
+  const address = connections.locator("#calendar-caldav-server");
+  await address.fill("http://invalid.test");
+  await connections.locator("#calendar-caldav-username").fill("fixture");
+  await connections.locator("#calendar-caldav-password").fill("fixture");
+  await connections.locator("#calendar-caldav-password").press("Enter");
+  await expect(connections.getByRole("alert")).toBeVisible();
+  await expect(address).toHaveValue("http://invalid.test");
+  await expect(connections.locator("#calendar-caldav-password")).toHaveValue("");
+  for (const width of [1440, 660]) {
+    await page.setViewportSize({ width, height: width === 660 ? 480 : 840 });
+    await connections.evaluate((e) => {
+      e.scrollTop = 0;
+    });
+    await page.screenshot({
+      path: join(scratch, "dav-" + language + "-" + theme + "-" + width + ".png"),
+      animations: "disabled",
+    });
+    expect(await connections.evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+  }
+  await page.setViewportSize({ width: 1440, height: 840 });
+  await page.keyboard.press("Escape");
+  await expect(open).toBeFocused();
   await open.click();
   await page.getByRole("menuitem", { name: ru ? "Добавить календарь по ссылке" : "Add calendar by link" }).click();
   const url = dialog.locator("#calendar-subscription-url");
