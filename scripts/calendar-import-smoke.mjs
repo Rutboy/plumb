@@ -11,8 +11,14 @@ const calendar = (...events) =>
     ...events.map((fields) => "BEGIN:VEVENT\r\n" + fields + "\r\nEND:VEVENT"),
     "END:VCALENDAR",
   ].join("\r\n");
+// Before the harness can set the WebView clock, Journal may expand this
+// week's Monday on startup. Keep that real slot out of the replay fixture.
+const monday = new Date();
+monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
+const realSlot = monday.toISOString().slice(0, 10).replaceAll("-", "") + "T090000Z";
 const series =
-  "UID:picker-weekly\r\nSUMMARY:Weekly offline\r\nDTSTART:20231016T090000Z\r\nDURATION:PT1H\r\nRRULE:FREQ=WEEKLY\r\nATTACH:https://example.invalid/never-fetch";
+  "UID:picker-weekly\r\nSUMMARY:Weekly offline\r\nDTSTART:20231016T090000Z\r\nDURATION:PT1H\r\nRRULE:FREQ=WEEKLY\r\nATTACH:https://example.invalid/never-fetch" +
+  (realSlot === "20271018T090000Z" ? "" : "\r\nEXDATE:" + realSlot);
 const one = "UID:picker-day\r\nSUMMARY:All day\r\nDTSTART;VALUE=DATE:20271018";
 const button = (root, name) => root.getByRole("button", { name, exact: true });
 const dialog = (page) => page.locator("[data-calendar-import]");
