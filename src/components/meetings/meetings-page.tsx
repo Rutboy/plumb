@@ -1,3 +1,15 @@
+import { local, uuid } from "@/platform";
+import { writeMessage, uncertain } from "./dav-write";
+import type { DavIntent, DavWrite } from "@/lib/calendar/types";
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogDescription,
+  AlertDialogCancel,
+  AlertDialogFooter,
+} from "@/components/ui/alert-dialog";
 import { useMeetingWrite } from "./use-meeting-write";
 import { focusCalendarTrigger } from "./calendar-focus";
 import { getLanguage } from "@/i18n";
@@ -84,6 +96,8 @@ export function MeetingsPage() {
   const moreTrigger = useRef<HTMLElement | null>(null);
   const pending = useRef(false),
     live = useRef(true);
+  const [confirmMove, setConfirmMove] = useState<DavIntent>();
+  const [remoteFailure, setRemoteFailure] = useState<DavIntent>();
   const [failed, setFailed] = useState<import("@/model").EventMove | null>(null);
   useEffect(() => {
     live.current = true;
@@ -98,7 +112,7 @@ export function MeetingsPage() {
   useEffect(() => {
     if (controller.view && controller.view.type !== s.view) controller.changeView(s.view);
   }, [controller, s.view]);
-  const writable = s.calendars.filter((c) => !c.subscription && !c.dav);
+  const writable = s.calendars.filter((c) => !c.subscription && (!c.dav || c.dav.rights?.create));
   const canCreate = writable.length > 0;
   const { rangeEvents } = s;
   const events = useMemo(() => {
@@ -122,7 +136,8 @@ export function MeetingsPage() {
           end: event.end,
           allDay: event.allDay,
           color: calendarColor(event.color),
-          editable: !event.readOnly,
+          editable: !event.readOnly || Boolean(event.davWrite?.update),
+          extendedProps: { davWrite: event.davWrite },
         })) ?? []
     );
   }, [rangeEvents, s.hidden, s.query, s.calendars]);
@@ -217,15 +232,79 @@ export function MeetingsPage() {
       if (live.current) setSaving(false);
     }
   }
+  async function remoteMove(intent: DavIntent, check = false) {
+    if (pending.current) return;
+    pending.current = true;
+    setSaving(true);
+    setFailed(null);
+    setRemoteFailure(undefined);
+    setSaveError("");
+    try {
+      const result =
+        check && !intent.refresh
+          ? await local.calendarReceipt(journal.activeSpace.id, intent.requestId)
+          : await local.calendarWrite(journal.activeSpace.id, intent);
+      if (result.phase === "confirmed") {
+        await journal.reload();
+        return true;
+      }
+      if (result.problem === "guests") setConfirmMove(intent);
+      else {
+        if (result.problem === "conflict") setRemoteFailure({ ...intent, refresh: true, requestId: uuid() });
+        else if (uncertain(result)) setRemoteFailure({ ...intent, retry: result.retryable });
+        setSaveError(writeMessage(result));
+      }
+    } catch {
+      setRemoteFailure(intent);
+      setSaveError(editorText("Результат неизвестен. Изменение не повторяется автоматически."));
+    } finally {
+      pending.current = false;
+      setSaving(false);
+    }
+    return false;
+  }
   async function move(info: EventDropInfo | EventResizeDoneInfo) {
     const event = journal.data.events.find((e) => e.id === info.event.id);
-    if (!event || event.readOnly || pending.current || !info.event.start || !info.event.end) {
+    const grant = info.oldEvent.extendedProps.davWrite as DavWrite | undefined;
+    if (!event || (event.readOnly && !grant?.update) || pending.current || !info.event.start || !info.event.end) {
       info.revert();
       return;
     }
     const allDay = info.event.allDay;
     const start = allDay ? info.event.startStr.slice(0, 10) : info.event.start.toISOString();
     const end = allDay ? info.event.endStr.slice(0, 10) : info.event.end.toISOString();
+    if (event.readOnly && grant) {
+      const a = allDay ? { date: start, time: "00:00" } : meetingWallFields(info.event.start, s.timeZone);
+      const b = allDay ? { date: end, time: "00:00" } : meetingWallFields(info.event.end, s.timeZone);
+      const intent: DavIntent = {
+        requestId: uuid(),
+        calendar: event.calendarId,
+        revision: grant.revision,
+        event: event.id,
+        day: a.date,
+        scope: "instance",
+        expectedEtag: grant.etag,
+        input: {
+          action: "move",
+          date: a.date,
+          startTime: a.time,
+          endDate: b.date,
+          endTime: b.time,
+          timeZone: s.timeZone,
+          allDay,
+          seriesTimeChanged: true,
+          acknowledgeGuests: false,
+        },
+      };
+      if (grant.hasGuests) {
+        info.revert();
+        setConfirmMove(intent);
+        return;
+      }
+      if (!(await remoteMove(intent))) info.revert();
+      return;
+    }
+    setRemoteFailure(undefined);
     if (
       !(await saveMove({
         kind: "moveEvent",
@@ -361,9 +440,52 @@ export function MeetingsPage() {
         </div>
       )}
       <MeetingRangeStatus />
+      {confirmMove && (
+        <AlertDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setConfirmMove(undefined);
+          }}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{editorText("Подтвердите перенос встречи")}</AlertDialogTitle>
+              <AlertDialogDescription>
+                {editorText("Сервер может отправить уведомления гостям.")}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>{editorText("Отмена")}</AlertDialogCancel>
+              <Button
+                onClick={() => {
+                  setConfirmMove(undefined);
+                  void remoteMove({
+                    ...confirmMove,
+                    requestId: uuid(),
+                    input: { ...confirmMove.input, acknowledgeGuests: true },
+                  });
+                }}
+              >
+                {editorText("Подтверждаю изменение и возможные уведомления")}
+              </Button>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
       {saveError && (
         <div className={styles.status} role="alert">
           <span>{refreshError ?? saveError}</span>
+          {remoteFailure && (
+            <Button
+              variant="ghost"
+              disabled={saving}
+              onClick={() => void remoteMove(remoteFailure, !remoteFailure.retry)}
+            >
+              {editorText(
+                remoteFailure.refresh ? "Обновить данные" : remoteFailure.retry ? "Повторить" : "Проверить результат",
+              )}
+            </Button>
+          )}
           {failed && (
             <Button variant="ghost" disabled={saving} onClick={() => void saveMove(failed)}>
               {editorText("Повторить")}

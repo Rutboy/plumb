@@ -45,6 +45,7 @@ pub const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/022_calendar_subscriptions.sql"),
     include_str!("../migrations/023_calendar_accounts.sql"),
     include_str!("../migrations/024_calendar_access.sql"),
+    include_str!("../migrations/025_calendar_writes.sql"),
 ];
 const HISTORY_PAGE_SIZE: usize = 50;
 
@@ -131,6 +132,7 @@ impl Store {
             },
         )?;
         db.execute_batch(INTERRUPT_CHAT)?;
+        db.execute_batch(caldav::INTERRUPT)?;
         if !exists(&db, "SELECT EXISTS(SELECT 1 FROM settings WHERE id=1)", [])? {
             return Err(Error::Database);
         }
@@ -208,7 +210,9 @@ impl Store {
         let columns = array(&self.db,"SELECT json_object('id',c.id,'folderId',c.folder_id,'position',c.position,'name',c.name) FROM kanban_columns c JOIN folders f ON f.id=c.folder_id WHERE f.workspace_id=?1 ORDER BY c.position,c.id",p)?;
         let positions = array(&self.db,"SELECT json_object('id',p.note_id,'kanbanColumnId',p.column_id,'kanbanPosition',p.position) FROM card_positions p JOIN notes n ON n.id=p.note_id WHERE n.workspace_id=?1 ORDER BY p.position,p.note_id",p)?;
         let calendars=array(&self.db,"SELECT json_object('id',id,'name',name,'color',color,'description',description,
-          'dav',json((SELECT json_object('provider',provider,'problem',coalesce(connection_problem,problem),'generation',generation,'fresh',json(iif(fresh,'true','false')),'lastSuccess',last_success) FROM visible_dav WHERE calendar_id=c.id)),
+          'dav',json((SELECT json_object('provider',provider,'revision',revision,
+          'writePhase',(SELECT w.phase FROM dav_writes w WHERE w.calendar_id=c.id ORDER BY w.rowid DESC LIMIT 1),
+          'rights',json(iif(handle IS NULL,NULL,json_remove(capabilities,'$.timezone'))),'problem',coalesce(connection_problem,problem),'generation',generation,'fresh',json(iif(fresh,'true','false')),'lastSuccess',last_success) FROM visible_dav WHERE calendar_id=c.id)),
           'subscription',json((SELECT json_object('lastSuccess',last_success,'problem',problem) FROM ics_subscriptions WHERE calendar_id=c.id)),
           'spaceIds',json((SELECT json_group_array(s.workspace_id ORDER BY w.rowid) FROM calendar_spaces s JOIN workspaces w ON w.id=s.workspace_id WHERE s.calendar_id=c.id)))
           FROM calendars c WHERE (id NOT IN (SELECT calendar_id FROM dav_calendars) OR id IN (SELECT calendar_id FROM visible_dav)) AND id IN (SELECT calendar_id FROM calendar_spaces WHERE workspace_id=?1) ORDER BY rowid",p)?;
@@ -225,6 +229,10 @@ impl Store {
           'allDay',json(iif(all_day,'true','false')),'location',location,'description',description,
           'readOnly',json(iif(calendar_id IN (SELECT calendar_id FROM external_calendars),'true','false')),
           'importKey',import_key,'details',json(details),'timeZone',time_zone,
+          'davWrite',json((SELECT json_patch(json_extract(x.source_time,'$.dav'),json_object('etag',r.etag,'revision',v.revision,
+            'update',v.capabilities->'$.update','delete',v.capabilities->'$.delete'))
+            FROM ics_instances x JOIN dav_resources r USING(item_id) JOIN visible_dav v ON v.calendar_id=active_events.calendar_id
+            WHERE x.event_id=active_events.id AND v.handle IS NOT NULL AND json_extract(x.source_time,'$.dav.etag')=r.etag)),
           'icsSeries',(SELECT item_id FROM ics_instances x JOIN ics_items i ON i.id=x.item_id WHERE x.event_id=active_events.id AND i.recurring),
           'sourceTime',json((SELECT source_time FROM ics_instances x WHERE x.event_id=active_events.id AND NOT moved)))
           FROM active_events WHERE calendar_id IN (SELECT calendar_id FROM calendar_spaces WHERE workspace_id=?1)

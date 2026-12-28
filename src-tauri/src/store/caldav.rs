@@ -5,6 +5,10 @@ use crate::model::{Error, Result};
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use serde_json::{json, Value};
 use uuid::Uuid;
+pub const INTERRUPT: &str =
+    "UPDATE dav_writes SET phase='failed',problem='interrupted' WHERE phase='prepared';
+ UPDATE dav_writes SET phase='unknown',due=max(due,unixepoch()+30) WHERE phase='sent';";
+pub mod writes;
 fn uuid() -> String {
     Uuid::new_v4().to_string()
 }
@@ -35,14 +39,16 @@ pub fn settings(db: &Connection) -> Result<Value> {
        'selectedCalendarIds',json((SELECT json_group_array(calendar_id)
           FROM dav_calendars WHERE account_id=a.id AND selected)),
        'calendars',json((SELECT json_group_array(json_object(
-          'id',calendar_id,'name',name,'problem',issue,'lastSuccess',last_success,
+          'id',calendar_id,'name',name,'problem',issue,
+          'writePhase',(SELECT w.phase FROM dav_writes w WHERE w.calendar_id=d.calendar_id ORDER BY w.rowid DESC LIMIT 1),'lastSuccess',last_success,
+          'rights',json(iif(available AND a.handle IS NOT NULL,json_remove(capabilities,'$.timezone'),NULL)),
           'available',json(iif(available,'true','false')),
           'fresh',json(iif(fresh,'true','false'))) ORDER BY available DESC,name,calendar_id)
         FROM (
-          SELECT d.calendar_id,c.name,d.available,d.last_success,d.problem issue,d.fresh
+          SELECT d.calendar_id,c.name,d.available,d.last_success,d.problem issue,d.fresh,d.capabilities
           FROM dav_status d JOIN calendars c ON c.id=d.calendar_id WHERE d.account_id=a.id
-          UNION ALL SELECT id,name,1,NULL,NULL,0 FROM dav_candidates WHERE account_id=a.id
-        )))
+          UNION ALL SELECT id,name,1,NULL,NULL,0,capabilities FROM dav_candidates WHERE account_id=a.id
+        ) d))
      ) FROM dav_accounts a WHERE active",
         [],
     )?;
@@ -213,13 +219,27 @@ fn catalog(
             )
             .optional()?;
         if let Some(cal) = existing {
+            let mut capabilities = c.capabilities.clone();
+            if initial_ws.is_none() {
+                let (available, old): (bool, String) = tx.query_row(
+                    "SELECT available,capabilities FROM dav_calendars WHERE calendar_id=?",
+                    [&cal],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )?;
+                let previous: Value = serde_json::from_str(&old).map_err(|_| Error::Invalid)?;
+                for right in ["create", "update", "delete"] {
+                    if !available || previous[right] == false {
+                        capabilities[right] = json!(false);
+                    }
+                }
+            }
             tx.execute(
                 "UPDATE calendars SET name=? WHERE id=? AND name<>?",
                 params![c.name, cal, c.name],
             )?;
             tx.execute("UPDATE dav_calendars SET available=1,capabilities=?,problem=iif(available,problem,NULL),
                 failures=iif(available,failures,0),retry=iif(available,retry,0) WHERE calendar_id=?",
-                params![c.capabilities.to_string(),cal])?;
+                params![capabilities.to_string(),cal])?;
         } else if initial && (!primary || c.primary) && remaining > 0 {
             remaining -= 1;
             let cal = uuid();
@@ -329,7 +349,8 @@ pub fn due(db: &Connection, provider: &str) -> Result<Option<Poll>> {
  (SELECT '-30 days' lo,'+30 days' hi UNION ALL SELECT '+30 days','+90 days') WHERE provider=? AND handle IS NOT NULL",[provider])?;
     Ok(db.query_row("SELECT calendar_id,handle,revision,generation,identity,collection,first,until_day,failures,account_id,catalog_generation
  FROM visible_dav JOIN dav_windows USING(calendar_id)
- WHERE provider=? AND handle IS NOT NULL AND window_retry<=unixepoch() AND blocked<=unixepoch() AND retry<=unixepoch()
+ WHERE NOT EXISTS(SELECT 1 FROM dav_writes op WHERE op.calendar_id=visible_dav.calendar_id AND phase IN ('prepared','sent','unknown'))
+ AND provider=? AND handle IS NOT NULL AND window_retry<=unixepoch() AND blocked<=unixepoch() AND retry<=unixepoch()
  AND (requested IS NOT NULL OR (first IN (date('now','-30 days'),date('now','+30 days')) AND julianday(until_day)-julianday(first)=60))
  AND coalesce(confirmed,0)<=unixepoch()-300
  ORDER BY last_attempt,coalesce(confirmed,requested,0),first LIMIT 1",[provider],|r|Ok(Poll{cal:r.get(0)?,handle:r.get(1)?,revision:r.get(2)?,generation:r.get(3)?,identity:r.get(4)?,collection:r.get(5)?,from:r.get(6)?,to:r.get(7)?,failures:r.get(8)?,account:r.get(9)?,catalog_generation:r.get(10)?})).optional()?)
@@ -379,19 +400,7 @@ pub fn publish(db: &mut Connection, p: &Poll, items: Vec<Item>) -> Result<()> {
  AND (julianday(end)>julianday(?2) OR (start=end AND julianday(start)>=julianday(?2))))",
         params![p.cal, p.from, p.to],
     )?;
-    tx.execute(
-        "INSERT OR IGNORE INTO ics_files VALUES(?,?,'[]')",
-        params![p.cal, p.cal],
-    )?;
-    for item in items {
-        let def = json!({"version":1,"uid":item.uid,"timeZone":"UTC"});
-        let key:String=tx.query_row("INSERT INTO ics_items(id,calendar_id,file_id,uid,fingerprint,recurring,definition)
- VALUES(?1,?2,?2,?3,?4,0,?5) ON CONFLICT(calendar_id,uid) DO UPDATE SET fingerprint=excluded.fingerprint RETURNING id",params![uuid(),p.cal,item.uid,item.hash,def.to_string()],|r|r.get(0))?;
-        tx.execute("INSERT INTO dav_resources VALUES(?,?,?) ON CONFLICT(item_id) DO UPDATE SET href_hash=excluded.href_hash,etag=excluded.etag",params![key,item.href,item.etag])?;
-        for event in item.rows {
-            ics::put_instance(&tx, &key, &p.cal, &def, &event, true)?;
-        }
-    }
+    put_items(&tx, &p.cal, items)?;
     super::changed(tx.execute("UPDATE dav_windows SET confirmed=unixepoch(),problem=NULL,window_retry=0,requested=NULL WHERE calendar_id=? AND first=? AND until_day=?",params![p.cal,p.from,p.to])?)?;
     tx.execute("UPDATE dav_calendars SET generation=generation+1,last_success=unixepoch(),retry=0,
         problem=(SELECT problem FROM dav_windows WHERE calendar_id=?1 AND problem IS NOT NULL
@@ -407,4 +416,28 @@ pub fn publish(db: &mut Connection, p: &Poll, items: Vec<Item>) -> Result<()> {
 }
 pub fn epoch(db: &Connection) -> Result<String> {
     Ok(db.query_row("SELECT value FROM calendar_epoch", [], |r| r.get(0))?)
+}
+
+fn put_items(tx: &Transaction, cal: &str, items: Vec<Item>) -> Result<()> {
+    tx.execute(
+        "INSERT OR IGNORE INTO ics_files VALUES(?,?,'[]')",
+        params![cal, cal],
+    )?;
+    for item in items {
+        let def = json!({"version":1,"uid":item.uid,"timeZone":"UTC"});
+        let key:String=tx.query_row("INSERT INTO ics_items(id,calendar_id,file_id,uid,fingerprint,recurring,definition)
+ VALUES(?1,?2,?2,?3,?4,0,?5) ON CONFLICT(calendar_id,uid) DO UPDATE SET fingerprint=excluded.fingerprint RETURNING id",params![uuid(),cal,item.uid,item.hash,def.to_string()],|r|r.get(0))?;
+        tx.execute("INSERT INTO dav_resources VALUES(?,?,?) ON CONFLICT(item_id) DO UPDATE SET href_hash=excluded.href_hash,etag=excluded.etag",params![key,item.href,item.etag])?;
+        writes::reunite(tx, cal, &item, &key)?;
+        for mut event in item.rows {
+            if event["sourceTime"]["dav"].is_object() {
+                event["sourceTime"]["dav"]["etag"] = json!(item
+                    .etag
+                    .as_ref()
+                    .filter(|tag| crate::subscriptions::strong(tag)));
+            }
+            ics::put_instance(tx, &key, cal, &def, &event, true)?;
+        }
+    }
+    Ok(())
 }

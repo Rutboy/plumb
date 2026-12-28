@@ -729,3 +729,585 @@ async fn per_collection_denial_requires_confirmation_and_preserves_siblings() {
     collect(&state).unwrap();
     assert_eq!(thread.join().unwrap().len(), 10);
 }
+
+#[cfg(any(windows, target_os = "macos"))]
+#[tokio::test]
+async fn scoped_denials_over_tls() {
+    use crate::subscriptions::{transport, wire};
+    let status = |href: &str| {
+        format!("<d:response><d:href>{href}</d:href><d:status>HTTP/1.1 403 Forbidden</d:status></d:response>")
+    };
+    let denial = status("/c/");
+    let cases = [
+        (403, String::new(), true),
+        (404, String::new(), true),
+        (410, String::new(), true),
+        (207, xml(&denial), true),
+        (
+            207,
+            xml(&denial.replace("403 Forbidden", "404 Missing")),
+            true,
+        ),
+        (207, xml(&status("/other/")), false),
+        (207, xml(&status("/c/x.ics")), false),
+        (207, xml(&format!("{denial}{denial}")), false),
+        (
+            207,
+            xml(&response("/c/", "<d:displayname/>").replace("200 OK", "403 Forbidden")),
+            false,
+        ),
+        (207, xml(""), false),
+        (207, denial, false),
+    ];
+    let replies = cases
+        .iter()
+        .flat_map(|(code, body, _)| {
+            [
+                (403, String::new(), String::new()),
+                (*code, String::new(), body.clone()),
+            ]
+        })
+        .collect();
+    let (url, cert, thread) = wire::fixture(replies);
+    let base = dav::server(&url).unwrap();
+    let session = dav::Session {
+        base: &base,
+        auth: "Basic test",
+        login: "synthetic",
+        current: &|| true,
+    };
+    transport::TEST_ROOT
+        .scope(cert, async {
+            for (_, _, expected) in &cases {
+                let response = session
+                    .report(&base.join("c/").unwrap(), "2030-01-01", "2030-02-01")
+                    .await;
+                assert_eq!(response == Err(("denied", 0)), *expected);
+            }
+        })
+        .await;
+    assert_eq!(thread.join().unwrap().len(), 2 * cases.len());
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+#[tokio::test]
+async fn conditional_writes_over_tls() {
+    check_write_cycle(false, false).await;
+    check_write_cycle(true, false).await;
+    check_write_cycle(true, true).await;
+}
+#[cfg(any(windows, target_os = "macos"))]
+async fn check_write_cycle(series: bool, restore: bool) {
+    use crate::subscriptions::{transport, wire};
+    let _guard = crate::ai::VAULT_TEST.lock().await;
+    let dir = tempfile::tempdir().unwrap();
+    let (state, ws) = wire::library(dir.path());
+    let _cleanup = Cleanup(&state);
+    let mut resource = String::new();
+    let mut path = String::new();
+    let mut version = 0;
+    let mut get_error = false;
+    let mut requests = vec![];
+    let (url, cert, thread) = wire::scripted(
+        vec![
+            (200, String::new(), String::new());
+            1 + 3 + 6 + 3 + 7 + if restore { 2 } else { 0 } + if series { 6 + 3 + 6 } else { 0 }
+        ],
+        "fixture.example.test",
+        move |raw, _| {
+            let (head, body) = raw.split_once("\r\n\r\n").unwrap();
+            let method = head.split_whitespace().next().unwrap();
+            let href = head.split_whitespace().nth(1).unwrap();
+            let tag = format!("\"{version}\"");
+            let ok = |body: String| (207, String::new(), xml(&body));
+            let empty = |code| (code, String::new(), String::new());
+            let acl="<d:current-user-privilege-set><d:privilege><d:all/></d:privilege></d:current-user-privilege-set>";
+            match method{
+            "PROPFIND" if href=="/"=>ok(response("/",&format!("<d:resourcetype><c:calendar/></d:resourcetype><c:supported-calendar-component-set><c:comp name=\"VEVENT\"/></c:supported-calendar-component-set>{acl}"))),
+            "REPORT" if body.contains("time-range")=>ok(response(&path,&format!("<d:getetag>{tag}</d:getetag><c:calendar-data><![CDATA[{resource}]]></c:calendar-data>"))),
+            "REPORT"=>ok(if resource.is_empty(){String::new()}else{response(&path,&format!("<d:getetag>{tag}</d:getetag>"))}),
+            "PROPFIND"=>{assert_eq!(href,path);ok(response(href,acl))},
+            "GET"=>{
+                assert_eq!(href,path);
+                if get_error{get_error=false;return empty(503)}
+                if resource.is_empty(){return empty(404)}
+                (200,format!("ETag: {tag}\r\n"),resource.clone())
+            }
+            "PUT"|"DELETE"=>{
+                if version==0{
+                    assert!(head.to_ascii_lowercase().contains("if-none-match: *"));
+                    path=href.to_owned();
+                }else{
+                    assert_eq!(href,path);
+                    assert!(head.to_ascii_lowercase().contains(&format!("if-match: {tag}")));
+                }
+                version+=1;
+                resource=body.replace("SUMMARY:First","SUMMARY:Normalized");
+                get_error=version==2;
+                empty(2) // apply and drop the acknowledgement
+            }
+            _=>panic!()
+        }
+        },
+    );
+    let run = async {
+        let mut s = secret();
+        s.server = url.clone();
+        connect(&state, &ws, s, None).await.unwrap();
+        let data = db::settings(&state.store().unwrap().db).unwrap();
+        let account = &data["integrations"][0];
+        let id = || uuid::Uuid::new_v4().to_string();
+        let request = id();
+        let mut intent:db::writes::Intent=serde_json::from_value(json!({
+            "requestId":request,"calendar":account["selectedCalendarIds"][0],"revision":account["revision"],
+            "scope":"instance","day":"2026-06-11","input":{"requestId":request,"date":"2026-06-11","endDate":"2026-06-11","startTime":"09:00","endTime":"10:00","allDay":false,"timeZone":"UTC","title":"First"}
+        })).unwrap();
+        if series {
+            intent.input["timeZone"] = json!("Europe/Berlin");
+            intent.input["recurrence"] =
+                json!({"version":1,"unit":"DAY","interval":1,"startDate":"2026-06-11"});
+        }
+        let events = || state.store().unwrap().snapshot(&ws).unwrap()["events"].clone();
+        let created = writer::submit(&state, &ws, &intent).await.unwrap();
+        assert_eq!(created["phase"], "confirmed", "{created}");
+        assert_eq!(writer::submit(&state, &ws, &intent).await.unwrap(), created);
+        let first = events()[0].clone();
+        assert_eq!(first["title"], "Normalized");
+        assert_eq!(first["davWrite"]["etag"], "\"1\"");
+        intent.input["title"] = json!("Updated");
+        assert!(writer::submit(&state, &ws, &intent).await.is_err());
+        intent.request_id = id();
+        intent.event = Some(first["id"].as_str().unwrap().into());
+        intent.expected_etag = Some("\"1\"".into());
+        intent.input.as_object_mut().unwrap().remove("requestId");
+        intent.input.as_object_mut().unwrap().remove("recurrence");
+        intent.input["action"] = json!("move");
+        intent.input["seriesTimeChanged"] = json!(false);
+        intent.input["acknowledgeGuests"] = json!(false);
+        let note = id();
+        if series {
+            assert!(events().as_array().unwrap().len() > 30);
+            intent.scope = "series".into();
+            intent.input["seriesTimeChanged"] = json!(true);
+            intent.input["startTime"] = json!("10:30");
+            intent.input["endTime"] = json!("12:00");
+            state.store().unwrap().mutate(&ws,serde_json::from_value(json!({"kind":"linkMeetingNote","noteId":note,"id":first["id"],"title":"Materials","audio":true})).unwrap()).unwrap();
+        }
+        let before = events();
+        let lost = writer::submit(&state, &ws, &intent).await.unwrap();
+        assert_eq!(lost["phase"], "unknown", "{lost}");
+        assert_eq!(events(), before);
+        if restore {
+            let backup = state.store().unwrap().backup(dir.path()).unwrap();
+            state.store().unwrap().restore(&backup).unwrap();
+            let rev = db::revision(&state.store().unwrap().db, "CALDAV")
+                .unwrap()
+                .unwrap();
+            let mut s = secret();
+            s.server = url;
+            connect(&state, &ws, s, Some(&rev)).await.unwrap();
+            intent.revision = db::revision(&state.store().unwrap().db, "CALDAV")
+                .unwrap()
+                .unwrap();
+        }
+        assert!(
+            db::writes::recovery(&mut state.store().unwrap().db, "CALDAV")
+                .unwrap()
+                .is_none()
+        );
+        state
+            .store()
+            .unwrap()
+            .db
+            .execute("UPDATE dav_writes SET due=0", [])
+            .unwrap();
+        let job = db::writes::recovery(&mut state.store().unwrap().db, "CALDAV")
+            .unwrap()
+            .unwrap();
+        let settled = writer::run(&state, job, None).await.unwrap();
+        assert_eq!(settled["phase"], "confirmed", "{settled}");
+        if restore {
+            assert_eq!(events()[0]["title"], "Normalized");
+            let mut p = db::due(&state.store().unwrap().db, "CALDAV")
+                .unwrap()
+                .unwrap();
+            p.from = "2026-06-09".into();
+            p.to = "2026-08-08".into();
+            state
+                .store()
+                .unwrap()
+                .db
+                .execute(
+                    "INSERT OR IGNORE INTO dav_windows(calendar_id,first,until_day) VALUES(?,?,?)",
+                    [&p.cal, &p.from, &p.to],
+                )
+                .unwrap();
+            sync(&state, "CALDAV", &p).await.unwrap();
+            assert_eq!(
+                events().as_array().unwrap().len(),
+                before.as_array().unwrap().len()
+            );
+        }
+        assert_eq!(events()[0]["id"], first["id"]);
+        assert_eq!(events()[0]["title"], "Updated");
+        intent.request_id = id();
+        intent.expected_etag = Some("\"2\"".into());
+        if series {
+            let updated = events();
+            for (old, new) in before
+                .as_array()
+                .unwrap()
+                .iter()
+                .zip(updated.as_array().unwrap())
+            {
+                assert_eq!(old["id"], new["id"]);
+                assert_ne!(old["importKey"], new["importKey"]);
+            }
+            assert_eq!(updated[0]["noteId"], note);
+            assert_eq!(updated[0]["start"], "2026-06-11T08:30:00.000Z");
+            intent.scope = "instance".into();
+            intent.input["date"] = json!("2026-06-13");
+            intent.input["endDate"] = json!("2026-06-13");
+            intent.input["startTime"] = json!("13:00");
+            intent.input["endTime"] = json!("14:00");
+            state.store().unwrap().db.execute_batch("CREATE TEMP TRIGGER fail_publication BEFORE UPDATE OF phase ON dav_writes WHEN NEW.phase='confirmed' BEGIN SELECT RAISE(ABORT,'test'); END;").unwrap();
+            let failed = writer::submit(&state, &ws, &intent).await.unwrap();
+            assert_eq!(failed["phase"], "unknown", "{failed}");
+            assert_eq!(events(), updated);
+            state
+                .store()
+                .unwrap()
+                .db
+                .execute_batch("DROP TRIGGER fail_publication;UPDATE dav_writes SET due=0;")
+                .unwrap();
+            let job = db::writes::recovery(&mut state.store().unwrap().db, "CALDAV")
+                .unwrap()
+                .unwrap();
+            let result = writer::run(&state, job, None).await.unwrap();
+            assert_eq!(result["phase"], "confirmed", "{result}");
+            let moved = events();
+            let row = moved
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["id"] == first["id"])
+                .unwrap();
+            assert_eq!(row["importKey"], updated[0]["importKey"]);
+            assert_eq!(row["start"], "2026-06-13T11:00:00.000Z");
+            assert_eq!(row["noteId"], note);
+            intent.request_id = id();
+            intent.expected_etag = Some("\"3\"".into());
+            intent.input = json!({"action":"delete","acknowledgeGuests":false});
+            let cancelled = writer::submit(&state, &ws, &intent).await.unwrap();
+            assert_eq!(cancelled["phase"], "confirmed", "{cancelled}");
+            assert!(events()
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|row| row["id"] != first["id"]));
+            intent.request_id = id();
+            intent.event = Some(events()[0]["id"].as_str().unwrap().to_owned());
+            intent.expected_etag = Some("\"4\"".into());
+            intent.scope = "series".into();
+        }
+        intent.input = json!({"action":"delete","acknowledgeGuests":false});
+        let deleted = writer::submit(&state, &ws, &intent).await.unwrap();
+        assert_eq!(deleted["phase"], "confirmed", "{deleted}");
+        assert_eq!(events(), json!([]));
+        if series {
+            let store = state.store().unwrap();
+            assert_eq!(store.snapshot(&ws).unwrap()["notes"][0]["id"], note);
+            assert!(store
+                .db
+                .prepare("SELECT 1 FROM pending_audio_entries WHERE note_id=?")
+                .unwrap()
+                .exists([&note])
+                .unwrap());
+        }
+        db::change(
+            &mut state.store().unwrap().db,
+            "CALDAV",
+            intent.revision.as_str(),
+            None,
+        )
+        .unwrap();
+        collect(&state).unwrap();
+    };
+    transport::TEST_ROOT.scope(cert, run).await;
+    requests.extend(thread.join().unwrap());
+    assert_eq!(
+        requests.iter().filter(|r| r.starts_with("PUT")).count(),
+        if series { 4 } else { 2 }
+    );
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+#[tokio::test]
+async fn retry_only_after_verified_absence_and_same_payload_over_tls() {
+    use crate::subscriptions::{transport, wire};
+    let _guard = crate::ai::VAULT_TEST.lock().await;
+    let dir = tempfile::tempdir().unwrap();
+    let (state, ws) = wire::library(dir.path());
+    let _cleanup = Cleanup(&state);
+    let mut dispatched = None;
+    let (url, cert, thread) = wire::scripted(
+        vec![(200, String::new(), String::new()); 1 + 3 + 3 + 5 + 3 + 5 + 3],
+        "fixture.example.test",
+        move |raw, _| {
+            let first = raw.lines().next().unwrap();
+            let reply = match first.split_whitespace().next().unwrap() {
+                "PROPFIND" => xml(&response(
+                    "/",
+                    r#"<d:resourcetype><c:calendar/></d:resourcetype><c:supported-calendar-component-set><c:comp name="VEVENT"/></c:supported-calendar-component-set><d:current-user-privilege-set><d:privilege><d:bind/></d:privilege></d:current-user-privilege-set>"#,
+                )),
+                "REPORT" => xml(""),
+                "GET" => return (404, String::new(), String::new()),
+                "PUT" => {
+                    let sent = (
+                        first.to_owned(),
+                        raw.split_once("\r\n\r\n").unwrap().1.to_owned(),
+                    );
+                    assert!(raw.to_ascii_lowercase().contains("if-none-match: *"));
+                    if let Some(old) = &dispatched {
+                        assert_eq!(old, &sent)
+                    } else {
+                        dispatched = Some(sent)
+                    }
+                    return (2, String::new(), String::new());
+                }
+                _ => panic!(),
+            };
+            (207, String::new(), reply)
+        },
+    );
+    let run = async {
+        let mut s = secret();
+        s.server = url;
+        connect(&state, &ws, s, None).await.unwrap();
+        let data = db::settings(&state.store().unwrap().db).unwrap();
+        let account = &data["integrations"][0];
+        let request = uuid::Uuid::new_v4().to_string();
+        let mut a:db::writes::Intent=serde_json::from_value(json!({
+            "requestId":request,"calendar":account["selectedCalendarIds"][0],"revision":account["revision"],
+            "scope":"instance","day":"2026-06-11","input":{"requestId":request,"date":"2026-06-11","endDate":"2026-06-13","startTime":"00:00","endTime":"00:00","allDay":true,"timeZone":"UTC","title":"Attempt"}
+        })).unwrap();
+        let due = || {
+            state
+                .store()
+                .unwrap()
+                .db
+                .execute("UPDATE dav_writes SET due=0", [])
+                .unwrap()
+        };
+        for n in 1..=3 {
+            let result = writer::submit(&state, &ws, &a).await.unwrap();
+            assert_eq!(result["phase"], "unknown", "{result}");
+            a.retry = true;
+            assert_eq!(writer::submit(&state, &ws, &a).await.unwrap(), result);
+            assert_eq!(due(), 1);
+            let job = db::writes::recovery(&mut state.store().unwrap().db, "CALDAV")
+                .unwrap()
+                .unwrap();
+            assert_eq!(job.attempts, n);
+            let result = writer::run(&state, job, None).await.unwrap();
+            assert_eq!(result["problem"] == "retryable", n < 3);
+            due();
+        }
+        assert_eq!(
+            writer::submit(&state, &ws, &a).await.unwrap()["phase"],
+            "unknown"
+        );
+        state
+            .store()
+            .unwrap()
+            .db
+            .execute("UPDATE dav_writes SET expires=0", [])
+            .unwrap();
+        assert!(
+            db::writes::recovery(&mut state.store().unwrap().db, "CALDAV")
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            writer::submit(&state, &ws, &a).await.unwrap()["phase"],
+            "unconfirmed"
+        );
+        db::change(&mut state.store().unwrap().db, "CALDAV", &a.revision, None).unwrap();
+        collect(&state).unwrap();
+    };
+    transport::TEST_ROOT.scope(cert, run).await;
+    assert_eq!(
+        thread
+            .join()
+            .unwrap()
+            .iter()
+            .filter(|r| r.starts_with("PUT"))
+            .count(),
+        3
+    );
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+#[tokio::test]
+async fn resource_guards_over_tls() {
+    use crate::subscriptions::{transport, wire};
+    let _guard = crate::ai::VAULT_TEST.lock().await;
+    let dir = tempfile::tempdir().unwrap();
+    let (state, ws) = wire::library(dir.path());
+    let _cleanup = Cleanup(&state);
+    let acl="<d:current-user-privilege-set><d:privilege><d:write-content/></d:privilege></d:current-user-privilege-set>";
+    let props=format!("<d:resourcetype><c:calendar/></d:resourcetype><c:supported-calendar-component-set><c:comp name=\"VEVENT\"/></c:supported-calendar-component-set>{acl}");
+    let root = || (207, String::new(), xml(&response("/", &props)));
+    let report = |path: &str| {
+        (
+            207,
+            String::new(),
+            xml(&response(path, "<d:getetag>\"a\"</d:getetag>")),
+        )
+    };
+    let privileges = |grant: &str| (207, String::new(), xml(&response("/private.ics", grant)));
+    let get = |tag: &str, uid: &str| {
+        (200,format!("ETag: {tag}\r\n"),format!("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:{uid}\r\nDTSTART:20260611T120000Z\r\nDURATION:PT1H\r\nORGANIZER:mailto:test@example.test\r\nSUMMARY:Test\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"))
+    };
+    let target = || report("/private.ics");
+    let full = || get("\"a\"", "a");
+    let (url, cert, thread) = wire::fixture(vec![
+        root(),
+        (207, String::new(), xml(&event("/private.ics", "\"a\""))),
+        root(),
+        report("/other.ics"),
+        root(),
+        report("/else/file.ics"),
+        root(),
+        report("https://else.example/file.ics"),
+        root(),
+        target(),
+        get("W/\"weak\"", "a"),
+        root(),
+        target(),
+        get("\"b\"", "a"),
+        root(),
+        target(),
+        get("\"a\"", "other"),
+        root(),
+        target(),
+        full(),
+        root(),
+        target(),
+        full(),
+        privileges(&acl.replace("write-content", "read")),
+        root(),
+        target(),
+        full(),
+        root(),
+        target(),
+        full(),
+        privileges(acl),
+        (412, String::new(), String::new()),
+        root(),
+        target(),
+        full(),
+        privileges(acl),
+        (204, String::new(), String::new()),
+        get("\"c\"", "a"),
+    ]);
+    let run = async {
+        let mut s = secret();
+        s.server = url;
+        connect(&state, &ws, s, None).await.unwrap();
+        let mut poll = db::due(&state.store().unwrap().db, "CALDAV")
+            .unwrap()
+            .unwrap();
+        poll.from = "2026-06-01".into();
+        poll.to = "2026-07-01".into();
+        state
+            .store()
+            .unwrap()
+            .db
+            .execute(
+                "INSERT OR IGNORE INTO dav_windows(calendar_id,first,until_day) VALUES(?,?,?)",
+                [&poll.cal, &poll.from, &poll.to],
+            )
+            .unwrap();
+        sync(&state, "CALDAV", &poll).await.unwrap();
+        let initial = state.store().unwrap().snapshot(&ws).unwrap()["events"][0].clone();
+        assert_eq!(initial["davWrite"]["delete"], false);
+        let id = || uuid::Uuid::new_v4().to_string();
+        let mut a:db::writes::Intent=serde_json::from_value(json!({"requestId":id(),"revision":poll.revision,
+            "calendar":poll.cal,"event":initial["id"],"expectedEtag":"\"a\"","scope":"instance","day":"2026-06-11",
+            "input":{"action":"move","title":"Edit","date":"2026-06-11","startTime":"12:00","endDate":"2026-06-11","endTime":"13:00","timeZone":"UTC","allDay":false,"seriesTimeChanged":false,"acknowledgeGuests":false}})).unwrap();
+        for tag in [
+            None,
+            Some("*"),
+            Some("W/\"b\""),
+            Some("raw"),
+            Some("\"bad\"\r\nfoo"),
+        ] {
+            a.expected_etag = tag.map(str::to_owned);
+            assert!(writer::submit(&state, &ws, &a).await.is_err());
+        }
+        a.expected_etag = Some("\"a\"".into());
+        for problem in [
+            "conflict",
+            "unsafe",
+            "unsafe",
+            "validator",
+            "conflict",
+            "unsupported",
+            "guests",
+            "access",
+            "access",
+            "conflict",
+            "unsupported",
+        ] {
+            a.request_id = id();
+            let input = a.input.clone();
+            if problem == "access"
+                && a.input["acknowledgeGuests"] == true
+                && a.input["title"] == "Delete"
+            {
+                a.input = json!({"action":"delete","acknowledgeGuests":true});
+            }
+            let result = writer::submit(&state, &ws, &a).await.unwrap();
+            assert_eq!(result["problem"], problem, "{result}");
+            a.input = input;
+            if problem == "guests" {
+                a.input["acknowledgeGuests"] = json!(true);
+            }
+            if problem == "access" {
+                a.input["title"] = json!("Delete");
+            }
+            assert_eq!(
+                state.store().unwrap().snapshot(&ws).unwrap()["events"][0],
+                initial
+            );
+        }
+        let status = db::writes::status(&state.store().unwrap().db, &ws, &a.request_id).unwrap();
+        assert_eq!(status["phase"], "unknown");
+        assert!(!state
+            .store()
+            .unwrap()
+            .snapshot(&ws)
+            .unwrap()
+            .to_string()
+            .contains("private.ics"));
+        db::change(&mut state.store().unwrap().db, "CALDAV", &a.revision, None).unwrap();
+        collect(&state).unwrap();
+    };
+    transport::TEST_ROOT.scope(cert, run).await;
+    let requests = thread.join().unwrap();
+    assert_eq!(requests.iter().filter(|r| r.starts_with("PUT")).count(), 2);
+    assert!(!requests.iter().any(|r| r.starts_with("DELETE")));
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+struct Cleanup<'a>(&'a AppState);
+#[cfg(any(windows, target_os = "macos"))]
+impl Drop for Cleanup<'_> {
+    fn drop(&mut self) {
+        if let Ok(store) = self.0.store() {
+            let _ = store.db.execute("UPDATE dav_accounts SET handle=NULL", []);
+        }
+        let _ = collect(self.0);
+    }
+}

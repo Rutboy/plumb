@@ -105,7 +105,7 @@ fn status(n: Node) -> Result<u16> {
     words.next().ok_or(INVALID)?.parse().map_err(|_| INVALID)
 }
 type Props<'a> = HashMap<(&'a str, &'a str), Node<'a, 'a>>;
-fn multi(xml: &str, report: bool, mut visit: impl FnMut(&str, Props) -> Result<()>) -> Result<()> {
+fn document(xml: &str) -> Result<Document<'_>> {
     if xml.contains("<!DOCTYPE") {
         return Err(INVALID);
     }
@@ -126,6 +126,38 @@ fn multi(xml: &str, report: bool, mut visit: impl FnMut(&str, Props) -> Result<(
     {
         return Err(INVALID);
     }
+    Ok(doc)
+}
+
+// Depth zero has exactly one target. A propstat describes a property, not
+// the resource. Do not infer a withdrawal from a mixed or partial response.
+fn collection_denied(xml: &str, url: &Url) -> Result<bool> {
+    let doc = document(xml)?;
+    let root = doc.root_element();
+    let response = only(root, "response")?;
+    let unexpected = |node: Node, names: &[&str]| {
+        node.children().any(|n| {
+            !(n.is_comment()
+                || n.is_text() && n.text().unwrap_or("").trim().is_empty()
+                || names.iter().any(|name| n.has_tag_name((D, *name))))
+        })
+    };
+    if unexpected(root, &["response"])
+        || unexpected(response, &["href", "status", "responsedescription"])
+        || identity(&resolve(&scalar(only(response, "href")?)?, url)?)? != identity(url)?
+    {
+        return Ok(false);
+    }
+    let raw = scalar(only(response, "status")?)?;
+    let mut parts = raw.split_ascii_whitespace();
+    Ok(!raw.contains(['\r', '\n'])
+        && matches!(parts.next(), Some("HTTP/1.1" | "HTTP/1.0" | "HTTP/2"))
+        && matches!(parts.next(), Some("401" | "403" | "404" | "410")))
+}
+
+fn multi(xml: &str, report: bool, mut visit: impl FnMut(&str, Props) -> Result<()>) -> Result<()> {
+    let doc = document(xml)?;
+    let root = doc.root_element();
     let mut count = 0;
     for response in root.children() {
         if response.is_comment()
@@ -179,7 +211,14 @@ fn multi(xml: &str, report: bool, mut visit: impl FnMut(&str, Props) -> Result<(
                     if report && key == (D, "getetag") {
                         continue;
                     }
-                    if !report && key == (C, "calendar-timezone") && matches!(code, 403 | 404) {
+                    if !report
+                        && matches!(
+                            key,
+                            (C, "calendar-timezone" | "supported-calendar-component-set")
+                                | (D, "current-user-privilege-set")
+                        )
+                        && matches!(code, 403 | 404)
+                    {
                         continue;
                     }
                     if !report && code == 404 {
@@ -200,6 +239,31 @@ fn multi(xml: &str, report: bool, mut visit: impl FnMut(&str, Props) -> Result<(
     Ok(())
 }
 
+// Only the discovery layer can construct a mutation target.
+pub(super) struct Object(Url);
+impl Object {
+    pub(super) fn url(&self) -> &Url {
+        &self.0
+    }
+    pub(super) fn child(collection: &Collection, href: &str) -> Result<Self> {
+        let mut dir = collection.url.clone();
+        if !dir.path().ends_with('/') {
+            dir.set_path(&format!("{}/", dir.path()));
+        }
+        let url = resolve(href, &dir)?;
+        if url.path().ends_with('/')
+            || !path(&url)?
+                .strip_prefix(&format!("{}/", path(&dir)?))
+                .is_some_and(|s| !s.is_empty() && !s.contains('/'))
+        {
+            return Err(UNSAFE);
+        }
+        Ok(Self(url))
+    }
+    pub(super) fn new(collection: &Collection, id: uuid::Uuid) -> Result<Self> {
+        Self::child(collection, &format!("{id}.ics"))
+    }
+}
 pub(super) struct Resource {
     pub(super) href: String,
     pub(super) etag: Option<String>,
@@ -381,6 +445,82 @@ pub(super) struct Session<'a> {
     pub(super) current: &'a (dyn Fn() -> bool + Sync),
 }
 impl Session<'_> {
+    async fn write_properties(&self, url: &Url, read: Read<'_>) -> Result<String> {
+        match transport::send(url, read, self.current).await {
+            Err(("unauthorized", _)) if self.revoked().await => Err(("revoked", 0)),
+            result => result?.body.ok_or(INVALID),
+        }
+    }
+    pub(super) async fn locate(
+        &self,
+        cal: &Collection,
+        uid: &str,
+        hash: &str,
+    ) -> Result<Option<Object>> {
+        if uid.is_empty() || uid.len() > 1024 || uid.chars().any(char::is_control) {
+            return Err(INVALID);
+        }
+        let text = uid
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;");
+        let body = format!(
+            r#"<c:calendar-query xmlns:d="DAV:" xmlns:c="{C}"><d:prop><d:getetag/></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT"><c:prop-filter name="UID"><c:text-match collation="i;octet">{text}</c:text-match></c:prop-filter></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>"#
+        );
+        let xml = self
+            .write_properties(&cal.url, Read::Report(self.auth, body))
+            .await?;
+        let mut found = None;
+        multi(&xml, true, |raw, p| {
+            let object = Object::child(cal, raw)?;
+            if found.is_some()
+                || !p.contains_key(&(D, "getetag"))
+                || identity(object.url())? != hash
+            {
+                return Err(("conflict", 0));
+            }
+            found = Some(object);
+            Ok(())
+        })?;
+        Ok(found)
+    }
+    pub(super) async fn privilege(&self, target: &Object, delete: bool) -> Result<()> {
+        let body = r#"<d:propfind xmlns:d="DAV:"><d:prop><d:current-user-privilege-set/></d:prop></d:propfind>"#;
+        let xml = self
+            .write_properties(
+                target.url(),
+                Read::Properties(self.auth, false, body.into()),
+            )
+            .await?;
+        let mut allowed = false;
+        multi(&xml, false, |raw, p| {
+            if allowed || resolve(raw, target.url())? != *target.url() {
+                return Err(INVALID);
+            }
+            let prop = p
+                .get(&(D, "current-user-privilege-set"))
+                .ok_or(("access", 0))?;
+            allowed = prop
+                .children()
+                .filter(|n| n.has_tag_name((D, "privilege")))
+                .any(|n| {
+                    n.children().any(|child| {
+                        [
+                            "all",
+                            "write",
+                            if delete { "unbind" } else { "write-content" },
+                        ]
+                        .iter()
+                        .any(|name| child.has_tag_name((D, *name)))
+                    })
+                });
+            if !allowed {
+                return Err(("access", 0));
+            }
+            Ok(())
+        })?;
+        allowed.then_some(()).ok_or(("access", 0))
+    }
     async fn properties(&self, url: &Url, list: bool) -> Result<Vec<Entry>> {
         let props = if list {
             ""
@@ -402,6 +542,12 @@ impl Session<'_> {
             .find(|e| path(&e.url).ok().as_ref() == Some(&target))
             .ok_or(INVALID)
     }
+    pub(super) async fn revoked(&self) -> bool {
+        let Ok(root) = self.base.join("/") else {
+            return false;
+        };
+        matches!(self.one(&root).await, Err(("unauthorized", _)))
+    }
     async fn confirm_denial(&self, url: &Url) -> Result<bool> {
         let probe = r#"<d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>"#;
         match transport::send(
@@ -413,7 +559,9 @@ impl Session<'_> {
         {
             Err(("access" | "missing", _)) => Ok(true),
             Err(other) => Err(other),
-            Ok(_) => Ok(false),
+            Ok(res) => Ok(res
+                .body
+                .is_some_and(|body| collection_denied(&body, url).unwrap_or(false))),
         }
     }
     pub(super) async fn discover(&self, previous: Option<&str>) -> Result<Discovery> {

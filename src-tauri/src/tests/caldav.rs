@@ -473,3 +473,184 @@ fn revoked_account_epoch_also_covers_collections_absent_at_revocation() {
         "revoked"
     );
 }
+
+#[test]
+fn conflicting_denials_across_devices() {
+    for reason in ["denied", "revoked"] {
+        let dir = tempdir().unwrap();
+        let mut a = Store::open(dir.path().join("a")).unwrap();
+        let mut b = Store::open(dir.path().join("b")).unwrap();
+        let ws = workspace(&mut a);
+        let deny = |s: &mut Store| {
+            let p = window(s, "2030-01-01", "2030-02-01");
+            db::failure(&mut s.db, &p, reason, 0).unwrap();
+        };
+        let refresh = |s: &mut Store| {
+            connect(s, &ws, "owner");
+            assert_eq!(s.snapshot(&ws).unwrap()["events"], json!([]));
+            let p = window(s, "2030-01-01", "2030-02-01");
+            db::publish(&mut s.db, &p, vec![item("20300102")]).unwrap();
+        };
+        connect(&mut a, &ws, "owner");
+        deny(&mut a);
+        refresh(&mut a);
+        let event = a.snapshot(&ws).unwrap()["events"][0]["id"].clone();
+        let note = id();
+        mutation(&mut a,&ws,json!({"kind":"linkMeetingNote","noteId":note,"id":event,"title":"Materials","audio":true})).unwrap();
+        let old = a.backup(dir.path()).unwrap();
+        b.restore(&old).unwrap();
+        assert_eq!(b.snapshot(&ws).unwrap()["events"][0]["id"], event);
+        connect(&mut b, &ws, "owner");
+        deny(&mut b);
+        a.restore(&b.backup(dir.path()).unwrap()).unwrap();
+        a.restore(&old).unwrap();
+        assert_eq!(a.snapshot(&ws).unwrap()["events"], json!([]));
+        refresh(&mut a);
+        assert_eq!(a.snapshot(&ws).unwrap()["events"][0]["noteId"], note);
+    }
+}
+
+#[test]
+fn dav_write_fences_restore_restart_and_duplicate_requests() {
+    use db::writes::{self, Admission};
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("live");
+    let mut store = Store::open(root.clone()).unwrap();
+    let ws = workspace(&mut store);
+    let cal = connect(&mut store, &ws, "owner");
+    let before = store.backup(dir.path()).unwrap();
+    let poll = window(&store, "2030-01-01", "2030-02-01");
+    let make = || {
+        let request = id();
+        serde_json::from_value::<writes::Intent>(
+            json!({"requestId":request,"revision":poll.revision,"scope":"instance","calendar":cal,
+           "day":"2030-01-02","input":{"requestId":request,"title":"PRIVATE-DRAFT"}}),
+        )
+        .unwrap()
+    };
+    let intent = make();
+    assert!(writes::prepare(&mut store.db, &id(), &intent).is_err());
+    let Admission::Run(mut job) = writes::prepare(&mut store.db, &ws, &intent).unwrap() else {
+        panic!()
+    };
+    assert!(!db::current(&store.db, &poll).unwrap());
+    assert!(
+        matches!(writes::prepare(&mut store.db,&ws,&make()).unwrap(),Admission::Prior(v) if v["problem"]=="busy")
+    );
+    let prepared = store.backup(dir.path()).unwrap();
+    job.href = Some(digest("target"));
+    job.dispatch = Some(digest("body"));
+    job.sent_at = Some(1);
+    writes::sent(&mut store.db, &job).unwrap();
+    assert!(writes::sent(&mut store.db, &job).is_err());
+    let sent = store.backup(dir.path()).unwrap();
+    assert!(!std::fs::read(sent.join("plumb.sqlite3"))
+        .unwrap()
+        .windows(13)
+        .any(|s| s == b"PRIVATE-DRAFT"));
+    drop(store);
+    let mut live = Store::open(root).unwrap();
+    assert_eq!(
+        writes::status(&live.db, &ws, &job.id).unwrap()["phase"],
+        "unknown"
+    );
+    let mut other = Store::open(dir.path().join("portable")).unwrap();
+    other.restore(&prepared).unwrap();
+    assert_eq!(
+        writes::status(&other.db, &ws, &job.id).unwrap()["phase"],
+        "failed"
+    );
+    for snapshot in [&sent, &before, &prepared] {
+        live.restore(snapshot).unwrap();
+        assert!(!writes::current(&live.db, &job).unwrap());
+        assert!(writes::finish(&mut live.db, &job, None).is_err());
+        assert!(
+            matches!(writes::prepare(&mut live.db,&ws,&intent).unwrap(),Admission::Prior(v) if v["phase"]=="unknown")
+        );
+        connect(&mut live, &ws, "owner");
+        live.db.execute("UPDATE dav_writes SET due=0", []).unwrap();
+        let recovery = writes::recovery(&mut live.db, PROVIDER).unwrap().unwrap();
+        assert!(recovery.restored);
+        assert!(writes::sent(&mut live.db, &recovery).is_err());
+        assert!(writes::finish(&mut live.db, &recovery, None).is_err());
+    }
+}
+
+#[test]
+fn dav_write_rejects_stale_workspace_credential_selection_and_revocation() {
+    use db::writes::{self, Admission};
+    for mode in ["workspace", "credentials", "selection", "access"] {
+        let dir = tempdir().unwrap();
+        let mut s = Store::open(dir.path().join("live")).unwrap();
+        let ws = workspace(&mut s);
+        let cal = connect(&mut s, &ws, "owner");
+        let request = id();
+        let revision = revision(&s);
+        let intent=serde_json::from_value::<writes::Intent>(json!({"requestId":request,"revision":revision,"scope":"instance","calendar":cal,"day":"2030-01-02","input":{"requestId":request}})).unwrap();
+        let Admission::Run(job) = writes::prepare(&mut s.db, &ws, &intent).unwrap() else {
+            panic!()
+        };
+        match mode {
+            "workspace" => {
+                let other = id();
+                mutation(
+                    &mut s,
+                    &ws,
+                    json!({"kind":"workspace","id":other,"name":"Other"}),
+                )
+                .unwrap();
+                mutation(&mut s,&ws,json!({"kind":"calendar","id":cal,"name":"Calendar","color":"red","spaceIds":[ws,other]})).unwrap();
+            }
+            "credentials" => {
+                connect(&mut s, &ws, "owner");
+            }
+            "selection" => {
+                db::change(&mut s.db, PROVIDER, &revision, Some((&cal, false, &ws))).unwrap()
+            }
+            _ => writes::failure(&mut s.db, &job, "revoked", 0, false).unwrap(),
+        }
+        assert!(!writes::current(&s.db, &job).unwrap());
+        assert!(writes::sent(&mut s.db, &job).is_err());
+    }
+}
+
+#[test]
+fn dav_write_discovery_withdrawal_survives_automatic_catalog() {
+    use db::writes::{self, Admission};
+    let dir = tempdir().unwrap();
+    let mut store = Store::open(dir.path().join("live")).unwrap();
+    let ws = workspace(&mut store);
+    let cal = connect(&mut store, &ws, "owner");
+    let request = id();
+    let intent=serde_json::from_value::<writes::Intent>(json!({"requestId":request,"revision":revision(&store),"scope":"instance","calendar":cal,"day":"2030-01-02","input":{"requestId":request}})).unwrap();
+    let Admission::Run(job) = writes::prepare(&mut store.db, &ws, &intent).unwrap() else {
+        panic!()
+    };
+    assert!(writes::narrow(&store.db, &job, &json!({"known":true,"create":false})).unwrap());
+    assert!(!writes::current(&store.db, &job).unwrap());
+    let account = db::account(&store.db, PROVIDER).unwrap().unwrap();
+    db::refresh(
+        &mut store.db,
+        &account,
+        &[db::Calendar {
+            key: "one".into(),
+            name: "Calendar".into(),
+            primary: true,
+            capabilities: json!({"known":true,"create":true}),
+        }],
+        true,
+    )
+    .unwrap();
+    let right = |s: &Store| {
+        s.snapshot(&ws).unwrap()["calendars"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == cal)
+            .unwrap()["dav"]["rights"]["create"]
+            .clone()
+    };
+    assert_eq!(right(&store), false);
+    connect(&mut store, &ws, "owner");
+    assert_eq!(right(&store), true);
+}

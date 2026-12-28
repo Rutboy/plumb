@@ -1,9 +1,11 @@
+export { prepareWrite } from "../caldav/write-ical";
+import { writeFlags, calDAVObject } from "../caldav/write-ical";
 import ICAL from "ical.js";
 import { timeZoneSchema } from "../validation";
 import { parseCalendarDocument, expandCalendarItem, type CalendarItem } from "./parser";
 
 import { normalizeICalendar } from "../caldav/ical";
-import { parseDateKey } from "@/lib/date";
+import { parseDateKey, addCalendarDaysToDateKey } from "@/lib/date";
 // Only this compiled module runs in the native JS context. File strings are
 // arguments to these functions and never evaluated as program text.
 export function prepare(body: string, zone: string, strict = false) {
@@ -86,7 +88,55 @@ export function report(body: string, from: string, to: string, login: string) {
     parseDateKey(to),
     { includeOriginalDate: true, includeCivilDates: true, uniqueSlots: true },
   );
-  return JSON.stringify([doc.items[0].uid, rows]);
+  const uid = doc.items[0].uid;
+  let flags: ReturnType<typeof writeFlags> | undefined;
+  try {
+    flags = writeFlags(body, uid);
+  } catch {
+    /* Larger/unsupported resources stay readable. */
+  }
+  return JSON.stringify([uid, rows, flags]);
+}
+
+// Project the affected window plus all previously known original identities.
+export function projectWrite(raw: string) {
+  const { body, uid, proof, login, date, slots } = JSON.parse(raw);
+  const { root } = calDAVObject(body, uid);
+  if (
+    proof &&
+    (root.getAllProperties("x-plumb-operation").length !== 1 ||
+      root.getFirstPropertyValue("x-plumb-operation") !== proof)
+  )
+    throw Error();
+  const first = parseDateKey(date);
+  const [owner, rows, flags] = JSON.parse(
+    report(body, addCalendarDaysToDateKey(first, -2), addCalendarDaysToDateKey(first, 58), login),
+  );
+  if (owner !== uid || !flags) throw Error();
+  const known = new Map<string, unknown>();
+  for (const row of rows) known.set(row.sourceInstanceId, row);
+  if (slots.length) {
+    const last = slots.reduce((max: string, identity: string) => {
+      const key = JSON.parse(identity)[1];
+      if (!key) return max;
+      const day = key.startsWith("instant:")
+        ? new Date(Number(key.slice(8)) * 1000).toISOString().slice(0, 10)
+        : key.split(":")[1].slice(0, 10);
+      return max > day ? max : day;
+    }, first);
+    for (const row of normalizeICalendar(
+      [body],
+      { id: "dav", name: "CalDAV", primary: false },
+      first,
+      "UTC",
+      login.includes("@") ? login : "",
+      addCalendarDaysToDateKey(parseDateKey(last), 3),
+      { existingIdentities: slots, includeOriginalDate: true, includeCivilDates: true, uniqueSlots: true },
+    ))
+      known.set(row.sourceInstanceId!, row);
+  }
+  if (known.size > 10000) throw Error();
+  return JSON.stringify({ rows: [...known.values()], flags });
 }
 
 // Only structural timezone data crosses into the catalog. Ignore unrelated

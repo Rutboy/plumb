@@ -6,9 +6,16 @@ import { parseDateKey } from "@/lib/date";
 import { setLanguage } from "@/i18n";
 const reload = vi.hoisted(() => vi.fn());
 const submit = vi.hoisted(() => vi.fn());
-const data = vi.hoisted(() => ({}));
+const data = vi.hoisted(() => ({
+  calendars: [
+    { id: "local", name: "Local" },
+    { id: "remote", name: "Team", dav: { revision: "grant" } },
+  ],
+  events: [],
+}));
+import { local } from "@/platform";
 vi.mock("@/components/journal/shared/journal-controller", () => ({
-  useJournalController: () => ({ data, mutate: submit, reload }),
+  useJournalController: () => ({ data, activeSpace: { id: "workspace" }, mutate: submit, reload }),
 }));
 import { TooltipProvider } from "@/components/ui/tooltip";
 const date = parseDateKey("2026-12-31");
@@ -72,6 +79,7 @@ beforeEach(() => {
 afterEach(() => {
   setLanguage("en");
   cleanup();
+  vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;
@@ -248,4 +256,50 @@ it("retries a failed refresh after commit without writing a second time", async 
   await waitFor(() => expect(close).toHaveBeenCalledOnce());
   expect(reload).toHaveBeenCalledOnce();
   expect(submit).toHaveBeenCalledOnce();
+});
+
+it("keeps a remote draft and the original validator until explicit refresh", async () => {
+  const davWrite = { etag: '"a"', revision: "grant", recurring: false, update: true, delete: false, hasGuests: true };
+  const remote = { ...meeting, id: "remote-id", calendarId: "remote", davWrite, readOnly: true };
+  const send = vi
+    .spyOn(local, "calendarWrite")
+    .mockResolvedValueOnce({ problem: "conflict" })
+    .mockResolvedValue({ phase: "confirmed" });
+  vi.spyOn(local, "snapshot").mockResolvedValue({
+    events: [{ ...remote, davWrite: { ...davWrite, etag: '"b"' } }],
+  } as unknown as import("@/model").Snapshot);
+  const close = vi.fn();
+  const props = { calendarId: "remote", date, mode: "move" as const, onClose: close };
+  const view = render(<MeetingDialog {...props} meeting={remote} />);
+  view.rerender(<MeetingDialog {...props} meeting={{ ...remote, davWrite: { ...davWrite, etag: '"b"' } }} />);
+  const save = screen.getByRole("button", { name: "Сохранить" });
+  expect(save).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("Название"), { target: { value: "Draft" } });
+  fireEvent.click(screen.getByRole("checkbox", { name: /Подтверждаю/ }));
+  fireEvent.click(save);
+  await screen.findByText(/Встреча изменилась/);
+  expect(send.mock.calls[0][1].expectedEtag).toBe('"a"');
+  expect(save).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Обновить данные" }));
+  await screen.findByText(/Данные обновлены/);
+  expect(screen.getByLabelText("Название")).toHaveValue("Draft");
+  expect(send.mock.calls[1][1].refresh).toBe(true);
+  fireEvent.click(screen.getByRole("checkbox", { name: /Подтверждаю/ }));
+  fireEvent.click(save);
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  expect(send.mock.calls[2][1].expectedEtag).toBe('"b"');
+  expect(submit).not.toHaveBeenCalled();
+});
+it("checks an uncertain create without a local fallback or redispatch", async () => {
+  const send = vi.spyOn(local, "calendarWrite").mockResolvedValue({ phase: "unknown" });
+  const check = vi.spyOn(local, "calendarReceipt").mockResolvedValue({ phase: "confirmed" });
+  const close = vi.fn();
+  render(<MeetingDialog calendarId="remote" date={date} mode="create" initialAllDay onClose={close} />);
+  fireEvent.change(screen.getByLabelText("Название"), { target: { value: "Draft" } });
+  fireEvent.click(screen.getByRole("button", { name: "Создать встречу" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Проверить результат" }));
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  expect(check).toHaveBeenCalledWith("workspace", send.mock.calls[0][1].requestId);
+  expect(send).toHaveBeenCalledOnce();
+  expect(submit).not.toHaveBeenCalled();
 });

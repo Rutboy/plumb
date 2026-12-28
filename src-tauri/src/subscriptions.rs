@@ -13,6 +13,7 @@ use serde_json::{json, Value};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::Mutex;
+pub(crate) use transport::strong;
 use transport::{Failure, INVALID};
 use zeroize::Zeroizing;
 

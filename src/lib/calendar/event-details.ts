@@ -5,10 +5,12 @@ const nameSchema = z.string().trim().min(1).max(200);
 const participantSchema = z
   .strictObject({ name: nameSchema.optional(), email: z.email().max(320).optional() })
   .refine((value) => Boolean(value.name || value.email));
+declare const nativeCallUrl: ((value: string) => boolean) | undefined;
 export const callUrlSchema = z
-  .url()
+  .string()
   .max(2000)
   .refine((value) => {
+    if (typeof nativeCallUrl === "function") return nativeCallUrl(value);
     try {
       const url = new URL(value);
       return url.protocol === "https:" && !url.username && !url.password;

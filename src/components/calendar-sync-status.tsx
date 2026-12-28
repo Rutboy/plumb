@@ -67,6 +67,12 @@ export function CalendarSyncInfo({
   return (
     <span className="block text-xs leading-normal text-muted-foreground">
       {label}
+      {status.writePhase === "unknown" && (
+        <span className="block">{t("Результат неизвестен. Изменение не повторяется автоматически.")}</span>
+      )}
+      {status.writePhase === "unconfirmed" && (
+        <span className="block">{t("Изменение не подтверждено. Проверьте встречу в исходном календаре.")}</span>
+      )}
       {date && Number.isFinite(date.getTime()) && (
         <span className="block">
           {t("Последнее успешное обновление периода")}{" "}

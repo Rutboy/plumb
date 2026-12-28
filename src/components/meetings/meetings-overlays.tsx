@@ -103,7 +103,7 @@ export function MeetingsOverlays({
 function CreateMeeting({ onCloseCreate, returnCreateFocus, onDraftRange }: CreatePresentation) {
   const s = useMeetingsSession();
 
-  const writable = s.calendars.filter((c) => !c.subscription && !c.dav);
+  const writable = s.calendars.filter((c) => !c.subscription && (!c.dav || c.dav.rights?.create));
   const [calendarId, setCalendarId] = useState(writable[0]?.id ?? "");
   const anchor = useIsMobile() ? null : (s.seed?.anchor ?? null);
   const presentation = useMemo(() => ({ anchor, returnFocus: returnCreateFocus }), [anchor, returnCreateFocus]);
@@ -143,7 +143,10 @@ function CreateMeeting({ onCloseCreate, returnCreateFocus, onDraftRange }: Creat
                     style={{ "--meeting-calendar-color": calendarColor(c.color) } as CSSProperties}
                     aria-hidden="true"
                   />
-                  <span className="min-w-0 truncate">{c.title}</span>
+                  <span className="min-w-0 truncate">
+                    {c.title}
+                    {c.dav ? " · " + (c.dav.provider === "YANDEX" ? editorText("Яндекс Календарь") : "CalDAV") : ""}
+                  </span>
                 </SelectItem>
               ))}
             </SelectContent>

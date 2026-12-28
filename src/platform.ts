@@ -299,6 +299,19 @@ export const local = {
       workspace,
       request,
     }),
+  calendarWrite: (workspace: string, intent: import("./lib/calendar/types").DavIntent) =>
+    invoke<import("./lib/calendar/types").DavResult>("calendar_accounts", {
+      workspace,
+      request: { kind: "write", intent },
+    }).finally(() => {
+      writeGeneration++;
+      reading.clear();
+    }),
+  calendarReceipt: (workspace: string, request: string) =>
+    invoke<import("./lib/calendar/types").DavResult>("calendar_accounts", {
+      workspace,
+      request: { kind: "receipt", request },
+    }),
   calendarCoverage: (workspace: string, from: string, to: string) =>
     invoke<boolean>("calendar_accounts", { workspace, request: { kind: "range", from, to } }),
   readCalendar: (workspace: string, id: string, zone: string, ticket?: string) =>

@@ -17,6 +17,14 @@ fn server(
     replies: Vec<(u16, String, String)>,
     certificate_host: &str,
 ) -> (String, Certificate, std::thread::JoinHandle<Vec<String>>) {
+    scripted(replies, certificate_host, |_, reply| reply)
+}
+type Reply = (u16, String, String);
+pub(super) fn scripted(
+    replies: Vec<Reply>,
+    certificate_host: &str,
+    mut respond: impl FnMut(&str, Reply) -> Reply + Send + 'static,
+) -> (String, Certificate, std::thread::JoinHandle<Vec<String>>) {
     let dir = tempfile::tempdir().unwrap();
     let openssl = if cfg!(windows) && Path::new("C:/Program Files/Git/usr/bin/openssl.exe").exists()
     {
@@ -94,6 +102,10 @@ fn server(
                         break;
                     }
                 }
+            }
+            let (code, headers, body) = respond(requests.last().unwrap(), (code, headers, body));
+            if code == 2 {
+                continue;
             }
             if code == 0 {
                 std::thread::sleep(Duration::from_secs(11));

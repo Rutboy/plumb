@@ -150,6 +150,17 @@ synthetic WAV into the editor. Set `PLUMB_TEST_RECORD=1` to also record through
 the simulated microphone before the second upload. The test also edits event details, rejects an HTTP call link, and attaches and detaches a second note while preserving its document. Both scripts leave test
 fixtures in the isolated library.
 
+### CalDAV write acceptance
+
+Run `npm test -- src/lib/calendar/caldav src/components/meeting-dialog.test.tsx src/components/calendar-settings.test.tsx` and `npm run rust:test -- --lib -- caldav subscriptions::accounts`. Use the full Rust suite for upgrades, backups, history and attachment integrity. The TLS fixtures exercise conditional headers, server normalization, missing proofs, narrower resource privileges, response loss, retry limits and projection. The desktop smoke covers the shared Meetings UI and offline restored calendars. It does not certify remote writes on a real provider.
+
+Follow KakDela's [provider drill](https://github.com/Rutboy/kakdela/blob/3352679a0c42151764ebebb6d788dff994d4bc78/docs/meetings-v2-p81-provider-drill.md) separately on Yandex Calendar, Yandex 360 and a versioned independent CalDAV server. Require explicit permission, disposable accounts, synthetic data, an independent client, empty, writable and read-only calendars. Record the build SHA, OS, server version, test aliases and synthetic run ID only.
+
+1. Check discovery, separate rights, selection, workspace isolation, reconnect and revocation. Verify unknown privileges, weak validators and resource restrictions fail safely.
+2. Create and edit timed, multi-day, DATE and recurring events. Verify DST, floating identities, drag and resize, instance move and cancellation, series edits, notes and audio using both clients.
+3. Force an ETag race, refresh explicitly and verify the retained draft. Interrupt a write, reopen offline, reconnect and check for a single remote resource. Restore snapshots before, during and after dispatch. Confirm there is no replay.
+4. Only with separate permission and test inboxes, check organizer and guest confirmation, cancellation and actual notification delivery. Delete only the synthetic resources identified by the run ID. Verify retained materials and unaffected calendars.
+
 ### Audio AI smoke
 
 Use a fresh disposable library per scenario. Run `npm run test:desktop -- --ai` with `PLUMB_TEST_RECORD=1` for the microphone, dictation and disconnected retry controls. Run `npm run test:desktop -- --audio-ai` for a synthetic transcript and ready summary across process restarts. The latter seeds SQLite only between processes in the guarded smoke library. It checks insertion, reopen, duplicate avoidance, English/light and Russian/compact dark controls and transcript replacement. Neither smoke sends paid requests.

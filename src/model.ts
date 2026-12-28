@@ -63,7 +63,9 @@ export type WikiRenamePlan = {
 };
 export type WikiRenameSave = { revision: number; markdown: string; wikiTarget: string; sources: Note[] };
 export type LocalCalendar = Named & {
-  dav?: (import("./lib/calendar/types").CalendarSyncStatus & { provider: string; generation: number }) | null;
+  dav?:
+    | (import("./lib/calendar/types").CalendarSyncStatus & { provider: string; generation: number; revision?: string })
+    | null;
   subscription?: { lastSuccess: number; problem: string | null } | null;
   spaceIds?: string[];
   color?: string;
@@ -82,6 +84,7 @@ export type MeetingSeries = {
 export type Occurrence = { seriesId: string; slot: string; revision: number; start: string; end: string };
 export type EventRecord = {
   readOnly?: boolean;
+  davWrite?: import("./lib/calendar/types").DavWrite | null;
   sourceTime?: import("./lib/calendar/types").CalendarEventDTO["sourceTime"] | null;
   icsSeries?: string | null;
   timeZone?: string | null;

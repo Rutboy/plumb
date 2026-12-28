@@ -91,6 +91,12 @@ export function EventDetail({
   }, [id, spaceId, journal.activeSpace.id, refresh]);
   const library = spaceId === journal.activeSpace.id ? journal.data : loaded?.spaceId === spaceId ? loaded.data : null;
   if (!event) return null;
+  const dav = event.davWrite;
+  const canEdit = !event.readOnly || Boolean(dav?.update);
+  const canDelete = !event.readOnly || Boolean(dav?.delete || (dav?.recurring && dav.update));
+  const modes: MeetingDialogMode[] = [];
+  if (!event.readOnly || (dav?.update && dav.rule)) modes.push("recurrence");
+  if (canDelete) modes.push("delete");
   const meeting = {
     ...event,
     details: eventDetailsSchema.safeParse({
@@ -137,22 +143,24 @@ export function EventDetail({
       locked={materials.busyMeeting !== null}
       onClose={onClose}
       actions={
-        !event.readOnly && (
+        (canEdit || canDelete) && (
           <>
-            <NavigationTooltipButton
-              variant="ghost"
-              size="icon"
-              aria-label={editorText("Редактировать")}
-              disabled={busy}
-              onClick={() => setMode("move")}
-            >
-              <Pencil />
-            </NavigationTooltipButton>
+            {canEdit && (
+              <NavigationTooltipButton
+                variant="ghost"
+                size="icon"
+                aria-label={editorText("Редактировать")}
+                disabled={busy}
+                onClick={() => setMode("move")}
+              >
+                <Pencil />
+              </NavigationTooltipButton>
+            )}
             <MeetingActionsMenu
               event={meeting}
               editable
               busy={busy}
-              modes={["recurrence", "delete"]}
+              modes={modes}
               showMaterials={false}
               onMode={setMode}
             />
@@ -165,7 +173,7 @@ export function EventDetail({
           <p className="font-medium tabular-nums">{time.dateTime}</p>
           {time.secondary && <p className="text-muted-foreground">{time.secondary}</p>}
           <p className="text-muted-foreground">{calendar?.title}</p>
-          {event.readOnly && <p className="ui-meta">{editorText("Только чтение")}</p>}
+          {!canEdit && !canDelete && <p className="ui-meta">{editorText("Только чтение")}</p>}
           {meeting.icsSeries && !event.readOnly && (
             <p className="ui-meta">
               {editorText(

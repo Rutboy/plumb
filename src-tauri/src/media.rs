@@ -476,6 +476,9 @@ impl Store {
             UPDATE dav_accounts SET handle=NULL,retry=0,catalog_due=0;
             UPDATE dav_accounts SET problem='credentials' WHERE problem IS NOT 'revoked';
             DELETE FROM dav_denials;
+            UPDATE dav_writes SET phase='failed',problem='interrupted' WHERE phase='prepared';
+            UPDATE dav_writes SET phase='unknown' WHERE phase='sent';
+            UPDATE dav_writes SET restored=1,locator_saved=0;
             UPDATE ics_subscriptions SET fingerprint=lower(hex(randomblob(32))) WHERE fingerprint IN (SELECT hash FROM legacy_links);
             DELETE FROM legacy_links;
             UPDATE ics_subscriptions SET handle=NULL,etag=NULL,modified=NULL,problem='credentials';
@@ -654,6 +657,19 @@ impl Store {
             if version >= 21 {
                 tx.execute("DELETE FROM temp.restore_calendar_imports WHERE state<>'completed' OR body IS NOT NULL OR document IS NOT NULL",[])?;
             }
+            tx.execute_batch(crate::store::caldav::INTERRUPT)?;
+            tx.execute_batch("UPDATE main.dav_writes SET restored=1;")?;
+            if version >= 25 {
+                // A portable receipt never grants dispatch. Keep local evidence
+                // even if the backup predates the entire operation.
+                tx.execute_batch("INSERT INTO main.dav_writes SELECT * FROM restored.dav_writes WHERE true
+                    ON CONFLICT(request) DO UPDATE SET phase='unconfirmed',problem='unconfirmed'
+                    WHERE dav_writes.payload<>excluded.payload OR
+                    (dav_writes.phase='failed' AND excluded.attempts>0 AND excluded.phase<>'failed');
+                    UPDATE main.dav_writes SET restored=1;
+                    UPDATE main.dav_writes SET phase='failed',problem='interrupted' WHERE phase='prepared';
+                    UPDATE main.dav_writes SET phase='unknown',due=max(due,unixepoch()+30) WHERE phase='sent';")?;
+            }
             for table in TABLES.iter().rev() {
                 tx.execute_batch(&format!("DELETE FROM main.{table};"))?;
             }
@@ -676,11 +692,18 @@ impl Store {
             if version >= 23 {
                 // Older backups cannot undo later locally observed withdrawals.
                 // Reapply through the same triggers that retire slots on live loss.
-                tx.execute_batch("INSERT OR IGNORE INTO dav_denials
+                tx.execute_batch("UPDATE dav_accounts SET access_epoch=lower(hex(randomblob(16)))
+                    WHERE problem='revoked' AND access_epoch IS NULL;
+                  UPDATE dav_calendars SET access_epoch=lower(hex(randomblob(16))) WHERE NOT available AND access_epoch IS NULL;
+                  INSERT INTO dav_denials
                     SELECT a.provider,a.identity,c.collection,c.access_epoch
-                    FROM dav_calendars c JOIN dav_accounts a ON c.account_id=a.id WHERE c.access_epoch IS NOT NULL;
-                  INSERT OR IGNORE INTO dav_denials SELECT provider,identity,'',access_epoch
-                    FROM dav_accounts WHERE access_epoch IS NOT NULL;
+                    FROM dav_calendars c JOIN dav_accounts a ON c.account_id=a.id WHERE c.access_epoch IS NOT NULL
+                    UNION ALL SELECT provider,identity,'',access_epoch
+                    FROM dav_accounts WHERE access_epoch IS NOT NULL
+                    -- Epochs from independent libraries are unordered. Neither
+                    -- branch may reauthorize the other after a divergent restore.
+                    ON CONFLICT(provider,identity,collection) DO UPDATE SET epoch=lower(hex(randomblob(16)))
+                      WHERE epoch<>excluded.epoch;
                   UPDATE dav_accounts SET problem='revoked',access_epoch=coalesce(
                     (SELECT epoch FROM dav_denials n WHERE n.provider=dav_accounts.provider
                      AND n.identity=dav_accounts.identity AND n.collection=''),lower(hex(randomblob(16))))

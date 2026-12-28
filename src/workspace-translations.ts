@@ -1,4 +1,35 @@
 export const workspaceTranslations: Record<string, string> = {
+  Создание: "Create",
+  Изменение: "Edit",
+  Удаление: "Delete",
+  "Область изменения": "Apply to",
+  "Только эта встреча": "This meeting only",
+  "Вся серия": "Entire series",
+  "Дата начала серии сохранится. Изменятся время и длительность.":
+    "The series keeps its start date. Changes apply to the time and duration.",
+  "Сервер может отправить уведомления гостям.": "The server may notify guests.",
+  "Подтверждаю изменение и возможные уведомления": "Confirm change and possible notifications",
+  "Подтвердите перенос встречи": "Confirm rescheduling",
+  "Изменения сохранятся в календаре": "Changes will be saved to",
+  "Данные обновлены. Проверьте черновик перед сохранением.": "Updated. Review your draft before saving.",
+  "Обновить данные": "Refresh details",
+  "Не удалось обновить календарь.": "Could not refresh the calendar.",
+  "Результат пока неизвестен. Проверяем его в календаре.": "Outcome unknown. Checking the calendar.",
+  "Встреча изменилась в календаре. Обновите данные и проверьте черновик.":
+    "The meeting changed. Refresh and review your draft.",
+  "Подтвердите возможную отправку уведомлений гостям.": "Confirm that guests may be notified.",
+  "Сервер заблокировал встречу. Попробуйте позже.": "The server locked this meeting. Try again later.",
+  "Сервер не разрешает это изменение.": "The server does not allow this change.",
+  "Встреча или календарь больше недоступны.": "The meeting or calendar is no longer available.",
+  "Дождитесь проверки предыдущего изменения в этом календаре.":
+    "Wait for the previous change in this calendar to be verified.",
+  "Сервер просит подождать. Попробуйте позже.": "The server asked us to wait. Try again later.",
+  "Изменение не подтверждено. Проверьте встречу в исходном календаре.":
+    "Change unconfirmed. Check the original calendar.",
+  "Не удалось безопасно изменить событие. Проверьте повторение и часовой пояс в исходном календаре.":
+    "Cannot safely change this event. Check the recurrence and time zone in the original calendar.",
+  "Не удалось сохранить встречу в календаре. Проверьте подключение.":
+    "Could not save this meeting to the calendar. Check your connection.",
   "Сервис отозвал доступ к аккаунту. Встречи скрыты.": "The service revoked account access. Meetings are hidden.",
   "Для обновления календарей введите данные аккаунта заново.": "Reconnect your account to update calendars.",
   "Не удалось подтвердить, что это прежний аккаунт.": "Could not verify that this is the same account.",

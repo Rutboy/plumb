@@ -158,3 +158,24 @@ it("distinguishes confirmed revocation from temporary loss without exposing prov
   expect(screen.getByText("Не удалось обновить календарь")).toBeTruthy();
   expect(screen.queryByText(/private.test/)).toBeNull();
 });
+
+it.each(["ru", "en"] as const)("shows independent DAV actions and pending writes in %s", async (language) => {
+  setLanguage(language);
+  const calendars = [
+    { id: "a", name: "Team", available: true, rights: { known: true, create: true, update: true, delete: false } },
+    {
+      id: "b",
+      name: "Archive",
+      available: true,
+      rights: { known: true, create: false, update: false, delete: true },
+      writePhase: "unknown",
+    },
+    { id: "c", name: "Guest", available: true },
+  ];
+  host.mockResolvedValue({ integrations: [{ ...other, calendars, selectedCalendarIds: ["a", "b", "c"] }] });
+  render(<CalendarSettings workspace="ws" />);
+  expect(await screen.findByText(language === "ru" ? "Создание · Изменение" : "Create · Edit")).toBeTruthy();
+  expect(screen.getByText(language === "ru" ? "Удаление" : "Delete")).toBeTruthy();
+  expect(screen.getByText(language === "ru" ? "Только чтение" : "Read only")).toBeTruthy();
+  expect(screen.getByText(language === "ru" ? /Результат неизвестен/ : /unknown/i)).toBeTruthy();
+});

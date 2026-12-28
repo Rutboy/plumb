@@ -29,7 +29,40 @@ export type CalendarEventDTO = {
 };
 
 export type CalendarProviderKindDTO = "YANDEX" | "CALDAV";
-export type CalendarSyncStatus = { problem: string | null; lastSuccess: number | null; fresh: boolean };
+export type DavRights = { known: boolean; create: boolean; update: boolean; delete: boolean };
+export type DavWrite = {
+  etag: string;
+  revision: string;
+  hasGuests: boolean;
+  recurring: boolean;
+  rule?: import("../tasks/recurrence").TaskRecurrence;
+  update: boolean;
+  delete: boolean;
+};
+export type DavIntent = {
+  retry?: boolean;
+  requestId: string;
+  calendar: string;
+  revision: string;
+  event?: string;
+  expectedEtag?: string;
+  scope: "instance" | "series";
+  day: string;
+  input: Record<string, unknown>;
+  refresh?: boolean;
+};
+export type DavResult = {
+  retryable?: boolean;
+  phase?: "prepared" | "sent" | "unknown" | "confirmed" | "failed" | "unconfirmed";
+  problem?: string;
+};
+export type CalendarSyncStatus = {
+  rights?: DavRights | null;
+  writePhase?: DavResult["phase"] | null;
+  problem: string | null;
+  lastSuccess: number | null;
+  fresh: boolean;
+};
 export type CalendarIntegrationDTO = {
   provider: CalendarProviderKindDTO;
   revision: string;

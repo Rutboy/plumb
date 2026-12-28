@@ -227,9 +227,7 @@ export function CalendarSettingsView({
               )}
               {integration && (
                 <fieldset disabled={state.busy || integration.needsReconnect} className="grid min-w-0 gap-1">
-                  <legend className="mb-1 text-xs font-medium text-muted-foreground">
-                    {t("Календари")} · {t("Только чтение")}
-                  </legend>
+                  <legend className="mb-1 text-xs font-medium text-muted-foreground">{t("Календари")}</legend>
                   {integration.calendars.map((calendar) => {
                     const selected = integration.selectedCalendarIds.includes(calendar.id);
                     const label = calendar.primary ? t("Основной") : calendar.name;
@@ -252,6 +250,15 @@ export function CalendarSettingsView({
                         />
                         <span className="min-w-0 break-words">
                           {label}
+                          <span className="block text-xs text-muted-foreground">
+                            {[
+                              calendar.rights?.create && t("Создание"),
+                              calendar.rights?.update && t("Изменение"),
+                              calendar.rights?.delete && t("Удаление"),
+                            ]
+                              .filter(Boolean)
+                              .join(" · ") || t("Только чтение")}
+                          </span>
                           <span id={fieldPrefix + "-" + calendar.id}>
                             <CalendarSyncInfo
                               status={calendar}

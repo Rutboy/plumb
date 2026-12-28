@@ -47,7 +47,13 @@ export class MeetingError extends Error {
   }
 }
 
+declare const nativeOffsetAt: ((name: string, at: number) => number) | undefined;
 export function meetingWallTime(instant: Date, timeZone: string) {
+  if (typeof nativeOffsetAt === "function") {
+    const at = instant.getTime();
+    const local = new Date(at + nativeOffsetAt(timeZone, at) * 1000).toISOString();
+    return { date: parseDateKey(local.slice(0, 10)), time: local.slice(11, 16) };
+  }
   const parts = new Intl.DateTimeFormat("en", {
     timeZone,
     hourCycle: "h23",

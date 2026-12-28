@@ -36,7 +36,9 @@ import type { TaskRecurrence } from "@/lib/task-contract";
 import { wallTimeSchema } from "@/lib/meetings/contract";
 import { useJournalController } from "@/components/journal/shared/journal-controller";
 import { useMeetingWrite } from "@/components/meetings/use-meeting-write";
-import { uuid } from "@/platform";
+import { local, uuid } from "@/platform";
+import { uncertain, writeMessage } from "./meetings/dav-write";
+import type { DavIntent } from "@/lib/calendar/types";
 import type { EventRecord } from "@/model";
 import { eventDetailsSchema, participantsFromText, participantsText } from "@/lib/calendar/event-details";
 import { Textarea } from "@/components/ui/textarea";
@@ -251,9 +253,19 @@ export function MeetingDialog({
   detailsEnabled?: boolean;
 }) {
   const journal = useJournalController();
+  const selected = journal.data.calendars.find((c) => c.id === calendarId);
+  const external = Boolean(selected?.dav || meeting?.davWrite);
+  const [originalMeeting] = useState(meeting);
+  const [dav, setDav] = useState(meeting?.davWrite);
+  const [ack, setAck] = useState(false);
+  const [requireAck, setRequireAck] = useState(false);
+  const [conflict, setConflict] = useState(false);
+  const [receipt, setReceipt] = useState<DavIntent>();
+  const [retryable, setRetryable] = useState(false);
+  const guests = dav?.hasGuests || requireAck;
   const slot = journal.data.slots?.find((s) => s.eventId === meeting?.id);
   const series = journal.data.series?.find((s) => s.id === slot?.seriesId);
-  const recurrenceRule = series?.untilDate ? null : series?.definition.rule;
+  const recurrenceRule = dav?.rule ?? (series?.untilDate ? null : series?.definition.rule);
   const [zone] = useState(
     () =>
       timeZoneSchema.safeParse(meeting?.timeZone).data ?? timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -297,11 +309,13 @@ export function MeetingDialog({
       : "DAY",
   );
   const [interval, setInterval] = useState(String(recurrenceRule?.interval ?? 1));
-  const [scope, setScope] = useState<"instance" | "series">("instance");
+  const [scope, setScope] = useState<"instance" | "series">(
+    mode === "recurrence" || (mode === "delete" && dav?.recurring && !dav.update) ? "series" : "instance",
+  );
   const [busy, setBusy] = useState(false),
     [error, setError] = useState<string | null>(null);
   const { write, refreshOnly, refreshError } = useMeetingWrite();
-  const locked = busy || refreshOnly;
+  const locked = busy || refreshOnly || Boolean(receipt);
   const quickCreate = mode === "create" && Boolean(presentation);
   const pending = useRef(false);
   const [eventId] = useState(() => meeting?.id ?? uuid());
@@ -333,11 +347,16 @@ export function MeetingDialog({
     ...(meeting?.details?.transparency ? { transparency: meeting.details.transparency } : {}),
     ...(location.trim() ? { location: location.trim() } : {}),
     ...(callUrl.trim() ? { callUrl: callUrl.trim() } : {}),
-    ...(participants.trim() ? { participants: participantsFromText(participants) } : {}),
+    ...(!external && participants.trim() ? { participants: participantsFromText(participants) } : {}),
   });
   const stopImported = mode === "recurrence" && Boolean(meeting?.icsSeries);
   const showRepeat = (mode === "recurrence" && !stopImported) || (mode === "create" && Boolean(presentation));
   const saveDisabled =
+    Boolean(receipt) ||
+    conflict ||
+    Boolean(guests && !ack) ||
+    (external && mode === "recurrence" && repeat === "NONE") ||
+    (external && mode === "delete" && !(scope === "instance" && dav?.recurring ? dav.update : dav?.delete)) ||
     (showRepeat && repeat === "CUSTOM" && !validInterval) ||
     busy ||
     !canSubmit ||
@@ -357,12 +376,97 @@ export function MeetingDialog({
       setEndTime(value.time);
     }
   }
+  async function remote(input: Record<string, unknown>, refresh = false) {
+    const revision = dav?.revision ?? selected?.dav?.revision;
+    if (!revision || (meeting && !dav)) throw Error();
+    const requestId = uuid();
+    const intent: DavIntent = {
+      requestId,
+      calendar: calendarId,
+      revision,
+      event: meeting?.id,
+      expectedEtag: dav?.etag,
+      scope,
+      day: startDate,
+      input: meeting ? { ...input, acknowledgeGuests: ack } : { ...input, requestId },
+      refresh,
+    };
+    const result = await local
+      .calendarWrite(journal.activeSpace.id, intent)
+      .catch(() => ({ phase: "unknown" as const, problem: "network" }));
+    if (result.phase !== "confirmed") {
+      if (uncertain(result) && !refresh) setReceipt(intent);
+      if (result.problem === "conflict" && meeting) setConflict(true);
+      if (result.problem === "guests") setRequireAck(true);
+      setError(writeMessage(result));
+      return;
+    }
+    if (!refresh) setReceipt(intent);
+    await journal.reload();
+    if (refresh) {
+      const snapshot = await local.snapshot(journal.activeSpace.id);
+      const latest = snapshot.events.find((e) => e.id === meeting?.id)?.davWrite;
+      if (!latest) throw Error();
+      setDav(latest);
+      setAck(false);
+      setConflict(false);
+      setError(editorText("Данные обновлены. Проверьте черновик перед сохранением."));
+    } else onClose();
+  }
+  async function check(retry = false) {
+    setBusy(true);
+    try {
+      if (receipt) {
+        setRetryable(false);
+        const result = retry
+          ? await local.calendarWrite(journal.activeSpace.id, { ...receipt, retry: true })
+          : await local.calendarReceipt(journal.activeSpace.id, receipt.requestId);
+        setRetryable(Boolean(result.retryable));
+        if (result.phase === "confirmed") {
+          await journal.reload();
+          onClose();
+          return;
+        }
+        if (result.phase === "failed") setReceipt(undefined);
+        setError(writeMessage(result));
+      } else await remote({}, true);
+    } catch {
+      setError(editorText("Не удалось обновить календарь."));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const notice = external && (
+    <div className="grid gap-2 text-sm text-muted-foreground">
+      <p>
+        {editorText("Изменения сохранятся в календаре")} «{selected?.name}».{" "}
+        {meeting && editorText("Сервер может отправить уведомления гостям.")}
+      </p>
+      {guests && (
+        <Label className="flex min-h-control items-center gap-3">
+          <Checkbox checked={ack} disabled={locked} onCheckedChange={(v) => setAck(v === true)} />
+          {editorText("Подтверждаю изменение и возможные уведомления")}
+        </Label>
+      )}
+      {retryable && (
+        <Button type="button" disabled={busy} variant="outline" onClick={() => void check(true)}>
+          {editorText("Повторить")}
+        </Button>
+      )}
+      {(conflict || receipt) && (
+        <Button type="button" disabled={busy} variant="outline" onClick={() => void check()}>
+          {editorText(receipt ? "Проверить результат" : "Обновить данные")}
+        </Button>
+      )}
+    </div>
+  );
   async function save() {
     if (pending.current || saveDisabled) return;
     pending.current = true;
     setBusy(true);
     setError(null);
     try {
+      if (external && mode === "delete") return await remote({ action: "delete" });
       if (mode === "delete" && meeting)
         await write({ kind: scope === "series" ? "deleteSeries" : "deleteEvent", id: meeting.id });
       else if (stopImported && meeting) await write({ kind: "setRecurrence", id: meeting.id, definition: null });
@@ -405,6 +509,28 @@ export function MeetingDialog({
                 startDate: series?.definition.rule.startDate ?? startDate,
               };
 
+        if (external) {
+          if (mode === "create")
+            return await remote({ ...time, title: event.title, details: event.details, recurrence });
+          if (mode === "recurrence") return await remote({ action: "recurrence", recurrence });
+          const seriesTimeChanged = !(
+            keepInstants ||
+            (allDay && originalMeeting?.allDay && startDate === initial.date && endDate === end.date)
+          );
+          const changedFields = [
+            description !== (originalMeeting?.details?.description ?? originalMeeting?.description ?? "") &&
+              "description",
+            location !== (originalMeeting?.details?.location ?? originalMeeting?.location ?? "") && "location",
+            callUrl !== (originalMeeting?.details?.callUrl ?? "") && "conference",
+          ].filter(Boolean);
+          return await remote({
+            ...time,
+            action: "move",
+            seriesTimeChanged,
+            ...(title !== originalMeeting?.title ? { title: event.title } : {}),
+            ...(changedFields.length ? { details: event.details, changedFields } : {}),
+          });
+        }
         const definition = recurrence
           ? {
               ...(series?.definition ?? {
@@ -476,7 +602,8 @@ export function MeetingDialog({
               {editorText("Связанные заметки останутся в своих пространствах.")}
             </AlertDialogDescription>
           </AlertDialogHeader>
-          {(series || meeting?.icsSeries) && (
+          {notice}
+          {(series || meeting?.icsSeries || dav?.recurring) && (
             <div className="grid gap-2">
               <Label htmlFor="meeting-delete-scope">{editorText("Что удалить")}</Label>
               <Select value={scope} disabled={locked} onValueChange={(value) => setScope(value as typeof scope)}>
@@ -484,8 +611,12 @@ export function MeetingDialog({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="instance">{editorText("Удалить только эту встречу")}</SelectItem>
-                  <SelectItem value="series">{editorText("Удалить всю серию")}</SelectItem>
+                  <SelectItem disabled={Boolean(dav && !dav.update)} value="instance">
+                    {editorText("Удалить только эту встречу")}
+                  </SelectItem>
+                  <SelectItem disabled={Boolean(dav && !dav.delete)} value="series">
+                    {editorText("Удалить всю серию")}
+                  </SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -605,6 +736,24 @@ export function MeetingDialog({
         </>
       )}
       {presentation && calendarFields && <div className={styles.quickCalendar}>{calendarFields}</div>}
+      {notice}
+      {dav?.recurring && mode === "move" && (
+        <div className="grid gap-2">
+          <Label htmlFor="meeting-external-scope">{editorText("Область изменения")}</Label>
+          <Select value={scope} disabled={locked} onValueChange={(v) => setScope(v as typeof scope)}>
+            <SelectTrigger id="meeting-external-scope">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="instance">{editorText("Только эта встреча")}</SelectItem>
+              <SelectItem value="series">{editorText("Вся серия")}</SelectItem>
+            </SelectContent>
+          </Select>
+          {scope === "series" && (
+            <p className="ui-meta">{editorText("Дата начала серии сохранится. Изменятся время и длительность.")}</p>
+          )}
+        </div>
+      )}
       {stopImported && (
         <p className="text-sm">
           {editorText(
@@ -621,7 +770,7 @@ export function MeetingDialog({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="NONE">{editorText("Не повторять")}</SelectItem>
+                {(!external || mode === "create") && <SelectItem value="NONE">{editorText("Не повторять")}</SelectItem>}
                 <SelectItem value="DAY">{editorText("Каждый день")}</SelectItem>
                 <SelectItem value="WEEKDAY">{editorText("По будням")}</SelectItem>
                 <SelectItem value="WEEK">{editorText("Каждую неделю")}</SelectItem>
@@ -678,7 +827,7 @@ export function MeetingDialog({
       {detailsEnabled && (mode === "create" || mode === "move") && (
         <div className={styles.quickDetails}>
           <DescriptionField value={description} disabled={locked} onChange={setDescription} />
-          {!quickCreate && (
+          {(!quickCreate || external) && (
             <DetailField filled={Boolean(location)} disabled={locked} action={editorText("Добавить место")}>
               <Label htmlFor="meeting-location">{editorText("Место")}</Label>
               <Input
@@ -690,7 +839,7 @@ export function MeetingDialog({
               />
             </DetailField>
           )}
-          {!quickCreate && (
+          {(!quickCreate || external) && (
             <DetailField filled={Boolean(callUrl)} disabled={locked} action={editorText("Добавить ссылку на звонок")}>
               <Label htmlFor="meeting-call-url">{editorText("Ссылка на звонок")}</Label>
               <Input
@@ -704,7 +853,7 @@ export function MeetingDialog({
               />
             </DetailField>
           )}
-          {!quickCreate && (
+          {!quickCreate && !external && (
             <DetailField filled={Boolean(participants)} disabled={locked} action={editorText("Добавить участников")}>
               <Label htmlFor="meeting-participants">{editorText("Участники")}</Label>
               <Textarea

@@ -23,6 +23,28 @@ impl Engine {
         ctx.with(|ctx| -> rquickjs::Result<()> {
             let globals = ctx.globals();
             globals.set(
+                "nativeBytes",
+                Function::new(ctx.clone(), |s: String| s.len())?,
+            )?;
+            globals.set(
+                "nativeCallUrl",
+                Function::new(ctx.clone(), |s: String| {
+                    reqwest::Url::parse(&s).is_ok_and(|url| {
+                        url.scheme() == "https"
+                            && url.username().is_empty()
+                            && url.password().is_none()
+                    })
+                })?,
+            )?;
+            globals.set(
+                "nativeOffsetAt",
+                Function::new(ctx.clone(), |zone: String, at: f64| {
+                    jiff::Timestamp::from_millisecond(at as i64)
+                        .and_then(|ts| ts.in_tz(&zone))
+                        .map_or(f64::NAN, |z| z.offset().seconds() as f64)
+                })?,
+            )?;
+            globals.set(
                 "nativeDigest",
                 Function::new(ctx.clone(), |s: String| crate::ai::jobs::digest(s))?,
             )?;
@@ -60,6 +82,23 @@ impl Engine {
             .ok()?;
         serde_json::from_str(&parsed).ok()
     }
+    pub fn write(&self, input: &Value, project: bool) -> Result<Value> {
+        let raw = self
+            .0
+            .with(|ctx| -> rquickjs::Result<String> {
+                ctx.eval::<Function, _>(if project {
+                    "CalendarEngine.projectWrite"
+                } else {
+                    "CalendarEngine.prepareWrite"
+                })?
+                .call((input.to_string(),))
+            })
+            .map_err(|_| Error::Invalid)?;
+        if raw.len() > 32 * 1024 * 1024 {
+            return Err(Error::TooLarge);
+        }
+        serde_json::from_str(&raw).map_err(|_| Error::Invalid)
+    }
     pub fn report(
         &self,
         body: &str,
@@ -77,7 +116,18 @@ impl Engine {
         if raw.len() > 32 * 1024 * 1024 {
             return Err(Error::TooLarge);
         }
-        serde_json::from_str(&raw).map_err(|_| Error::Invalid)
+        let (uid, mut rows, mut flags): (String, Vec<Value>, Value) =
+            serde_json::from_str(&raw).map_err(|_| Error::Invalid)?;
+        if flags.is_object() {
+            let proof = flags.as_object_mut().and_then(|f| f.remove("proof"));
+            if let (Some(row), Some(proof)) = (rows.first_mut(), proof) {
+                row["davProof"] = proof;
+            }
+            for row in &mut rows {
+                row["sourceTime"]["dav"] = flags.clone();
+            }
+        }
+        Ok((uid, rows))
     }
     pub fn reconcile(&self, doc: &str, slots: &str) -> Result<Vec<(String, Vec<Value>)>> {
         let raw = self

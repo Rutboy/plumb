@@ -6,8 +6,23 @@ use reqwest::{header::HeaderMap, Url};
 use tokio_native_tls::{native_tls, TlsConnector};
 #[cfg(test)]
 tokio::task_local! { pub(super) static TEST_ROOT: native_tls::Certificate; }
+tokio::task_local! {pub(super) static WRITE_BUDGET: ();}
 pub(super) const STALE: Failure = ("stale", 0);
+pub(crate) fn strong(tag: &str) -> bool {
+    let b = tag.as_bytes();
+    (2..=1024).contains(&b.len())
+        && b[0] == b'"'
+        && b[b.len() - 1] == b'"'
+        && b[1..b.len() - 1].iter().all(|v| matches!(v, 33 | 35..=126))
+}
+pub(super) enum ObjectRequest<'a> {
+    Get,
+    Create(String),
+    Update(&'a str, String),
+    Delete(&'a str),
+}
 pub(super) enum Read<'a> {
+    Object(&'a str, &'a super::dav::Object, ObjectRequest<'a>),
     Feed(Option<&'a str>, Option<&'a str>),
     Properties(&'a str, bool, String),
     Report(&'a str, String),
@@ -203,7 +218,41 @@ pub(super) async fn send(
         let dav = !matches!(read, Read::Feed(..));
         let report = matches!(read, Read::Report(..));
         let depth_one = report || matches!(read, Read::Properties(_, true, _));
+        let object = matches!(read, Read::Object(..));
+        let get = matches!(read, Read::Object(_, _, ObjectRequest::Get));
         let body = match read {
+            Read::Object(auth, target, op) => {
+                if target.url() != url {
+                    return Err(INVALID);
+                }
+                let mut value =
+                    reqwest::header::HeaderValue::from_str(auth).map_err(|_| INVALID)?;
+                value.set_sensitive(true);
+                builder = builder.header("authorization", value);
+                let body = match op {
+                    ObjectRequest::Get => String::new(),
+                    ObjectRequest::Create(body) => {
+                        builder = builder.method("PUT").header("if-none-match", "*");
+                        body
+                    }
+                    ObjectRequest::Update(tag, body) if strong(tag) => {
+                        builder = builder.method("PUT").header("if-match", tag);
+                        body
+                    }
+                    ObjectRequest::Delete(tag) if strong(tag) => {
+                        builder = builder.method("DELETE").header("if-match", tag);
+                        String::new()
+                    }
+                    _ => return Err(INVALID),
+                };
+                if body.len() > 100_000 {
+                    return Err(INVALID);
+                }
+                if !body.is_empty() {
+                    builder = builder.header("content-type", "text/calendar; charset=utf-8");
+                }
+                body
+            }
             Read::Feed(tag, date) => {
                 if let Some(tag) = tag {
                     builder = builder.header("if-none-match", tag)
@@ -237,7 +286,9 @@ pub(super) async fn send(
             .map_err(|_| NETWORK)?
             .map(reqwest::Body::wrap)
             .into();
-        if dav {
+        if object {
+            receive_object(response, get).await
+        } else if dav {
             receive_dav(response).await
         } else {
             receive(response, url, conditional).await
@@ -245,8 +296,55 @@ pub(super) async fn send(
     })
     .await
 }
+async fn receive_object(mut res: reqwest::Response, get: bool) -> Result<Response, Failure> {
+    let h = res.headers();
+    if h.contains_key("content-range")
+        || h.get_all("content-encoding")
+            .iter()
+            .any(|v| v != "identity")
+    {
+        return Err(INVALID);
+    }
+    match res.status().as_u16() {
+        200 => (),
+        201 | 204 if !get => (),
+        401 => return Err(("unauthorized", 0)),
+        403 => return Err(("access", 0)),
+        404 | 410 => return Err(("missing", 0)),
+        409 | 412 => return Err(("conflict", 0)),
+        423 => return Err(("locked", 0)),
+        429 | 503 => {
+            return Err((
+                "retry",
+                retry(
+                    &header(h, "retry-after").unwrap_or_default(),
+                    jiff::Timestamp::now().as_second(),
+                ),
+            ))
+        }
+        _ => return Err(NETWORK),
+    }
+    let etag = if get {
+        if h.get_all("etag").iter().count() != 1 {
+            return Err(("validator", 0));
+        }
+        Some(
+            header(h, "etag")
+                .filter(|s| strong(s))
+                .ok_or(("validator", 0))?,
+        )
+    } else {
+        None
+    };
+    let body = bounded_body(&mut res, if get { 100_000 } else { 130_000 }).await?;
+    Ok(Response {
+        etag,
+        body: Some(body),
+        modified: None,
+    })
+}
 async fn receive_dav(mut res: reqwest::Response) -> Result<Response, Failure> {
-    const MAX: usize = 20_000_000;
+    let limit = WRITE_BUDGET.try_with(|_| 130_000).unwrap_or(20_000_000);
     let h = res.headers();
     if h.contains_key("content-range")
         || h.get_all("content-encoding")
@@ -259,7 +357,7 @@ async fn receive_dav(mut res: reqwest::Response) -> Result<Response, Failure> {
         207 => (),
         401 => return Err(("unauthorized", 0)),
         403 => return Err(("access", 0)),
-        404 => return Err(("missing", 0)),
+        404 | 410 => return Err(("missing", 0)),
         429 | 503 => {
             return Err((
                 "retry",
@@ -272,13 +370,20 @@ async fn receive_dav(mut res: reqwest::Response) -> Result<Response, Failure> {
         206 | 200 => return Err(INVALID),
         _ => return Err(NETWORK),
     }
+    Ok(Response {
+        body: Some(bounded_body(&mut res, limit).await?),
+        etag: None,
+        modified: None,
+    })
+}
+async fn bounded_body(res: &mut reqwest::Response, max: usize) -> Result<String, Failure> {
     let length = res.content_length();
-    if length.is_some_and(|n| n > MAX as u64) {
+    if length.is_some_and(|n| n > max as u64) {
         return Err(("limit", 0));
     }
     let mut data = Vec::new();
     while let Some(chunk) = res.chunk().await.map_err(|_| NETWORK)? {
-        if data.len() + chunk.len() > MAX {
+        if data.len() + chunk.len() > max {
             return Err(("limit", 0));
         }
         data.extend_from_slice(&chunk);
@@ -286,11 +391,7 @@ async fn receive_dav(mut res: reqwest::Response) -> Result<Response, Failure> {
     if length.is_some_and(|n| n != data.len() as u64) {
         return Err(INVALID);
     }
-    Ok(Response {
-        body: Some(String::from_utf8(data).map_err(|_| INVALID)?),
-        etag: None,
-        modified: None,
-    })
+    String::from_utf8(data).map_err(|_| INVALID)
 }
 async fn deadline(
     duration: Duration,

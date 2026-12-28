@@ -10,7 +10,7 @@ import { calendarRecurrenceIterator } from "./recurrence";
 
 // RECURRENCE-ID may represent the same original start in UTC or a TZID.
 // Revisions are identified by the instant, while DATE keeps its civil identity.
-function recurrenceKey(time: ICAL.Time): string {
+export function recurrenceKey(time: ICAL.Time): string {
   if (!time.isDate && time.zone === ICAL.Timezone.localTimezone) return "floating:" + time.toString();
   return time.isDate ? `date:${time.toString()}` : `instant:${time.toUnixTime()}`;
 }

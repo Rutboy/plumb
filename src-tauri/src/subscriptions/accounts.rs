@@ -19,6 +19,7 @@ use std::{
 };
 use tauri::{Emitter, Manager};
 use zeroize::Zeroizing;
+mod writer;
 type Outcome<T> = std::result::Result<T, Failure>;
 const YANDEX: &str = "https://caldav.yandex.ru/";
 static SECRETS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -28,6 +29,12 @@ static GENERIC_CONNECT: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new((
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Request {
     Settings,
+    Write {
+        intent: Box<db::writes::Intent>,
+    },
+    Receipt {
+        request: String,
+    },
     Range {
         from: String,
         to: String,
@@ -348,6 +355,14 @@ pub async fn command(
 ) -> Result<Value> {
     valid_id(ws)?;
     match request {
+        Request::Write { intent } => {
+            let result = writer::submit(state, ws, &intent).await?;
+            let _ = app.emit("plumb-calendars", ());
+            return Ok(result);
+        }
+        Request::Receipt { request } => {
+            return db::writes::status(&state.store()?.db, ws, &request)
+        }
         Request::Settings => return db::settings(&state.store()?.db),
         Request::Range { from, to } => {
             return Ok(json!(db::range(&state.store()?.db, ws, &from, &to)?))
@@ -581,8 +596,14 @@ pub(super) async fn tick(app: &tauri::AppHandle, provider: &str) -> Result<bool>
     if provider == "YANDEX" {
         let _guard = SECRETS.lock().await;
         collect(&state)?;
+        writer::cleanup(&state)?;
     }
-    let changed = step(&state, provider).await?;
+    let recovery = db::writes::recovery(&mut state.store()?.db, provider)?;
+    let checked = recovery.is_some();
+    if let Some(job) = recovery {
+        writer::run(&state, job, None).await?;
+    }
+    let changed = step(&state, provider).await? || checked;
     if changed {
         let _ = app.emit("plumb-calendars", ());
     }
