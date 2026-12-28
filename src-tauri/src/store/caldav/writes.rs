@@ -297,13 +297,47 @@ pub fn failure(
 }
 
 pub fn recovery(db: &mut Connection, provider: &str) -> Result<Option<Job>> {
+    // A no-op UPDATE still competes for SQLite's writer lock. Both lanes
+    // must stay read-only while idle, including a library with no accounts.
     let tx = db.transaction()?;
-    tx.execute_batch("UPDATE dav_writes SET phase=iif(attempts=0,'failed','unknown'),problem='interrupted',due=unixepoch()+30 WHERE phase IN ('prepared','sent') AND lease<=unixepoch();")?;
-    tx.execute("UPDATE dav_writes SET phase='unconfirmed',problem='unconfirmed' WHERE phase='unknown' AND (expires<=unixepoch() OR checks>=32)",[])?;
-    let id:Option<String>=tx.query_row("UPDATE dav_writes SET due=unixepoch()+90,checks=checks+1 WHERE request=(
-        SELECT w.request FROM dav_writes w JOIN visible_dav v USING(calendar_id) WHERE w.phase='unknown'
-        AND w.attempts>0 AND w.href_hash IS NOT NULL AND w.provider=? AND w.provider=v.provider AND w.source=v.identity AND w.collection=v.collection AND v.handle IS NOT NULL
-        AND due<=unixepoch() AND (w.problem IS NOT 'retryable' OR due<unixepoch()-300) ORDER BY due LIMIT 1) RETURNING request",[provider],|r|r.get(0)).optional()?;
+    let interrupted = exists(
+        &tx,
+        "SELECT EXISTS(SELECT 1 FROM dav_writes
+        WHERE provider=? AND phase IN ('prepared','sent') AND lease<=unixepoch())",
+        [provider],
+    )?;
+    if interrupted {
+        tx.execute(
+            "UPDATE dav_writes SET phase=iif(attempts=0,'failed','unknown'),
+            problem='interrupted',due=unixepoch()+30
+            WHERE provider=? AND phase IN ('prepared','sent') AND lease<=unixepoch()",
+            [provider],
+        )?;
+    }
+    let expired = exists(
+        &tx,
+        "SELECT EXISTS(SELECT 1 FROM dav_writes
+         WHERE provider=? AND phase='unknown' AND (expires<=unixepoch() OR checks>=32))",
+        [provider],
+    )?;
+    if expired {
+        tx.execute(
+            "UPDATE dav_writes SET phase='unconfirmed',problem='unconfirmed'
+            WHERE provider=? AND phase='unknown' AND (expires<=unixepoch() OR checks>=32)",
+            [provider],
+        )?;
+    }
+    let id:Option<String>=tx.query_row("SELECT w.request FROM dav_writes w JOIN visible_dav v USING(calendar_id)
+        WHERE w.phase='unknown' AND w.attempts>0 AND w.href_hash IS NOT NULL AND w.provider=?
+        AND w.provider=v.provider AND w.source=v.identity AND w.collection=v.collection AND v.handle IS NOT NULL
+        AND due<=unixepoch() AND (w.problem IS NOT 'retryable' OR due<unixepoch()-300) ORDER BY due LIMIT 1",
+        [provider],|r|r.get(0)).optional()?;
+    if let Some(id) = &id {
+        tx.execute(
+            "UPDATE dav_writes SET due=unixepoch()+90,checks=checks+1 WHERE request=?",
+            [id],
+        )?;
+    }
     tx.commit()?;
     Ok(id.and_then(|id| load(db, &id).ok()))
 }

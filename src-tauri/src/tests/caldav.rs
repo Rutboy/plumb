@@ -654,3 +654,21 @@ fn dav_write_discovery_withdrawal_survives_automatic_catalog() {
     connect(&mut store, &ws, "owner");
     assert_eq!(right(&store), true);
 }
+
+#[test]
+fn idle_recovery_does_not_contend_with_settings_writer() {
+    let dir = tempdir().unwrap();
+    let mut store = Store::open(dir.path().join("live")).unwrap();
+    let lock = Connection::open(store.root.join("plumb.sqlite3")).unwrap();
+    lock.execute_batch("BEGIN IMMEDIATE").unwrap();
+    store
+        .db
+        .busy_timeout(std::time::Duration::from_millis(10))
+        .unwrap();
+    for provider in [PROVIDER, "YANDEX"] {
+        assert!(db::writes::recovery(&mut store.db, provider)
+            .unwrap()
+            .is_none());
+    }
+    lock.execute_batch("ROLLBACK").unwrap();
+}
