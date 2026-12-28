@@ -23,6 +23,28 @@ export async function meetingsSmoke(page, ipc, scratch) {
   const id = randomUUID(),
     title = "План " + id.slice(0, 6);
   const calendarId = (await read()).calendars[0].id;
+  // No connected account or outbound traffic. Let the real IPC receipt win
+  // admission, then deliver the original create both now and after restart.
+  const requestId = randomUUID();
+  const intent = {
+    requestId,
+    revision: randomUUID(),
+    calendar: randomUUID(),
+    scope: "instance",
+    day: "2027-10-18",
+    input: {
+      requestId,
+      title: "Not sent",
+      date: "2027-10-18",
+      endDate: "2027-10-18",
+      startTime: "09:00",
+      endTime: "10:00",
+      timeZone: "UTC",
+    },
+  };
+  const receipt = await ipc(page, "calendar_accounts", { workspace, request: { kind: "receipt", intent } });
+  expect(receipt).toMatchObject({ phase: "failed", problem: "notAccepted" });
+  expect(await ipc(page, "calendar_accounts", { workspace, request: { kind: "write", intent } })).toEqual(receipt);
   const extraId = randomUUID(),
     extraTitle = "Решения " + extraId.slice(0, 8);
   await mutate({ kind: "createNote", id: extraId, title: extraTitle });
@@ -140,10 +162,20 @@ export async function meetingsSmoke(page, ipc, scratch) {
   const noteId = snapshot.events.find((e) => e.id === id).noteId;
   expect(snapshot.notes.find((n) => n.id === noteId)).toMatchObject({ audioEntryPending: true, markdown: "" });
   expect(snapshot.notes.find((n) => n.id === noteId).folderId).toBe(snapshot.meetingFolder);
-  return { workspace, id, noteId, title, extraId, extraTitle };
+  return { workspace, id, noteId, title, extraId, extraTitle, intent };
 }
 
-export async function reopenMeeting(page, ipc, { workspace, id, noteId, title, extraId, extraTitle }, scratch, wav) {
+export async function reopenMeeting(
+  page,
+  ipc,
+  { workspace, id, noteId, title, extraId, extraTitle, intent },
+  scratch,
+  wav,
+) {
+  expect(await ipc(page, "calendar_accounts", { workspace, request: { kind: "write", intent } })).toMatchObject({
+    phase: "failed",
+    problem: "notAccepted",
+  });
   await page
     .context()
     .newCDPSession(page)

@@ -1,5 +1,5 @@
-import { local, uuid } from "@/platform";
-import { writeMessage, uncertain } from "./dav-write";
+import { uuid } from "@/platform";
+import { writeMessage, uncertain, resolveWrite, type DavOperation, type Recovery } from "./dav-write";
 import type { DavIntent, DavWrite } from "@/lib/calendar/types";
 import {
   AlertDialog,
@@ -96,8 +96,9 @@ export function MeetingsPage() {
   const moreTrigger = useRef<HTMLElement | null>(null);
   const pending = useRef(false),
     live = useRef(true);
-  const [confirmMove, setConfirmMove] = useState<DavIntent>();
-  const [remoteFailure, setRemoteFailure] = useState<DavIntent>();
+  const [confirmMove, setConfirmMove] = useState<DavOperation>();
+  const [remoteFailure, setRemoteFailure] = useState<Recovery>();
+  const [remoteError, setRemoteError] = useState("");
   const [failed, setFailed] = useState<import("@/model").EventMove | null>(null);
   useEffect(() => {
     live.current = true;
@@ -232,31 +233,40 @@ export function MeetingsPage() {
       if (live.current) setSaving(false);
     }
   }
-  async function remoteMove(intent: DavIntent, check = false) {
-    if (pending.current) return;
+  async function remoteMove(operation: DavOperation, action: Recovery["action"] | "submit" = "submit") {
+    if (pending.current) return false;
+    const { intent, workspace } = operation;
     pending.current = true;
     setSaving(true);
-    setFailed(null);
     setRemoteFailure(undefined);
-    setSaveError("");
+    setRemoteError("");
+    let confirmed = action === "reload";
     try {
-      const result =
-        check && !intent.refresh
-          ? await local.calendarReceipt(journal.activeSpace.id, intent.requestId)
-          : await local.calendarWrite(journal.activeSpace.id, intent);
+      const result = confirmed
+        ? { phase: "confirmed" as const }
+        : await resolveWrite(operation, action === "retry" || action === "check" ? action : "submit");
       if (result.phase === "confirmed") {
+        confirmed = true;
         await journal.reload();
         return true;
       }
-      if (result.problem === "guests") setConfirmMove(intent);
+      if (result.problem === "guests") setConfirmMove(operation);
       else {
-        if (result.problem === "conflict") setRemoteFailure({ ...intent, refresh: true, requestId: uuid() });
-        else if (uncertain(result)) setRemoteFailure({ ...intent, retry: result.retryable });
-        setSaveError(writeMessage(result));
+        if (result.problem === "conflict")
+          setRemoteFailure({ workspace, intent: { ...intent, refresh: true, requestId: uuid() }, action: "refresh" });
+        else if (uncertain(result))
+          setRemoteFailure({ workspace, intent, action: result.retryable ? "retry" : "check" });
+        setRemoteError(writeMessage(result));
       }
     } catch {
-      setRemoteFailure(intent);
-      setSaveError(editorText("Результат неизвестен. Изменение не повторяется автоматически."));
+      setRemoteFailure({ workspace, intent, action: confirmed ? "reload" : "check" });
+      setRemoteError(
+        editorText(
+          confirmed
+            ? "Изменения сохранены. Не удалось обновить календарь."
+            : "Результат неизвестен. Изменение не повторяется автоматически.",
+        ),
+      );
     } finally {
       pending.current = false;
       setSaving(false);
@@ -266,7 +276,14 @@ export function MeetingsPage() {
   async function move(info: EventDropInfo | EventResizeDoneInfo) {
     const event = journal.data.events.find((e) => e.id === info.event.id);
     const grant = info.oldEvent.extendedProps.davWrite as DavWrite | undefined;
-    if (!event || (event.readOnly && !grant?.update) || pending.current || !info.event.start || !info.event.end) {
+    if (
+      !event ||
+      (event.readOnly && !grant?.update) ||
+      pending.current ||
+      (event.readOnly && remoteFailure && remoteFailure.action !== "refresh") ||
+      !info.event.start ||
+      !info.event.end
+    ) {
       info.revert();
       return;
     }
@@ -296,15 +313,15 @@ export function MeetingsPage() {
           acknowledgeGuests: false,
         },
       };
+      const operation = { workspace: journal.activeSpace.id, intent };
       if (grant.hasGuests) {
         info.revert();
-        setConfirmMove(intent);
+        setConfirmMove(operation);
         return;
       }
-      if (!(await remoteMove(intent))) info.revert();
+      if (!(await remoteMove(operation))) info.revert();
       return;
     }
-    setRemoteFailure(undefined);
     if (
       !(await saveMove({
         kind: "moveEvent",
@@ -457,12 +474,16 @@ export function MeetingsPage() {
             <AlertDialogFooter>
               <AlertDialogCancel>{editorText("Отмена")}</AlertDialogCancel>
               <Button
+                disabled={journal.activeSpace.id !== confirmMove.workspace}
                 onClick={() => {
                   setConfirmMove(undefined);
                   void remoteMove({
-                    ...confirmMove,
-                    requestId: uuid(),
-                    input: { ...confirmMove.input, acknowledgeGuests: true },
+                    workspace: confirmMove.workspace,
+                    intent: {
+                      ...confirmMove.intent,
+                      requestId: uuid(),
+                      input: { ...confirmMove.intent.input, acknowledgeGuests: true },
+                    },
                   });
                 }}
               >
@@ -472,20 +493,31 @@ export function MeetingsPage() {
           </AlertDialogContent>
         </AlertDialog>
       )}
-      {saveError && (
+      {remoteError && (
         <div className={styles.status} role="alert">
-          <span>{refreshError ?? saveError}</span>
+          <span>{remoteError}</span>
           {remoteFailure && (
             <Button
               variant="ghost"
-              disabled={saving}
-              onClick={() => void remoteMove(remoteFailure, !remoteFailure.retry)}
+              disabled={
+                saving || (remoteFailure.action === "retry" && journal.activeSpace.id !== remoteFailure.workspace)
+              }
+              onClick={() => void remoteMove(remoteFailure, remoteFailure.action)}
             >
               {editorText(
-                remoteFailure.refresh ? "Обновить данные" : remoteFailure.retry ? "Повторить" : "Проверить результат",
+                remoteFailure.action === "refresh" || remoteFailure.action === "reload"
+                  ? "Обновить данные"
+                  : remoteFailure.action === "retry"
+                    ? "Повторить"
+                    : "Проверить результат",
               )}
             </Button>
           )}
+        </div>
+      )}
+      {saveError && (
+        <div className={styles.status} role="alert">
+          <span>{refreshError ?? saveError}</span>
           {failed && (
             <Button variant="ghost" disabled={saving} onClick={() => void saveMove(failed)}>
               {editorText("Повторить")}

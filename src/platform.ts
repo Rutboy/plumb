@@ -307,10 +307,10 @@ export const local = {
       writeGeneration++;
       reading.clear();
     }),
-  calendarReceipt: (workspace: string, request: string) =>
+  calendarReceipt: (workspace: string, intent: import("./lib/calendar/types").DavIntent) =>
     invoke<import("./lib/calendar/types").DavResult>("calendar_accounts", {
       workspace,
-      request: { kind: "receipt", request },
+      request: { kind: "receipt", intent },
     }),
   calendarCoverage: (workspace: string, from: string, to: string) =>
     invoke<boolean>("calendar_accounts", { workspace, request: { kind: "range", from, to } }),

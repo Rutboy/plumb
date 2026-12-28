@@ -101,7 +101,7 @@ pub fn connect(db: &mut Connection, ws: &str, a: Account, calendars: &[Calendar]
         "UPDATE dav_calendars SET retry=0,problem=NULL,failures=0 WHERE account_id=?",
         [&id],
     )?;
-    catalog(&tx, &id, calendars, Some(ws), a.complete)?;
+    catalog(&tx, &id, calendars, Some(ws), a.complete, None)?;
     tx.commit()?;
     Ok(())
 }
@@ -141,12 +141,28 @@ pub fn refresh(
     job: &CatalogJob,
     calendars: &[Calendar],
     complete: bool,
+    denied: Option<&str>,
 ) -> Result<()> {
     let tx = db.transaction()?;
     if !catalog_current(&tx, job)? {
         return Err(Error::Conflict);
     }
-    catalog(&tx, &job.id, calendars, None, complete)?;
+    if let Some(key) = denied {
+        tx.execute("UPDATE dav_calendars SET available=0,access_epoch=lower(hex(randomblob(16))),generation=generation+1,problem='denied'
+            WHERE account_id=? AND collection=? AND available",params![job.id,key])?;
+        tx.execute(
+            "DELETE FROM dav_candidates WHERE account_id=? AND collection=?",
+            params![job.id, key],
+        )?;
+    }
+    catalog(
+        &tx,
+        &job.id,
+        calendars,
+        None,
+        complete,
+        denied.map(|_| job.failures),
+    )?;
     tx.commit()?;
     Ok(())
 }
@@ -188,6 +204,7 @@ fn catalog(
     calendars: &[Calendar],
     initial_ws: Option<&str>,
     complete: bool,
+    scoped_failure: Option<u32>,
 ) -> Result<()> {
     let initial = initial_ws.is_some()
         && !exists(
@@ -202,6 +219,11 @@ fn catalog(
     if !complete && exists(tx,"SELECT EXISTS(
         SELECT 1 FROM dav_calendars WHERE account_id=?1 AND available AND collection NOT IN (SELECT value FROM json_each(?2))
         UNION ALL SELECT 1 FROM dav_candidates WHERE account_id=?1 AND collection NOT IN (SELECT value FROM json_each(?2)))",params![id,keys])?{
+        // Keep a separately confirmed denial even when the remaining inventory
+        // is incomplete. Do not remove siblings or publish partial routes.
+        if let Some(failures)=scoped_failure {
+            return account_failure(tx,id,"format",subscriptions::delay(failures,0));
+        }
         return Err(Error::Invalid);
     }
     tx.execute(

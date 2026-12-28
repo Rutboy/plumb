@@ -33,7 +33,7 @@ pub enum Request {
         intent: Box<db::writes::Intent>,
     },
     Receipt {
-        request: String,
+        intent: Box<db::writes::Intent>,
     },
     Range {
         from: String,
@@ -360,8 +360,8 @@ pub async fn command(
             let _ = app.emit("plumb-calendars", ());
             return Ok(result);
         }
-        Request::Receipt { request } => {
-            return db::writes::status(&state.store()?.db, ws, &request)
+        Request::Receipt { intent } => {
+            return db::writes::receipt(&mut state.store()?.db, ws, &intent)
         }
         Request::Settings => return db::settings(&state.store()?.db),
         Request::Range { from, to } => {
@@ -424,6 +424,7 @@ pub async fn command(
     db::settings(&state.store()?.db)
 }
 
+#[cfg(test)]
 fn parse(
     xml: &str,
     url: &reqwest::Url,
@@ -431,7 +432,14 @@ fn parse(
     to: &str,
     secret: &Secret,
 ) -> Outcome<Vec<db::Item>> {
-    let resources = dav::resources(xml, url)?;
+    parse_resources(dav::resources(xml, url)?, from, to, secret)
+}
+fn parse_resources(
+    resources: Vec<dav::Resource>,
+    from: &str,
+    to: &str,
+    secret: &Secret,
+) -> Outcome<Vec<db::Item>> {
     let engine = Engine::new().map_err(|_| INVALID)?;
     let mut seen = HashSet::new();
     let mut count = 0;
@@ -508,7 +516,14 @@ async fn discover(state: &AppState, provider: &str, job: &db::CatalogJob) -> Out
     .await
     .map_err(|_| LOCAL)??;
     let mut s = state.store().map_err(|_| LOCAL)?;
-    db::refresh(&mut s.db, job, &calendars, discovery.complete).map_err(|e| {
+    db::refresh(
+        &mut s.db,
+        job,
+        &calendars,
+        discovery.complete,
+        discovery.denied.as_deref(),
+    )
+    .map_err(|e| {
         if matches!(e, Error::Invalid) {
             INVALID
         } else if matches!(e, Error::Conflict) {
@@ -542,12 +557,13 @@ async fn sync(state: &AppState, provider: &str, p: &db::Poll) -> Outcome<()> {
         auth: &auth,
         current: &current,
     };
-    let xml = session.report(&url, &p.from, &p.to).await?;
+    let resources = session.report(&url, &p.from, &p.to).await?;
     let (from, to) = (p.from.clone(), p.to.clone());
-    let items =
-        tauri::async_runtime::spawn_blocking(move || parse(&xml, &url, &from, &to, &secret))
-            .await
-            .map_err(|_| LOCAL)??;
+    let items = tauri::async_runtime::spawn_blocking(move || {
+        parse_resources(resources, &from, &to, &secret)
+    })
+    .await
+    .map_err(|_| LOCAL)??;
     if !current() {
         return Err(STALE);
     }

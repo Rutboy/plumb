@@ -90,6 +90,7 @@ async fn check_discovery(
     export: Option<tokio::sync::oneshot::Receiver<()>>,
 ) {
     use crate::subscriptions::{transport, wire};
+    let _cleanup = Cleanup(state);
     let prop="<d:resourcetype><c:calendar/></d:resourcetype><d:displayname>Shared</d:displayname><c:supported-calendar-component-set><c:comp name=\"VEVENT\"/></c:supported-calendar-component-set><d:current-user-privilege-set><d:privilege><d:all/></d:privilege></d:current-user-privilege-set>";
     let discovery = || {
         vec![(207,String::new(),xml(&response("/","<d:current-user-principal><d:href>/u%40domain/</d:href></d:current-user-principal>"))),(207,String::new(),xml(&response("/u@domain","<c:calendar-home-set><d:href>/home/</d:href></c:calendar-home-set>"))),(207,String::new(),xml(&(response("/home/a/",prop)+&response("/home/b/",prop))))]
@@ -488,6 +489,7 @@ async fn catalog_loss_and_recovery_through_native_scheduler() {
     let _guard = crate::ai::VAULT_TEST.lock().await;
     let dir = tempfile::tempdir().unwrap();
     let (state, ws) = wire::library(dir.path());
+    let _cleanup = Cleanup(&state);
     let root = xml(&response(
         "/",
         "<c:calendar-home-set><d:href>/home/</d:href></c:calendar-home-set>",
@@ -513,6 +515,8 @@ async fn catalog_loss_and_recovery_through_native_scheduler() {
     replies.extend([ok(report.clone()), ok(report.clone())]);
     // A response containing only A without the collection home cannot revoke B.
     replies.extend(listing(a.clone()));
+    replies.extend(listing(format!("{home}{}", refusal("/home/B/", 403))));
+    replies.push(ok(xml(&refusal("/home/B", 404))));
     replies.extend(listing(format!("{home}{a}")));
     replies.extend(listing(home.clone()));
     replies.extend(listing(format!("{home}{a}{c}")));
@@ -584,6 +588,9 @@ async fn catalog_loss_and_recovery_through_native_scheduler() {
         assert_eq!(snapshot()["events"], json!([saved]));
         expire();
         assert!(step_once().await.unwrap());
+        assert_eq!(snapshot()["events"], json!([saved]));
+        expire();
+        assert!(step_once().await.unwrap());
         assert_eq!(snapshot()["events"], json!([]));
         assert!(!step_once().await.unwrap());
         expire();
@@ -645,8 +652,15 @@ async fn catalog_loss_and_recovery_through_native_scheduler() {
     );
     assert!(requests
         .iter()
-        .filter(|r| r.starts_with("PROPFIND "))
+        .filter(|r| r.starts_with("PROPFIND ") && !r.starts_with("PROPFIND /home/B/ "))
         .all(|r| r.contains("calendar-timezone")));
+    assert_eq!(
+        requests
+            .iter()
+            .filter(|r| r.starts_with("PROPFIND /home/B/ "))
+            .count(),
+        1
+    );
 }
 
 #[cfg(any(windows, target_os = "macos"))]
@@ -656,6 +670,7 @@ async fn per_collection_denial_requires_confirmation_and_preserves_siblings() {
     let _guard = crate::ai::VAULT_TEST.lock().await;
     let dir = tempfile::tempdir().unwrap();
     let (state, ws) = wire::library(dir.path());
+    let _cleanup = Cleanup(&state);
     let root = xml(&response(
         "/",
         "<c:calendar-home-set><d:href>/home/</d:href></c:calendar-home-set>",
@@ -714,7 +729,7 @@ async fn per_collection_denial_requires_confirmation_and_preserves_siblings() {
         assert!(read(&vault(&state).unwrap(), &job.handle).is_err());
         assert_eq!(events().as_array().unwrap().len(), 1);
         let mut s = state.store().unwrap();
-        assert!(db::refresh(&mut s.db, &job, &[], true).is_err());
+        assert!(db::refresh(&mut s.db, &job, &[], true, None).is_err());
         db::catalog_failure(&mut s.db, &job, "revoked", 0).unwrap();
         db::failure(&mut s.db, &denied, "revoked", 0).unwrap();
         let active = db::account(&s.db, "CALDAV").unwrap().unwrap();
@@ -782,7 +797,7 @@ async fn scoped_denials_over_tls() {
                 let response = session
                     .report(&base.join("c/").unwrap(), "2030-01-01", "2030-02-01")
                     .await;
-                assert_eq!(response == Err(("denied", 0)), *expected);
+                assert_eq!(matches!(response, Err(("denied", 0))), *expected);
             }
         })
         .await;
@@ -1171,9 +1186,14 @@ async fn resource_guards_over_tls() {
     };
     let target = || report("/private.ics");
     let full = || get("\"a\"", "a");
+    let mut drift = full();
+    drift.2=drift.2.replace("BEGIN:VEVENT","BEGIN:VTIMEZONE\r\nTZID:Europe/Berlin\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:+0500\r\nTZOFFSETTO:+0500\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nBEGIN:VEVENT").replace("DTSTART:20260611T120000Z","DTSTART;TZID=Europe/Berlin:20260611T170000");
     let (url, cert, thread) = wire::fixture(vec![
         root(),
         (207, String::new(), xml(&event("/private.ics", "\"a\""))),
+        root(),
+        target(),
+        drift,
         root(),
         report("/other.ics"),
         root(),
@@ -1247,6 +1267,16 @@ async fn resource_guards_over_tls() {
             assert!(writer::submit(&state, &ws, &a).await.is_err());
         }
         a.expected_etag = Some("\"a\"".into());
+        let original = a.input.clone();
+        a.input = json!({"action":"move","date":"2026-06-11","startTime":"11:00","endDate":"2026-06-11","endTime":"13:30","timeZone":"Europe/Berlin","allDay":false,"seriesTimeChanged":true,"acknowledgeGuests":true});
+        let result = writer::submit(&state, &ws, &a).await.unwrap();
+        assert_eq!(result["problem"], "unsupported", "{result}");
+        assert_eq!(result["phase"], "failed");
+        assert_eq!(
+            state.store().unwrap().snapshot(&ws).unwrap()["events"][0],
+            initial
+        );
+        a.input = original;
         for problem in [
             "conflict",
             "unsafe",
@@ -1310,4 +1340,201 @@ impl Drop for Cleanup<'_> {
         }
         let _ = collect(self.0);
     }
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn refusal(href: &str, code: u16) -> String {
+    format!("<d:response><d:href>{href}</d:href><d:status>HTTP/1.1 {code} Denied</d:status></d:response>")
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+#[tokio::test]
+async fn initial_multistatus_over_tls() {
+    use crate::subscriptions::{transport, wire};
+    let _guard = crate::ai::VAULT_TEST.lock().await;
+    let dir = tempfile::tempdir().unwrap();
+    let (state, ws) = wire::library(dir.path());
+    let _cleanup = Cleanup(&state);
+    let ok = |s: String| (207, String::new(), xml(&s));
+    let direct = || {
+        ok(response(
+            "/c/",
+            "<d:resourcetype><c:calendar/></d:resourcetype><d:displayname>Calendar</d:displayname>",
+        ))
+    };
+    let today = jiff::Timestamp::now().strftime("%Y%m%d").to_string();
+    let report = || ok(event("one.ics", "raw").replace("20260611", &today));
+    let (url, cert, thread) = wire::fixture(vec![
+        direct(),
+        report(),
+        ok(refusal("/c", 403)),
+        ok(refusal("/c/", 410)),
+        direct(),
+        report(),
+        ok(refusal("/c/", 404)),
+        (403, String::new(), String::new()),
+    ]);
+    let run = async {
+        let mut input = secret();
+        input.server = format!("{}c/", url);
+        connect(&state, &ws, input, None).await.unwrap();
+        let next = || step(&state, "CALDAV");
+        let events = || state.store().unwrap().snapshot(&ws).unwrap()["events"].clone();
+        let expire = || {
+            state
+                .store()
+                .unwrap()
+                .db
+                .execute("UPDATE dav_accounts SET catalog_due=0,retry=0", [])
+                .unwrap()
+        };
+        assert!(next().await.unwrap());
+        let before = events();
+        assert_eq!(before.as_array().unwrap().len(), 1);
+        let other = uuid::Uuid::new_v4().to_string();
+        let note = uuid::Uuid::new_v4().to_string();
+        let cal = &before[0]["calendarId"];
+        let (backup, file) = {
+            let mut store = state.store().unwrap();
+            for change in [
+                json!({"kind":"workspace","id":other,"name":"Other"}),
+                json!({"kind":"calendar","id":cal,"name":"Calendar","color":"red","spaceIds":[ws,other]}),
+                json!({"kind":"linkMeetingNote","noteId":note,"id":before[0]["id"],"title":"Materials","audio":true}),
+            ] {
+                store
+                    .mutate(&ws, serde_json::from_value(change).unwrap())
+                    .unwrap();
+            }
+            assert_eq!(
+                store.snapshot(&other).unwrap()["events"][0]["id"],
+                before[0]["id"]
+            );
+            let file = store.import_bytes("meeting.wav", b"RIFF0000WAVE").unwrap();
+            (store.backup(dir.path()).unwrap(), file)
+        };
+        let hidden = || {
+            let store = state.store().unwrap();
+            for space in [&ws, &other] {
+                let snapshot = store.snapshot(space).unwrap();
+                assert_eq!(snapshot["events"], json!([]));
+                assert_eq!(snapshot["meetingNotes"], json!([]));
+            }
+            assert_eq!(store.snapshot(&ws).unwrap()["notes"][0]["id"], note);
+            assert!(store
+                .db
+                .prepare("SELECT 1 FROM pending_audio_entries WHERE note_id=?")
+                .unwrap()
+                .exists([&note])
+                .unwrap());
+            assert!(store.attachment(&file.id).is_ok());
+            assert!(!store
+                .db
+                .prepare("SELECT 1 FROM dav_windows WHERE calendar_id=?")
+                .unwrap()
+                .exists([cal.as_str().unwrap()])
+                .unwrap());
+        };
+        assert!(next().await.unwrap());
+        hidden();
+        expire();
+        assert!(next().await.unwrap());
+        assert_eq!(events(), json!([]));
+        assert!(next().await.unwrap());
+        assert_eq!(events()[0]["id"], before[0]["id"]);
+        assert_eq!(events()[0]["noteId"], note);
+        expire();
+        assert!(next().await.unwrap());
+        hidden();
+        assert!(db::account(&state.store().unwrap().db, "CALDAV")
+            .unwrap()
+            .is_some());
+        state.store().unwrap().restore(&backup).unwrap();
+        hidden();
+    };
+    transport::TEST_ROOT.scope(cert, run).await;
+    let requests = thread.join().unwrap();
+    for i in [3, 7] {
+        assert!(requests[i].starts_with("PROPFIND /c/ "));
+        assert!(requests[i].to_lowercase().contains("depth: 0"));
+    }
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+#[tokio::test]
+async fn rejected_multistatus_evidence_and_auth_over_tls() {
+    use crate::subscriptions::{transport, wire};
+    let denied = refusal("/c/", 403);
+    let nested =
+        "<d:responsedescription><d:status>HTTP/1.1 200 OK</d:status></d:responsedescription>";
+    let bad = [
+        xml(&refusal("/c/a.ics", 403)),
+        xml(&refusal("/sibling/", 403)),
+        xml(&refusal("https://else.example/c/", 403)),
+        xml(&response("/c/", "<d:resourcetype/>").replace("200 OK", "403 Forbidden")),
+        xml(&format!("{denied}{denied}")),
+        xml(&denied.replace("</d:response>", &format!("{nested}</d:response>"))),
+        denied.clone(),
+        xml(""),
+    ];
+    let mut replies: Vec<_> = bad
+        .iter()
+        .map(|body| (207, String::new(), body.clone()))
+        .collect();
+    let ok = |s: String| (207, String::new(), xml(&s));
+    let auth = || {
+        ok(response(
+            "/",
+            "<d:resourcetype><d:collection/></d:resourcetype>",
+        ))
+    };
+    replies.extend([
+        ok(refusal("/c/", 401)),
+        auth(),
+        ok(denied.clone()),
+        (401, String::new(), String::new()),
+        (503, "Retry-After: 65\r\n".into(), String::new()),
+        ok(refusal("/c/", 401)),
+        ok(refusal("/", 401)),
+        (410, String::new(), String::new()),
+        ok(denied.clone()),
+        ok(denied.clone()),
+        (503, "Retry-After: 65\r\n".into(), String::new()),
+        ok(denied.clone()),
+        ok(denied),
+    ]);
+    let (url, cert, thread) = wire::fixture(replies);
+    let base = dav::server(&url).unwrap();
+    let session = dav::Session {
+        base: &base,
+        auth: "Basic test",
+        login: "synthetic",
+        current: &|| true,
+    };
+    let target = base.join("c/").unwrap();
+    transport::TEST_ROOT
+        .scope(cert, async {
+            let read = || session.report(&target, "2030-01-01", "2030-02-01");
+            for _ in &bad {
+                assert!(!matches!(read().await, Err(("denied" | "revoked", _))));
+            }
+            for problem in ["denied", "retry", "revoked", "denied", "retry"] {
+                assert_eq!(read().await.err().unwrap().0, problem);
+            }
+            let cal = dav::Collection {
+                url: target.clone(),
+                id: dav::identity(&target).unwrap(),
+                name: "Test".into(),
+                capabilities: json!({}),
+                timezone: None,
+            };
+            assert_eq!(
+                session.locate(&cal, "test", "hash").await.err(),
+                Some(("denied", 0))
+            );
+        })
+        .await;
+    let requests = thread.join().unwrap();
+    assert!(requests[..bad.len()]
+        .iter()
+        .all(|r| r.starts_with("REPORT ")));
 }

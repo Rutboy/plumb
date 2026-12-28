@@ -7,6 +7,7 @@ import { setLanguage } from "@/i18n";
 const reload = vi.hoisted(() => vi.fn());
 const submit = vi.hoisted(() => vi.fn());
 const data = vi.hoisted(() => ({
+  workspace: "workspace",
   calendars: [
     { id: "local", name: "Local" },
     { id: "remote", name: "Team", dav: { revision: "grant" } },
@@ -15,7 +16,7 @@ const data = vi.hoisted(() => ({
 }));
 import { local } from "@/platform";
 vi.mock("@/components/journal/shared/journal-controller", () => ({
-  useJournalController: () => ({ data, activeSpace: { id: "workspace" }, mutate: submit, reload }),
+  useJournalController: () => ({ data, activeSpace: { id: data.workspace }, mutate: submit, reload }),
 }));
 import { TooltipProvider } from "@/components/ui/tooltip";
 const date = parseDateKey("2026-12-31");
@@ -63,6 +64,7 @@ it("submits all-day civil dates with an exclusive end and retains the draft on f
 });
 beforeEach(() => {
   setLanguage("ru");
+  data.workspace = "workspace";
   submit.mockReset();
   HTMLElement.prototype.scrollIntoView = vi.fn();
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -299,7 +301,74 @@ it("checks an uncertain create without a local fallback or redispatch", async ()
   fireEvent.click(screen.getByRole("button", { name: "Создать встречу" }));
   fireEvent.click(await screen.findByRole("button", { name: "Проверить результат" }));
   await waitFor(() => expect(close).toHaveBeenCalledOnce());
-  expect(check).toHaveBeenCalledWith("workspace", send.mock.calls[0][1].requestId);
+  expect(check).toHaveBeenCalledWith("workspace", send.mock.calls[0][1]);
   expect(send).toHaveBeenCalledOnce();
   expect(submit).not.toHaveBeenCalled();
+});
+
+it("unlocks the original draft only after fencing an undelivered IPC command", async () => {
+  const send = vi
+    .spyOn(local, "calendarWrite")
+    .mockRejectedValueOnce(Error("ipc"))
+    .mockResolvedValue({ phase: "confirmed" });
+  const check = vi
+    .spyOn(local, "calendarReceipt")
+    .mockRejectedValueOnce(Error("sqlite"))
+    .mockResolvedValue({ phase: "failed", problem: "notAccepted" });
+  const close = vi.fn();
+  render(<MeetingDialog calendarId="remote" date={date} mode="create" initialAllDay onClose={close} />);
+  const title = screen.getByLabelText("Название");
+  fireEvent.change(title, { target: { value: "Draft" } });
+  const save = screen.getByRole("button", { name: "Создать встречу" });
+  fireEvent.click(save);
+  const button = await screen.findByRole("button", { name: "Проверить результат" });
+  fireEvent.click(button);
+  await screen.findByText(/Не удалось обновить календарь/);
+  expect(title).toBeDisabled();
+  fireEvent.click(button);
+  await waitFor(() => expect(save).toBeEnabled());
+  expect(title).toHaveValue("Draft");
+  expect(check).toHaveBeenLastCalledWith("workspace", send.mock.calls[0][1]);
+  expect(send).toHaveBeenCalledOnce();
+  fireEvent.click(save);
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  expect(send.mock.calls[1][1].requestId).not.toBe(send.mock.calls[0][1].requestId);
+});
+it("reloads a confirmed external save without issuing a second write", async () => {
+  const send = vi.spyOn(local, "calendarWrite").mockResolvedValue({ phase: "confirmed" });
+  reload.mockRejectedValueOnce(Error("snapshot")).mockResolvedValue(undefined);
+  const close = vi.fn();
+  render(<MeetingDialog calendarId="remote" date={date} mode="create" initialAllDay onClose={close} />);
+  fireEvent.change(screen.getByLabelText("Название"), { target: { value: "Draft" } });
+  fireEvent.click(screen.getByRole("button", { name: "Создать встречу" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Изменения сохранены");
+  fireEvent.click(screen.getByRole("button", { name: "Обновить данные" }));
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  expect(send).toHaveBeenCalledOnce();
+});
+
+it("checks a lost response in the original workspace and preserves a refused draft", async () => {
+  const send = vi.spyOn(local, "calendarWrite").mockRejectedValue(Error("ipc"));
+  const check = vi
+    .spyOn(local, "calendarReceipt")
+    .mockResolvedValueOnce({ phase: "sent" })
+    .mockResolvedValue({ phase: "failed", problem: "unsupported" });
+  const props = { calendarId: "remote", date, mode: "create" as const, initialAllDay: true, onClose: vi.fn() };
+  const view = render(<MeetingDialog {...props} />);
+  const title = screen.getByLabelText("Название");
+  fireEvent.change(title, { target: { value: "Draft" } });
+  fireEvent.click(screen.getByRole("button", { name: "Создать встречу" }));
+  const button = await screen.findByRole("button", { name: "Проверить результат" });
+  data.workspace = "other";
+  view.rerender(<MeetingDialog {...props} />);
+  fireEvent.click(button);
+  await waitFor(() => expect(button).toBeEnabled());
+  expect(title).toBeDisabled();
+  fireEvent.click(button);
+  await screen.findByText(/часовой пояс в исходном календаре/);
+  expect(title).toHaveValue("Draft");
+  expect(title).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Создать встречу" })).toBeDisabled();
+  expect(check).toHaveBeenLastCalledWith("workspace", send.mock.calls[0][1]);
+  expect(send).toHaveBeenCalledOnce();
 });

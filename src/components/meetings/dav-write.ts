@@ -1,12 +1,29 @@
 import { editorText as t } from "@/i18n";
-import type { DavResult } from "@/lib/calendar/types";
+import { local } from "@/platform";
+import type { DavIntent, DavResult } from "@/lib/calendar/types";
 
+export type DavOperation = { workspace: string; intent: DavIntent };
+export type Recovery = DavOperation & { action: "check" | "retry" | "reload" | "refresh" };
+
+export async function resolveWrite(
+  { workspace, intent }: DavOperation,
+  action: "submit" | "check" | "retry",
+): Promise<DavResult> {
+  if (action === "check") return local.calendarReceipt(workspace, intent);
+  try {
+    return await local.calendarWrite(workspace, action === "retry" ? { ...intent, retry: true } : intent);
+  } catch {
+    return { phase: "unknown" };
+  }
+}
 export function uncertain(result: DavResult) {
   return result.phase === "unknown" || result.phase === "sent" || result.phase === "prepared";
 }
 export function writeMessage(result: DavResult) {
   if (uncertain(result)) return t("Результат пока неизвестен. Проверяем его в календаре.");
   switch (result.problem) {
+    case "notAccepted":
+      return t("Изменения не отправлены. Проверьте черновик и сохраните ещё раз.");
     case "conflict":
       return t("Встреча изменилась в календаре. Обновите данные и проверьте черновик.");
     case "guests":
@@ -21,6 +38,7 @@ export function writeMessage(result: DavResult) {
     case "access":
     case "validator":
       return t("Сервер не разрешает это изменение.");
+    case "denied":
     case "missing":
       return t("Встреча или календарь больше недоступны.");
     case "busy":

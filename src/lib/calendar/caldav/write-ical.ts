@@ -139,15 +139,7 @@ function setTime(component: ICAL.Component, name: string, time: ICAL.Time, tzid?
   component.addProperty(property);
 }
 function times(component: ICAL.Component, input: MeetingTime, basis?: ICAL.Property | null) {
-  const interval = meetingInterval(input);
-  if (
-    !input.allDay &&
-    [interval.startAt, interval.endAt].some((instant, i) => {
-      const wall = meetingWallTime(instant, input.timeZone);
-      return wall.date !== (i ? input.endDate : input.date) || wall.time !== (i ? input.endTime : input.startTime);
-    })
-  )
-    throw invalid();
+  const interval = meetingInterval(input, true);
   const tzid = basis?.getParameter("tzid");
   const floating =
     basis &&
@@ -166,6 +158,22 @@ function times(component: ICAL.Component, input: MeetingTime, basis?: ICAL.Prope
     setTime(component, name, time, typeof tzid === "string" ? tzid : undefined);
   }
   component.removeAllProperties("duration");
+}
+// Compare after serialization and zone binding. A matching TZID alone does
+// not mean that the server observances agree with the user's wall clock.
+function verifyInterval(event: Pick<ICAL.Event, "startDate" | "endDate">, input: MeetingTime, floating: boolean) {
+  const expected = meetingInterval(input, true);
+  for (const [actual, date, wall, instant] of [
+    [event.startDate, input.date, input.startTime, expected.startAt],
+    [event.endDate, input.endDate, input.endTime, expected.endAt],
+  ] as const) {
+    const key = input.allDay
+      ? "date:" + date
+      : floating
+        ? "floating:" + date + "T" + wall + ":00"
+        : "instant:" + instant.getTime() / 1000;
+    if (recurrenceKey(actual) !== key) throw invalid();
+  }
 }
 function displayedTimeUnchanged(component: ICAL.Component, input: MeetingTime) {
   const event = new ICAL.Event(component),
@@ -256,15 +264,7 @@ export function createCalDAVObject(input: Create, uid: string, proof: string, ti
   const result = root.toString() + "\r\n";
   // Never dispatch a resource that our confirmed-state reader cannot project.
   const verified = calDAVObject(result, uid);
-  if (!input.allDay && basis) {
-    const event = new ICAL.Event(verified.master);
-    const expected = meetingInterval(input);
-    if (
-      event.startDate.toUnixTime() * 1000 !== expected.startAt.getTime() ||
-      event.endDate.toUnixTime() * 1000 !== expected.endAt.getTime()
-    )
-      throw invalid();
-  }
+  verifyInterval(new ICAL.Event(verified.master), input, false);
   try {
     if (
       !normalizeICalendar(
@@ -372,6 +372,10 @@ export function mutateCalDAVObject(
       root.addSubcomponent(event);
     }
   }
+  let expected: MeetingTime | undefined;
+  const before = new ICAL.Event(event);
+  const floating = !before.startDate.isDate && before.startDate.zone === ICAL.Timezone.localTimezone;
+  const original = [recurrenceKey(before.startDate), recurrenceKey(before.endDate)];
   if (input.action === "delete") {
     if (!recurring || target.scope === "series") throw invalid();
     event.updatePropertyWithValue("status", "CANCELLED");
@@ -391,11 +395,12 @@ export function mutateCalDAVObject(
           endDate: addCalendarDaysToDateKey(date, calendarDayDifference(input.date, input.endDate)),
         };
       }
+      expected = value;
       const property = event.getFirstProperty("dtstart");
       // Preserve the source's TZID/floating basis. UI wall values use its zone.
       const tzid = property?.getParameter("tzid");
       if (typeof tzid === "string" && tzid !== value.timeZone) {
-        const i = meetingInterval(value),
+        const i = meetingInterval(value, true),
           start = meetingWallTime(i.startAt, tzid),
           end = meetingWallTime(i.endAt, tzid);
         value = {
@@ -413,7 +418,21 @@ export function mutateCalDAVObject(
   stamp(event, false, target.stamp ? new Date(target.stamp) : undefined);
   root.updatePropertyWithValue("x-plumb-operation", target.proof);
   const result = root.toString() + "\r\n";
-  if (bytes(result) > CALDAV_OBJECT_LIMIT) throw invalid();
+  const verified = calDAVObject(result, target.uid);
+  const changed =
+    event === master
+      ? verified.master
+      : verified.events.find((e) => {
+          const id = e.getFirstPropertyValue("recurrence-id");
+          return id instanceof ICAL.Time && recurrenceKey(id) === key;
+        });
+  if (!changed) throw invalid();
+  if (expected) verifyInterval(new ICAL.Event(changed), expected, floating);
+  else {
+    const actual = new ICAL.Event(changed);
+    if (recurrenceKey(actual.startDate) !== original[0] || recurrenceKey(actual.endDate) !== original[1])
+      throw invalid();
+  }
   return result;
 }
 
@@ -462,13 +481,28 @@ export function prepareWrite(raw: string) {
   if (flags.recurring && target.scope === "series" && mutation.action === "move" && mutation.seriesTimeChanged) {
     // Pair original slots in iterator order, including distant materialized dates.
     const before = calendarRecurrenceIterator(new ICAL.Event(calDAVObject(body, target.uid).master));
-    const after = calendarRecurrenceIterator(new ICAL.Event(master));
+    const updated = new ICAL.Event(master);
+    const after = calendarRecurrenceIterator(updated);
     const remaining = new Set<string>(slots);
+    if (!remaining.has(target.identity)) throw invalid();
     for (let i = 0; i < 100000 && remaining.size; i++) {
       const a = before.next(),
         b = after.next();
       if (!a || !b || a.toString().slice(0, 10) !== b.toString().slice(0, 10)) throw invalid();
       const old = JSON.stringify([target.uid, recurrenceKey(a)]);
+      if (old === target.identity) {
+        // The selected slot and the anchor can be on opposite sides of DST.
+        const date = parseDateKey(a.toString().slice(0, 10));
+        verifyInterval(
+          updated.getOccurrenceDetails(b),
+          {
+            ...mutation,
+            date,
+            endDate: addCalendarDaysToDateKey(date, calendarDayDifference(mutation.date, mutation.endDate)),
+          },
+          a.zone === ICAL.Timezone.localTimezone,
+        );
+      }
       if (remaining.delete(old)) remap.push([old, JSON.stringify([target.uid, recurrenceKey(b)])]);
     }
     if (remaining.size || new Set(remap.map((p) => p[1])).size !== remap.length) throw invalid();

@@ -1,4 +1,4 @@
-declare const nativeOffset: ((name: string, wall: string) => number) | undefined;
+declare const nativeOffset: ((name: string, wall: string, strict: boolean) => number) | undefined;
 type CalendarWallTime = { year: number; month: number; day: number; hour: number; minute: number; second: number };
 function wallNumber(time: CalendarWallTime): number {
   const date = new Date(0);
@@ -9,11 +9,11 @@ function wallNumber(time: CalendarWallTime): number {
 
 // Shared IANA resolution for calendar wall times. Ambiguous times choose the
 // first instant; times in a DST gap use the preceding offset (RFC5545).
-export function calendarTimeOffset(name: string): (time: CalendarWallTime) => number {
+export function calendarTimeOffset(name: string, strict = false): (time: CalendarWallTime) => number {
   if (typeof nativeOffset !== "undefined") {
     const resolve = (time: CalendarWallTime) => {
       const wall = wallNumber(time);
-      const instant = nativeOffset(name, new Date(wall).toISOString().slice(0, 19));
+      const instant = nativeOffset(name, new Date(wall).toISOString().slice(0, 19), strict);
       if (!Number.isFinite(instant)) throw Error("Invalid time zone");
       return (wall - instant) / 1000;
     };
@@ -50,6 +50,8 @@ export function calendarTimeOffset(name: string): (time: CalendarWallTime) => nu
       instant: wall - offset,
       difference: localNumber(wall - offset) - wall,
     }));
+    if (strict && candidates.filter((item) => item.difference === 0).length !== 1)
+      throw Error("Ambiguous or missing local time");
     const exact = candidates.filter((item) => item.difference === 0).sort((a, b) => a.instant - b.instant)[0];
     const gap = candidates.filter((item) => item.difference > 0).sort((a, b) => a.difference - b.difference)[0];
     if (!exact && !gap) throw new Error("Invalid local time");

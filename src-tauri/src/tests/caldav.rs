@@ -639,6 +639,7 @@ fn dav_write_discovery_withdrawal_survives_automatic_catalog() {
             capabilities: json!({"known":true,"create":true}),
         }],
         true,
+        None,
     )
     .unwrap();
     let right = |s: &Store| {
@@ -671,4 +672,64 @@ fn idle_recovery_does_not_contend_with_settings_writer() {
             .is_none());
     }
     lock.execute_batch("ROLLBACK").unwrap();
+}
+
+#[test]
+fn dav_receipt_fences_late_delivery_and_sqlite_admission_failure() {
+    use db::writes::{self, Admission};
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("live");
+    let mut store = Store::open(root.clone()).unwrap();
+    let ws = workspace(&mut store);
+    let calendar = connect(&mut store, &ws, "owner");
+    let rev = revision(&store);
+    let intent = || {
+        let request = id();
+        serde_json::from_value::<writes::Intent>(json!({"requestId":request,"revision":rev,"scope":"instance","calendar":calendar,"day":"2030-01-02","input":{"requestId":request,"title":"draft"}})).unwrap()
+    };
+    let mut large = intent();
+    large.input["title"] = json!("a".repeat(100_001));
+    let refused = writes::receipt(&mut store.db, &ws, &large).unwrap();
+    assert_eq!(refused["problem"], "limit");
+    assert!(
+        matches!(writes::prepare(&mut store.db,&ws,&large).unwrap(),Admission::Prior(v) if v==refused)
+    );
+    let mut lost = intent();
+    let before = store.backup(dir.path()).unwrap();
+    store.db.execute_batch("CREATE TEMP TRIGGER fail_write BEFORE INSERT ON dav_writes BEGIN SELECT RAISE(ABORT,'disk'); END;").unwrap();
+    assert!(writes::prepare(&mut store.db, &ws, &lost).is_err());
+    assert!(writes::receipt(&mut store.db, &ws, &lost).is_err());
+    store.db.execute_batch("DROP TRIGGER fail_write").unwrap();
+    let blocked = writes::receipt(&mut store.db, &ws, &lost).unwrap();
+    assert_eq!(blocked["phase"], "failed");
+    assert_eq!(blocked["problem"], "notAccepted");
+    assert!(
+        matches!(writes::prepare(&mut store.db,&ws,&lost).unwrap(),Admission::Prior(v) if v==blocked)
+    );
+    assert!(writes::receipt(&mut store.db, &id(), &lost).is_err());
+    let accepted = intent();
+    assert!(matches!(
+        writes::prepare(&mut store.db, &ws, &accepted).unwrap(),
+        Admission::Run(_)
+    ));
+    assert_eq!(
+        writes::receipt(&mut store.db, &ws, &accepted).unwrap()["phase"],
+        "prepared"
+    );
+    assert!(
+        matches!(writes::prepare(&mut store.db,&ws,&accepted).unwrap(),Admission::Prior(v) if v["phase"]=="prepared")
+    );
+    drop(store);
+    let mut store = Store::open(root).unwrap();
+    assert_eq!(
+        writes::receipt(&mut store.db, &ws, &accepted).unwrap()["phase"],
+        "failed"
+    );
+    store.restore(&before).unwrap();
+    assert!(
+        matches!(writes::prepare(&mut store.db,&ws,&lost).unwrap(),Admission::Prior(v) if v==blocked)
+    );
+    lost.input["title"] = json!("changed");
+    assert!(writes::prepare(&mut store.db, &ws, &lost).is_err());
+    assert!(writes::receipt(&mut store.db, &ws, &lost).is_err());
 }

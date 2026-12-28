@@ -3,17 +3,17 @@ import { calendarTimeOffset } from "@/lib/calendar/timezone";
 import { addCalendarDaysToDateKey, calendarDayDifference, parseDateKey, type DateKey } from "@/lib/date";
 import { meetingTimeSchema, type MeetingTime } from "./contract";
 
-export function meetingInstant(date: DateKey, time: string, zone: string): Date {
+export function meetingInstant(date: DateKey, time: string, zone: string, strict = false): Date {
   const [year, month, day] = date.split("-").map(Number);
   const [hour, minute] = time.split(":").map(Number);
   const wall = new Date(0);
   wall.setUTCFullYear(year, month - 1, day);
   wall.setUTCHours(hour, minute, 0, 0);
-  const offset = calendarTimeOffset(zone)({ year, month, day, hour, minute, second: 0 });
+  const offset = calendarTimeOffset(zone, strict)({ year, month, day, hour, minute, second: 0 });
   return new Date(wall.getTime() - offset * 1000);
 }
 
-export function meetingInterval(raw: MeetingTime) {
+export function meetingInterval(raw: MeetingTime, strict = false) {
   const input = meetingTimeSchema.parse({
     date: raw.date,
     startTime: raw.startTime,
@@ -22,8 +22,18 @@ export function meetingInterval(raw: MeetingTime) {
     timeZone: raw.timeZone,
     allDay: raw.allDay,
   });
-  const startAt = meetingInstant(input.date, input.allDay ? "00:00" : input.startTime, input.timeZone);
-  const endAt = meetingInstant(input.endDate, input.allDay ? "00:00" : input.endTime, input.timeZone);
+  const startAt = meetingInstant(
+    input.date,
+    input.allDay ? "00:00" : input.startTime,
+    input.timeZone,
+    strict && !input.allDay,
+  );
+  const endAt = meetingInstant(
+    input.endDate,
+    input.allDay ? "00:00" : input.endTime,
+    input.timeZone,
+    strict && !input.allDay,
+  );
   if (
     (input.allDay ? input.endDate <= input.date : endAt <= startAt) ||
     calendarDayDifference(input.date, input.endDate) > 31

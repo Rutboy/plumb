@@ -129,35 +129,69 @@ fn document(xml: &str) -> Result<Document<'_>> {
     Ok(doc)
 }
 
-// Depth zero has exactly one target. A propstat describes a property, not
-// the resource. Do not infer a withdrawal from a mixed or partial response.
-fn collection_denied(xml: &str, url: &Url) -> Result<bool> {
-    let doc = document(xml)?;
-    let root = doc.root_element();
-    let response = only(root, "response")?;
-    let unexpected = |node: Node, names: &[&str]| {
-        node.children().any(|n| {
-            !(n.is_comment()
-                || n.is_text() && n.text().unwrap_or("").trim().is_empty()
-                || names.iter().any(|name| n.has_tag_name((D, *name))))
-        })
-    };
-    if unexpected(root, &["response"])
-        || unexpected(response, &["href", "status", "responsedescription"])
-        || identity(&resolve(&scalar(only(response, "href")?)?, url)?)? != identity(url)?
-    {
-        return Ok(false);
+// Only a single, unambiguous resource status is evidence. A failed
+// property, a child resource or an unrelated response is not a denial.
+fn denial(response: Node) -> Option<Failure> {
+    if response.children().any(|n| {
+        !(n.is_comment()
+            || n.is_text() && n.text().unwrap_or("").trim().is_empty()
+            || ["href", "status", "responsedescription"]
+                .iter()
+                .any(|name| n.has_tag_name((D, *name))))
+    }) {
+        return None;
     }
-    let raw = scalar(only(response, "status")?)?;
+    let mut descriptions = response
+        .children()
+        .filter(|n| n.has_tag_name((D, "responsedescription")));
+    if let Some(description) = descriptions.next() {
+        scalar(description).ok()?;
+        if descriptions.next().is_some() {
+            return None;
+        }
+    }
+    let raw = scalar(only(response, "status").ok()?).ok()?;
     let mut parts = raw.split_ascii_whitespace();
-    Ok(!raw.contains(['\r', '\n'])
-        && matches!(parts.next(), Some("HTTP/1.1" | "HTTP/1.0" | "HTTP/2"))
-        && matches!(parts.next(), Some("401" | "403" | "404" | "410")))
+    if raw.contains(['\r', '\n'])
+        || !matches!(parts.next(), Some("HTTP/1.1" | "HTTP/1.0" | "HTTP/2"))
+    {
+        return None;
+    }
+    match parts.next()? {
+        "401" => Some(("unauthorized", 0)),
+        "403" => Some(("access", 0)),
+        "404" | "410" => Some(("missing", 0)),
+        _ => None,
+    }
+}
+fn target_denial(root: Node, url: &Url) -> Option<Failure> {
+    let response = only(root, "response").ok()?;
+    if root.children().any(|n| {
+        !(n == response
+            || n.is_comment()
+            || n.is_text() && n.text().unwrap_or("").trim().is_empty())
+    }) {
+        return None;
+    }
+    let error = denial(response)?;
+    let href = scalar(only(response, "href").ok()?).ok()?;
+    if identity(&resolve(&href, url).ok()?).ok()? != identity(url).ok()? {
+        return None;
+    }
+    Some(error)
 }
 
-fn multi(xml: &str, report: bool, mut visit: impl FnMut(&str, Props) -> Result<()>) -> Result<()> {
+fn multi(
+    xml: &str,
+    report: bool,
+    target: Option<&Url>,
+    mut visit: impl FnMut(&str, Props, bool) -> Result<()>,
+) -> Result<()> {
     let doc = document(xml)?;
     let root = doc.root_element();
+    if let Some(error) = target.and_then(|url| target_denial(root, url)) {
+        return Err(error);
+    }
     let mut count = 0;
     for response in root.children() {
         if response.is_comment()
@@ -180,6 +214,10 @@ fn multi(xml: &str, report: bool, mut visit: impl FnMut(&str, Props) -> Result<(
         }
         let href = scalar(only(response, "href")?)?;
         let mut props = HashMap::new();
+        if target.is_none() && denial(response).is_some() {
+            visit(&href, props, true)?;
+            continue;
+        }
         for stat in response.children().filter(Node::is_element) {
             if stat.has_tag_name((D, "href")) || stat.has_tag_name((D, "responsedescription")) {
                 continue;
@@ -224,9 +262,6 @@ fn multi(xml: &str, report: bool, mut visit: impl FnMut(&str, Props) -> Result<(
                     if !report && code == 404 {
                         continue;
                     }
-                    if matches!(code, 401 | 403) {
-                        return Err(("access", 0));
-                    }
                     return Err(INVALID);
                 }
                 if props.insert(key, p).is_some() {
@@ -234,7 +269,7 @@ fn multi(xml: &str, report: bool, mut visit: impl FnMut(&str, Props) -> Result<(
                 }
             }
         }
-        visit(&href, props)?;
+        visit(&href, props, false)?;
     }
     Ok(())
 }
@@ -276,7 +311,7 @@ pub(super) fn resources(xml: &str, base: &Url) -> Result<Vec<Resource>> {
         dir.set_path(&format!("{}/", dir.path()))
     }
     let mut objects = BTreeMap::<String, Resource>::new();
-    multi(xml, true, |raw, p| {
+    multi(xml, true, Some(base), |raw, p, _| {
         let url = resolve(raw, &dir)?;
         if !path(&url)?
             .strip_prefix(&parent)
@@ -316,10 +351,12 @@ pub(super) struct Collection {
 }
 pub(super) struct Discovery {
     pub(super) complete: bool,
+    pub(super) denied: Option<String>,
     pub(super) source: String,
     pub(super) calendars: Vec<Collection>,
 }
 struct Entry {
+    denied: bool,
     url: Url,
     principal: Option<Url>,
     home: Option<Url>,
@@ -329,7 +366,7 @@ fn entries(xml: &str, base: &Url, list: bool) -> Result<Vec<Entry>> {
     let mut entries = Vec::new();
     let mut seen = HashSet::new();
     let mut home_verified = false;
-    multi(xml, false, |raw, p| {
+    multi(xml, false, (!list).then_some(base), |raw, p, denied| {
         let url = resolve(raw, base)?;
         let id = identity(&url)?;
         if !seen.insert(id.clone()) {
@@ -344,11 +381,17 @@ fn entries(xml: &str, base: &Url, list: bool) -> Result<Vec<Entry>> {
         let home = link((C, "calendar-home-set"))?;
         let kind = p.get(&(D, "resourcetype"));
         if list {
-            let kind = kind.ok_or(INVALID)?;
+            if !denied && kind.is_none() {
+                return Err(INVALID);
+            }
             let home = path(base)?;
             let entry = path(&url)?;
             if entry == home {
-                if !kind.children().any(|n| n.has_tag_name((D, "collection"))) {
+                if !kind
+                    .ok_or(INVALID)?
+                    .children()
+                    .any(|n| n.has_tag_name((D, "collection")))
+                {
                     return Err(INVALID);
                 }
                 home_verified = true;
@@ -422,6 +465,7 @@ fn entries(xml: &str, base: &Url, list: bool) -> Result<Vec<Entry>> {
             None
         };
         entries.push(Entry {
+            denied,
             url,
             principal,
             home,
@@ -445,6 +489,31 @@ pub(super) struct Session<'a> {
     pub(super) current: &'a (dyn Fn() -> bool + Sync),
 }
 impl Session<'_> {
+    // A 401 on a child cannot establish account-wide revocation. Check the
+    // service separately and preserve a transient failure (including Retry-After).
+    async fn check_account(&self) -> Result<()> {
+        let root = self.base.join("/").map_err(|_| UNSAFE)?;
+        match self.one(&root).await {
+            Err(("unauthorized", _)) => Err(("revoked", 0)),
+            Err(e) => Err(e),
+            Ok(_) => Ok(()),
+        }
+    }
+    async fn checked_report<T>(&self, url: &Url, result: Result<T>) -> Result<T> {
+        match result {
+            Err(error @ ("access" | "missing" | "unauthorized", _)) => {
+                if error.0 == "unauthorized" {
+                    self.check_account().await?;
+                }
+                if self.confirm_denial(url).await? {
+                    Err(("denied", 0))
+                } else {
+                    Err(error)
+                }
+            }
+            other => other,
+        }
+    }
     async fn write_properties(&self, url: &Url, read: Read<'_>) -> Result<String> {
         match transport::send(url, read, self.current).await {
             Err(("unauthorized", _)) if self.revoked().await => Err(("revoked", 0)),
@@ -467,22 +536,25 @@ impl Session<'_> {
         let body = format!(
             r#"<c:calendar-query xmlns:d="DAV:" xmlns:c="{C}"><d:prop><d:getetag/></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT"><c:prop-filter name="UID"><c:text-match collation="i;octet">{text}</c:text-match></c:prop-filter></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>"#
         );
-        let xml = self
-            .write_properties(&cal.url, Read::Report(self.auth, body))
-            .await?;
-        let mut found = None;
-        multi(&xml, true, |raw, p| {
-            let object = Object::child(cal, raw)?;
-            if found.is_some()
-                || !p.contains_key(&(D, "getetag"))
-                || identity(object.url())? != hash
-            {
-                return Err(("conflict", 0));
-            }
-            found = Some(object);
-            Ok(())
-        })?;
-        Ok(found)
+        let result = transport::send(&cal.url, Read::Report(self.auth, body), self.current)
+            .await
+            .and_then(|response| {
+                let xml = response.body.ok_or(INVALID)?;
+                let mut found = None;
+                multi(&xml, true, Some(&cal.url), |raw, p, _| {
+                    let object = Object::child(cal, raw)?;
+                    if found.is_some()
+                        || !p.contains_key(&(D, "getetag"))
+                        || identity(object.url())? != hash
+                    {
+                        return Err(("conflict", 0));
+                    }
+                    found = Some(object);
+                    Ok(())
+                })?;
+                Ok(found)
+            });
+        self.checked_report(&cal.url, result).await
     }
     pub(super) async fn privilege(&self, target: &Object, delete: bool) -> Result<()> {
         let body = r#"<d:propfind xmlns:d="DAV:"><d:prop><d:current-user-privilege-set/></d:prop></d:propfind>"#;
@@ -493,7 +565,7 @@ impl Session<'_> {
             )
             .await?;
         let mut allowed = false;
-        multi(&xml, false, |raw, p| {
+        multi(&xml, false, Some(target.url()), |raw, p, _| {
             if allowed || resolve(raw, target.url())? != *target.url() {
                 return Err(INVALID);
             }
@@ -543,42 +615,56 @@ impl Session<'_> {
             .ok_or(INVALID)
     }
     pub(super) async fn revoked(&self) -> bool {
-        let Ok(root) = self.base.join("/") else {
-            return false;
-        };
-        matches!(self.one(&root).await, Err(("unauthorized", _)))
+        matches!(self.check_account().await, Err(("revoked", _)))
     }
     async fn confirm_denial(&self, url: &Url) -> Result<bool> {
         let probe = r#"<d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>"#;
-        match transport::send(
+        let error = match transport::send(
             url,
             Read::Properties(self.auth, false, probe.to_owned()),
             self.current,
         )
         .await
         {
-            Err(("access" | "missing", _)) => Ok(true),
-            Err(other) => Err(other),
-            Ok(res) => Ok(res
+            Err(e) => Some(e),
+            Ok(res) => res
                 .body
-                .is_some_and(|body| collection_denied(&body, url).unwrap_or(false))),
+                .and_then(|body| target_denial(document(&body).ok()?.root_element(), url)),
+        };
+        match error {
+            Some(("access" | "missing", _)) => Ok(true),
+            Some(("unauthorized", _)) => {
+                self.check_account().await?;
+                Ok(true)
+            }
+            Some(e) => Err(e),
+            None => Ok(false),
         }
     }
     pub(super) async fn discover(&self, previous: Option<&str>) -> Result<Discovery> {
         let root = self.base.join("/").map_err(|_| UNSAFE)?;
         let mut result = self.one(self.base).await;
-        // A direct collection has no parent listing. Only treat a repeated
-        // denial of that exact bound resource as an empty catalog.
+        // A bound direct endpoint is authoritative only for that collection.
+        // Never fall back to another URL after a failed or ambiguous probe.
         if let Some(source) = previous {
-            if matches!(result, Err(("access" | "missing", _)))
-                && digest(json!([self.login, identity(self.base)?]).to_string()) == source
-                && self.confirm_denial(self.base).await?
-            {
-                return Ok(Discovery {
-                    source: source.to_owned(),
-                    complete: true,
-                    calendars: vec![],
-                });
+            if let Err(error) = result {
+                let key = identity(self.base)?;
+                if digest(json!([self.login, key]).to_string()) == source {
+                    if error.0 == "unauthorized" {
+                        self.check_account().await?;
+                    }
+                    if matches!(error.0, "access" | "missing" | "unauthorized")
+                        && self.confirm_denial(self.base).await?
+                    {
+                        return Ok(Discovery {
+                            source: source.to_owned(),
+                            complete: false,
+                            denied: Some(key),
+                            calendars: vec![],
+                        });
+                    }
+                    return Err(error);
+                }
             }
         }
         if self.base != &root
@@ -591,9 +677,7 @@ impl Session<'_> {
         }
         if matches!(result, Err(("unauthorized", _))) && self.base != &root {
             // Access to one collection can be withdrawn independently.
-            if matches!(self.one(&root).await, Err(("unauthorized", _))) {
-                return Err(("revoked", 0));
-            }
+            self.check_account().await?;
         }
         let entry = result.map_err(|e| {
             if e.0 == "unauthorized" && self.base == &root {
@@ -617,6 +701,7 @@ impl Session<'_> {
             let cal = entry.calendar.ok_or(INVALID)?;
             return Ok(Discovery {
                 complete: true,
+                denied: None,
                 source: digest(json!([self.login, cal.id]).to_string()),
                 calendars: vec![cal],
             });
@@ -626,15 +711,31 @@ impl Session<'_> {
         let complete = listing
             .iter()
             .any(|e| identity(&e.url).as_ref() == Ok(&home_key));
+        // Never turn a partial listing into proof of absence for a sibling.
+        // Confirm at most one explicit child denial per discovery.
+        let mut refusals = listing.iter().filter(|e| e.denied);
+        let denied = if let Some(entry) = refusals.next() {
+            if !complete
+                || previous != Some(&source)
+                || refusals.next().is_some()
+                || !self.confirm_denial(&entry.url).await?
+            {
+                return Err(INVALID);
+            }
+            Some(identity(&entry.url)?)
+        } else {
+            None
+        };
         let mut calendars: Vec<_> = listing.into_iter().filter_map(|e| e.calendar).collect();
         calendars.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(Discovery {
             source,
             calendars,
-            complete,
+            complete: complete && denied.is_none(),
+            denied,
         })
     }
-    pub(super) async fn report(&self, url: &Url, from: &str, to: &str) -> Result<String> {
+    pub(super) async fn report(&self, url: &Url, from: &str, to: &str) -> Result<Vec<Resource>> {
         let stamp = |date: &str, offset: i64| -> Result<String> {
             let t = format!("{date}T00:00:00Z")
                 .parse::<jiff::Timestamp>()
@@ -649,27 +750,17 @@ impl Session<'_> {
             stamp(from, -26)?,
             stamp(to, 26)?
         );
-        match transport::send(url, Read::Report(self.auth, body), self.current).await {
-            Ok(response) => response.body.ok_or(INVALID),
-            // A REPORT may be forbidden even when a collection is readable.
-            // Verify loss locally to this collection, never revoke its siblings.
-            Err(e @ ("access" | "missing", _)) => {
-                if self.confirm_denial(url).await? {
-                    Err(("denied", 0))
-                } else {
-                    Err(e)
-                }
-            }
-            Err(e @ ("unauthorized", _)) => {
-                let root = self.base.join("/").map_err(|_| UNSAFE)?;
-                match self.one(&root).await {
-                    Err(("unauthorized", _)) => Err(("revoked", 0)),
-                    Err(("retry", delay)) => Err(("retry", delay)),
-                    _ => Err(e),
-                }
+        let result = match transport::send(url, Read::Report(self.auth, body), self.current).await {
+            Ok(response) => {
+                let xml = response.body.ok_or(INVALID)?;
+                let base = url.clone();
+                tauri::async_runtime::spawn_blocking(move || resources(&xml, &base))
+                    .await
+                    .map_err(|_| INVALID)?
             }
             Err(e) => Err(e),
-        }
+        };
+        self.checked_report(url, result).await
     }
 }
 

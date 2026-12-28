@@ -37,7 +37,7 @@ import { wallTimeSchema } from "@/lib/meetings/contract";
 import { useJournalController } from "@/components/journal/shared/journal-controller";
 import { useMeetingWrite } from "@/components/meetings/use-meeting-write";
 import { local, uuid } from "@/platform";
-import { uncertain, writeMessage } from "./meetings/dav-write";
+import { uncertain, writeMessage, resolveWrite, type DavOperation } from "./meetings/dav-write";
 import type { DavIntent } from "@/lib/calendar/types";
 import type { EventRecord } from "@/model";
 import { eventDetailsSchema, participantsFromText, participantsText } from "@/lib/calendar/event-details";
@@ -254,13 +254,15 @@ export function MeetingDialog({
 }) {
   const journal = useJournalController();
   const selected = journal.data.calendars.find((c) => c.id === calendarId);
-  const external = Boolean(selected?.dav || meeting?.davWrite);
+  const [workspace] = useState(journal.activeSpace.id);
+  const [receipt, setReceipt] = useState<DavOperation>();
+  const [confirmed, setConfirmed] = useState(false);
+  const external = Boolean(selected?.dav || meeting?.davWrite || receipt);
   const [originalMeeting] = useState(meeting);
   const [dav, setDav] = useState(meeting?.davWrite);
   const [ack, setAck] = useState(false);
   const [requireAck, setRequireAck] = useState(false);
   const [conflict, setConflict] = useState(false);
-  const [receipt, setReceipt] = useState<DavIntent>();
   const [retryable, setRetryable] = useState(false);
   const guests = dav?.hasGuests || requireAck;
   const slot = journal.data.slots?.find((s) => s.eventId === meeting?.id);
@@ -352,6 +354,7 @@ export function MeetingDialog({
   const stopImported = mode === "recurrence" && Boolean(meeting?.icsSeries);
   const showRepeat = (mode === "recurrence" && !stopImported) || (mode === "create" && Boolean(presentation));
   const saveDisabled =
+    workspace !== journal.activeSpace.id ||
     Boolean(receipt) ||
     conflict ||
     Boolean(guests && !ack) ||
@@ -391,48 +394,60 @@ export function MeetingDialog({
       input: meeting ? { ...input, acknowledgeGuests: ack } : { ...input, requestId },
       refresh,
     };
-    const result = await local
-      .calendarWrite(journal.activeSpace.id, intent)
-      .catch(() => ({ phase: "unknown" as const, problem: "network" }));
+    await settle({ workspace, intent }, "submit");
+  }
+  async function reloadConfirmed() {
+    try {
+      await journal.reload();
+      onClose();
+    } catch {
+      setError(editorText("Изменения сохранены. Не удалось обновить календарь."));
+    }
+  }
+  async function settle(operation: DavOperation, action: "submit" | "check" | "retry") {
+    setRetryable(false);
+    const result = await resolveWrite(operation, action);
+    const refresh = operation.intent.refresh;
     if (result.phase !== "confirmed") {
-      if (uncertain(result) && !refresh) setReceipt(intent);
+      if (!refresh) {
+        if (uncertain(result) || result.phase === "unconfirmed") {
+          setReceipt(operation);
+          setRetryable(Boolean(result.retryable));
+        } else if (result.phase === "failed") {
+          setReceipt(undefined);
+        }
+      }
       if (result.problem === "conflict" && meeting) setConflict(true);
       if (result.problem === "guests") setRequireAck(true);
       setError(writeMessage(result));
       return;
     }
-    if (!refresh) setReceipt(intent);
+    if (!refresh) {
+      setReceipt(operation);
+      setConfirmed(true);
+      return reloadConfirmed();
+    }
     await journal.reload();
-    if (refresh) {
-      const snapshot = await local.snapshot(journal.activeSpace.id);
-      const latest = snapshot.events.find((e) => e.id === meeting?.id)?.davWrite;
-      if (!latest) throw Error();
-      setDav(latest);
-      setAck(false);
-      setConflict(false);
-      setError(editorText("Данные обновлены. Проверьте черновик перед сохранением."));
-    } else onClose();
+    const snapshot = await local.snapshot(operation.workspace);
+    const latest = snapshot.events.find((e) => e.id === meeting?.id)?.davWrite;
+    if (!latest) throw Error();
+    setDav(latest);
+    setAck(false);
+    setConflict(false);
+    setError(editorText("Данные обновлены. Проверьте черновик перед сохранением."));
   }
   async function check(retry = false) {
+    if (pending.current) return;
+    pending.current = true;
     setBusy(true);
     try {
-      if (receipt) {
-        setRetryable(false);
-        const result = retry
-          ? await local.calendarWrite(journal.activeSpace.id, { ...receipt, retry: true })
-          : await local.calendarReceipt(journal.activeSpace.id, receipt.requestId);
-        setRetryable(Boolean(result.retryable));
-        if (result.phase === "confirmed") {
-          await journal.reload();
-          onClose();
-          return;
-        }
-        if (result.phase === "failed") setReceipt(undefined);
-        setError(writeMessage(result));
-      } else await remote({}, true);
+      if (confirmed) await reloadConfirmed();
+      else if (receipt) await settle(receipt, retry ? "retry" : "check");
+      else await remote({}, true);
     } catch {
       setError(editorText("Не удалось обновить календарь."));
     } finally {
+      pending.current = false;
       setBusy(false);
     }
   }
@@ -449,13 +464,18 @@ export function MeetingDialog({
         </Label>
       )}
       {retryable && (
-        <Button type="button" disabled={busy} variant="outline" onClick={() => void check(true)}>
+        <Button
+          type="button"
+          disabled={busy || journal.activeSpace.id !== workspace}
+          variant="outline"
+          onClick={() => void check(true)}
+        >
           {editorText("Повторить")}
         </Button>
       )}
       {(conflict || receipt) && (
         <Button type="button" disabled={busy} variant="outline" onClick={() => void check()}>
-          {editorText(receipt ? "Проверить результат" : "Обновить данные")}
+          {editorText(receipt && !confirmed ? "Проверить результат" : "Обновить данные")}
         </Button>
       )}
     </div>

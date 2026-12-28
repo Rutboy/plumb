@@ -13,6 +13,8 @@ export const workspaceTranslations: Record<string, string> = {
   "Изменения сохранятся в календаре": "Changes will be saved to",
   "Данные обновлены. Проверьте черновик перед сохранением.": "Updated. Review your draft before saving.",
   "Обновить данные": "Refresh details",
+  "Изменения не отправлены. Проверьте черновик и сохраните ещё раз.":
+    "Changes were not sent. Review your draft and save again.",
   "Не удалось обновить календарь.": "Could not refresh the calendar.",
   "Результат пока неизвестен. Проверяем его в календаре.": "Outcome unknown. Checking the calendar.",
   "Встреча изменилась в календаре. Обновите данные и проверьте черновик.":

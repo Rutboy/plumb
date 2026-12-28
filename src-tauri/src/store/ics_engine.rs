@@ -50,8 +50,19 @@ impl Engine {
             )?;
             globals.set(
                 "nativeOffset",
-                Function::new(ctx.clone(), |zone: String, wall: String| {
-                    resolve(&zone, &wall).map_or(f64::NAN, |ts| ts.as_millisecond() as f64)
+                Function::new(ctx.clone(), |zone: String, wall: String, strict: bool| {
+                    let instant = if strict {
+                        wall.parse::<DateTime>().ok().and_then(|dt| {
+                            TimeZone::get(&zone)
+                                .ok()?
+                                .to_ambiguous_timestamp(dt)
+                                .unambiguous()
+                                .ok()
+                        })
+                    } else {
+                        resolve(&zone, &wall)
+                    };
+                    instant.map_or(f64::NAN, |ts| ts.as_millisecond() as f64)
                 })?,
             )?;
             globals.set(

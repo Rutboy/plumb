@@ -142,6 +142,32 @@ fn load(db: &Connection, id: &str) -> Result<Job> {
     Ok(job)
 }
 
+// Serialize the absence check with admission. If the check wins, even a
+// delayed original command must see a terminal receipt before doing any work.
+// Empty authority fields cannot grant access or participate in recovery.
+pub fn receipt(db: &mut Connection, ws: &str, a: &Intent) -> Result<Value> {
+    valid_id(ws)?;
+    valid_id(&a.request_id)?;
+    if a.input.to_string().len() > 100_000 {
+        // Admission always rejects this payload before it can create a job.
+        return Ok(json!({"phase":"failed","problem":"limit"}));
+    }
+    let hash = digest(json!([ws, a]).to_string());
+    let tx = db.transaction()?;
+    tx.execute("INSERT INTO dav_writes(request,payload,workspace,provider,source,collection,calendar_id,new_uid,day,proof,phase,problem)
+        VALUES(?,?,?,'','','','','','','','failed','notAccepted') ON CONFLICT(request) DO NOTHING",params![a.request_id,hash,ws])?;
+    if !exists(
+        &tx,
+        "SELECT EXISTS(SELECT 1 FROM dav_writes WHERE request=? AND workspace=? AND payload=?)",
+        params![a.request_id, ws, hash],
+    )? {
+        return Err(Error::Invalid);
+    }
+    let result = status(&tx, ws, &a.request_id)?;
+    tx.commit()?;
+    Ok(result)
+}
+
 pub fn prepare(db: &mut Connection, ws: &str, a: &Intent) -> Result<Admission> {
     valid_id(ws)?;
     valid_id(&a.calendar)?;
@@ -150,8 +176,12 @@ pub fn prepare(db: &mut Connection, ws: &str, a: &Intent) -> Result<Admission> {
         valid_id(event)?
     }
     super::super::valid_day(db, &a.day)?;
+    if a.input.to_string().len() > 100_000 {
+        return Ok(Admission::Prior(
+            json!({"phase":"failed","problem":"limit"}),
+        ));
+    }
     if !matches!(a.scope.as_str(), "instance" | "series")
-        || a.input.to_string().len() > 100_000
         || a.event.is_none()
             && (a.refresh
                 || a.expected_etag.is_some()

@@ -142,3 +142,79 @@ it("maps live identities on retime and refuses unsafe series edits", () => {
   ])
     expect(() => calDAVObject(event("DTSTART:20260328T090000Z\r\n" + extra), uid)).toThrow();
 });
+
+const berlin = { ...move, seriesTimeChanged: true, timeZone: "Europe/Berlin", startTime: "11:00", endTime: "12:30" };
+const mismatch = event("DTSTART;TZID=Europe/Berlin:20260328T090027\r\nDURATION:PT1H").replace(
+  "BEGIN:VEVENT",
+  "BEGIN:VTIMEZONE\r\nTZID:Europe/Berlin\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:+0500\r\nTZOFFSETTO:+0500\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nBEGIN:VEVENT",
+);
+it("rejects a server-defined Berlin offset on move, resize, exception and series retime", () => {
+  expect(() => change(mismatch, berlin)).toThrow();
+  expect(() => change(mismatch, { ...berlin, startTime: "05:00" })).toThrow();
+  const series = mismatch.replace("END:VEVENT", "RRULE:FREQ=DAILY;COUNT=4\r\nEND:VEVENT");
+  const key = JSON.stringify([uid, "instant:" + Date.parse("2026-03-29T04:00:27Z") / 1000]);
+  for (const scope of ["instance", "series"]) expect(() => change(series, berlin, key, scope)).toThrow();
+});
+it("keeps server zone and seconds on detail edits", () => {
+  const { body } = change(mismatch, {
+    ...move,
+    title: "Edited",
+    details: { location: "Office", description: "Agenda", callUrl: "https://example.test/room" },
+  });
+  expect(body).toContain("TZOFFSETTO:+0500");
+  expect(project(body)[0]).toMatchObject({
+    title: "Edited",
+    start: "2026-03-28T04:00:27.000Z",
+    end: "2026-03-28T05:00:27.000Z",
+  });
+});
+it.each(["2026-03-29", "2026-10-25"])("refuses a gap or fold at either endpoint on %s", (date) => {
+  for (const times of [
+    { startTime: "02:30", endTime: "04:00" },
+    { startTime: "01:30", endTime: "02:30" },
+  ]) {
+    const value = { date, endDate: date, ...times, timeZone: berlin.timeZone };
+    expect(() => change(event("DTSTART:20260328T090000Z\r\nDURATION:PT1H"), { ...berlin, ...value })).toThrow();
+    expect(() => change("", { ...base, ...value })).toThrow();
+  }
+});
+it("checks the anchored master and the original exception key across DST", () => {
+  const source = event("DTSTART;TZID=Europe/Berlin:20260328T090000\r\nDURATION:PT1H\r\nRRULE:FREQ=DAILY;COUNT=4");
+  const key = JSON.stringify([uid, "instant:" + Date.parse("2026-03-29T07:00:00Z") / 1000]);
+  const input = { ...berlin, date: "2026-03-29", endDate: "2026-03-29" };
+  const series = change(source, input, key, "series");
+  expect(project(series.body)[0]).toMatchObject({ start: "2026-03-28T10:00:00.000Z", end: "2026-03-28T11:30:00.000Z" });
+  expect(project(series.body)[1].start).toBe("2026-03-29T09:00:00.000Z");
+  const single = change(source, input, key);
+  expect(project(single.body).find((row: { sourceInstanceId: string }) => row.sourceInstanceId === key)).toMatchObject({
+    sourceInstanceId: key,
+    start: "2026-03-29T09:00:00.000Z",
+    end: "2026-03-29T10:30:00.000Z",
+  });
+});
+it("keeps exclusive dates and UTC across a multi-day move", () => {
+  const source = event("DTSTART:20260328T090000Z\r\nDURATION:PT1H");
+  const input = { ...berlin, endDate: "2026-03-30" };
+  expect(project(change(source, input).body)[0]).toMatchObject({
+    start: "2026-03-28T10:00:00.000Z",
+    end: "2026-03-30T10:30:00.000Z",
+  });
+  expect(project(change(source, { ...input, allDay: true }).body)[0]).toMatchObject({
+    start: time.date,
+    end: "2026-03-30",
+  });
+});
+
+it("rejects drift on the selected slot even when the master agrees", () => {
+  const source = mismatch.replaceAll("+0500", "+0100").replace("END:VEVENT", "RRULE:FREQ=DAILY;COUNT=4\r\nEND:VEVENT");
+  const key = JSON.stringify([uid, "instant:" + Date.parse("2026-03-29T08:00:27Z") / 1000]);
+  expect(() => change(source, { ...berlin, date: "2026-03-29", endDate: "2026-03-29" }, key, "series")).toThrow();
+});
+it("retimes after the autumn change using winter offsets", () => {
+  const source = event("DTSTART;TZID=Europe/Berlin:20260328T090000\r\nDURATION:PT1H");
+  const body = change(source, { ...berlin, date: "2026-10-25", endDate: "2026-10-25" }).body;
+  const { rows } = JSON.parse(
+    projectWrite(JSON.stringify({ body, uid, proof: target.proof, date: "2026-10-25", login: "", slots: [] })),
+  );
+  expect(rows[0]).toMatchObject({ start: "2026-10-25T10:00:00.000Z", end: "2026-10-25T11:30:00.000Z" });
+});

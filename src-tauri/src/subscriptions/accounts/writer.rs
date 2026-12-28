@@ -170,11 +170,13 @@ async fn execute(
         .calendars
         .iter()
         .find(|c| c.id == j.collection)
-        .ok_or(if discovery.complete {
-            ("denied", 0)
-        } else {
-            ("missing", 0)
-        })?;
+        .ok_or(
+            if discovery.complete || discovery.denied.as_ref() == Some(&j.collection) {
+                ("denied", 0)
+            } else {
+                ("missing", 0)
+            },
+        )?;
     if intent.is_some()
         && writes::narrow(&state.store().map_err(|_| LOCAL)?.db, j, &cal.capabilities)
             .map_err(|_| STALE)?
