@@ -472,6 +472,8 @@ impl Store {
             UPDATE calendar_imports SET source=NULL,fingerprint='' WHERE source IS NOT NULL;
             DELETE FROM ics_credentials;
             DELETE FROM dav_credentials;
+            DELETE FROM dav_chat_policy;
+            DELETE FROM chat_dav_scope;
             DELETE FROM dav_windows;
             UPDATE dav_accounts SET handle=NULL,retry=0,catalog_due=0;
             UPDATE dav_accounts SET problem='credentials' WHERE problem IS NOT 'revoked';
@@ -670,6 +672,7 @@ impl Store {
                     UPDATE main.dav_writes SET phase='failed',problem='interrupted' WHERE phase='prepared';
                     UPDATE main.dav_writes SET phase='unknown',due=max(due,unixepoch()+30) WHERE phase='sent';")?;
             }
+            tx.execute_batch("DELETE FROM main.dav_chat_policy; DELETE FROM main.chat_dav_scope;")?;
             for table in TABLES.iter().rev() {
                 tx.execute_batch(&format!("DELETE FROM main.{table};"))?;
             }

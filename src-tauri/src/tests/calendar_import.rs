@@ -356,6 +356,18 @@ fn floating_time_in_chat_and_shared_workspace_keeps_one_uuid() {
     q.interval = Some(
         json!({"timeMin":"2026-12-31T21:00:00.000Z","timeMax":"2027-01-01T21:00:00.000Z","seriesStamp":q.series_stamp(&store.db).unwrap()}),
     );
+    let mut virtual_range = q.clone();
+    virtual_range.interval.as_mut().unwrap()["batches"] = json!([[], []]);
+    let preview = virtual_range.run(&store.db).unwrap();
+    assert_eq!(preview["items"].as_array().unwrap().len(), 1);
+    assert_eq!(preview["items"][0]["computed"], true);
+    assert_eq!(preview["items"][0]["start"], "2026-12-31T21:30:00.000Z");
+    assert!(!store
+        .db
+        .prepare("SELECT 1 FROM ics_instances")
+        .unwrap()
+        .exists([])
+        .unwrap());
     let tx = store.db.unchecked_transaction().unwrap();
     let mut budget = 5000;
     for (space, zone) in [(&ws, "UTC"), (&other, "Europe/Moscow")] {
@@ -412,4 +424,89 @@ fn accepts_full_size_file_without_staging_it_in_backup() {
         .unwrap();
     request(&mut store.db, &ws, Request::Status { id: None }).unwrap();
     assert!(store.db.prepare("SELECT 1 FROM calendar_imports WHERE state='cancelled' AND document IS NULL AND body IS NULL").unwrap().exists([]).unwrap());
+}
+
+#[test]
+fn explicit_import_replacement_preserves_exceptions_and_tombstones() {
+    let dir = tempdir().unwrap();
+    let mut s = Store::open(dir.path().join("live")).unwrap();
+    let ws = workspace(&mut s);
+    let source=SOURCE.replace("FREQ=DAILY","FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR,SA,SU\r\nRDATE;TZID=America/New_York:20260316T090000\r\nEXDATE;TZID=America/New_York:20260312T090000")
+        .replace("END:VCALENDAR","BEGIN:VEVENT\r\nUID:item\r\nRECURRENCE-ID;TZID=America/New_York:20260318T090000\r\nSTATUS:CANCELLED\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:item\r\nRECURRENCE-ID;TZID=America/New_York:20260319T090000\r\nDTSTART;TZID=America/New_York:20260319T130000\r\nDURATION:PT1H\r\nSUMMARY:Moved\r\nEND:VEVENT\r\nEND:VCALENDAR");
+    let key = id();
+    assert_eq!(prepare(&mut s, &ws, &key, &source)["state"], "ready");
+    confirm(&mut s, &ws, &key).unwrap();
+    publish(&mut s, &ws, &key);
+    request(
+        &mut s.db,
+        &ws,
+        Request::Range {
+            from: "2026-03-07".into(),
+            to: "2026-03-12".into(),
+            zone: "UTC".into(),
+            after: None,
+        },
+    )
+    .unwrap();
+    let snap = s.snapshot(&ws).unwrap();
+    let events = &snap["events"];
+    let anchor = &events[1];
+    let series = &anchor["icsSeries"];
+    assert_eq!(anchor["start"], "2026-03-07T14:00:00.000Z");
+    assert_eq!(events[2]["start"], "2026-03-08T13:00:00.000Z");
+    let note = id();
+    mutation(&mut s,&ws,json!({"kind":"linkMeetingNote","noteId":note,"id":anchor["id"],"title":"Minutes","audio":true})).unwrap();
+    mutation(
+        &mut s,
+        &ws,
+        json!({"kind":"deleteEvent","id":events[3]["id"]}),
+    )
+    .unwrap();
+    let change = json!({"kind":"setRecurrence","id":anchor["id"],"definition":{"title":"Plan","details":{},"allDay":false,"timeZone":"America/New_York","startTime":"09:00","endTime":"10:00","endDayOffset":0,"rule":{"version":1,"unit":"DAY","interval":2,"startDate":"2026-03-07"}}});
+    let mut bad = change.clone();
+    bad["definition"]["rule"]["startDate"] = json!("2026-03-08");
+    assert!(mutation(&mut s, &ws, bad).is_err());
+    for _ in 0..2 {
+        mutation(&mut s, &ws, change.clone()).unwrap();
+    }
+    let after = s.snapshot(&ws).unwrap();
+    assert_eq!(after["series"].as_array().unwrap().len(), 1);
+    assert_eq!(after["series"][0]["id"], *series);
+    assert_eq!(after["series"][0]["revision"], 1);
+    assert_eq!(after["events"][1]["noteId"], note);
+    let live = after["events"].as_array().unwrap();
+    assert!(live.iter().any(|e| e["title"] == "Moved"));
+    assert!(!live.iter().any(|e| e["id"] == events[2]["id"]));
+    for day in ["2026-03-09", "2026-03-18"] {
+        assert!(s
+            .db
+            .prepare("SELECT 1 FROM meeting_slots WHERE slot=? AND event_id IS NULL")
+            .unwrap()
+            .exists([day])
+            .unwrap());
+    }
+    let backup = s.backup(dir.path()).unwrap();
+    s.restore(&backup).unwrap();
+    let mut edited = s.snapshot(&ws).unwrap()["events"][1].clone();
+    assert!(edited["importKey"].is_null());
+    for key in ["readOnly", "davWrite", "icsSeries", "sourceTime"] {
+        edited.as_object_mut().unwrap().remove(key);
+    }
+    edited["noteId"] = Value::Null;
+    edited["title"] = json!("Revised");
+    mutation(&mut s, &ws, json!({"kind":"event","event":edited})).unwrap();
+    assert_eq!(s.snapshot(&ws).unwrap()["events"][1]["title"], "Revised");
+    mutation(
+        &mut s,
+        &ws,
+        json!({"kind":"setRecurrence","id":anchor["id"],"definition":null}),
+    )
+    .unwrap();
+    mutation(
+        &mut s,
+        &ws,
+        json!({"kind":"deleteSeries","id":anchor["id"]}),
+    )
+    .unwrap();
+    assert_eq!(s.snapshot(&ws).unwrap()["notes"][0]["id"], note);
 }

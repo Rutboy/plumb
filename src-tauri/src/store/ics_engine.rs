@@ -171,6 +171,19 @@ impl Engine {
         }
         serde_json::from_str(&raw).map_err(|_| Error::Invalid)
     }
+    pub fn replacement(&self, item: &str, zones: &str) -> Result<(Vec<Value>, Vec<String>)> {
+        let raw = self
+            .0
+            .with(|ctx| -> rquickjs::Result<String> {
+                ctx.eval::<Function, _>("CalendarEngine.replacement")?
+                    .call((item, zones))
+            })
+            .map_err(|_| Error::Invalid)?;
+        if raw.len() > 32 * 1024 * 1024 {
+            return Err(Error::TooLarge);
+        }
+        serde_json::from_str(&raw).map_err(|_| Error::Invalid)
+    }
     pub fn expand(
         &self,
         item: &str,

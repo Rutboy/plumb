@@ -51,6 +51,8 @@ pub fn freeze(
         return Err(Error::InvalidRequest);
     }
     db.execute("INSERT INTO chat_context(run,revision,spaces,zone,today) SELECT ?1,?2,json_group_array(id ORDER BY id),?3,?4 FROM workspaces WHERE ?5='ALL_SPACES' OR id=?5",params![run,rev,zone,today,scope])?;
+    db.execute("INSERT INTO chat_dav_scope SELECT ?1,calendar_id,workspace_id,revision FROM dav_chat_access
+        WHERE workspace_id IN (SELECT value FROM chat_context,json_each(spaces) WHERE run=?1)",[run])?;
     Ok(())
 }
 pub fn load(db: &Connection, run: &str) -> Result<Scope> {
@@ -106,15 +108,25 @@ pub struct Evidence {
     pub files: Vec<files::Key>,
     pub media: Vec<(String, String, String, String)>,
     pub historical: Vec<String>,
+    pub ceiling: String,
     pub web_history: bool,
     pub web_planned: bool,
     pub conversation: String,
     pub prepared: super::actions::Prepared,
+    pub external: bool,
     pub reads: Vec<(Query, String)>,
     pub records: Vec<Value>,
     pub sources: Vec<Value>,
 }
 impl Evidence {
+    pub fn covers(&self, db: &Connection, previous: &str) -> Result<bool> {
+        Ok(!db
+            .prepare(
+                "SELECT calendar_id,workspace_id,revision FROM chat_dav_scope WHERE run=?
+            EXCEPT SELECT calendar_id,workspace_id,revision FROM chat_dav_live WHERE run=?",
+            )?
+            .exists(params![previous, self.ceiling])?)
+    }
     pub fn private(&self) -> bool {
         !self.reads.is_empty()
             || !self.files.is_empty()
@@ -143,14 +155,14 @@ impl Evidence {
         let reads = self
             .reads
             .iter()
-            .map(|(q, h)| json!({"name":q.name,"args":q.args,"interval":q.interval,"hash":h}))
+            .map(|(q, h)| json!({"name":q.name,"args":q.args,"interval":q.interval,"calendarProof":q.calendar_proof,"hash":h}))
             .collect::<Vec<_>>();
         db.execute("UPDATE chat_context SET private=1 WHERE run=?", [run])?;
         db.execute(
             "INSERT INTO chat_proofs VALUES(?,?)",
             params![
                 run,
-                json!({"memory":self.memory.refs,"reads":reads,"files":self.files,"media":self.media,"history":self.historical}).to_string()
+                json!({"external":self.external,"memory":self.memory.refs,"reads":reads,"files":self.files,"media":self.media,"history":self.historical}).to_string()
             ],
         )?;
         Ok(())
@@ -166,6 +178,9 @@ impl Evidence {
         }
         let mut valid = std::collections::HashSet::new();
         for r in &self.historical {
+            if !self.covers(db, r)? {
+                return Err(Error::Changed);
+            }
             prove(db, &self.conversation, r, &valid, true)?;
             valid.insert(r.clone());
         }
@@ -186,6 +201,7 @@ impl Evidence {
     ) -> Result<Value> {
         let mut q = run
             .guarded(|db| Query::parse(db, scope, name, args).map_err(|_| Error::InvalidRequest))?;
+        run.guarded(|db| q.bind(db, &run.id).map_err(|_| Error::Changed))?;
         if q.kind == "meeting" && (!q.args["from"].is_null() || !q.args["to"].is_null()) {
             let data = run.guarded(|db| schedule(db, &q.spaces))?;
             let mut interval=run.project(json!({"kind":"calendar","data":data,"zone":scope.zone,"from":q.args["from"],"to":q.args["to"]})).await?;
@@ -197,36 +213,14 @@ impl Evidence {
                     return Err(Error::InvalidRequest);
                 }
             }
-            let batches: Vec<Vec<crate::model::Occurrence>> =
-                serde_json::from_value(interval["batches"].take())
-                    .map_err(|_| Error::InvalidRequest)?;
-            if batches.len() != q.spaces.len() || batches.iter().map(Vec::len).sum::<usize>() > 5000
-            {
-                return Err(Error::ContextLimit);
+            if !interval["batches"].is_array() {
+                return Err(Error::InvalidRequest);
             }
             run.guarded(|db| {
-                let tx = db.unchecked_transaction()?;
-                if schedule(&tx, &q.spaces)? != data {
+                if schedule(db, &q.spaces)? != data {
                     return Err(Error::Changed);
                 }
-                let mut budget = 5000;
-                let from = q.args["from"].as_str().ok_or(Error::InvalidRequest)?;
-                let to: String = tx.query_row(
-                    "SELECT date(?1,'+1 day')",
-                    [q.args["to"].as_str().ok_or(Error::InvalidRequest)?],
-                    |r| r.get(0),
-                )?;
-                for (space, rows) in q.spaces.iter().zip(batches) {
-                    if !crate::store::ics::expand(&tx, space, from, &to, &scope.zone, &mut budget)
-                        .map_err(|_| Error::ContextLimit)?
-                    {
-                        return Err(Error::ContextLimit);
-                    }
-                    crate::store::meetings::materialize(&tx, space, rows)
-                        .map_err(|_| Error::Changed)?;
-                }
-                interval["seriesStamp"] = json!(q.series_stamp(&tx).map_err(|_| Error::Changed)?);
-                tx.commit()?;
+                interval["seriesStamp"] = json!(q.series_stamp(db).map_err(|_| Error::Changed)?);
                 Ok(())
             })?;
             q.interval = Some(interval);
@@ -238,6 +232,7 @@ impl Evidence {
             )?;
             q.run(db).map_err(|_| Error::InvalidRequest)
         })?;
+        self.external |= result["scope"] == "AUTHORIZED_LOCAL_MEETINGS";
         self.reads
             .push((q, crate::ai::jobs::digest(result.to_string())));
         let remaining = 48usize.saturating_sub(self.sources.len());
@@ -267,7 +262,7 @@ impl Evidence {
                 .collect::<String>();
             let index = self.sources.len() + 33;
             record["citationId"] = json!(format!("c{index}"));
-            self.sources.push(json!({"kind":record["kind"],"id":record["id"],"spaceId":record["spaceId"],"title":title,"revision":record["revision"],"start":record["start"]}));
+            self.sources.push(json!({"kind":record["kind"],"id":record["id"],"spaceId":record["spaceId"],"title":title,"revision":record["revision"],"start":record["start"],"computed":record["computed"],"allDay":record["allDay"]}));
             self.records.push(record.clone());
         }
         Ok(result)
@@ -345,7 +340,12 @@ pub fn prove(
     {
         files::resolve(db, id, &k)?;
     }
-    if reads {
+    if reads
+        || proof["external"] == true
+        || proof["reads"]
+            .as_array()
+            .is_some_and(|v| v.iter().any(|d| d["calendarProof"].is_string()))
+    {
         for d in proof["reads"].as_array().ok_or(Error::Changed)? {
             let mut q = Query::parse(
                 db,
@@ -354,6 +354,10 @@ pub fn prove(
                 d["args"].clone(),
             )
             .map_err(|_| Error::Changed)?;
+            q.bind(db, run).map_err(|_| Error::Changed)?;
+            if json!(q.calendar_proof) != d["calendarProof"] {
+                return Err(Error::Changed);
+            }
             if !d["interval"].is_null() {
                 q.interval = Some(d["interval"].clone())
             }
@@ -400,4 +404,36 @@ pub fn check_action(db: &Connection, run: &str, plan: &Value) -> Result<()> {
         }
     }
     Err(Error::Changed)
+}
+
+pub fn meeting_source(db: &Connection, run: &str, source: &Value) -> Result<Value> {
+    if let Ok(local) = crate::store::work::resolve(db, source) {
+        return Ok(local);
+    }
+    let id = replay(db, run)?.ok_or(Error::Changed)?;
+    let mut valid = std::collections::HashSet::new();
+    let mut stmt=db.prepare("SELECT r.id FROM chat_turns t JOIN chat_runs r ON r.turn=t.id WHERE t.conversation=? AND status='completed' ORDER BY seq")?;
+    for r in stmt.query_map([&id], |r| r.get::<_, String>(0))? {
+        let r = r?;
+        if prove(db, &id, &r, &valid, true).is_ok() {
+            valid.insert(r.clone());
+        }
+        if r == run {
+            break;
+        }
+    }
+    if !valid.contains(run) {
+        return Err(Error::Changed);
+    }
+    let space = source["spaceId"].as_str().ok_or(Error::Changed)?;
+    if !load(db, run)?.spaces.iter().any(|w| w == space) {
+        return Err(Error::Changed);
+    }
+    if source["computed"] == true {
+        return Ok(
+            json!({"spaceId":space,"start":source["start"],"allDay":source["allDay"],"computed":true}),
+        );
+    }
+    let (start,day):(String,bool)=db.query_row("SELECT e.start,e.all_day FROM active_events e JOIN chat_dav_live a USING(calendar_id) WHERE a.run=? AND a.workspace_id=? AND e.id=?",params![run,space,source["id"].as_str()],|r|Ok((r.get(0)?,r.get(1)?))).optional()?.ok_or(Error::Changed)?;
+    Ok(json!({"spaceId":space,"meeting":source["id"],"start":start,"allDay":day}))
 }

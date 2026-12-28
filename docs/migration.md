@@ -60,9 +60,19 @@ lockfiles and notices.
 ## Meetings
 
 The [local meetings parity matrix](meetings-parity.md) compares KakDela 3.1.1 with the
-0.10.0 starting point, maps stages 1–5 and identifies the remaining Chat work. See the [calendar architecture](architecture.md#calendar-sources) and
+0.15.0 implementation across all six stages. See the [calendar architecture](architecture.md#calendar-sources) and
 [local storage contracts](storage.md#meetings-and-materials). The earlier workspace
 port below describes its original scope.
+
+### Stage 6 · calendar consent and local rule replacement
+
+Reference [KakDela 3.1.1](https://github.com/Rutboy/kakdela/tree/3352679a0c42151764ebebb6d788dff994d4bc78). Plumb started at 0.14.0, `56115c3615dcc584eef7731a4cc9127f6f95d313`.
+
+| KakDela | Plumb | Desktop adaptation |
+| --- | --- | --- |
+| `components/calendar-ai-access.tsx`, `components/calendar-settings.tsx` | `src/components/calendar-ai-access.tsx`, `src/components/calendar-settings.tsx` | Inline R5 control in both connection dialogs, native settings IPC, English and Russian copy |
+| `lib/calendar/{ai-access,ai-access-policy}.ts`, `lib/tools/meetings-queries.ts`, `lib/ai/chat/meetings.ts` | `src-tauri/src/store/{caldav,work}.rs`, `src-tauri/src/ai/chat/{context,provider,actions}.rs`, migration 26 | SQLite and device authorization replace actor sessions, legal records and server generations. External coverage stays partial |
+| `lib/meetings/service.ts`, `components/meeting-dialog.tsx`, `components/meetings/event-detail.tsx` | `src-tauri/src/store/{ics,meetings}.rs`, corresponding components under `src/` | Explicit replacement preserves native day identity and file deduplication. A collision rolls back |
 
 ### Stage 5 · conditional CalDAV writes
 
@@ -94,7 +104,7 @@ Plumb `48a79bb067593b14605aa092bcee2b7cd1ab5fb2`, version 0.13.0, uses the same 
 | KakDela reference | Plumb implementation | Local adaptation |
 | --- | --- | --- |
 | `lib/meetings/{sync,apply-projection,provider-schedule}.ts`, `lib/meeting-calendars/access.ts` | `src-tauri/src/{store/caldav,subscriptions/accounts,media}.rs`, migration 24 | Complete discovery reconciles even unclaimed calendars. Native scheduling replaces server leases. SQLite access epochs and retained slots preserve personal notes and offline reads. |
-| `lib/calendar/caldav/{source,write-ical}.ts` | `src-tauri/src/{subscriptions/dav,store/ics_engine}.rs`, `src/lib/calendar/ics/engine.ts` | Optional timezone discovery and parsing only. No external mutation paths. |
+| `lib/calendar/caldav/{source,write-ical}.ts` | `src-tauri/src/{subscriptions/dav,store/ics_engine}.rs`, `src/lib/calendar/ics/engine.ts` | Read-side timezone discovery and parsing. Conditional writes use the separate writer described above. |
 | `components/calendar-settings-view.tsx`, meeting overlays and Journal | `src/components/{calendar-settings-view,calendar-sync-status,meetings/calendar-dialog,meetings/meetings-session}.tsx` | Shared status copy separates access, selection, last period update and range freshness. |
 | `lib/meetings/{range,v2}.integration.test.ts`, `lib/calendar/caldav/write.integration.test.ts` | `src-tauri/src/{tests/caldav,tests/reliability,subscriptions/accounts/tests}.rs`, `src/components/calendar-settings.test.tsx` | TLS responses, restored libraries and multiple local workspaces replace server grants and roles. |
 
@@ -117,7 +127,7 @@ Reference [KakDela 3.1.1](https://github.com/Rutboy/kakdela/tree/3352679a0c42151
 | --- | --- | --- |
 | `docs/design/meetings-calendar-import.md`, `design/figcraft/meetings-calendar-import.figcraft`, `components/meetings/{calendar-import-dialog.tsx,use-calendar-import-job.ts,calendar-fields.tsx,meetings.module.css}` | `src/components/meetings/` | R2 file states, SettingsHelp, Spinner, Select and existing workspace controls. Keep the local entry point, 32 MiB limit, RU/EN copy, native picker and drop tickets. Subscription UI shares this dialog in stage 3. |
 | `lib/meeting-calendars/ics/{parser,limits}.ts`, `lib/calendar/caldav/{ical,recurrence,timezone}.ts`, `lib/calendar/time-basis.ts` | `src/lib/calendar/{ics,caldav}/`, `src/lib/calendar/time-basis.ts`, `src-tauri/src/store/ics_engine.rs` | The same recurrence iterator runs offline. Jiff supplies IANA offsets to QuickJS. Rust supplies SHA-256. The old eager `src/calendar-data.ts` importer was retired. |
-| `lib/meeting-calendars/ics/{jobs,publication,materialize,retention}.ts` and `lib/meetings/{materialize,service,read}.ts` | `src-tauri/src/store/{ics,meetings,work}.rs`, `src-tauri/src/ai/chat/context.rs`, migration 21, `src/platform.ts` and `src/model.ts` | SQLite receipts and transactions replace actor, worker and lease infrastructure. Native rules and file rules share events. The file rule can be stopped or deleted. Replacing it with a narrower rule in the simple editor is intentionally unavailable. |
+| `lib/meeting-calendars/ics/{jobs,publication,materialize,retention}.ts` and `lib/meetings/{materialize,service,read}.ts` | `src-tauri/src/store/{ics,meetings,work}.rs`, `src-tauri/src/ai/chat/context.rs`, migration 21, `src/platform.ts` and `src/model.ts` | SQLite receipts and transactions replace actor, worker and lease infrastructure. Native rules and file rules share events. The file rule can be explicitly replaced, stopped or deleted. Editing one occurrence leaves the original rule intact. |
 | `components/meetings/calendar-import-dialog.test.tsx`, `lib/meeting-calendars/ics/parser.test.ts` and integration tests for jobs/publication, `e2e/meetings-p5.scenario.ts` | `src/components/meetings/calendar-import-dialog.test.tsx`, `src/lib/calendar/ics/parser.test.ts`, `src-tauri/src/tests/calendar_import.rs`, `scripts/{meetings,workspace,calendar-import}-smoke.mjs` | Local IPC and temporary libraries exercise replay, recovery, cancellation and conflicts. Provider accounts and billing remain outside Plumb. |
 
 ## Desktop workspace port
@@ -213,7 +223,7 @@ KakDela 3.1.1 at `3352679a0c42151764ebebb6d788dff994d4bc78` supplied the impleme
 | KakDela source | Plumb destination | Adaptation |
 | --- | --- | --- |
 | `components/chat/{chat-composer,chat-message,chat-sources,chat-page}.tsx`, `chat.css`, `use-chat-controller.ts`, `use-chat-source-return.ts` | Same components under `src/components/chat/`, `src/components/meetings/meetings-session.tsx` | Reuse the scope menu and activity. The desktop router, SQLite source resolution and a return action replace browser history and account routes. |
-| `lib/knowledge/{chunking,indexing,retrieval,search,sources}.ts`, `lib/tools/{find-entities,structure,tasks,meetings,work-aggregate,work-context}.ts` and their contracts | `src-tauri/src/store/{work,meetings}.rs`, `src/lib/client/chat-projection.ts` | Local FTS and live joins replace PostgreSQL and asynchronous indexing. Typed fields are flattened, cursors are bounded offsets, and windows use the existing calendar limit. No external calendar access. |
+| `lib/knowledge/{chunking,indexing,retrieval,search,sources}.ts`, `lib/tools/{find-entities,structure,tasks,meetings,work-aggregate,work-context}.ts` and their contracts | `src-tauri/src/store/{work,meetings}.rs`, `src/lib/client/chat-projection.ts` | Local FTS and live joins replace PostgreSQL and asynchronous indexing. Typed fields are flattened, cursors are bounded offsets, and windows use the existing calendar limit. A native per-run grant can include local DAV projections. URL subscriptions stay excluded. |
 | `lib/ai/chat/{orchestrator,tool-scope,tool-budget,evidence-review,claim-support,sources}.ts` | `src-tauri/src/ai/chat/{provider,context,web}.rs`, `routing.txt`, `review.txt`, migration 14 | Native Responses loop, single tool per round, conditional review and local receipts. No server leases, follow-up queue or paid retries. |
 | `lib/tools/actions/{domain,contracts}.ts`, `lib/ai/chat/{actions,actions-sources}.ts` | `src-tauri/src/store/actions.rs`, `src-tauri/src/ai/chat/actions.{rs,txt}`, migration 15, `src/lib/client/{tasks,chat-projection,chat-fence}.ts` | SQLite savepoints replace cross-service operation tracking. The existing checklist planner proposes changes. Rust validates and commits. Protected task and media edits fail closed. Auto falls back to an explicit decision when the editor could have pending changes. |
 | `components/chat/actions/{approval-policy,chat-actions,diff-preview,note-preview,presentation}.tsx`, `types.ts`, `presentation-state.ts`, `actions.module.css` | Same paths under `src/`, `src/lib/client/ai-chat.ts`, `src/platform.ts` | Keep icon menu, inline changes, destination controls, confirmation and Undo. Use existing Plumb controls, translations and typed IPC in place of server fetch and resource polling. |

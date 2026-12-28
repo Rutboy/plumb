@@ -179,3 +179,41 @@ it.each(["ru", "en"] as const)("shows independent DAV actions and pending writes
   expect(screen.getByText(language === "ru" ? "Только чтение" : "Read only")).toBeTruthy();
   expect(screen.getByText(language === "ru" ? /Результат неизвестен/ : /unknown/i)).toBeTruthy();
 });
+
+it("grants only selected calendars, retries a failed update and can revoke without disconnecting", async () => {
+  const initial = {
+    ...other,
+    chatRevision: "off",
+    chatCalendarIds: [],
+    calendars: [
+      { id: "work", name: "Работа", available: true },
+      { id: "home", name: "Дом", available: true },
+    ],
+  };
+  const partial = { ...initial, chatRevision: "one", selectedCalendarIds: ["work", "home"], chatCalendarIds: ["work"] };
+  host.mockResolvedValue({ integrations: [initial] });
+  render(<CalendarSettings workspace="ws" />);
+  const control = await screen.findByRole("switch", { name: /Использовать встречи в Чате/ });
+  expect(control.getAttribute("aria-checked")).toBe("false");
+  host.mockResolvedValue({ integrations: [partial] });
+  fireEvent.click(control);
+  await screen.findByText(/Новые календари/);
+  expect(host).toHaveBeenCalledWith("ws", {
+    provider: "CALDAV",
+    kind: "chatAccess",
+    revision: "a",
+    expected: "off",
+    calendars: ["work"],
+  });
+  host.mockRejectedValueOnce(Error());
+  await click("Обновить разрешение");
+  await screen.findByText("Не удалось сохранить доступ Чата.");
+  host.mockResolvedValue({ integrations: [{ ...partial, chatRevision: "both", chatCalendarIds: ["work", "home"] }] });
+  await click("Повторить");
+  await waitFor(() => expect(screen.queryByText(/Новые календари/)).toBeNull());
+  expect(host).toHaveBeenCalledWith("ws", expect.objectContaining({ expected: "one", calendars: ["work", "home"] }));
+  host.mockResolvedValue({ integrations: [initial] });
+  fireEvent.click(control);
+  await waitFor(() => expect(control.getAttribute("aria-checked")).toBe("false"));
+  expect(host).toHaveBeenCalledWith("ws", expect.objectContaining({ expected: "both", calendars: [] }));
+});

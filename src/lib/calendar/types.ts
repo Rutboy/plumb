@@ -72,10 +72,13 @@ export type CalendarIntegrationDTO = {
   needsReconnect: boolean;
   calendars: (CalendarSyncStatus & { id: string; name: string; primary?: boolean; available: boolean })[];
   selectedCalendarIds: string[];
+  chatRevision: string;
+  chatCalendarIds: string[];
 };
 export type CalendarSettingsDTO = { integrations: CalendarIntegrationDTO[] };
 export type CalendarAccountRequest =
   | { kind: "settings" }
+  | { kind: "chatAccess"; provider: CalendarProviderKindDTO; revision: string; expected: string; calendars: string[] }
   | {
       kind: "connect";
       provider: CalendarProviderKindDTO;

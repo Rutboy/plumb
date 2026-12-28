@@ -729,7 +729,7 @@ async fn per_collection_denial_requires_confirmation_and_preserves_siblings() {
         assert!(read(&vault(&state).unwrap(), &job.handle).is_err());
         assert_eq!(events().as_array().unwrap().len(), 1);
         let mut s = state.store().unwrap();
-        assert!(db::refresh(&mut s.db, &job, &[], true, None).is_err());
+        assert!(db::refresh(&mut s.db, &job, &[], true, None, false).is_err());
         db::catalog_failure(&mut s.db, &job, "revoked", 0).unwrap();
         db::failure(&mut s.db, &denied, "revoked", 0).unwrap();
         let active = db::account(&s.db, "CALDAV").unwrap().unwrap();
@@ -1537,4 +1537,168 @@ async fn rejected_multistatus_evidence_and_auth_over_tls() {
     assert!(requests[..bad.len()]
         .iter()
         .all(|r| r.starts_with("REPORT ")));
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+#[tokio::test]
+async fn simultaneous_denials_keep_confirmed_sibling_syncing() {
+    for first in [403, 207, 503] {
+        TEST_SECRETS
+            .scope(Default::default(), simultaneous_denials(first))
+            .await;
+    }
+}
+#[cfg(any(windows, target_os = "macos"))]
+async fn simultaneous_denials(first: u16) {
+    use crate::subscriptions::{transport, wire};
+    let _guard = crate::ai::VAULT_TEST.lock().await;
+    let dir = tempfile::tempdir().unwrap();
+    let (state, ws) = wire::library(dir.path());
+    let _cleanup = Cleanup(&state);
+    let ok = |s: String| (207, String::new(), xml(&s));
+    let root = response(
+        "/",
+        "<c:calendar-home-set><d:href>/home/</d:href></c:calendar-home-set>",
+    );
+    let home = response("/home/", "<d:resourcetype><d:collection/></d:resourcetype>");
+    let cal = |n: &str| {
+        response(&format!("/home/{n}/"),&format!("<d:resourcetype><d:collection/><c:calendar/></d:resourcetype><d:displayname>{n}</d:displayname>"))
+    };
+    let listing =
+        |a: String, b: String| [ok(root.clone()), ok(format!("{home}{a}{b}{}", cal("C")))];
+    let partial = || listing(refusal("/home/A/", 403), refusal("/home/B/", 404));
+    let today = jiff::Timestamp::now().strftime("%Y%m%d").to_string();
+    let report = |title: &str| {
+        ok(event("one.ics", "raw")
+            .replace("20260611", &today)
+            .replace("SUMMARY:Test", &format!("SUMMARY:{title}")))
+    };
+    let mut replies = listing(cal("A"), cal("B")).to_vec();
+    replies.extend([report("A"), report("B"), report("C")]);
+    replies.extend(partial());
+    replies.extend([
+        if first == 207 {
+            ok(refusal("/other/", 403))
+        } else {
+            (first, String::new(), String::new())
+        },
+        ok(refusal("/home/B/", 403)),
+    ]);
+    replies.extend(partial());
+    if first != 403 {
+        replies.push(ok(refusal("/home/A/", 410)));
+    }
+    replies.extend(partial());
+    replies.push(report("Updated C"));
+    replies.extend(listing(cal("A"), cal("B")));
+    replies.extend([report("Restored"), report("Restored")]);
+    let (url, cert, thread) = wire::fixture(replies);
+    let run = async {
+        let mut input = secret();
+        input.server = url;
+        connect(&state, &ws, input, None).await.unwrap();
+        let next = || step(&state, "CALDAV");
+        let expire = || {
+            state.store().unwrap().db.execute_batch("UPDATE dav_accounts SET catalog_due=0,retry=0;UPDATE dav_windows SET confirmed=0").unwrap()
+        };
+        let events =
+            |space: &str| state.store().unwrap().snapshot(space).unwrap()["events"].clone();
+        for _ in 0..3 {
+            assert!(next().await.unwrap());
+        }
+        let before = events(&ws);
+        assert_eq!(before.as_array().unwrap().len(), 3);
+        let other = uuid::Uuid::new_v4().to_string();
+        let mut notes = vec![];
+        let (old, backup) = {
+            let mut s = state.store().unwrap();
+            s.mutate(
+                &ws,
+                serde_json::from_value(json!({"kind":"workspace","id":other,"name":"Other"}))
+                    .unwrap(),
+            )
+            .unwrap();
+            for e in before.as_array().unwrap() {
+                let name: String =
+                    s.db.query_row(
+                        "SELECT name FROM calendars WHERE id=?",
+                        [e["calendarId"].as_str().unwrap()],
+                        |r| r.get(0),
+                    )
+                    .unwrap();
+                let note = uuid::Uuid::new_v4().to_string();
+                for change in [
+                    json!({"kind":"calendar","id":e["calendarId"],"name":name,"color":"red","spaceIds":[ws,other]}),
+                    json!({"kind":"linkMeetingNote","noteId":note,"id":e["id"],"title":"Materials","audio":true}),
+                ] {
+                    s.mutate(&ws, serde_json::from_value(change).unwrap())
+                        .unwrap();
+                }
+                notes.push(note);
+            }
+            (
+                db::account(&s.db, "CALDAV").unwrap().unwrap(),
+                s.backup(dir.path()).unwrap(),
+            )
+        };
+        state.calendar_routes.forget("CALDAV");
+        expire();
+        assert!(next().await.unwrap());
+        let remaining = if first == 403 { 2 } else { 3 };
+        assert_eq!(events(&ws).as_array().unwrap().len(), remaining);
+        if first == 503 {
+            assert!(!next().await.unwrap());
+            expire();
+        }
+        assert!(next().await.unwrap());
+        assert_eq!(events(&ws).as_array().unwrap().len(), remaining - 1);
+        for _ in 0..2 {
+            expire();
+            assert!(next().await.unwrap());
+            for space in [&ws, &other] {
+                assert_eq!(events(space).as_array().unwrap().len(), 1);
+            }
+        }
+        db::catalog_failure(&mut state.store().unwrap().db, &old, "revoked", 0).unwrap();
+        assert!(next().await.unwrap());
+        assert_eq!(events(&other)[0]["title"], "Updated C");
+        expire();
+        assert!(next().await.unwrap());
+        assert_eq!(events(&ws).as_array().unwrap().len(), 1);
+        let survivor = events(&ws);
+        state
+            .store()
+            .unwrap()
+            .db
+            .execute(
+                "UPDATE dav_calendars SET last_attempt=0 WHERE calendar_id<>?",
+                [survivor[0]["calendarId"].as_str().unwrap()],
+            )
+            .unwrap();
+        for _ in 0..2 {
+            assert!(next().await.unwrap());
+        }
+        let after = events(&ws);
+        for e in before.as_array().unwrap() {
+            assert!(after.as_array().unwrap().iter().any(|a| a["id"] == e["id"]));
+        }
+        state.store().unwrap().restore(&backup).unwrap();
+        for space in [&ws, &other] {
+            assert_eq!(events(space).as_array().unwrap().len(), 1);
+        }
+        let s = state.store().unwrap();
+        for note in notes {
+            assert!(s
+                .db
+                .prepare("SELECT 1 FROM pending_audio_entries WHERE note_id=?")
+                .unwrap()
+                .exists([note])
+                .unwrap());
+        }
+    };
+    transport::TEST_ROOT.scope(cert, run).await;
+    let requests = thread.join().unwrap();
+    assert!(requests[7].starts_with("PROPFIND /home/A/ "));
+    assert!(requests[8].starts_with("PROPFIND /home/B/ "));
+    assert!(requests[if first == 403 { 13 } else { 14 }].starts_with("REPORT /home/C/ "));
 }

@@ -1044,7 +1044,7 @@ fn restores_every_user_table_and_attachment_without_merging() {
             .unwrap();
         let tables=live.db.prepare("SELECT name FROM pragma_table_list WHERE schema='expected' AND type='table' AND strict=1").unwrap()
             .query_map([],|row|row.get::<_,String>(0)).unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap();
-        assert_eq!(tables.len(), 67);
+        assert_eq!(tables.len(), 69);
         for table in tables {
             if table == "calendar_epoch" {
                 assert!(live.db.prepare("SELECT 1 FROM main.calendar_epoch a CROSS JOIN expected.calendar_epoch b WHERE a.value<>b.value").unwrap().exists([]).unwrap());
@@ -1053,6 +1053,8 @@ fn restores_every_user_table_and_attachment_without_merging() {
             if matches!(
                 table.as_str(),
                 "dav_accounts"
+                    | "dav_chat_policy"
+                    | "chat_dav_scope"
                     | "dav_writes"
                     | "dav_denials"
                     | "dav_candidates"

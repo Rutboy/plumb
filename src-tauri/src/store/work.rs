@@ -19,13 +19,14 @@ pub const READS: &[(&str,&str,&str)] = &[
  ("get_entity_connections","Wiki targets, backlinks and linked meetings of a note.","noteId spaceId"),
  ("find_tasks","Verified checkboxes. OPEN includes scheduled. Filter by source for project work.","query spaceId folderId columnId noteId day status planning from to source recurrence meetingId meetingIds noteIds"),
  ("get_task_context","One bound checkbox by taskId, including source and occurrence.","taskId spaceId"),
- ("find_meetings","Calendar occurrences. Use from/to local dates, inclusive, up to 62 days.","query spaceId meetingId calendarId from to noteId recurrence"),
+ ("find_meetings","Calendar occurrences. Use inclusive local dates from/to, up to 62 days. hasNote yes/no. PARTIAL AUTHORIZED_LOCAL_MEETINGS covers only locally imported meetings. Never infer absence or a complete external total.","query spaceId meetingId calendarId from to noteId recurrence hasNote"),
  ("get_meeting_context","Meeting, details and linked note IDs by meetingId.","meetingId spaceId"),
- ("aggregate_entities","Use for totals. entity required. Count all filtered records BEFORE pagination. Group cards by column with folderId.","entity groupBy spaceId folderId columnId noteId day status planning source recurrence calendarId from to meetingId meetingIds noteIds query"),
+ ("aggregate_entities","Use for totals. entity required. Count all filtered records BEFORE pagination. Group cards by column with folderId.","entity groupBy spaceId folderId columnId noteId day status planning source recurrence hasNote calendarId from to meetingId meetingIds noteIds query"),
  ("query_work_context","Join via meetingId, folderId or noteId. For a union use meetingIds or noteIds (up to 12) instead of a single ID. MEETING_CONTENT reads linked notes. Other operations return bound tasks.","operation query spaceId meetingId meetingIds folderId columnId noteId noteIds status from to"),
 ];
 fn choices(field: &str) -> &'static [&'static str] {
     match field {
+        "hasNote" => &["yes", "no"],
         "entity" => &[
             "note", "journal", "task", "meeting", "folder", "board", "card",
         ],
@@ -96,6 +97,8 @@ pub struct Query {
     pub today: String,
     pub interval: Option<Value>,
     zone: String,
+    run: Option<uuid::Uuid>,
+    pub calendar_proof: Option<String>,
     limit: usize,
     skip: usize,
 }
@@ -228,6 +231,7 @@ impl Query {
             "source",
             "recurrence",
             "calendarId",
+            "hasNote",
             "from",
             "to",
             "meetingId",
@@ -243,7 +247,7 @@ impl Query {
             let ok = match key {
                 "status" | "planning" | "source" => kind == "task",
                 "recurrence" | "from" | "to" => matches!(kind.as_str(), "task" | "meeting"),
-                "calendarId" => kind == "meeting",
+                "calendarId" | "hasNote" => kind == "meeting",
                 "folderId" => kind != "meeting" && kind != "journal",
                 "columnId" => matches!(kind.as_str(), "card" | "note" | "document" | "task"),
                 "noteId" => !matches!(kind.as_str(), "folder" | "board"),
@@ -287,12 +291,43 @@ impl Query {
             today: s.today.clone(),
             zone: s.zone.clone(),
             interval: None,
+            run: None,
+            calendar_proof: None,
             limit,
             skip,
         })
     }
 
+    // Only the native run can supply a ceiling. Plain store callers keep
+    // the local-only views, including action and memory resolution.
+    pub fn bind(&mut self, db: &Connection, run: &str) -> Result<()> {
+        self.run = Some(run.parse().map_err(|_| Error::Invalid)?);
+        self.calendar_proof = self.live_proof(db)?;
+        Ok(())
+    }
+    fn live_proof(&self, db: &Connection) -> Result<Option<String>> {
+        let Some(run) = self.run else { return Ok(None) };
+        let (raw,missing):(String,bool)=db.query_row("SELECT json_group_array(json_array(f.calendar_id,f.workspace_id,f.revision) ORDER BY f.calendar_id,f.workspace_id), count(*)<>count(l.run)
+            FROM chat_dav_scope f LEFT JOIN chat_dav_live l USING(run,calendar_id,workspace_id,revision)
+            WHERE f.run=? AND f.workspace_id IN (SELECT value FROM json_each(?))",
+            params![run.to_string(),json!(self.spaces).to_string()],|r|Ok((r.get(0)?,r.get(1)?)))?;
+        if missing {
+            return Err(Error::Conflict);
+        }
+        Ok((raw != "[]").then(|| crate::ai::jobs::digest(raw)))
+    }
+    // Only a parsed native UUID is interpolated, never model or renderer text.
+    fn authorized(&self, sql: &str) -> String {
+        let run = self.run.map(|r| r.to_string()).unwrap_or_default();
+        format!("WITH chat_calendar_spaces AS (
+            SELECT calendar_id,workspace_id FROM main.chat_calendar_spaces
+            UNION ALL SELECT calendar_id,workspace_id FROM chat_dav_live WHERE run='{run}'
+        ), chat_events AS (SELECT * FROM active_events WHERE calendar_id IN (SELECT calendar_id FROM chat_calendar_spaces)) {sql}")
+    }
     pub fn run(&self, db: &Connection) -> Result<Value> {
+        if self.live_proof(db)? != self.calendar_proof {
+            return Err(Error::Conflict);
+        }
         let mut out = Rows::default();
         let spaces = json!(self.spaces).to_string();
         let a = &self.args;
@@ -384,10 +419,57 @@ impl Query {
             params![json!(self.spaces).to_string(),self.args["calendarId"].as_str()],|r|r.get(0))?;
         Ok(crate::ai::jobs::digest(raw))
     }
+    fn computed(&self, db: &Connection) -> Result<String> {
+        let Some(interval) = self.interval.as_ref().filter(|v| v["batches"].is_array()) else {
+            return Ok("[]".into());
+        };
+        let batches: Vec<Vec<crate::model::Occurrence>> =
+            serde_json::from_value(interval["batches"].clone()).map_err(|_| Error::Invalid)?;
+        if batches.len() != self.spaces.len() || batches.iter().map(Vec::len).sum::<usize>() > 5000
+        {
+            return Err(Error::TooLarge);
+        }
+        let from = string(&self.args, "from");
+        let until: String =
+            db.query_row("SELECT date(?,'+1 day')", [string(&self.args, "to")], |r| {
+                r.get(0)
+            })?;
+        let mut rows = BTreeMap::new();
+        for (ws, batch) in self.spaces.iter().zip(batches) {
+            super::ics::preview(db, ws, from, &until, &self.zone, &mut rows)?;
+            for row in batch {
+                let mut d = super::meetings::check_occurrence(db, ws, &row)?;
+                let cal:Option<String>=db.query_row("SELECT calendar_id FROM meeting_series WHERE id=?1 AND NOT EXISTS(SELECT 1 FROM meeting_slots WHERE series_id=?1 AND slot=?2)",params![row.series_id,row.slot],|r|r.get(0)).optional()?;
+                if let Some(cal) = cal {
+                    d["calendar"] = json!(cal);
+                    d["series"] = json!(row.series_id);
+                    d["slot"] = json!(row.slot);
+                    d["start"] = json!(row.start);
+                    d["end"] = json!(row.end);
+                    rows.insert((row.series_id, row.slot), d);
+                    if rows.len() > 5000 {
+                        return Err(Error::TooLarge);
+                    }
+                }
+            }
+        }
+        let mut result = vec![];
+        let mut bytes = 0;
+        for (key, mut d) in rows {
+            let hash = crate::ai::jobs::digest(json!(key).to_string());
+            d["id"] = json!(uuid::Uuid::parse_str(&hash[..32]).map_err(|_| Error::Invalid)?);
+            bytes += d.to_string().len();
+            if bytes > 16 * 1024 * 1024 {
+                return Err(Error::TooLarge);
+            }
+            result.push(d);
+        }
+        Ok(json!(result).to_string())
+    }
     fn meetings(&self, db: &Connection, spaces: &str, out: &mut Rows) -> Result<()> {
         let a = &self.args;
         if let Some(id) = a["calendarId"].as_str() {
-            if !db.prepare("SELECT 1 FROM chat_calendar_spaces WHERE calendar_id=? AND workspace_id IN (SELECT value FROM json_each(?))")?.exists(params![id,spaces])?{return Err(Error::Missing)}
+            if !db.prepare(&self.authorized("SELECT 1 FROM chat_calendar_spaces WHERE calendar_id=? AND workspace_id IN (SELECT value FROM json_each(?))"))?.exists(params![id,spaces])?{return Err(Error::Missing)}
         }
         if let Some(id) = a["noteId"].as_str() {
             if !db.prepare("SELECT 1 FROM notes WHERE id=? AND workspace_id IN (SELECT value FROM json_each(?)) AND deleted_at IS NULL AND area='notes'")?.exists(params![id,spaces])?{return Err(Error::Missing)}
@@ -396,15 +478,18 @@ impl Query {
         if !a["from"].is_null() && interval["seriesStamp"] != self.series_stamp(db)? {
             return Err(Error::Conflict);
         }
-        let mut stmt=db.prepare("WITH visible AS (SELECT calendar_id,min(workspace_id) ws FROM chat_calendar_spaces WHERE workspace_id IN (SELECT value FROM json_each(?1)) GROUP BY calendar_id),
+        out.external=self.calendar_proof.is_some() && db.prepare("SELECT 1 FROM chat_dav_live WHERE run=?1 AND workspace_id IN (SELECT value FROM json_each(?2)) AND (?3 IS NULL OR calendar_id=?3) AND (?4 IS NULL OR calendar_id=(SELECT calendar_id FROM active_events WHERE id=?4))")?.exists(params![self.run.map(|r|r.to_string()),spaces,a["calendarId"].as_str(),a["meetingId"].as_str()])?;
+        let mut stmt=db.prepare(&self.authorized(", visible AS (SELECT calendar_id,min(workspace_id) ws FROM chat_calendar_spaces WHERE workspace_id IN (SELECT value FROM json_each(?1)) GROUP BY calendar_id),
  projected AS (
  SELECT a.id,a.calendar_id,a.title,a.description,a.location,a.all_day,
  CASE WHEN NOT x.moved AND json_extract(source_time,'$.basis')='FLOATING' THEN ?8 ELSE a.time_zone END time_zone,
  CASE WHEN NOT x.moved AND json_extract(source_time,'$.basis')='FLOATING' THEN floating_instant(?8,json_extract(source_time,'$.start')) ELSE a.start END start,
  CASE WHEN NOT x.moved AND json_extract(source_time,'$.endBasis')='FLOATING' THEN floating_instant(?8,json_extract(source_time,'$.end')) ELSE a.end END end,
- i.id ics_id FROM chat_events a LEFT JOIN ics_instances x ON x.event_id=a.id LEFT JOIN ics_items i ON i.id=x.item_id AND i.recurring)
+ coalesce(i.id,CASE WHEN json_extract(x.source_time,'$.dav.recurring') THEN x.item_id END) ics_id, NULL virtual_slot FROM chat_events a LEFT JOIN ics_instances x ON x.event_id=a.id LEFT JOIN ics_items i ON i.id=x.item_id AND i.recurring
+ UNION ALL SELECT value->>'id',value->>'calendar',value->>'title',value->>'$.details.description',value->>'$.details.location',
+ value->>'allDay',value->>'timeZone',value->>'start',value->>'end',value->>'series',value->>'slot' FROM json_each(?9))
  SELECT json_object('kind','meeting','spaceId',v.ws,'id',e.id,'title',e.title,'start',e.start,'end',e.end,'timeZone',e.time_zone,'calendarId',e.calendar_id,'allDay',e.all_day,
- 'seriesId',coalesce(s.series_id,e.ics_id),'slot',s.slot,'utcStart',strftime('%Y-%m-%dT%H:%M:%fZ',e.start),'description',substr(e.description,1,2000),'location',substr(e.location,1,300),
+ 'seriesId',coalesce(s.series_id,e.ics_id),'slot',coalesce(s.slot,e.virtual_slot),'computed',e.virtual_slot IS NOT NULL,'utcStart',strftime('%Y-%m-%dT%H:%M:%fZ',e.start),'description',substr(e.description,1,2000),'location',substr(e.location,1,300),
  'notes',json((SELECT json_group_array(n.id ORDER BY n.id) FROM meeting_notes m JOIN notes n ON n.id=m.note_id
  JOIN chat_calendar_spaces cs ON cs.workspace_id=n.workspace_id AND cs.calendar_id=e.calendar_id
  WHERE m.event_id=e.id AND n.workspace_id IN (SELECT value FROM json_each(?1)) AND n.deleted_at IS NULL AND n.area='notes')))
@@ -412,7 +497,7 @@ impl Query {
  WHERE (?2 IS NULL OR e.id=?2) AND (?3 IS NULL OR e.calendar_id=?3)
  AND (?4 IS NULL OR CASE WHEN e.all_day THEN e.end>?4 ELSE julianday(e.end)>julianday(?6) OR julianday(e.start)>=julianday(?6) END)
  AND (?5 IS NULL OR CASE WHEN e.all_day THEN e.start<=?5 ELSE julianday(e.start)<julianday(?7) END)
- ORDER BY e.start,e.id LIMIT 10001")?;
+ ORDER BY e.start,e.id LIMIT 10001"))?;
         let mut rows = stmt.query(params![
             spaces,
             a["meetingId"].as_str(),
@@ -421,7 +506,8 @@ impl Query {
             a["to"].as_str(),
             interval["timeMin"].as_str(),
             interval["timeMax"].as_str(),
-            self.zone
+            self.zone,
+            self.computed(db)?
         ])?;
         if self.kind == "meeting" && a["meetingId"].is_null() && self.interval.is_none() {
             out.partial=db.prepare("SELECT 1 FROM (SELECT id,calendar_id,revision,until_date FROM meeting_series UNION ALL SELECT id,calendar_id,1,until_date FROM ics_items WHERE recurring AND NOT deleted) WHERE calendar_id IN (SELECT calendar_id FROM chat_calendar_spaces WHERE workspace_id IN (SELECT value FROM json_each(?)))")?.exists([spaces])?;
@@ -436,8 +522,18 @@ impl Query {
             }
             let mut m: Value =
                 serde_json::from_str(&row.get::<_, String>(0)?).map_err(|_| Error::Invalid)?;
+            if m["computed"] == 0 {
+                m.as_object_mut().unwrap().remove("computed");
+            } else {
+                m["computed"] = json!(true);
+            }
             found = true;
             let ids = m["notes"].as_array().ok_or(Error::Invalid)?;
+            if (a["hasNote"] == "yes" && ids.is_empty())
+                || (a["hasNote"] == "no" && !ids.is_empty())
+            {
+                continue;
+            }
             if !a["noteId"].is_null() && !ids.contains(&a["noteId"]) {
                 continue;
             }
@@ -506,8 +602,8 @@ impl Query {
         for meeting in &meeting_ids {
             if !db
                 .prepare_cached(
-                    "SELECT 1 FROM chat_events e JOIN chat_calendar_spaces c ON c.calendar_id=e.calendar_id
-                WHERE e.id=? AND c.workspace_id IN (SELECT value FROM json_each(?))",
+                    &self.authorized("SELECT 1 FROM chat_events e JOIN chat_calendar_spaces c ON c.calendar_id=e.calendar_id
+                WHERE e.id=? AND c.workspace_id IN (SELECT value FROM json_each(?))"),
                 )?
                 .exists(params![meeting.as_str(), spaces])?
             {
@@ -542,7 +638,7 @@ impl Query {
  AND (?12 IS NULL OR n.id IN (SELECT value FROM json_each(?12)))
  AND (NOT ?10 OR n.checklist!='[]' OR instr(n.markdown,'[')>0)
  ORDER BY {rank} n.id LIMIT ?11");
-        let mut stmt = db.prepare(&sql)?;
+        let mut stmt = db.prepare(&self.authorized(&sql))?;
         let cap = if search { 128 } else { 20000 };
         let mut rows = stmt.query(params![
             spaces,
@@ -863,6 +959,7 @@ fn chunks(md: &str) -> Vec<(usize, &str, &str)> {
 struct Rows {
     items: Vec<Value>,
     partial: bool,
+    external: bool,
 }
 impl Rows {
     fn add(&mut self, v: Value) {
@@ -877,7 +974,7 @@ impl Rows {
         let search = q.name == "search_notes";
         let mut items = self.items;
         let count = items.len();
-        let accuracy = if self.partial {
+        let accuracy = if self.partial || self.external {
             "PARTIAL"
         } else if search {
             "MATCHES_ONLY"
@@ -962,9 +1059,12 @@ impl Rows {
         }
         let next = q.skip + page.len();
 
-        Ok(
-            json!({"accuracy":accuracy,"items":page,"nextCursor":(next<total).then_some(next),"complete":!self.partial&&!search&&q.skip==0&&next==total,"ambiguousTitles":ambiguous}),
-        )
+        let mut result = json!({"accuracy":accuracy,"items":page,"nextCursor":(next<total).then_some(next),"complete":!self.external&&!self.partial&&!search&&q.skip==0&&next==total,"ambiguousTitles":ambiguous});
+        if self.external {
+            result["scope"] = json!("AUTHORIZED_LOCAL_MEETINGS");
+            result["coverageLimit"] = json!("EXTERNAL_COVERAGE_UNKNOWN");
+        }
+        Ok(result)
     }
 }
 

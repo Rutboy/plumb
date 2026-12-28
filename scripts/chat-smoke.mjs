@@ -43,6 +43,7 @@ export async function chatSmoke(run, ipc, scratch, fixture, library) {
     await button(page, "AI").click();
     const memory = page.getByRole("switch", { name: "Memory", exact: true });
     const web = page.getByRole("switch", { name: "Web search" });
+    await expect(web).toBeEnabled();
     await expect(web).not.toBeChecked();
     await web.press("Space");
     await expect(web).toBeChecked();
@@ -273,6 +274,7 @@ export async function chatSmoke(run, ipc, scratch, fixture, library) {
     const web = page.getByRole("switch", { name: "Web search" });
     await expect(web).toBeChecked();
     await web.click();
+    await expect(web).toBeEnabled();
     await expect(web).not.toBeChecked();
     await page.keyboard.press("Escape");
     await button(page, "Chat").click();

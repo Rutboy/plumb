@@ -1,4 +1,24 @@
 export const workspaceTranslations: Record<string, string> = {
+  "Использовать встречи в Чате": "Use meetings in Chat",
+  "Доступны Чату": "Available to Chat",
+  "Новые календари пока не разрешены.": "New calendars are not yet allowed.",
+  "Доступ к Чату можно отключить.": "You can turn off Chat access.",
+  "Сохранение настройки": "Saving setting",
+  "Чат использует только уже импортированные встречи выбранных календарей.":
+    "Chat only uses meetings already imported from the selected calendars.",
+  "Обновить разрешение": "Update permission",
+  "выбрано календарей": "selected calendars",
+  "Переподключите календарь для доступа Чата.": "Reconnect the calendar to enable Chat access.",
+  "Выберите доступный календарь.": "Select an available calendar.",
+  "Не удалось сохранить доступ Чата.": "Could not save Chat access.",
+  "Заменить правило": "Replace rule",
+  "Правило из файла .ics": "Rule from .ics file",
+  "Новое правило заменит расписание из файла .ics, включая дополнительные и исключённые даты. Серия начнётся с выбранной встречи.":
+    "The new rule replaces the .ics schedule, including extra and excluded dates. The series will start with the selected meeting.",
+  "Правило повторения задано в файле .ics. Можно заменить правило, остановить повторение или удалить серию.":
+    "The .ics file defines the recurrence. You can replace the rule, stop repeating or delete the series.",
+  "На одну дату приходится несколько встреч. Выберите другую встречу для начала серии или сохраните исходное правило.":
+    "Multiple meetings fall on the same day. Choose another meeting to start the series or keep the original rule.",
   Создание: "Create",
   Изменение: "Edit",
   Удаление: "Delete",

@@ -44,6 +44,7 @@ export type ChatTarget = {
   day?: string;
   task?: string;
   meeting?: string;
+  computed?: boolean;
   start?: string;
   allDay?: number;
 };

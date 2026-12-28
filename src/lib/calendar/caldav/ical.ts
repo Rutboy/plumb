@@ -27,6 +27,8 @@ export function normalizeICalendar(
     includeOriginalDate?: boolean;
     includeCivilDates?: boolean;
     uniqueSlots?: boolean;
+    // Explicit RFC exceptions only when replacing a local imported rule.
+    replacement?: { cancelled: string[] };
   },
 ): CalendarEventDTO[] {
   const existingIdentities = options?.existingIdentities;
@@ -166,6 +168,7 @@ export function normalizeICalendar(
       const startValue = allDay ? parseDateKey(start.toString()) : new Date(millis(start)).toISOString();
       const endValue = allDay ? parseDateKey(end.toString()) : new Date(millis(end)).toISOString();
       if (
+        !options?.replacement &&
         !existingIdentities &&
         (allDay
           ? !(startValue < to && endValue > date)
@@ -283,6 +286,19 @@ export function normalizeICalendar(
       const master = revisions.get("master");
       const exceptions = [...revisions.entries()].filter(([key]) => key !== "master").map(([, event]) => event);
       if (master && cancelled(master)) continue;
+      if (options?.replacement) {
+        for (const exception of exceptions) {
+          const original = exception.recurrenceId;
+          if (cancelled(exception)) {
+            options.replacement.cancelled.push(
+              (original.isDate ? original : original.convertToZone((master ?? exception).startDate.zone))
+                .toString()
+                .slice(0, 10),
+            );
+          } else emit(exception, exception.startDate, exception.endDate, original, master);
+        }
+        continue;
+      }
       if (master?.isRecurring()) {
         exceptions.forEach((exception) => master.relateException(exception));
         const iterator = calendarRecurrenceIterator(master);

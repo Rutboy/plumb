@@ -164,7 +164,7 @@ export function MeetingActionsMenu({
         {(
           [
             ["move", editorText("Редактировать"), Pencil],
-            ["recurrence", editorText(event.icsSeries ? "Остановить повторение" : "Повторять"), Repeat2],
+            ["recurrence", editorText("Повторять"), Repeat2],
             ["delete", editorText("Удалить встречу"), Trash2],
           ] as const
         )

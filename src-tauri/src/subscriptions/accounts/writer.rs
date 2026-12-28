@@ -166,6 +166,11 @@ async fn execute(
     if discovery.source != j.source {
         return Err(("identity", 0));
     }
+    for url in &discovery.probes {
+        if dav::identity(url)? == j.collection && session.confirm_denial(url).await? {
+            return Err(("denied", 0));
+        }
+    }
     let cal = discovery
         .calendars
         .iter()

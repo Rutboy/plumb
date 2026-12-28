@@ -1,3 +1,4 @@
+import { CalendarAiAccess } from "./calendar-ai-access";
 import { useEffect, useRef, useState } from "react";
 import { CalendarSettingsView, type CalendarProviderState } from "./calendar-settings-view";
 import type {
@@ -50,6 +51,9 @@ export function CalendarSettings({
   visible?: boolean;
   onPendingChange?(pending: boolean): void;
 }) {
+  const [chat, setChat] = useState<Partial<Record<Provider, { pending: boolean; retry?: boolean; revision: string }>>>(
+    {},
+  );
   const [settings, setSettings] = useState<CalendarSettingsDTO | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [states, setStates] = useState<Record<Provider, ProviderState>>(() => ({
@@ -151,9 +155,63 @@ export function CalendarSettings({
   function selectCalendar({ provider, revision }: Integration, calendar: string, selected: boolean) {
     return run(provider, { kind: "select", provider, revision, calendar, selected });
   }
+  function access(i: Integration, busy: boolean) {
+    const { provider, revision } = i;
+    const state = chat[provider];
+    const selected = i.calendars.filter((c) => c.available && i.selectedCalendarIds.includes(c.id));
+    const granted = selected.filter((c) => i.chatCalendarIds?.includes(c.id));
+    const retry = state?.revision === i.chatRevision && state ? state.retry : undefined;
+    async function save(enabled: boolean) {
+      if (!begin(provider)) return;
+      setChat((old) => ({ ...old, [provider]: { pending: true, revision: i.chatRevision } }));
+      try {
+        const result = await local.calendarAccounts(workspace, {
+          kind: "chatAccess",
+          provider,
+          revision,
+          expected: i.chatRevision,
+          calendars: enabled ? selected.map((c) => c.id) : [],
+        });
+        if ("problem" in result) throw Error();
+        setChat((old) => ({ ...old, [provider]: undefined }));
+        if (mounted.current) {
+          ++sequence.current;
+          setSettings(result);
+        }
+      } catch {
+        setChat((old) => ({ ...old, [provider]: { pending: false, revision: i.chatRevision, retry: enabled } }));
+        reload.current();
+      } finally {
+        finish(provider);
+      }
+    }
+    return (
+      <CalendarAiAccess
+        providerName={t(provider === "YANDEX" ? "Яндекс Календарь" : "Другой CalDAV")}
+        account={i.account}
+        calendars={selected.map((c) => c.name)}
+        grantedCalendars={granted.map((c) => c.name)}
+        checked={granted.length > 0}
+        pending={Boolean(state?.pending)}
+        disabled={busy}
+        unavailableReason={
+          i.needsReconnect || i.error === "identity"
+            ? t("Переподключите календарь для доступа Чата.")
+            : !selected.length
+              ? t("Выберите доступный календарь.")
+              : undefined
+        }
+        needsScopeUpdate={granted.length > 0 && granted.length < selected.length}
+        retryEnabled={retry}
+        error={retry === undefined ? null : t("Не удалось сохранить доступ Чата.")}
+        onChange={save}
+      />
+    );
+  }
   if (!visible) return null;
   return (
     <CalendarSettingsView
+      renderIntegrationAccessory={access}
       {...{ settings, error, states, updateState, connectCalDav, selectCalendar, disconnect }}
       reload={() => reload.current()}
     />

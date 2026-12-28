@@ -31,7 +31,7 @@ pub(super) fn link(tx: &Transaction, ws: &str, event: &str, note: &str) -> Resul
     Ok(())
 }
 
-fn validate(tx: &Transaction, d: &Value) -> Result<()> {
+fn validate(tx: &rusqlite::Connection, d: &Value) -> Result<()> {
     valid_day(tx, d["rule"]["startDate"].as_str().ok_or(Error::Invalid)?)?;
     if d["rule"]["version"] != 1
         || !matches!(
@@ -78,7 +78,7 @@ pub(super) fn validate_zone(zone: &str) -> Result<()> {
         .map_err(|_| Error::Invalid)
 }
 
-fn validate_write(tx: &Transaction, d: &Value) -> Result<()> {
+pub(super) fn validate_write(tx: &rusqlite::Connection, d: &Value) -> Result<()> {
     validate(tx, d)?;
     validate_zone(d["timeZone"].as_str().ok_or(Error::Invalid)?)?;
     let rule = &d["rule"];
@@ -124,6 +124,7 @@ pub(super) fn set_rule(tx: &Transaction, ws: &str, event: &str, d: Option<&Value
     };
     if let Some(d) = d {
         validate_write(tx, d)?;
+        if exists(tx,"SELECT EXISTS(SELECT 1 FROM meeting_series WHERE id=? AND until_date IS NULL AND definition->'rule'=json(?))",params![series,d["rule"].to_string()])?{return Ok(());}
         changed(tx.execute("UPDATE meeting_series SET definition=json_set(definition,'$.rule',json(?1)),revision=revision+1,until_date=NULL
             WHERE id=?2 AND json_extract(definition,'$.rule.startDate')=?3",
             params![d["rule"].to_string(),series,d["rule"]["startDate"].as_str()])?)?;
@@ -158,7 +159,11 @@ pub(super) fn instant(value: &str) -> Result<jiff::Timestamp> {
     value.parse().map_err(|_| Error::Invalid)
 }
 
-fn check_occurrence(tx: &Transaction, ws: &str, row: &Occurrence) -> Result<()> {
+pub(super) fn check_occurrence(
+    tx: &rusqlite::Connection,
+    ws: &str,
+    row: &Occurrence,
+) -> Result<Value> {
     valid_day(tx, &row.slot)?;
     let raw:String=tx.query_row("WITH rule AS (
       SELECT definition, json_extract(definition,'$.rule.startDate') anchor,
@@ -174,7 +179,8 @@ fn check_occurrence(tx: &Transaction, ws: &str, row: &Occurrence) -> Result<()> 
       ELSE months % (step * iif(unit='YEAR',12,1))=0 AND ?4=date(anchor,months || ' months','floor')
     END",params![row.series_id,row.revision,ws,row.slot],|r|r.get(0)).optional()?.ok_or(Error::Conflict)?;
     let d: Value = serde_json::from_str(&raw).map_err(|_| Error::Invalid)?;
-    check_times(tx, &d, row)
+    check_times(tx, &d, row)?;
+    Ok(d)
 }
 
 pub(super) fn check_seed(
@@ -201,17 +207,30 @@ pub(super) fn check_seed(
     )
 }
 
-fn check_times(tx: &Transaction, d: &Value, row: &Occurrence) -> Result<()> {
+pub(super) fn check_times(tx: &rusqlite::Connection, d: &Value, row: &Occurrence) -> Result<()> {
+    let (a, b) = slot_times(tx, d, &row.slot)?;
+    if if d["allDay"] == true {
+        row.start != a || row.end != b
+    } else {
+        instant(&row.start)? != instant(&a)? || instant(&row.end)? != instant(&b)?
+    } {
+        return Err(Error::Invalid);
+    }
+    Ok(())
+}
+pub(super) fn slot_times(
+    tx: &rusqlite::Connection,
+    d: &Value,
+    slot: &str,
+) -> Result<(String, String)> {
     validate_write(tx, d)?;
     let end: String = tx.query_row(
         "SELECT date(?1,?2 || ' days')",
-        params![row.slot, d["endDayOffset"].as_i64()],
+        params![slot, d["endDayOffset"].as_i64()],
         |r| r.get(0),
     )?;
     if d["allDay"] == true {
-        if row.start != row.slot || row.end != end {
-            return Err(Error::Invalid);
-        }
+        Ok((slot.to_owned(), end))
     } else {
         let zone = jiff::tz::TimeZone::get(d["timeZone"].as_str().ok_or(Error::Invalid)?)
             .map_err(|_| Error::Invalid)?;
@@ -220,7 +239,7 @@ fn check_times(tx: &Transaction, d: &Value, row: &Occurrence) -> Result<()> {
                 .parse()
                 .map_err(|_| Error::Invalid)
         };
-        let a = wall(&row.slot, "startTime")?;
+        let a = wall(slot, "startTime")?;
         let b = wall(&end, "endTime")?;
         let start = zone.to_timestamp(a).map_err(|_| Error::Invalid)?;
         let mut finish = zone.to_timestamp(b).map_err(|_| Error::Invalid)?;
@@ -229,11 +248,11 @@ fn check_times(tx: &Transaction, d: &Value, row: &Occurrence) -> Result<()> {
                 .checked_add(a.duration_until(b))
                 .map_err(|_| Error::Invalid)?;
         }
-        if instant(&row.start)? != start || instant(&row.end)? != finish || finish <= start {
+        if finish <= start {
             return Err(Error::Invalid);
         }
+        Ok((format!("{start:.3}"), format!("{finish:.3}")))
     }
-    Ok(())
 }
 
 pub(crate) fn materialize(tx: &Transaction, ws: &str, rows: Vec<Occurrence>) -> Result<()> {

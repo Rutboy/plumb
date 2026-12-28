@@ -280,8 +280,11 @@ fn change(db: &Connection, cmd: Command) -> Result<Value> {
                 files::resolve(db, &id, &key)?;
                 return Ok(json!({"file":key.id}));
             }
-            return crate::store::work::resolve(db, sources.get(index).ok_or(Error::Changed)?)
-                .map_err(|_| Error::Changed);
+            let source = sources.get(index).ok_or(Error::Changed)?;
+            if source["kind"] == "meeting" {
+                return context::meeting_source(db, &run.to_string(), source);
+            }
+            return crate::store::work::resolve(db, source).map_err(|_| Error::Changed);
         }
         Command::DismissWeb => {
             db.execute("INSERT OR IGNORE INTO chat_web_dismissal(id) VALUES(1)", [])?;

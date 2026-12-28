@@ -500,15 +500,13 @@ export function useChatController(guard: Guard) {
         const space = { id: target.spaceId };
         const path = target.folder
           ? folderPath(space, target.folder)
-          : target.meeting && target.start
+          : (target.meeting || target.computed) && target.start
             ? meetingsPath(
                 space,
                 target.allDay
                   ? target.start
                   : meetingWallTime(new Date(target.start), calendarZone(spaces[0]?.id)).date,
-              ) +
-              "?meeting=" +
-              target.meeting
+              ) + (target.meeting ? "?meeting=" + target.meeting : "")
             : target.day
               ? dayPath(space, target.day)
               : regularNotePath(space, target.note!);

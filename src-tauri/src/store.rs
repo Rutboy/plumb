@@ -46,6 +46,7 @@ pub const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/023_calendar_accounts.sql"),
     include_str!("../migrations/024_calendar_access.sql"),
     include_str!("../migrations/025_calendar_writes.sql"),
+    include_str!("../migrations/026_calendar_chat.sql"),
 ];
 const HISTORY_PAGE_SIZE: usize = 50;
 

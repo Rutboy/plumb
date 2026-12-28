@@ -35,6 +35,23 @@ export function prepare(body: string, zone: string, strict = false) {
   }
   return JSON.stringify(doc);
 }
+export function replacement(raw: string, zones: string) {
+  const item: CalendarItem = JSON.parse(raw);
+  const replacement = { cancelled: [] as string[] };
+  const day = parseDateKey(item.anchor);
+  const body = item.ical.replace(/END:VCALENDAR\s*$/, () => [...JSON.parse(zones), "END:VCALENDAR"].join("\r\n"));
+  const events = normalizeICalendar(
+    [body],
+    { id: "ics", name: "iCalendar", primary: false },
+    day,
+    item.timeZone,
+    "",
+    addCalendarDaysToDateKey(day, 1),
+    { replacement, includeOriginalDate: true, includeCivilDates: true },
+  );
+  return JSON.stringify([events, replacement.cancelled]);
+}
+
 export function expand(raw: string, zones: string, from: string, to: string, zone: string) {
   const item: CalendarItem = JSON.parse(raw);
   return JSON.stringify(expandCalendarItem(item, JSON.parse(zones), from, to, zone));

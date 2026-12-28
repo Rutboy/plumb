@@ -591,6 +591,7 @@ pub fn commit_page(db: &mut Connection, ws: &str, page: Projection) -> Result<Va
 
 // Chat single-pass reads reject incomplete windows rather than returning an
 // authoritative count. The UI can request subsequent pages independently.
+#[cfg(test)]
 pub fn expand(
     tx: &Transaction,
     ws: &str,
@@ -612,6 +613,55 @@ pub fn expand(
     Ok(false)
 }
 
+// Chat expands the same definitions without inserting slots. Existing
+// identities, including tombstones and moves, always win.
+pub(super) fn preview(
+    db: &Connection,
+    ws: &str,
+    from: &str,
+    to: &str,
+    zone: &str,
+    rows: &mut std::collections::BTreeMap<(String, String), Value>,
+) -> Result<()> {
+    let mut cursor = None;
+    for _ in 0..40 {
+        let page =
+            read_page(db, ws, from, to, zone, cursor.as_deref(), true)?.project(from, to, zone)?;
+        for (rule, events) in page.groups {
+            for event in events {
+                let identity = text(&event, "sourceInstanceId")?;
+                let original = event["sourceTime"]["originalDate"]
+                    .as_str()
+                    .or_else(|| event["sourceTime"]["start"].as_str()?.get(..10))
+                    .ok_or(Error::Invalid)?;
+                if rule.until.as_deref().is_some_and(|until| original > until)
+                    || db
+                        .prepare_cached(
+                            "SELECT 1 FROM ics_instances WHERE item_id=? AND identity=?",
+                        )?
+                        .exists(params![rule.id, identity])?
+                {
+                    continue;
+                }
+                let tz = match event["sourceTime"]["basis"].as_str() {
+                    Some("INSTANT") => "UTC",
+                    Some("ZONED") => event["sourceTime"]["tzid"].as_str().unwrap_or(zone),
+                    _ => zone,
+                };
+                rows.insert((rule.id.clone(),identity.to_owned()),json!({"series":rule.id,"slot":original,"calendar":rule.calendar,"title":event["title"],"details":event["details"],"allDay":event["allDay"],"timeZone":tz,"start":event["start"],"end":event["end"]}));
+                if rows.len() > 5000 {
+                    return Err(Error::TooLarge);
+                }
+            }
+            cursor = Some(rule.id);
+        }
+        if !page.more {
+            return Ok(());
+        }
+    }
+    Err(Error::TooLarge)
+}
+
 pub fn set_rule(tx: &Transaction, ws: &str, event: &str, rule: Option<&Value>) -> Result<bool> {
     let current:Option<(String,String)>=tx.query_row("SELECT i.id,coalesce(json_extract(x.source_time,'$.originalDate'),substr(json_extract(x.source_time,'$.start'),1,10))
       FROM ics_items i JOIN ics_instances x ON x.item_id=i.id JOIN calendar_spaces c USING(calendar_id) JOIN active_events e ON e.id=x.event_id
@@ -619,8 +669,9 @@ pub fn set_rule(tx: &Transaction, ws: &str, event: &str, rule: Option<&Value>) -
     let Some((id, date)) = current else {
         return Ok(false);
     };
-    if rule.is_some() {
-        return Err(Error::Invalid);
+    if let Some(d) = rule {
+        replace_rule(tx, &id, event, d)?;
+        return Ok(true);
     }
     valid_day(tx, &date)?;
     tx.execute(
@@ -632,6 +683,108 @@ pub fn set_rule(tx: &Transaction, ws: &str, event: &str, rule: Option<&Value>) -
         [event],
     )?;
     Ok(true)
+}
+
+// Keep the UID/fingerprint for duplicate detection. Only the native
+// series will expand after conversion, with the original series UUID.
+fn replace_rule(tx: &Transaction, id: &str, event: &str, d: &Value) -> Result<()> {
+    let (cal,raw,zones,start,end,day,title,details,zone):(String,String,String,String,String,bool,String,String,String)=tx.query_row(
+        "SELECT i.calendar_id,i.definition,f.zones,
+        CASE WHEN NOT x.moved AND x.source_time->>'basis'='FLOATING' THEN floating_instant(?3,x.source_time->>'start') ELSE e.start END,
+        CASE WHEN NOT x.moved AND x.source_time->>'endBasis'='FLOATING' THEN floating_instant(?3,x.source_time->>'end') ELSE e.end END,
+        e.all_day,e.title,e.details,CASE WHEN NOT x.moved AND x.source_time->>'basis'='FLOATING' THEN ?3 ELSE e.time_zone END
+        FROM ics_items i JOIN ics_files f ON i.file_id=f.id JOIN events e ON e.calendar_id=i.calendar_id
+        JOIN ics_instances x ON x.event_id=e.id AND x.item_id=i.id WHERE i.id=?1 AND e.id=?2 AND i.calendar_id NOT IN (SELECT calendar_id FROM external_calendars)",
+        params![id,event,text(d,"timeZone")?],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?,r.get(6)?,r.get(7)?,r.get(8)?)))?;
+    let mut definition = d.clone();
+    if !definition.is_object() {
+        return Err(Error::Invalid);
+    }
+    definition["title"] = json!(title);
+    definition["details"] = parse(&details)?;
+    meetings::validate_write(tx, &definition)?;
+    if definition["timeZone"] != zone || definition["allDay"] != day {
+        return Err(Error::Invalid);
+    }
+    let anchor = text(&definition["rule"], "startDate")?;
+    meetings::check_times(
+        tx,
+        &definition,
+        &crate::model::Occurrence {
+            series_id: id.to_owned(),
+            revision: 1,
+            slot: anchor.into(),
+            start,
+            end,
+        },
+    )?;
+    let item = parse(&raw)?;
+    let (overrides, cancelled) = Engine::new()?.replacement(&raw, &zones)?;
+    for row in overrides {
+        insert(tx, id, &cal, &item, &row)?;
+        tx.execute(
+            "UPDATE ics_instances SET exception=1 WHERE item_id=? AND identity=?",
+            params![id, text(&row, "sourceInstanceId")?],
+        )?;
+    }
+    tx.execute(
+        "INSERT INTO meeting_series(id,calendar_id,definition) VALUES(?,?,?)",
+        params![id, cal, definition.to_string()],
+    )?;
+    // The target rule has one occurrence per civil day. A collision must
+    // roll the entire replacement back, never drop an exception or note.
+    if exists(tx,"SELECT EXISTS(SELECT 1 FROM ics_instances WHERE item_id=?
+        GROUP BY coalesce(source_time->>'originalDate',substr(source_time->>'start',1,10)) HAVING count(*)>1)",[id])?{
+        return Err(Error::Conflict);
+    }
+    tx.execute("INSERT INTO meeting_slots(series_id,slot,event_id,exception)
+        SELECT item_id,coalesce(source_time->>'originalDate',substr(source_time->>'start',1,10)),event_id,
+        iif(event_id=? OR exception OR moved,1,0) FROM ics_instances WHERE item_id=?",params![event,id])?;
+    for date in cancelled {
+        valid_day(tx, &date)?;
+        tx.execute(
+            "INSERT INTO meeting_slots(series_id,slot,exception) VALUES(?,?,1)",
+            params![id, date],
+        )?;
+    }
+    tx.execute("UPDATE events SET import_key=NULL WHERE id IN (SELECT event_id FROM meeting_slots WHERE series_id=?)",[id])?;
+    tx.execute("UPDATE events SET time_zone=?1,start=floating_instant(?1,x.source_time->>'start'),
+        end=CASE WHEN x.source_time->>'endBasis'='FLOATING' THEN floating_instant(?1,x.source_time->>'end') ELSE events.end END
+        FROM ics_instances x WHERE x.item_id=?2 AND x.event_id=events.id AND NOT x.moved AND x.source_time->>'basis'='FLOATING'",params![zone,id])?;
+    if exists(tx,"SELECT EXISTS(SELECT 1 FROM meeting_slots WHERE series_id=? AND slot=? AND event_id<>? AND NOT exception)",params![id,anchor,event])?{
+        return Err(Error::Conflict);
+    }
+    // A moved seed starts the new pattern on its actual day. Reserve the
+    // old identity as well, so neither day generates a second occurrence.
+    if !exists(
+        tx,
+        "SELECT EXISTS(SELECT 1 FROM meeting_slots WHERE series_id=? AND slot=? AND event_id=?)",
+        params![id, anchor, event],
+    )? {
+        tx.execute(
+            "INSERT OR IGNORE INTO meeting_slots(series_id,slot,exception) VALUES(?,?,1)",
+            params![id, anchor],
+        )?;
+    }
+    let mut stmt=tx.prepare("SELECT event_id,slot FROM meeting_slots WHERE series_id=? AND exception=0 AND event_id IS NOT NULL")?;
+    let ordinary = stmt
+        .query_map([id], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for (uuid, slot) in ordinary {
+        let (start, end) = meetings::slot_times(tx, &definition, &slot)?;
+        tx.execute("UPDATE events SET start=?,end=?,time_zone=?,all_day=?,title=?,details=?,location=coalesce(?,''),
+           description=coalesce(?,'') WHERE id=?",params![start,end,zone,day,title,details,definition["details"]["location"].as_str(),definition["details"]["description"].as_str(),uuid])?;
+        // These are regenerated rule slots, not user edits.
+        tx.execute(
+            "UPDATE meeting_slots SET exception=0 WHERE event_id=?",
+            [uuid],
+        )?;
+    }
+    tx.execute("DELETE FROM ics_instances WHERE item_id=?", [id])?;
+    tx.execute("UPDATE ics_items SET deleted=1 WHERE id=?", [id])?;
+    Ok(())
 }
 
 pub fn delete_series(tx: &Transaction, ws: &str, id: &str) -> Result<bool> {

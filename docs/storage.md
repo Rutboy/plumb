@@ -34,6 +34,7 @@ Tauri resolves the standard application data directory for identifier `app.plumb
 | `chat_conversations`, `chat_turns` | Conversation title, update time, per-conversation draft and ordered user messages |
 | `chat_runs`, `chat_receipts` | Attempts, stable reply IDs, partial or completed text, cited source metadata, provider selection, search preference at admission and per-step outcomes |
 | `chat_scope`, `chat_context` | Selected workspace or all workspaces, context revision, admitted IDs, date, zone, activity and private-history flag |
+| `dav_chat_policy`, `chat_dav_scope` | Device-only read consent and the frozen upper bound for a Chat run |
 | `chat_policy`, `chat_authority` | Conversation policy and immutable run grant with its epoch |
 | `chat_actions` | Proposal, preview, baseline, checked changes, status, postimage digest and undo receipt |
 | `memory_state`, `memory_runs` | Library identity, generation, settings token, admission fences and pending clarification handles |
@@ -74,6 +75,8 @@ Notes created through `linkMeetingNote` use the destination workspace’s live, 
 - `ics_files` stores VTIMEZONE components once per publication. `ics_items` preserves a version 1 definition containing the normalized VEVENT group, UID, anchor, time zone and flags. The fingerprint covers sorted unique source components and zone definitions. An identical calendar/UID and fingerprint is a duplicate, a different fingerprint is a conflict. Neither overwrites local edits or revives deletions. Missing UIDs imply no deletion. A matching old flattened key has no source fingerprint and conflicts. An opaque legacy key makes all otherwise unknown UIDs in that destination ambiguous. Use a new calendar to import those rules. Dates alone cannot recover lost rules.
 - `ics_instances` reserves an original identity within the item. A singleton uses null, DATE uses its civil day, UTC and zoned values use epoch seconds and floating values use the civil timestamp. RECURRENCE-ID survives moves. `event_id` references the canonical `events` UUID and becomes null on deletion. Local exceptions survive subsequent projections. A time edit ends floating projection. Stopping a series retains its source, selected occurrence and edited exceptions. Series deletion retires its UID and removes its events. Notes and audio remain independent.
 
+Explicit replacement of a local file rule transfers original day slots, local tombstones and RFC overrides to the native series in one transaction. A chosen occurrence supplies the wall-time seed. Its UUID and the series UUID survive. The archived UID and fingerprint still prevent reimport. Ordinary slots follow the new pattern while edited instances stay independent. The native key can represent one slot per civil date. A collision, including a moved seed landing on an existing ordinary slot, fails without changing the source.
+
 ### ICS subscriptions
 
 [Migration 22](../src-tauri/migrations/022_calendar_subscriptions.sql) adds an optional source descriptor to calendar jobs. A row in `ics_subscriptions` identifies a read-only calendar across every workspace link. Schema 23 uses HMAC-SHA-256 of the previous normalized URL digest. A random 32-byte key lives only in the library’s ICS vault. The first native worker or subscription operation converts the legacy digest inventory and matching receipts in one transaction. This preserves existing handles without recovering links. Until the vault is available the conversion remains pending. Older ready and queued link previews lack METHOD evidence and require a new preview. A schema 22 backup receives opaque placeholders on restore. A missing secret requires the user to replace the link on that calendar. SQLite stores validators, the parsing zone, binding revision, generation, error category and retry deadline. The calendar data and note history remain ordinary local library data.
@@ -97,6 +100,12 @@ A confirmed account revocation sets `problem='revoked'`. The `visible_dav` view 
 A device-local record in `dav_denials` preserves separate account and collection access epochs across restore. The account epoch also protects collections that were absent on the device when access was revoked. The portable copy contains the connection state, both epochs and retired slots. It contains no local denial inventory, active credential handles or private paths. A restore cannot reauthorize an earlier epoch, even after an unrelated period was refreshed. A portable snapshot of previously readable data remains readable without credentials on a fresh device. Schema 23 backups that already replaced a historical revocation with a generic missing-credential status cannot reconstruct that distinction on a new device.
 
 Divergent non-null denial epochs on restore create a fresh local epoch. Neither branch can undo the withdrawal. A subsequent positive discovery can expose the calendar, and only a confirmed period read can revive its retired slots. A Depth 0 denial inside Multi-Status must name the exact collection and have one unambiguous resource status.
+
+### Calendar consent for Chat
+
+[Migration 26](../src-tauri/migrations/026_calendar_chat.sql) starts with empty authority tables. Each policy binds the verified identity and opaque vault handle to the account, selected calendar IDs and a fresh revision. A settings token covers the account revision, policy revision, availability and collection epochs. Unchanged saves retain the existing grant. Losing selection or availability removes an ID. Rotation of credentials, disconnect, identity mismatch and revocation invalidate consent. A transient failure leaves the grant intact.
+
+The run stores only admitted calendar, workspace and revision tuples. The live view also requires the current source, active handle, selection and workspace membership. Proofs bind the resulting scope digest and query result. Portable backups clear both authority tables. Restore never copies them and clears the previous device grants in the replacement transaction. Historical evidence that depended on an absent grant fails verification even if authorization is granted again.
 
 ### Calendar write receipts
 
@@ -182,7 +191,7 @@ The registry checks byte count, original SHA-256, extractor schema and derived S
 
 [Migration 18](../src-tauri/migrations/018_chat_continuation.sql) adds three strict tables. Restoring a pre-18 backup leaves these tables empty. It preserves the previous search setting and all text-only receipts. The blocked marker follows its run on deletion. Dismissing the introduction neither enables search nor issues a request.
 
-The native writer checks the active media stage, original conversation, draft identities, versions and limits in the transaction that appends the instruction. A text-only turn reading earlier media can acquire its first snapshot here. Replaying a receipt requires the same ordered file versions. Failed admission leaves the draft available. Restore validates each file against the same turn and extraction version. The backup test checks 67 strict tables through schema 25, including an empty device credential inventory.
+The native writer checks the active media stage, original conversation, draft identities, versions and limits in the transaction that appends the instruction. A text-only turn reading earlier media can acquire its first snapshot here. Replaying a receipt requires the same ordered file versions. Failed admission leaves the draft available. Restore validates each file against the same turn and extraction version. The backup test checks 69 strict tables through schema 26, including an empty device credential inventory.
 
 ### Library memory
 

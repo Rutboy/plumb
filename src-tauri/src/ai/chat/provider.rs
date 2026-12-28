@@ -72,7 +72,8 @@ fn build(
                     let run: String = row.get(3)?;
                     if !row.get::<_, bool>(5)?
                         || row.get::<_, bool>(4)?
-                            && super::context::prove(db, id, &run, &valid, true).is_err()
+                            && (!evidence.covers(db, &run)?
+                                || super::context::prove(db, id, &run, &valid, true).is_err())
                     {
                         // A retired memory remains in the UI only. Its earlier
                         // presence is not evidence for the next answer either.
@@ -84,6 +85,7 @@ fn build(
                     }
                     if row.get::<_, bool>(4)? {
                         valid.insert(run.clone());
+                        evidence.external |= db.query_row("SELECT coalesce(json_extract(proof,'$.external'),0) FROM chat_proofs WHERE run=?",[&run],|r|r.get::<_,bool>(0))?;
                         evidence.historical.push(run);
                     }
                 }
@@ -685,7 +687,10 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
  let (conversation,web):(String,bool)=db.query_row("SELECT conversation,web FROM chat_runs r JOIN chat_turns t ON t.id=r.turn WHERE r.id=?",[&run.id],|r|Ok((r.get(0)?,r.get(1)?)))?;
  Ok((conversation,web,super::context::load(db,&run.id)?))
  })?;
-    let mut evidence = Evidence::default();
+    let mut evidence = Evidence {
+        ceiling: run.id.clone(),
+        ..Default::default()
+    };
     let mut body = run.guarded(|db| build(db, &id, p, web, &mut evidence))?;
     body["instructions"] = json!(format!(
         "{NORMAL}\nLocal date {}. Calendar zone {}.",
@@ -919,6 +924,9 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
             }
             if !feedback.is_empty() {
                 answer = format!("{}\n\n{}", answer, feedback).trim().to_owned();
+            }
+            if evidence.external {
+                answer.push_str(if ru {"\n\nВо внешних календарях учтены только уже импортированные встречи. Список и количество могут быть неполными."} else {"\n\nOnly imported meetings from external calendars are included. Lists and counts may be incomplete."});
             }
             return run.guarded(|db| publish(db, &run.id, &answer, &fresh, &evidence));
         };

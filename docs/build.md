@@ -150,6 +150,12 @@ synthetic WAV into the editor. Set `PLUMB_TEST_RECORD=1` to also record through
 the simulated microphone before the second upload. The test also edits event details, rejects an HTTP call link, and attaches and detaches a second note while preserving its document. Both scripts leave test
 fixtures in the isolated library.
 
+### Calendar authorization and recurrence regression
+
+Run `npm run rust:test -- --lib -- calendar_access chat_grants_do_not simultaneous_denials explicit_import floating_time_in_chat` and the full native suite. The three-calendar fixture uses a task-local synthetic secret and real loopback TLS. The separate OS tests still require a writable credential store. The Chat loopback fixture examines outgoing JSON and revokes permission between rounds. Verify exact local counts, partial imported counts and a missing direct ID. Check that the calendar row count stays unchanged after a projected range read.
+
+Run `npm test -- src/components/calendar-settings.test.tsx src/components/meeting-dialog.test.tsx`. In a disposable library check both settings entry points, an added calendar before and after explicit approval, removal and reselection, then restore without consent. Open a file series, cancel, then replace the rule and check edited and deleted days after restart. Run the Meetings, workspace and Chat WebView2 checks in separate profiles. Use authorized disposable accounts for live provider checks.
+
 ### CalDAV write acceptance
 
 Run `npm test -- src/lib/calendar/caldav src/components/meeting-dialog.test.tsx src/components/meetings/dav-move.test.tsx src/components/calendar-settings.test.tsx` and `npm run rust:test -- --lib -- caldav subscriptions::accounts`. Use the full Rust suite for upgrades, backups, history and attachment integrity. The TLS fixtures exercise conditional headers, server normalization, missing proofs, narrower resource privileges, response loss, retry limits and projection. The Meetings desktop smoke exercises receipt fencing through Tauri by delivering a synthetic request after its check and again after restart. The calendar-wire smoke covers offline restored calendars. It does not certify remote writes on a real provider.

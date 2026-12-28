@@ -352,6 +352,7 @@ pub(super) struct Collection {
 pub(super) struct Discovery {
     pub(super) complete: bool,
     pub(super) denied: Option<String>,
+    pub(super) probes: Vec<Url>,
     pub(super) source: String,
     pub(super) calendars: Vec<Collection>,
 }
@@ -617,7 +618,7 @@ impl Session<'_> {
     pub(super) async fn revoked(&self) -> bool {
         matches!(self.check_account().await, Err(("revoked", _)))
     }
-    async fn confirm_denial(&self, url: &Url) -> Result<bool> {
+    pub(super) async fn confirm_denial(&self, url: &Url) -> Result<bool> {
         let probe = r#"<d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>"#;
         let error = match transport::send(
             url,
@@ -660,6 +661,7 @@ impl Session<'_> {
                             source: source.to_owned(),
                             complete: false,
                             denied: Some(key),
+                            probes: vec![],
                             calendars: vec![],
                         });
                     }
@@ -702,6 +704,7 @@ impl Session<'_> {
             return Ok(Discovery {
                 complete: true,
                 denied: None,
+                probes: vec![],
                 source: digest(json!([self.login, cal.id]).to_string()),
                 calendars: vec![cal],
             });
@@ -712,27 +715,22 @@ impl Session<'_> {
             .iter()
             .any(|e| identity(&e.url).as_ref() == Ok(&home_key));
         // Never turn a partial listing into proof of absence for a sibling.
-        // Confirm at most one explicit child denial per discovery.
-        let mut refusals = listing.iter().filter(|e| e.denied);
-        let denied = if let Some(entry) = refusals.next() {
-            if !complete
-                || previous != Some(&source)
-                || refusals.next().is_some()
-                || !self.confirm_denial(&entry.url).await?
-            {
-                return Err(INVALID);
-            }
-            Some(identity(&entry.url)?)
-        } else {
-            None
-        };
+        let probes: Vec<_> = listing
+            .iter()
+            .filter(|e| e.denied)
+            .map(|e| e.url.clone())
+            .collect();
+        if !probes.is_empty() && (!complete || previous != Some(&source)) {
+            return Err(INVALID);
+        }
         let mut calendars: Vec<_> = listing.into_iter().filter_map(|e| e.calendar).collect();
         calendars.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(Discovery {
             source,
             calendars,
-            complete: complete && denied.is_none(),
-            denied,
+            complete: complete && probes.is_empty(),
+            denied: None,
+            probes,
         })
     }
     pub(super) async fn report(&self, url: &Url, from: &str, to: &str) -> Result<Vec<Resource>> {

@@ -372,3 +372,25 @@ it("checks a lost response in the original workspace and preserves a refused dra
   expect(check).toHaveBeenLastCalledWith("workspace", send.mock.calls[0][1]);
   expect(send).toHaveBeenCalledOnce();
 });
+
+it("requires an explicit rule change before replacing an imported series", async () => {
+  Object.assign(data, { slots: [], series: [] });
+  const imported = { ...meeting, icsSeries: "imported" };
+  render(<MeetingDialog calendarId="local" date={date} mode="recurrence" meeting={imported} onClose={vi.fn()} />);
+  const save = screen.getByRole("button", { name: "Заменить правило" });
+  expect(save).toBeDisabled();
+  expect(screen.getByText(/Новое правило заменит/)).toBeVisible();
+  expect(submit).not.toHaveBeenCalled();
+  const choice = screen.getByRole("combobox", { name: "Повторение" });
+  fireEvent.keyDown(choice, { key: "ArrowDown" });
+  fireEvent.click(await screen.findByRole("option", { name: "Каждую неделю" }));
+  expect(save).toBeEnabled();
+  fireEvent.click(save);
+  await waitFor(() =>
+    expect(submit.mock.calls[0][0]).toMatchObject({
+      kind: "setRecurrence",
+      id: meeting.id,
+      definition: { rule: { unit: "WEEK" } },
+    }),
+  );
+});

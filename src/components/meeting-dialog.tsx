@@ -303,7 +303,13 @@ export function MeetingDialog({
   const [endDate, setEndDate] = useState(end.date),
     [endTime, setEndTime] = useState(end.time);
   const [repeat, setRepeat] = useState(
-    recurrenceRule ? (recurrenceRule.interval === 1 ? recurrenceRule.unit : "CUSTOM") : "NONE",
+    mode === "recurrence" && meeting?.icsSeries
+      ? "ORIGINAL"
+      : recurrenceRule
+        ? recurrenceRule.interval === 1
+          ? recurrenceRule.unit
+          : "CUSTOM"
+        : "NONE",
   );
   const [unit, setUnit] = useState<"DAY" | "WEEK" | "MONTH" | "YEAR">(
     recurrenceRule?.unit === "WEEK" || recurrenceRule?.unit === "MONTH" || recurrenceRule?.unit === "YEAR"
@@ -351,9 +357,11 @@ export function MeetingDialog({
     ...(callUrl.trim() ? { callUrl: callUrl.trim() } : {}),
     ...(!external && participants.trim() ? { participants: participantsFromText(participants) } : {}),
   });
-  const stopImported = mode === "recurrence" && Boolean(meeting?.icsSeries);
-  const showRepeat = (mode === "recurrence" && !stopImported) || (mode === "create" && Boolean(presentation));
+  const imported = mode === "recurrence" && Boolean(meeting?.icsSeries);
+  const stopImported = imported && repeat === "NONE";
+  const showRepeat = mode === "recurrence" || (mode === "create" && Boolean(presentation));
   const saveDisabled =
+    repeat === "ORIGINAL" ||
     workspace !== journal.activeSpace.id ||
     Boolean(receipt) ||
     conflict ||
@@ -367,7 +375,7 @@ export function MeetingDialog({
   const heading = {
     create: editorText("Новая встреча"),
     move: editorText("Редактировать встречу"),
-    recurrence: editorText(stopImported ? "Остановить повторение" : "Повторять встречу"),
+    recurrence: editorText("Повторять встречу"),
     delete: editorText("Удалить встречу?"),
   }[mode];
   function startChanged(day: DateKey, time: string) {
@@ -570,8 +578,14 @@ export function MeetingDialog({
         else await write({ kind: "event", event });
       }
       onClose();
-    } catch {
-      setError(editorText("Не удалось сохранить встречу. Проверьте дату и время и попробуйте ещё раз."));
+    } catch (reason) {
+      setError(
+        imported && reason === "conflict"
+          ? editorText(
+              "На одну дату приходится несколько встреч. Выберите другую встречу для начала серии или сохраните исходное правило.",
+            )
+          : editorText("Не удалось сохранить встречу. Проверьте дату и время и попробуйте ещё раз."),
+      );
     } finally {
       pending.current = false;
       setBusy(false);
@@ -602,7 +616,7 @@ export function MeetingDialog({
               ? editorText("Удалить")
               : mode === "create"
                 ? editorText("Создать встречу")
-                : editorText(stopImported ? "Остановить повторение" : "Сохранить")}
+                : editorText(stopImported ? "Остановить повторение" : imported ? "Заменить правило" : "Сохранить")}
       </Button>
     </>
   );
@@ -663,7 +677,7 @@ export function MeetingDialog({
       {!presentation && (
         <DialogHeader>
           <DialogTitle>{heading}</DialogTitle>
-          {mode !== "create" && !stopImported && (
+          {mode !== "create" && !imported && (
             <DialogDescription>
               {mode === "move"
                 ? editorText("Изменится только эта встреча. Связанная заметка сохранится.")
@@ -790,6 +804,7 @@ export function MeetingDialog({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
+                {imported && <SelectItem value="ORIGINAL">{editorText("Правило из файла .ics")}</SelectItem>}
                 {(!external || mode === "create") && <SelectItem value="NONE">{editorText("Не повторять")}</SelectItem>}
                 <SelectItem value="DAY">{editorText("Каждый день")}</SelectItem>
                 <SelectItem value="WEEKDAY">{editorText("По будням")}</SelectItem>
@@ -836,6 +851,13 @@ export function MeetingDialog({
                 </p>
               )}
             </>
+          )}
+          {imported && !stopImported && (
+            <p className="text-sm text-muted-foreground">
+              {editorText(
+                "Новое правило заменит расписание из файла .ics, включая дополнительные и исключённые даты. Серия начнётся с выбранной встречи.",
+              )}
+            </p>
           )}
           {mode === "recurrence" && (
             <p className="text-sm text-muted-foreground">

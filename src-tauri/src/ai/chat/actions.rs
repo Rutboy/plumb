@@ -168,7 +168,7 @@ impl Prepared {
         };
         plan["dependencies"] = json!(reads
             .iter()
-            .map(|(q, hash)| json!({"name":q.name,"args":q.args,"interval":q.interval,"hash":hash}))
+            .map(|(q, hash)| json!({"name":q.name,"args":q.args,"interval":q.interval,"calendarProof":q.calendar_proof,"hash":hash}))
             .collect::<Vec<_>>());
         run.guarded(|db| {
             domain::finalize(db, &mut plan, projection).map_err(|_| Error::InvalidRequest)
@@ -225,6 +225,10 @@ fn dependency_stamps(db: &Connection, run: &str, p: &Value) -> Result<Vec<(Strin
             d["args"].clone(),
         )
         .map_err(|_| Error::Changed)?;
+        q.bind(db, run).map_err(|_| Error::Changed)?;
+        if json!(q.calendar_proof) != d["calendarProof"] {
+            return Err(Error::Changed);
+        }
         if !d["interval"].is_null() {
             q.interval = Some(d["interval"].clone())
         }

@@ -579,11 +579,24 @@ fn dav_write_fences_restore_restart_and_duplicate_requests() {
 #[test]
 fn dav_write_rejects_stale_workspace_credential_selection_and_revocation() {
     use db::writes::{self, Admission};
-    for mode in ["workspace", "credentials", "selection", "access"] {
+    for mode in [
+        "workspace",
+        "credentials",
+        "selection",
+        "access",
+        "identity",
+        "missing_vault",
+    ] {
         let dir = tempdir().unwrap();
         let mut s = Store::open(dir.path().join("live")).unwrap();
         let ws = workspace(&mut s);
         let cal = connect(&mut s, &ws, "owner");
+        let rev = revision(&s);
+        let token = db::settings(&s.db).unwrap()["integrations"][0]["chatRevision"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        db::chat_access(&mut s.db, PROVIDER, &rev, &token, vec![cal.clone()]).unwrap();
         let request = id();
         let revision = revision(&s);
         let intent=serde_json::from_value::<writes::Intent>(json!({"requestId":request,"revision":revision,"scope":"instance","calendar":cal,"day":"2030-01-02","input":{"requestId":request}})).unwrap();
@@ -607,7 +620,15 @@ fn dav_write_rejects_stale_workspace_credential_selection_and_revocation() {
             "selection" => {
                 db::change(&mut s.db, PROVIDER, &revision, Some((&cal, false, &ws))).unwrap()
             }
+            "identity" => writes::failure(&mut s.db, &job, "identity", 0, false).unwrap(),
+            "missing_vault" => writes::failure(&mut s.db, &job, "credentials", 0, false).unwrap(),
             _ => writes::failure(&mut s.db, &job, "revoked", 0, false).unwrap(),
+        }
+        if mode != "workspace" {
+            assert_eq!(
+                db::settings(&s.db).unwrap()["integrations"][0]["chatCalendarIds"],
+                json!([])
+            );
         }
         assert!(!writes::current(&s.db, &job).unwrap());
         assert!(writes::sent(&mut s.db, &job).is_err());
@@ -640,6 +661,7 @@ fn dav_write_discovery_withdrawal_survives_automatic_catalog() {
         }],
         true,
         None,
+        false,
     )
     .unwrap();
     let right = |s: &Store| {
@@ -732,4 +754,53 @@ fn dav_receipt_fences_late_delivery_and_sqlite_admission_failure() {
     lost.input["title"] = json!("changed");
     assert!(writes::prepare(&mut store.db, &ws, &lost).is_err());
     assert!(writes::receipt(&mut store.db, &ws, &lost).is_err());
+}
+
+#[test]
+fn chat_grants_do_not_survive_withdrawal_reconnect_or_backup() {
+    let dir = tempdir().unwrap();
+    let mut s = Store::open(dir.path().join("live")).unwrap();
+    let ws = workspace(&mut s);
+    let id = connect(&mut s, &ws, "owner");
+    let grant = |s: &mut Store| {
+        let old = db::settings(&s.db).unwrap()["integrations"][0].clone();
+        db::chat_access(
+            &mut s.db,
+            PROVIDER,
+            old["revision"].as_str().unwrap(),
+            old["chatRevision"].as_str().unwrap(),
+            vec![id.clone()],
+        )
+        .unwrap();
+        assert_eq!(
+            db::settings(&s.db).unwrap()["integrations"][0]["chatCalendarIds"],
+            json!([id])
+        );
+    };
+    let closed = |s: &Store| {
+        assert_eq!(
+            db::settings(&s.db).unwrap()["integrations"][0]["chatCalendarIds"],
+            json!([])
+        )
+    };
+    closed(&s);
+    grant(&mut s);
+    let backup = s.backup(dir.path()).unwrap();
+    let poll = db::due(&s.db, PROVIDER).unwrap().unwrap();
+    db::failure(&mut s.db, &poll, "denied", 0).unwrap();
+    closed(&s);
+    connect(&mut s, &ws, "owner");
+    closed(&s);
+    grant(&mut s);
+    connect(&mut s, &ws, "owner");
+    closed(&s);
+    grant(&mut s);
+    s.restore(&backup).unwrap();
+    closed(&s);
+    connect(&mut s, &ws, "owner");
+    closed(&s);
+    grant(&mut s);
+    let job = db::account(&s.db, PROVIDER).unwrap().unwrap();
+    db::catalog_failure(&mut s.db, &job, "revoked", 0).unwrap();
+    closed(&s);
 }

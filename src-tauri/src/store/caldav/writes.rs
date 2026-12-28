@@ -307,16 +307,16 @@ pub fn failure(
       params![rejected,problem,retry,j.id,j.cal,j.revision,j.generation])?;
     // A changed grant fences publication, including definitive failure claims.
     db.execute("UPDATE dav_writes SET phase=iif(attempts=0,'failed','unknown'),problem=iif(?1='access','access','stale'),due=unixepoch()+30 WHERE request=?2 AND phase IN ('prepared','sent')",params![problem,j.id])?;
-    if matches!(problem, "revoked" | "denied") {
-        if problem == "revoked" {
-            if let Some(job) = account(db, &j.provider)? {
-                if job.revision == j.revision && job.handle == j.handle {
-                    account_failure(db, &job.id, "revoked", 0)?;
-                }
+    if matches!(problem, "revoked" | "denied" | "credentials" | "identity") {
+        let account:Option<String>=db.query_row("SELECT account_id FROM visible_dav
+          WHERE calendar_id=? AND revision=? AND handle=? AND identity=? AND generation=? AND collection=?",
+          params![j.cal,j.revision,j.handle,j.source,j.generation,j.collection],|r|r.get(0)).optional()?;
+        if let Some(id) = account {
+            if problem == "denied" {
+                db.execute("UPDATE dav_calendars SET available=0,access_epoch=lower(hex(randomblob(16))),generation=generation+1,problem='denied' WHERE calendar_id=?",[&j.cal])?;
+            } else {
+                account_failure(db, &id, problem, subscriptions::delay(0, retry))?;
             }
-        } else {
-            db.execute("UPDATE dav_calendars SET available=0,access_epoch=lower(hex(randomblob(16))),generation=generation+1,problem='denied'
-              WHERE calendar_id=? AND account_id IN(SELECT id FROM dav_accounts WHERE revision=? AND handle=?)",params![j.cal,j.revision,j.handle])?;
         }
     }
     if retry > 0 {

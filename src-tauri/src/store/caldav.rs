@@ -28,14 +28,23 @@ pub struct Account<'a> {
     pub handle: &'a str,
     pub revision: Option<&'a str>,
 }
+fn chat_token(db: &Connection, revision: &str) -> Result<String> {
+    let state:String=db.query_row("SELECT json_array(a.revision,p.revision,
+        (SELECT json_group_array(json_array(calendar_id,available,access_epoch) ORDER BY calendar_id)
+        FROM dav_calendars WHERE account_id=a.id AND selected))
+        FROM dav_accounts a LEFT JOIN dav_chat_policy p ON p.account_id=a.id WHERE a.active AND a.revision=?",
+        [revision],|r|r.get(0))?;
+    Ok(crate::ai::jobs::digest(state))
+}
 pub fn settings(db: &Connection) -> Result<Value> {
-    let rows = array(
+    let mut rows = array(
         db,
         "SELECT json_object(
        'provider',provider,'account',account,'revision',revision,
        'serverUrl',iif(provider='CALDAV',origin,NULL),
        'needsReconnect',json(iif(handle IS NULL,'true','false')),
        'error',problem,
+       'chatCalendarIds',json(coalesce((SELECT calendars FROM dav_chat_policy WHERE account_id=a.id),'[]')),
        'selectedCalendarIds',json((SELECT json_group_array(calendar_id)
           FROM dav_calendars WHERE account_id=a.id AND selected)),
        'calendars',json((SELECT json_group_array(json_object(
@@ -52,8 +61,49 @@ pub fn settings(db: &Connection) -> Result<Value> {
      ) FROM dav_accounts a WHERE active",
         [],
     )?;
+    for row in &mut rows {
+        row["chatRevision"] = json!(chat_token(
+            db,
+            row["revision"].as_str().ok_or(Error::Invalid)?
+        )?);
+    }
     Ok(json!({"integrations":rows}))
 }
+pub fn chat_access(
+    db: &mut Connection,
+    provider: &str,
+    revision: &str,
+    expected: &str,
+    mut calendars: Vec<String>,
+) -> Result<()> {
+    if calendars.len() > 100 {
+        return Err(Error::Invalid);
+    }
+    calendars.sort();
+    let tx = db.transaction()?;
+    if chat_token(&tx, revision)? != expected {
+        return Err(Error::Conflict);
+    }
+    // Compare the entire set seen in the UI. A newly recovered collection
+    // must not enter an outstanding opt-in request.
+    let (id,prior,selected):(String,String,String)=tx.query_row(
+        "SELECT a.id,coalesce(p.calendars,'[]'),(SELECT json_group_array(calendar_id ORDER BY calendar_id)
+          FROM visible_dav WHERE account_id=a.id AND handle IS NOT NULL AND connection_problem IS NOT 'identity')
+         FROM dav_accounts a LEFT JOIN dav_chat_policy p ON p.account_id=a.id
+         WHERE a.provider=? AND a.active AND a.revision=?",
+         params![provider,revision],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))
+    ).optional()?.ok_or(Error::Conflict)?;
+    let next = json!(calendars).to_string();
+    if !calendars.is_empty() && selected != next {
+        return Err(Error::Conflict);
+    }
+    if prior != next {
+        tx.execute("INSERT OR REPLACE INTO dav_chat_policy SELECT id,identity,handle,?,? FROM dav_accounts WHERE id=?",params![uuid(),next,id])?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
 pub fn revision(db: &Connection, provider: &str) -> Result<Option<String>> {
     Ok(db
         .query_row(
@@ -115,12 +165,13 @@ pub struct CatalogJob {
     pub generation: i64,
     pub failures: u32,
     pub due: bool,
+    pub retrying: bool,
 }
 pub fn account(db: &Connection, provider: &str) -> Result<Option<CatalogJob>> {
-    Ok(db.query_row("SELECT id,handle,revision,identity,catalog_generation,catalog_failures,catalog_due<=unixepoch()
+    Ok(db.query_row("SELECT id,handle,revision,identity,catalog_generation,catalog_failures,catalog_due<=unixepoch(),retry>0 AND problem NOT IN ('identity','unauthorized','vault','credentials')
         FROM dav_accounts WHERE provider=? AND active AND handle IS NOT NULL AND retry<=unixepoch()",
         [provider],|r|Ok(CatalogJob{id:r.get(0)?,handle:r.get(1)?,revision:r.get(2)?,identity:r.get(3)?,
-            generation:r.get(4)?,failures:r.get(5)?,due:r.get(6)?})).optional()?)
+            generation:r.get(4)?,failures:r.get(5)?,due:r.get(6)?,retrying:r.get(7)?})).optional()?)
 }
 pub fn catalog_current(db: &Connection, job: &CatalogJob) -> Result<bool> {
     exists(
@@ -136,24 +187,34 @@ pub fn catalog_current(db: &Connection, job: &CatalogJob) -> Result<bool> {
         ],
     )
 }
+pub fn withdraw(tx: &Transaction, job: &CatalogJob, key: &str) -> Result<()> {
+    if !catalog_current(tx, job)? {
+        return Err(Error::Conflict);
+    }
+
+    tx.execute("UPDATE dav_calendars SET available=0,access_epoch=lower(hex(randomblob(16))),generation=generation+1,problem='denied'
+            WHERE account_id=? AND collection=? AND available",params![job.id,key])?;
+    tx.execute(
+        "DELETE FROM dav_candidates WHERE account_id=? AND collection=?",
+        params![job.id, key],
+    )?;
+
+    Ok(())
+}
 pub fn refresh(
     db: &mut Connection,
     job: &CatalogJob,
     calendars: &[Calendar],
     complete: bool,
     denied: Option<&str>,
+    scoped: bool,
 ) -> Result<()> {
     let tx = db.transaction()?;
     if !catalog_current(&tx, job)? {
         return Err(Error::Conflict);
     }
     if let Some(key) = denied {
-        tx.execute("UPDATE dav_calendars SET available=0,access_epoch=lower(hex(randomblob(16))),generation=generation+1,problem='denied'
-            WHERE account_id=? AND collection=? AND available",params![job.id,key])?;
-        tx.execute(
-            "DELETE FROM dav_candidates WHERE account_id=? AND collection=?",
-            params![job.id, key],
-        )?;
+        withdraw(&tx, job, key)?;
     }
     catalog(
         &tx,
@@ -161,7 +222,7 @@ pub fn refresh(
         calendars,
         None,
         complete,
-        denied.map(|_| job.failures),
+        scoped.then_some(job.failures),
     )?;
     tx.commit()?;
     Ok(())
@@ -193,7 +254,7 @@ fn account_failure(tx: &Transaction, id: &str, problem: &str, delay: i64) -> Res
             params![problem, uuid(), id],
         )?;
     } else {
-        tx.execute("UPDATE dav_accounts SET problem=?,retry=unixepoch()+?,catalog_failures=min(catalog_failures+1,6)
+        tx.execute("UPDATE dav_accounts SET problem=iif(problem='identity','identity',?),retry=unixepoch()+?,catalog_failures=min(catalog_failures+1,6)
             WHERE id=?",params![problem,delay,id])?;
     }
     Ok(())
@@ -216,22 +277,20 @@ fn catalog(
     let primary = calendars.iter().any(|c| c.primary);
     let mut remaining = 100;
     let keys = json!(calendars.iter().map(|c| &c.key).collect::<Vec<_>>()).to_string();
-    if !complete && exists(tx,"SELECT EXISTS(
+    let incomplete = !complete && exists(tx,"SELECT EXISTS(
         SELECT 1 FROM dav_calendars WHERE account_id=?1 AND available AND collection NOT IN (SELECT value FROM json_each(?2))
-        UNION ALL SELECT 1 FROM dav_candidates WHERE account_id=?1 AND collection NOT IN (SELECT value FROM json_each(?2)))",params![id,keys])?{
-        // Keep a separately confirmed denial even when the remaining inventory
-        // is incomplete. Do not remove siblings or publish partial routes.
-        if let Some(failures)=scoped_failure {
-            return account_failure(tx,id,"format",subscriptions::delay(failures,0));
-        }
+        UNION ALL SELECT 1 FROM dav_candidates WHERE account_id=?1 AND collection NOT IN (SELECT value FROM json_each(?2)))",params![id,keys])?;
+    if incomplete && scoped_failure.is_none() {
         return Err(Error::Invalid);
     }
-    tx.execute(
+    if !incomplete {
+        tx.execute(
         "UPDATE dav_calendars SET available=0,access_epoch=lower(hex(randomblob(16))),generation=generation+1,problem='missing'
         WHERE account_id=? AND available AND collection NOT IN (SELECT value FROM json_each(?))",
         params![id, keys],
     )?;
-    tx.execute("DELETE FROM dav_candidates WHERE account_id=? AND collection NOT IN (SELECT value FROM json_each(?))",params![id,keys])?;
+        tx.execute("DELETE FROM dav_candidates WHERE account_id=? AND collection NOT IN (SELECT value FROM json_each(?))",params![id,keys])?;
+    }
     for c in calendars {
         let existing: Option<String> = tx
             .query_row(
@@ -279,6 +338,12 @@ fn catalog(
                 ON CONFLICT(account_id,collection) DO UPDATE SET name=excluded.name,capabilities=excluded.capabilities",
                 params![uuid(),id,c.key,c.name,c.capabilities.to_string()])?;
         }
+    }
+    if incomplete {
+        tx.execute("UPDATE dav_accounts SET catalog_generation=catalog_generation+1,problem='format',
+            catalog_due=unixepoch()+?,catalog_failures=min(catalog_failures+1,6),retry=0 WHERE id=?",
+            params![subscriptions::delay(scoped_failure.unwrap_or_default(),0),id])?;
+        return Ok(());
     }
     tx.execute("UPDATE dav_accounts SET catalog_due=unixepoch()+300,catalog_generation=catalog_generation+1,
         catalog_failures=0,problem=NULL,retry=0 WHERE id=?",[id])?;
@@ -365,7 +430,11 @@ pub struct Poll {
     pub account: String,
     pub catalog_generation: i64,
 }
+#[cfg(test)]
 pub fn due(db: &Connection, provider: &str) -> Result<Option<Poll>> {
+    routed(db, provider, None)
+}
+pub fn routed(db: &Connection, provider: &str, routes: Option<&str>) -> Result<Option<Poll>> {
     db.execute("INSERT OR IGNORE INTO dav_windows(calendar_id,first,until_day)
  SELECT calendar_id,date('now',lo),date('now',hi) FROM visible_dav CROSS JOIN
  (SELECT '-30 days' lo,'+30 days' hi UNION ALL SELECT '+30 days','+90 days') WHERE provider=? AND handle IS NOT NULL",[provider])?;
@@ -375,7 +444,7 @@ pub fn due(db: &Connection, provider: &str) -> Result<Option<Poll>> {
  AND provider=? AND handle IS NOT NULL AND window_retry<=unixepoch() AND blocked<=unixepoch() AND retry<=unixepoch()
  AND (requested IS NOT NULL OR (first IN (date('now','-30 days'),date('now','+30 days')) AND julianday(until_day)-julianday(first)=60))
  AND coalesce(confirmed,0)<=unixepoch()-300
- ORDER BY last_attempt,coalesce(confirmed,requested,0),first LIMIT 1",[provider],|r|Ok(Poll{cal:r.get(0)?,handle:r.get(1)?,revision:r.get(2)?,generation:r.get(3)?,identity:r.get(4)?,collection:r.get(5)?,from:r.get(6)?,to:r.get(7)?,failures:r.get(8)?,account:r.get(9)?,catalog_generation:r.get(10)?})).optional()?)
+ AND (?2 IS NULL OR collection IN (SELECT value FROM json_each(?2))) ORDER BY last_attempt,coalesce(confirmed,requested,0),first LIMIT 1",params![provider,routes],|r|Ok(Poll{cal:r.get(0)?,handle:r.get(1)?,revision:r.get(2)?,generation:r.get(3)?,identity:r.get(4)?,collection:r.get(5)?,from:r.get(6)?,to:r.get(7)?,failures:r.get(8)?,account:r.get(9)?,catalog_generation:r.get(10)?})).optional()?)
 }
 pub fn current(db: &Connection, p: &Poll) -> Result<bool> {
     exists(db,"SELECT EXISTS(SELECT 1 FROM visible_dav WHERE calendar_id=? AND handle=? AND revision=? AND generation=? AND collection=? AND identity=? AND catalog_generation=?)",params![p.cal,p.handle,p.revision,p.generation,p.collection,p.identity,p.catalog_generation])
@@ -429,7 +498,7 @@ pub fn publish(db: &mut Connection, p: &Poll, items: Vec<Item>) -> Result<()> {
            AND (requested IS NOT NULL OR first IN (date('now','-30 days'),date('now','+30 days')))
            ORDER BY window_retry DESC LIMIT 1),failures=0,last_attempt=unixepoch() WHERE calendar_id=?1",[&p.cal])?;
     tx.execute(
-        "UPDATE dav_accounts SET problem=NULL,retry=0 WHERE id=? AND catalog_due>unixepoch()",
+        "UPDATE dav_accounts SET problem=NULL,retry=0 WHERE id=? AND catalog_due>unixepoch() AND problem IS NOT 'identity' AND catalog_failures=0",
         [&p.account],
     )?;
     tx.execute("DELETE FROM dav_windows WHERE calendar_id=? AND requested IS NULL AND confirmed IS NULL AND first NOT IN (date('now','-30 days'),date('now','+30 days'))",[&p.cal])?;
