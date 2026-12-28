@@ -379,3 +379,142 @@ async function importScreens(page, context, language, theme, scratch) {
     unlinkSync(source);
   }
 }
+
+// Synthetic account inventory only. The harness verifies a fresh library and its
+// resolved native path before any fixture writes. No secret is ever registered.
+export async function calendarAccessSmoke({ run, profile, ipc, library, scratch }) {
+  const { DatabaseSync } = await import("node:sqlite");
+  const calendar = randomUUID(),
+    extra = randomUUID(),
+    yandex = randomUUID();
+  let workspace;
+  await run(async (page) => {
+    workspace = (await ipc(page, "bootstrap", { language: "ru" })).defaultWorkspaceId;
+    await ipc(page, "mutate", { workspace, mutation: { kind: "settings", language: "ru", theme: "light" } });
+  }, profile);
+  function betweenRuns(seed) {
+    const db = new DatabaseSync(join(library, "plumb.sqlite3"));
+    try {
+      db.exec("PRAGMA foreign_keys=ON; BEGIN IMMEDIATE");
+      seed(db);
+      db.exec("COMMIT");
+    } finally {
+      db.close();
+    }
+  }
+  betweenRuns((db) => {
+    for (const [provider, ids] of [
+      ["CALDAV", [calendar, extra]],
+      ["YANDEX", [yandex]],
+    ]) {
+      const account = randomUUID();
+      db.prepare(`INSERT INTO dav_accounts(id,provider,account,origin,identity,handle,active,revision,retry)
+        VALUES(?,?,?,'https://calendar.example.invalid',?,?,1,?,unixepoch()+86400)`).run(
+        account,
+        provider,
+        provider + "@example.invalid",
+        randomUUID(),
+        randomUUID(),
+        randomUUID(),
+      );
+      for (const [index, id] of ids.entries()) {
+        db.prepare("INSERT INTO calendars(id,workspace_id,name) VALUES(?,?,?)").run(
+          id,
+          workspace,
+          provider + " " + index,
+        );
+        db.prepare(
+          "INSERT INTO dav_calendars(calendar_id,account_id,collection,capabilities,selected) VALUES(?,?,?,'{}',?)",
+        ).run(id, account, randomUUID(), index === 0 ? 1 : 0);
+      }
+    }
+    // The first generic save fails. Granting the sibling does not change
+    // the failed selection or its revision and makes a retry possible.
+    db.exec(`CREATE TRIGGER smoke_chat_failure BEFORE INSERT ON dav_chat_policy
+     WHEN (SELECT provider FROM dav_accounts WHERE id=NEW.account_id)='CALDAV'
+       AND NOT EXISTS(SELECT 1 FROM dav_chat_policy)
+     BEGIN SELECT RAISE(ABORT,'synthetic'); END`);
+  });
+  const granted = async (page) => {
+    const settings = await ipc(page, "calendar_accounts", { workspace, request: { kind: "settings" } });
+    return Object.fromEntries(settings.integrations.map((i) => [i.provider, i.chatCalendarIds.sort()]));
+  };
+  const check = async (page, caldav, ya) =>
+    expect.poll(() => granted(page)).toEqual({ CALDAV: [...caldav].sort(), YANDEX: ya });
+  const toggle = (page, provider) => page.getByRole("switch", { name: provider });
+  const shot = async (page, key) => {
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      page.viewportSize().width,
+    );
+    await page.screenshot({ path: join(scratch, "calendar-access-" + key + ".png"), animations: "disabled" });
+  };
+  await run(async (page) => {
+    await page.setViewportSize({ width: 1440, height: 840 });
+    await button(navigation(page), "Настройки").click();
+    const settings = page.locator("[data-settings-shell]");
+    await button(settings, "Встречи").click();
+    const generic = toggle(settings, /Использовать встречи в Чате.*CalDAV/);
+    const ya = toggle(settings, /Использовать встречи в Чате.*Яндекс/);
+    await expect(generic).toBeEnabled();
+    await expect(generic).not.toBeChecked();
+    await expect(ya).not.toBeChecked();
+    await check(page, [], []);
+    await generic.press("Space");
+    await expect(settings.getByText("Не удалось сохранить доступ Чата.")).toBeVisible();
+    await check(page, [], []);
+    await shot(page, "error-ru");
+    await ya.press("Space");
+    await check(page, [], [yandex]);
+    await button(settings, "Повторить").click();
+    await check(page, [calendar], [yandex]);
+    const second = settings.getByRole("checkbox", { name: "CALDAV 1" });
+    await second.click();
+    await expect(second).toBeChecked();
+    await check(page, [calendar], [yandex]);
+    const update = button(settings, "Обновить разрешение");
+    await expect(update).toBeEnabled();
+    await update.scrollIntoViewIfNeeded();
+    await shot(page, "partial-ru");
+    await update.press("Enter");
+    await check(page, [calendar, extra], [yandex]);
+    await second.click();
+    await expect(second).not.toBeChecked();
+    await check(page, [calendar], [yandex]);
+    await second.click();
+    await expect(second).toBeChecked();
+    await expect(update).toBeVisible();
+    await check(page, [calendar], [yandex]);
+    await button(settings, "Закрыть").click();
+    await ipc(page, "mutate", { workspace, mutation: { kind: "settings", language: "en", theme: "dark" } });
+  }, profile);
+  betweenRuns((db) =>
+    db.exec(
+      "DROP TRIGGER smoke_chat_failure; UPDATE dav_accounts SET handle=NULL,problem='credentials' WHERE provider='YANDEX'",
+    ),
+  );
+  await run(async (page) => {
+    await page.setViewportSize({ width: 1440, height: 840 });
+    await button(navigation(page), "Meetings").click();
+    const open = button(page.locator("[data-context=meetings]"), "Add connected calendar");
+    await open.click();
+    await page.getByRole("menuitem", { name: "External calendar" }).click();
+    const dialog = page.getByRole("dialog", { name: "Connected calendars" });
+    const generic = toggle(dialog, /Use meetings in Chat.*CalDAV/);
+    const ya = toggle(dialog, /Use meetings in Chat.*Yandex/);
+    await expect(ya).toBeDisabled();
+    await expect(ya).not.toBeChecked();
+    await expect(dialog.getByText("Reconnect the calendar to enable Chat access.")).toBeVisible();
+    await expect(generic).toBeChecked();
+    await check(page, [calendar], []);
+    await page.setViewportSize({ width: 660, height: 480 });
+    const update = button(dialog, "Update permission");
+    await update.scrollIntoViewIfNeeded();
+    await shot(page, "partial-en-compact");
+    await generic.press("Space");
+    await check(page, [], []);
+    await expect(generic).not.toBeChecked();
+    await expect(update).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+  }, profile);
+}

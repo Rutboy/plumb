@@ -8,7 +8,11 @@ fn seed(s: &mut Store) -> (String, String, String) {
         .unwrap();
     let calendar = |key: &str| dav::Calendar {
         key: key.into(),
-        name: format!("Private calendar {key}"),
+        name: if key == "A" {
+            "Permission fixture A".into()
+        } else {
+            format!("Private calendar {key}")
+        },
         primary: true,
         capabilities: json!({"read":true}),
     };
@@ -152,10 +156,16 @@ fn ceiling_selection_revocation_and_identity() {
 #[tokio::test]
 async fn outgoing_calendar_data_and_late_revocation() {
     use crate::ai::Change;
-    for mode in ["off", "late", "partial", "revoke"] {
+    for mode in [
+        "off",
+        "late",
+        "partial",
+        "revoke",
+        "withdraw_before_publish",
+    ] {
         let (dir, mut s) = library();
-        let (a, b, _) = seed(&mut s);
-        if matches!(mode, "partial" | "revoke") {
+        let (a, b, hidden) = seed(&mut s);
+        if matches!(mode, "partial" | "revoke" | "withdraw_before_publish") {
             allow(&mut s, &[&a]);
         }
         let provider = Provider::OpenAI;
@@ -187,7 +197,7 @@ async fn outgoing_calendar_data_and_late_revocation() {
         ];
         let message = |text: &str| json!([{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":text}]}]);
         if mode != "revoke" {
-            if mode == "partial" {
+            if matches!(mode, "partial" | "withdraw_before_publish") {
                 script.push(message("VISIBLE_CANARY"));
                 script.push(message(&json!({"verdicts":[{"blockIndex":0,"status":"supported","support":[{"citationId":"c33","quote":"VISIBLE_CANARY"}]}]}).to_string()));
             } else {
@@ -199,7 +209,7 @@ async fn outgoing_calendar_data_and_late_revocation() {
             }
         }
         let (address, server) = observed_server(provider, false, None, script, move |n| {
-            if mode == "revoke" && n == 1 {
+            if (mode == "revoke" && n == 1) || (mode == "withdraw_before_publish" && n == 3) {
                 allow(&mut target.lock().unwrap(), &[]);
             }
         });
@@ -227,34 +237,85 @@ async fn outgoing_calendar_data_and_late_revocation() {
             assert!(!wire.contains(secret));
         }
         assert_eq!(
+            wire.contains("Permission fixture A"),
+            matches!(mode, "partial" | "revoke" | "withdraw_before_publish")
+        );
+        assert!(!requests[0].to_string().contains("Permission fixture A"));
+        assert_eq!(
             wire.contains("VISIBLE_CANARY"),
-            matches!(mode, "partial" | "revoke")
+            matches!(mode, "partial" | "revoke" | "withdraw_before_publish")
         );
         if mode == "partial" {
             assert!(requests[2].to_string().contains("PARTIAL"));
-            let mut s = store.lock().unwrap();
-            let row = rows(&s.db, &id, i64::MAX).unwrap()[0].clone();
-            assert_eq!(row["status"], "completed", "{row}");
-            let source = &row["sources"][0];
-            assert_eq!(source["title"], "VISIBLE_CANARY", "{row}");
-            assert!(context::meeting_source(&s.db, &id, source).is_ok());
-            let historical = |s: &Store| {
-                s.db.query_row("SELECT answer FROM chat_runs WHERE id=?", [&id], |r| {
-                    r.get::<_, String>(0)
-                })
-                .unwrap()
-            };
-            let before = historical(&s);
-            assert!(before.contains("неполными"));
-            allow(&mut s, &[]);
-            assert!(context::meeting_source(&s.db, &id, source).is_err());
-            assert!(!provider::request(&s.db, &id, provider, false)
-                .unwrap()
-                .to_string()
-                .contains("VISIBLE_CANARY"));
-            assert_eq!(historical(&s), before);
+            let conversation = Uuid::parse_str(&id).unwrap();
+            let follow = Uuid::new_v4();
+            {
+                let mut s = store.lock().unwrap();
+                let row = rows(&s.db, &id, i64::MAX).unwrap()[0].clone();
+                assert_eq!(row["status"], "completed", "{row}");
+                let source = &row["sources"][0];
+                assert_eq!(source["title"], "VISIBLE_CANARY", "{row}");
+                assert!(context::meeting_source(&s.db, &id, source).is_ok());
+                let historical = |s: &Store| {
+                    s.db.query_row("SELECT answer FROM chat_runs WHERE id=?", [&id], |r| {
+                        r.get::<_, String>(0)
+                    })
+                    .unwrap()
+                };
+                let before = historical(&s);
+                assert!(before.contains("неполными"));
+                assert!(context::check_action(&s.db, &id, &json!({})).is_ok());
+                allow(&mut s, &[]);
+                assert!(context::check_action(&s.db, &id, &json!({})).is_err());
+                assert!(context::meeting_source(&s.db, &id, source).is_err());
+                assert!(!provider::request(&s.db, &id, provider, false)
+                    .unwrap()
+                    .to_string()
+                    .contains("VISIBLE_CANARY"));
+                assert_eq!(historical(&s), before);
+                admit(
+                    &s.db,
+                    attachments::next_turn(
+                        conversation,
+                        conversation,
+                        follow,
+                        "Покажи продолжение",
+                        false,
+                    ),
+                    provider,
+                )
+                .unwrap();
+            }
+            // The provider asks for the hidden UUID directly after withdrawal.
+            // Neither the previous assistant message nor tool data may survive.
+            let continuation = attachments::scripted_run(
+                &store,
+                &service,
+                follow,
+                vec![
+                    tool("hidden", "get_meeting_context", json!({"meetingId":hidden})),
+                    message("Источник недоступен."),
+                ],
+            )
+            .await;
+            let wire = json!(continuation).to_string();
+            assert!(wire.contains("invalid_arguments_or_unavailable"));
+            assert!(wire.contains("Earlier evidence unavailable"));
+            for marker in [
+                "Permission fixture A",
+                "VISIBLE_CANARY",
+                "HIDDEN_CANARY",
+                "FEED_CANARY",
+                "Private calendar",
+                "hidden-user",
+                "private-source",
+            ] {
+                assert!(!wire.contains(marker), "{marker} disclosed");
+            }
         }
-        if mode == "revoke" {
+        if matches!(mode, "revoke" | "withdraw_before_publish") {
+            let run = rows(&store.lock().unwrap().db, &id, i64::MAX).unwrap()[0].clone();
+            assert!(!run.to_string().contains("VISIBLE_CANARY"));
             assert_ne!(
                 rows(&store.lock().unwrap().db, &id, i64::MAX).unwrap()[0]["status"],
                 "completed"
@@ -324,4 +385,174 @@ fn shared_calendar_ceiling_and_empty_window() {
         ..Default::default()
     };
     assert!(!evidence.covers(&s.db, &latest).unwrap());
+}
+
+#[test]
+fn filtered_sources_intervals_and_virtual_series_are_scoped() {
+    let (_dir, mut s) = library();
+    let (a, b, _) = seed(&mut s);
+    allow(&mut s, &[&a]);
+    select(&mut s, &b, true);
+    let ws = workspace(&s.db);
+    let local = Uuid::new_v4().to_string();
+    let series = Uuid::new_v4().to_string();
+    s.db.execute(
+        "INSERT INTO calendars(id,workspace_id,name) VALUES(?,?,'Local')",
+        params![local, ws],
+    )
+    .unwrap();
+    s.db.execute("INSERT INTO events(id,workspace_id,calendar_id,title,start,end,all_day,location,description) VALUES(?,?,?,'Morning','2026-03-19T07:00:00Z','2026-03-19T08:00:00Z',0,'Room','Plan')",params![Uuid::new_v4().to_string(),ws,local]).unwrap();
+    let mut cmd = send(Uuid::new_v4(), false);
+    if let Command::Send { zone, today, .. } = &mut cmd {
+        *zone = "Europe/Moscow".into();
+        *today = "2026-03-19".into();
+    }
+    let run = admit(&s.db, cmd, Provider::OpenAI).unwrap();
+    let find = |a| query(&s, &run, "find_meetings", a);
+    let native = find(json!({"source":"NATIVE"})).run(&s.db).unwrap();
+    assert_eq!(native["accuracy"], "EXACT");
+    assert_eq!(native["items"].as_array().unwrap().len(), 1);
+    assert_eq!(native["items"][0]["durationMinutes"], 60.0);
+    for source in ["EXTERNAL", "CALDAV"] {
+        let r = find(json!({"source":source})).run(&s.db).unwrap();
+        assert_eq!(r["accuracy"], "PARTIAL");
+        assert_eq!(r["items"].as_array().unwrap().len(), 1);
+        assert_eq!(r["items"][0]["provider"], "CALDAV");
+        assert_eq!(r["items"][0]["calendarName"], "Permission fixture A");
+        assert!(!r.to_string().contains("Private calendar B"));
+    }
+    assert!(find(json!({"source":"YANDEX"})).run(&s.db).is_err());
+    let unknown = query(
+        &s,
+        &run,
+        "aggregate_entities",
+        json!({"entity":"meeting","source":"EXTERNAL","groupBy":"recurring"}),
+    )
+    .run(&s.db)
+    .unwrap();
+    assert_eq!(unknown["items"][1]["group"], "UNKNOWN");
+    let filter = find(json!({"source":"EXTERNAL","recurrence":"NON_RECURRING"}))
+        .run(&s.db)
+        .unwrap();
+    assert_eq!(filter["recurrenceLimit"], "EXTERNAL_RECURRENCE_UNKNOWN");
+    assert_eq!(filter["items"], json!([]));
+    let aggregate = query(
+        &s,
+        &run,
+        "aggregate_entities",
+        json!({"entity":"meeting","source":"ANY"}),
+    );
+    assert_eq!(aggregate.run(&s.db).unwrap()["items"][0]["count"], 2);
+    assert_eq!(
+        find(json!({"period":"UPCOMING_WEEK"})).window,
+        Some(("2026-03-19".into(), "2026-03-25".into()))
+    );
+    assert_eq!(
+        find(json!({"period":"PAST_WEEK"})).window,
+        Some(("2026-03-12".into(), "2026-03-18".into()))
+    );
+    for (end, count) in [
+        ("2026-03-19T10:00:00+03:00", 0),
+        ("2026-03-19T10:01:00+03:00", 1),
+    ] {
+        let mut q = find(json!({"source":"NATIVE","start":"2026-03-19T09:00:00+03:00","end":end}));
+        q.interval = Some(json!({"seriesStamp":q.series_stamp(&s.db).unwrap(),"batches":[[]]}));
+        assert_eq!(
+            q.run(&s.db).unwrap()["items"].as_array().unwrap().len(),
+            count
+        );
+    }
+    let definition = json!({"title":"Virtual","allDay":true,"startTime":"00:00","endTime":"00:00","endDayOffset":1,"timeZone":"UTC","rule":{"version":1,"unit":"DAY","interval":1,"startDate":"2026-03-01"}});
+    s.db.execute(
+        "INSERT INTO meeting_series(id,calendar_id,definition) VALUES(?,?,?)",
+        params![series, local, definition.to_string()],
+    )
+    .unwrap();
+    let mut q = query(
+        &s,
+        &run,
+        "get_meeting_context",
+        json!({"seriesId":series,"slot":"2026-03-19"}),
+    );
+    q.interval = Some(
+        json!({"seriesStamp":q.series_stamp(&s.db).unwrap(),"batches":[[{"seriesId":series,"revision":1,"slot":"2026-03-19","start":"2026-03-19","end":"2026-03-20"}]]}),
+    );
+    let virtual_row = q.run(&s.db).unwrap()["items"][0].clone();
+    assert_eq!(virtual_row["computed"], true);
+    assert_eq!(virtual_row["rule"], definition["rule"]);
+    assert_eq!(virtual_row["recurring"], true);
+    assert_eq!(virtual_row["slot"], "2026-03-19");
+    assert!(!s
+        .db
+        .prepare("SELECT 1 FROM meeting_slots WHERE series_id=?")
+        .unwrap()
+        .exists([&series])
+        .unwrap());
+    s.db.execute(
+        "INSERT INTO meeting_slots(series_id,slot,exception) VALUES(?,'2026-03-19',1)",
+        [&series],
+    )
+    .unwrap();
+    assert!(q.run(&s.db).is_err());
+}
+
+#[test]
+fn protected_links_do_not_turn_note_or_memory_into_calendar_access() {
+    let (_dir, mut s) = library();
+    let (a, b, hidden) = seed(&mut s);
+    allow(&mut s, &[&a]);
+    select(&mut s, &b, true);
+    let allowed: String =
+        s.db.query_row("SELECT id FROM events WHERE calendar_id=?", [&a], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    let note = Uuid::new_v4().to_string();
+    s.db.execute("INSERT INTO notes(id,workspace_id,title,markdown) VALUES(?,?,'Independent','Independent text')",params![note,workspace(&s.db)]).unwrap();
+    for event in [&allowed, &hidden] {
+        s.db.execute(
+            "INSERT INTO meeting_notes VALUES(?,?)",
+            params![event, note],
+        )
+        .unwrap();
+    }
+    let mut cmd = send(Uuid::new_v4(), false);
+    let request = "Запомни сведения из встречи";
+    if let Command::Send { text, .. } = &mut cmd {
+        *text = request.into();
+    }
+    let id = admit(&s.db, cmd, Provider::OpenAI).unwrap();
+    let links = query(&s, &id, "get_entity_connections", json!({"noteId":note}));
+    let page = links.run(&s.db).unwrap();
+    assert!(page.to_string().contains(&allowed));
+    assert!(!page.to_string().contains(&hidden));
+    assert!(!page.to_string().contains("HIDDEN_CANARY"));
+    let mut e = context::Evidence {
+        conversation: id.clone(),
+        ceiling: id.clone(),
+        ..Default::default()
+    };
+    memory::start(&s.db, &id, request, &mut e, &mut json!({"input":[]})).unwrap();
+    e.reads
+        .push((links, crate::ai::jobs::digest(page.to_string())));
+    let args = json!({"requestJson":json!({"action":"save","quote":"VISIBLE_CANARY"}).to_string()});
+    assert_eq!(
+        memory::handle(&s.db, &mut e, &args, "copy"),
+        Err(Error::Changed)
+    );
+    assert!(!s
+        .db
+        .prepare("SELECT 1 FROM memory_facts")
+        .unwrap()
+        .exists([])
+        .unwrap());
+    allow(&mut s, &[]);
+    assert_eq!(e.check(&s.db), Err(Error::Changed));
+    let next = admit(&s.db, send(Uuid::new_v4(), false), Provider::OpenAI).unwrap();
+    let ordinary = query(&s, &next, "read_note_content", json!({"noteId":note}))
+        .run(&s.db)
+        .unwrap()
+        .to_string();
+    assert!(ordinary.contains("Independent text"));
+    assert!(!ordinary.contains(&allowed) && !ordinary.contains(&hidden));
 }

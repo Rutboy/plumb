@@ -1033,12 +1033,7 @@ pub fn handle(db: &Connection, e: &mut Evidence, args: &Value, call: &str) -> Re
     if matches!(action, "save" | "set_preference")
         && (e.external
             || e.historical.iter().any(|r| {
-                db.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM chat_dav_scope WHERE run=?)",
-                    [r],
-                    |row| row.get::<_, bool>(0),
-                )
-                .unwrap_or(true)
+                super::super::context::Evidence::calendar_dependency(db, r).unwrap_or(true)
             })
             || e.reads.iter().any(|(q, _)| q.calendar_proof.is_some()))
     {

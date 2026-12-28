@@ -20,6 +20,7 @@ assert(
 );
 assert(process.env.APPDATA, "APPDATA is required for the disposable-profile check");
 if (
+  process.argv.includes("--calendar-access") ||
   process.argv.includes("--calendar-wire") ||
   process.argv.includes("--meetings") ||
   process.argv.includes("--subscriptions") ||
@@ -56,6 +57,9 @@ if (profiling) {
 }
 if (existsSync(join(library, "plumb.sqlite3")))
   assert(existsSync(marker), "Use a disposable Windows account or a fresh Plumb library");
+if (process.argv.includes("--calendar-access")) {
+  assert(!existsSync(library), "Use a fresh disposable calendar access library");
+}
 if (process.argv.includes("--workspace-preference")) {
   assert(!existsSync(join(library, "plumb.sqlite3")), "Workspace preference checks require an empty library");
 }
@@ -650,6 +654,13 @@ if (process.argv.includes("--chat") || process.argv.includes("--ci-chat")) {
   assert.deepEqual(failures, []);
   assert.deepEqual(network, []);
   console.log("Subscription recovery, replacement and disconnect passed.");
+} else if (process.argv.includes("--calendar-access")) {
+  const { calendarAccessSmoke } = await import("./meetings-smoke.mjs");
+  const profile = join(scratch, "calendar-access-" + randomUUID());
+  await calendarAccessSmoke({ run, profile, ipc, library, scratch });
+  assert.deepEqual(failures, []);
+  assert.deepEqual(network, []);
+  console.log("Calendar Chat access, restart and reconnection checks passed.");
 } else if (process.argv.includes("--calendar-import")) {
   const { calendarImportSmoke } = await import("./calendar-import-smoke.mjs");
   const profile = join(scratch, "calendar-import-" + randomUUID());

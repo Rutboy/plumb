@@ -31,7 +31,7 @@ export async function calendarImportSmoke({ run, profile, scratch, ipc, runFile 
   const secondary = randomUUID();
   const otherName = "Shared " + token.slice(0, 8);
   const localTitle = "Edited " + token.slice(0, 8);
-  let workspace, originalName, jobId, destination, calendarId, weeklyId, noteId;
+  let workspace, originalName, jobId, destination, calendarId, weeklyId, noteId, seriesId;
   const visibility = (page) =>
     page.locator("[data-context=meetings]").getByRole("checkbox", { name: title, exact: true });
   async function switchTo(page, name) {
@@ -187,6 +187,66 @@ export async function calendarImportSmoke({ run, profile, scratch, ipc, runFile 
     await expect(visibility(page)).not.toBeChecked();
     await switchTo(page, otherName);
     await expect(visibility(page)).toBeChecked();
+    // Editing the title and creating materials must leave the RFC rule intact.
+    seriesId = events.find((e) => e.id === weeklyId).icsSeries;
+    expect(seriesId).toBeTruthy();
+    await page.clock.setFixedTime(new Date("2027-10-18T10:00:00Z"));
+    await page.reload();
+    await button(nav(page), "Meetings").click();
+    // Reload opens the default workspace, where this calendar was hidden.
+    await expect(visibility(page)).not.toBeChecked();
+    await visibility(page).click();
+    const card = page.locator("[data-meeting-overlay]");
+    await page
+      .locator('[data-meeting-id="' + weeklyId + '"]')
+      .first()
+      .click();
+    const editRule = async () => {
+      await button(card, "Meeting actions").click();
+      await page.getByRole("menuitem", { name: "Repeat", exact: true }).click();
+      await expect(card.locator("#meeting-repeat")).toContainText("Rule from .ics file");
+      await expect(button(card, "Replace rule")).toBeDisabled();
+    };
+    await editRule();
+    await button(card, "Cancel").click();
+    expect((await read(page)).events.find((e) => e.id === weeklyId).icsSeries).toBe(seriesId);
+    await editRule();
+    await card.locator("#meeting-repeat").click();
+    await page.getByRole("option", { name: "Daily", exact: true }).click();
+    await button(card, "Replace rule").click();
+    await expect
+      .poll(async () => (await read(page)).series.find((s) => s.id === seriesId)?.definition.rule.unit)
+      .toBe("DAY");
+    await expect.poll(async () => (await read(page)).events.filter((e) => e.title === localTitle).length).toBe(7);
+  }, profile);
+  await run(async (page) => {
+    const snapshot = await read(page);
+    expect(snapshot.series.filter((s) => s.id === seriesId)).toHaveLength(1);
+    expect(snapshot.events.find((e) => e.id === weeklyId)).toMatchObject({
+      title: localTitle,
+      noteId,
+      icsSeries: null,
+    });
+    expect(snapshot.notes.find((n) => n.id === noteId)).toMatchObject({ audioEntryPending: true });
+    const slots = snapshot.slots.filter((s) => s.seriesId === seriesId);
+    expect(slots.filter((s) => s.slot === "2027-10-18")).toEqual([expect.objectContaining({ eventId: weeklyId })]);
+    expect(new Set(slots.map((s) => s.eventId)).size).toBe(slots.length);
+    await page.clock.setFixedTime(new Date("2027-10-18T10:00:00Z"));
+    await page.reload();
+    await button(nav(page), "Meetings").click();
+    await expect(page.locator("[data-meeting-id]").filter({ hasText: localTitle })).toHaveCount(7);
+    await page
+      .locator('[data-meeting-id="' + weeklyId + '"]')
+      .first()
+      .click();
+    const card = page.locator("[data-meeting-overlay]");
+    await expect(card).toContainText(localTitle);
+    await button(card, "Meeting actions").click();
+    await page.getByRole("menuitem", { name: "Repeat", exact: true }).click();
+    await expect(card.locator("#meeting-repeat")).toContainText("Daily");
+    await button(card, "Cancel").click();
+    await page.keyboard.press("Escape");
+    await expect(card).toHaveCount(0);
   }, profile);
 }
 

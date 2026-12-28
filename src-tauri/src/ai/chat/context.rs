@@ -119,7 +119,18 @@ pub struct Evidence {
     pub sources: Vec<Value>,
 }
 impl Evidence {
+    // A grant present at admission is not in itself a dependency of a
+    // file, memory or structure-only answer. Each parent proof is checked
+    // separately in chronological order, including for a transitive read.
+    pub fn calendar_dependency(db: &Connection, previous: &str) -> Result<bool> {
+        Ok(db.query_row("SELECT coalesce(json_extract(proof,'$.external'),0)
+          OR EXISTS(SELECT 1 FROM json_each(proof,'$.reads') WHERE json_type(value,'$.calendarProof')='text')
+          FROM chat_proofs WHERE run=?",[previous],|r|r.get(0)).optional()?.unwrap_or(true))
+    }
     pub fn covers(&self, db: &Connection, previous: &str) -> Result<bool> {
+        if !Self::calendar_dependency(db, previous)? {
+            return Ok(true);
+        }
         Ok(!db
             .prepare(
                 "SELECT calendar_id,workspace_id,revision FROM chat_dav_scope WHERE run=?
@@ -202,9 +213,13 @@ impl Evidence {
         let mut q = run
             .guarded(|db| Query::parse(db, scope, name, args).map_err(|_| Error::InvalidRequest))?;
         run.guarded(|db| q.bind(db, &run.id).map_err(|_| Error::Changed))?;
-        if q.kind == "meeting" && (!q.args["from"].is_null() || !q.args["to"].is_null()) {
+        if let Some((from, to)) = &q.window {
             let data = run.guarded(|db| schedule(db, &q.spaces))?;
-            let mut interval=run.project(json!({"kind":"calendar","data":data,"zone":scope.zone,"from":q.args["from"],"to":q.args["to"]})).await?;
+            let mut interval = run
+                .project(
+                    json!({"kind":"calendar","data":data,"zone":scope.zone,"from":from,"to":to}),
+                )
+                .await?;
             for key in ["timeMin", "timeMax"] {
                 if interval[key]
                     .as_str()

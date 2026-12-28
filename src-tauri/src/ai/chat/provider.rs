@@ -927,6 +927,16 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
             }
             if evidence.external {
                 answer.push_str(if ru {"\n\nВо внешних календарях учтены только уже импортированные встречи. Список и количество могут быть неполными."} else {"\n\nOnly imported meetings from external calendars are included. Lists and counts may be incomplete."});
+                if evidence.reads.iter().any(|(q, _)| {
+                    q.kind == "meeting"
+                        && q.calendar_proof.is_some()
+                        && matches!(
+                            q.args["recurrence"].as_str(),
+                            Some("RECURRING" | "NON_RECURRING")
+                        )
+                }) {
+                    answer.push_str(if ru {" При фильтрации по повторению внешние встречи исключены, поскольку их расписание не подтверждено."} else {" Recurrence filters exclude external meetings because their recurrence is unknown."});
+                }
             }
             return run.guarded(|db| publish(db, &run.id, &answer, &fresh, &evidence));
         };
