@@ -66,6 +66,7 @@ export type FileAction =
   | { operation: "add"; ticket?: string }
   | { operation: "remove" | "retry" | "check" | "download"; file: string };
 export type ChatRun = {
+  calendarAccessNotice?: boolean;
   documents?: ChatDocumentDTO[];
   generated?: ChatDocumentDTO[];
   followups?: string[];

@@ -147,7 +147,8 @@ fn rows(db: &Connection, id: &str, before: i64) -> Result<Vec<Value>> {
 
 fn page(db: &Connection, id: &str, before: i64, limit: i64) -> Result<Vec<Value>> {
     let mut stmt = db.prepare(
-        "SELECT t.id,t.prompt,r.id,r.answer_id,r.answer,r.status,r.error,r.sources,r.rowid,r.web,(SELECT activity FROM chat_context WHERE run=r.id),EXISTS(SELECT 1 FROM chat_web_blocked WHERE run=r.id)
+        "SELECT t.id,t.prompt,r.id,r.answer_id,r.answer,r.status,r.error,r.sources,r.rowid,r.web,(SELECT activity FROM chat_context WHERE run=r.id),EXISTS(SELECT 1 FROM chat_web_blocked WHERE run=r.id),
+        EXISTS(SELECT 1 FROM chat_proofs WHERE run=r.id AND json_extract(proof,'$.calendarAccessNotice')=1)
         FROM chat_turns t JOIN chat_runs r ON r.turn=t.id
         WHERE t.conversation=? AND r.rowid<? ORDER BY r.rowid DESC LIMIT ?",
     )?;
@@ -155,7 +156,7 @@ fn page(db: &Connection, id: &str, before: i64, limit: i64) -> Result<Vec<Value>
         let (answer,sources)=web::stored(&r.get::<_,String>(4)?,&r.get::<_,String>(7)?);
         Ok(json!({"turn":r.get::<_,String>(0)?,"text":r.get::<_,String>(1)?,"run":r.get::<_,String>(2)?,
           "answerId":r.get::<_,String>(3)?,"answer":answer,"activity":r.get::<_,Option<String>>(10)?,"status":r.get::<_,String>(5)?,
-          "error":r.get::<_,Option<String>>(6)?,"sources":sources,"cursor":r.get::<_,i64>(8)?,"web":r.get::<_,bool>(9)?,"webBlocked":r.get::<_,bool>(11)?}))
+          "error":r.get::<_,Option<String>>(6)?,"sources":sources,"cursor":r.get::<_,i64>(8)?,"web":r.get::<_,bool>(9)?,"webBlocked":r.get::<_,bool>(11)?,"calendarAccessNotice":r.get::<_,bool>(12)?}))
     })?;
     let mut list = records.collect::<rusqlite::Result<Vec<Value>>>()?;
     for row in &mut list {

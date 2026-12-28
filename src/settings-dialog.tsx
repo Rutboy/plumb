@@ -27,7 +27,7 @@ import { readAutoDateLinksPreference, writeAutoDateLinksPreference } from "./lib
 import type { Settings } from "./model";
 
 export function SettingsDialog({
-  initialAI,
+  initialSection,
   settings,
   defaultWorkspaceId,
   t,
@@ -37,7 +37,7 @@ export function SettingsDialog({
   onRestore,
   onClose,
 }: {
-  initialAI?: boolean;
+  initialSection?: "ai" | "calendar";
   settings: Settings;
   defaultWorkspaceId: string;
   t: Translate;
@@ -48,6 +48,7 @@ export function SettingsDialog({
   onClose(): void;
 }) {
   const journal = useJournalController();
+  const [opener] = useState(() => (document.activeElement instanceof HTMLElement ? document.activeElement : null));
   const ws = journal.activeSpace.id;
   // The controller object is re-created on snapshot updates. Keep the loader
   // stable so a refresh cannot replace an in-progress folder selection.
@@ -110,15 +111,18 @@ export function SettingsDialog({
       }}
     >
       <SettingsShell
-        initialSection={initialAI ? "ai" : undefined}
+        initialSection={initialSection}
         closingDisabled={connectionPending || preferenceSaving}
         onCloseAutoFocus={
-          initialAI
+          initialSection
             ? (event) => {
-                const prompt = document.querySelector<HTMLTextAreaElement>(".kakdela-ai-prompt-input");
-                if (prompt) {
+                const target =
+                  initialSection === "calendar"
+                    ? opener
+                    : document.querySelector<HTMLTextAreaElement>(".kakdela-ai-prompt-input");
+                if (target?.isConnected) {
                   event.preventDefault();
-                  prompt.focus({ preventScroll: true });
+                  target.focus({ preventScroll: true });
                 }
               }
             : undefined

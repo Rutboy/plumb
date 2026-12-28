@@ -394,3 +394,32 @@ it("requires an explicit rule change before replacing an imported series", async
     }),
   );
 });
+
+it.each([
+  ["Asia/Kathmandu", "2026-03-07T03:15:30.000Z", "2026-03-07T04:15:42.000Z", "09:00", "10:00"],
+  ["America/New_York", "2026-11-01T06:15:00.000Z", "2026-11-01T06:45:00.000Z", "01:15", "01:45"],
+])(
+  "derives the rule from the imported wall minutes in %s without moving the seed",
+  async (timeZone, start, end, startTime, endTime) => {
+    Object.assign(data, { slots: [], series: [] });
+    const imported = { ...meeting, icsSeries: "imported", timeZone, start, end, allDay: false };
+    render(<MeetingDialog calendarId="local" date={date} mode="recurrence" meeting={imported} onClose={vi.fn()} />);
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Повторение" }), { key: "ArrowDown" });
+    fireEvent.click(await screen.findByRole("option", { name: "Каждую неделю" }));
+    submit.mockRejectedValueOnce("conflict");
+    fireEvent.click(screen.getByRole("button", { name: "Заменить правило" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("На одну дату приходится несколько встреч");
+    expect(submit).toHaveBeenCalledOnce();
+    expect(submit.mock.calls[0][0]).toMatchObject({
+      kind: "setRecurrence",
+      id: meeting.id,
+      definition: {
+        timeZone,
+        startTime,
+        endTime,
+        endDayOffset: 0,
+        rule: { unit: "WEEK", startDate: start.slice(0, 10) },
+      },
+    });
+  },
+);

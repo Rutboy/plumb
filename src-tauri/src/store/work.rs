@@ -491,6 +491,7 @@ impl Query {
             self.name.as_str(),
             "get_task_context" | "get_entity_context" | "get_meeting_context"
         ) && out.items.is_empty()
+            && !out.unavailable
         {
             return Err(Error::Missing);
         }
@@ -559,7 +560,7 @@ impl Query {
     fn meetings(&self, db: &Connection, spaces: &str, out: &mut Rows) -> Result<()> {
         let a = &self.args;
         if let Some(id) = a["calendarId"].as_str() {
-            if !db.prepare(&self.authorized("SELECT 1 FROM chat_calendar_spaces WHERE calendar_id=? AND workspace_id IN (SELECT value FROM json_each(?))"))?.exists(params![id,spaces])?{return Err(Error::Missing)}
+            if !db.prepare(&self.authorized("SELECT 1 FROM chat_calendar_spaces WHERE calendar_id=? AND workspace_id IN (SELECT value FROM json_each(?))"))?.exists(params![id,spaces])?{return out.deny_meeting(self)}
         }
         if let Some(id) = a["noteId"].as_str() {
             if !db.prepare("SELECT 1 FROM notes WHERE id=? AND workspace_id IN (SELECT value FROM json_each(?)) AND deleted_at IS NULL AND area='notes'")?.exists(params![id,spaces])?{return Err(Error::Missing)}
@@ -591,8 +592,12 @@ impl Query {
                     provider
                 ])?;
         if remote_only && !out.external {
-            return Err(Error::Missing);
+            return out.deny_meeting(self);
         }
+        out.local_only = self.run.is_some()
+            && !out.external
+            && a["meetingId"].is_null()
+            && a["calendarId"].is_null();
         let range = self.window.as_ref().filter(|_| a["slot"].is_null());
         let mut stmt=db.prepare(&self.authorized(", visible AS (SELECT calendar_id,min(workspace_id) ws FROM chat_calendar_spaces WHERE workspace_id IN (SELECT value FROM json_each(?1)) GROUP BY calendar_id),
  projected AS (
@@ -699,7 +704,7 @@ impl Query {
             return Err(Error::Missing);
         }
         if !a["meetingId"].is_null() && !found {
-            return Err(Error::Missing);
+            return out.deny_meeting(self);
         }
         Ok(())
     }
@@ -746,14 +751,19 @@ impl Query {
             .chain(a["meetingId"].as_str().map(|_| &a["meetingId"]))
             .collect::<Vec<_>>();
         for meeting in &meeting_ids {
-            if !db
-                .prepare_cached(
-                    &self.authorized("SELECT 1 FROM chat_events e JOIN chat_calendar_spaces c ON c.calendar_id=e.calendar_id
-                WHERE e.id=? AND c.workspace_id IN (SELECT value FROM json_each(?))"),
-                )?
-                .exists(params![meeting.as_str(), spaces])?
-            {
-                return Err(Error::Missing);
+            let external = db
+                .prepare_cached(&self.authorized(
+                    "SELECT EXISTS(SELECT 1 FROM visible_dav v WHERE v.calendar_id=e.calendar_id)
+                 FROM chat_events e JOIN chat_calendar_spaces c ON c.calendar_id=e.calendar_id
+                 WHERE e.id=? AND c.workspace_id IN (SELECT value FROM json_each(?))",
+                ))?
+                .query_row(params![meeting.as_str(), spaces], |r| r.get::<_, bool>(0))
+                .optional()?;
+            match external {
+                Some(true) if self.name == "query_work_context" => out.external = true,
+                Some(_) => (),
+                None if self.name == "query_work_context" => return out.deny_meeting(self),
+                None => return Err(Error::Missing),
             }
         }
         let note_ids = a["noteIds"].as_array();
@@ -1106,8 +1116,21 @@ struct Rows {
     items: Vec<Value>,
     partial: bool,
     external: bool,
+    local_only: bool,
+    unavailable: bool,
 }
 impl Rows {
+    // Never distinguish an inaccessible identity from a guessed or deleted one.
+    fn deny_meeting(&mut self, q: &Query) -> Result<()> {
+        if q.run.is_none() {
+            return Err(Error::Missing);
+        }
+        *self = Self {
+            unavailable: true,
+            ..Self::default()
+        };
+        Ok(())
+    }
     fn add(&mut self, v: Value) {
         if self.items.len() < 30000 {
             self.items.push(v)
@@ -1120,14 +1143,14 @@ impl Rows {
         let search = q.name == "search_notes";
         let mut items = self.items;
         let count = items.len();
-        let accuracy = if self.partial || self.external {
+        let accuracy = if self.partial || self.external || self.local_only || self.unavailable {
             "PARTIAL"
         } else if search {
             "MATCHES_ONLY"
         } else {
             "EXACT"
         };
-        if agg {
+        if agg && !self.unavailable {
             let mut groups = BTreeMap::new();
             let by = string(&q.args, "groupBy");
             if by == "column" {
@@ -1213,7 +1236,23 @@ impl Rows {
         }
         let next = q.skip + page.len();
 
-        let mut result = json!({"accuracy":accuracy,"items":page,"nextCursor":(next<total).then_some(next),"complete":!self.external&&!self.partial&&!search&&q.skip==0&&next==total,"ambiguousTitles":ambiguous});
+        let mut result = json!({"accuracy":accuracy,"items":page,"nextCursor":(next<total).then_some(next),"complete":accuracy=="EXACT"&&q.skip==0&&next==total,"ambiguousTitles":ambiguous});
+        if q.kind == "meeting"
+            && !self.partial
+            && !self.unavailable
+            && q.skip == 0
+            && (self.external || self.local_only)
+        {
+            result["emptySelection"] = json!(count == 0);
+        }
+        if self.local_only || self.unavailable {
+            result["scope"] = json!(if self.unavailable {
+                "NO_AUTHORIZED_MEETINGS"
+            } else {
+                "LOCAL_MEETINGS_ONLY"
+            });
+            result["accessLimit"] = json!("EXTERNAL_SOURCE_OPT_IN_REQUIRED");
+        }
         if self.external {
             result["scope"] = json!("AUTHORIZED_LOCAL_MEETINGS");
             if matches!(string(&q.args, "recurrence"), "RECURRING" | "NON_RECURRING") {

@@ -53,8 +53,20 @@ pub(super) fn cleanup(state: &AppState) -> Result<()> {
     Ok(())
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static TEST_LOCATORS: crate::ai::CredentialFixture;
+}
+
 fn delete_vault(state: &AppState) -> Result<Vault> {
-    Ok(Vault::scoped(&state.store()?.root, "CalDAVDelete"))
+    let vault = Vault::scoped(&state.store()?.root, "CalDAVDelete");
+    #[cfg(test)]
+    let vault = {
+        let mut vault = vault;
+        vault.fixture = TEST_LOCATORS.try_with(Clone::clone).ok();
+        vault
+    };
+    Ok(vault)
 }
 
 async fn object(
@@ -200,11 +212,11 @@ async fn execute(
                 && !j.restored
                 && j.binding.as_deref() == Some(&writes::binding(j)) =>
             {
-                let entry = delete_vault(state)
+                let saved = delete_vault(state)
                     .map_err(|_| LOCAL)?
-                    .entry(&j.proof)
-                    .map_err(|_| LOCAL)?;
-                let saved = Zeroizing::new(entry.get_password().map_err(|_| LOCAL)?);
+                    .read(&j.proof)
+                    .map_err(|_| LOCAL)?
+                    .ok_or(LOCAL)?;
                 let target = dav::Object::child(cal, &saved)?;
                 if dav::identity(target.url())? != hash
                     || !matches!(

@@ -77,10 +77,14 @@ enum Change {
     Delete { provider: Provider },
 }
 
+#[cfg(test)]
+pub(crate) type CredentialFixture =
+    Arc<Mutex<std::collections::BTreeMap<String, Zeroizing<String>>>>;
+
 pub(crate) struct Vault {
     service: String,
     #[cfg(test)]
-    fixture: Option<Mutex<std::collections::BTreeMap<String, Zeroizing<String>>>>,
+    pub(crate) fixture: Option<CredentialFixture>,
 }
 impl Vault {
     pub(crate) fn scoped(root: &Path, namespace: &str) -> Self {
@@ -101,7 +105,7 @@ impl Vault {
         }
         keyring::Entry::new(&self.service, name).map_err(|_| Error::Credentials)
     }
-    fn read(&self, name: &str) -> Result<Option<Zeroizing<String>>> {
+    pub(crate) fn read(&self, name: &str) -> Result<Option<Zeroizing<String>>> {
         #[cfg(test)]
         if let Some(fixture) = &self.fixture {
             return Ok(fixture.lock().unwrap().get(name).cloned());

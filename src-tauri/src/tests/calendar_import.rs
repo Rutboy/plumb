@@ -510,3 +510,166 @@ fn explicit_import_replacement_preserves_exceptions_and_tombstones() {
     .unwrap();
     assert_eq!(s.snapshot(&ws).unwrap()["notes"][0]["id"], note);
 }
+
+#[test]
+fn imported_seed_wall_minutes_preserve_seconds_and_second_fold() {
+    for fold in [false, true] {
+        let dir = tempdir().unwrap();
+        let mut s = Store::open(dir.path().join("live")).unwrap();
+        let ws = workspace(&mut s);
+        let source = SOURCE
+            .replace("America/New_York", "Asia/Kathmandu")
+            .replace("090000", "090030")
+            .replace("PT1H", "PT1H12S");
+        let key = id();
+        prepare(&mut s, &ws, &key, &source);
+        confirm(&mut s, &ws, &key).unwrap();
+        let cal = publish(&mut s, &ws, &key)["result"]["calendarId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        request(
+            &mut s.db,
+            &ws,
+            Request::Range {
+                from: "2026-03-07".into(),
+                to: "2026-03-09".into(),
+                zone: "UTC".into(),
+                after: None,
+            },
+        )
+        .unwrap();
+        let seed = s.snapshot(&ws).unwrap()["events"][1].clone();
+        assert_eq!(seed["start"], "2026-03-07T03:15:30.000Z");
+        let (zone, date, a, b) = if fold {
+            mutation(&mut s,&ws,json!({"kind":"moveEvent","id":seed["id"],"previousStart":seed["start"],"previousEnd":seed["end"],"timeZone":"America/New_York","start":"2026-11-01T06:15:00.000Z","end":"2026-11-01T06:45:00.000Z","allDay":false})).unwrap();
+            ("America/New_York", "2026-11-01", "01:15", "01:45")
+        } else {
+            ("Asia/Kathmandu", "2026-03-07", "09:00", "10:00")
+        };
+        let note = id();
+        mutation(&mut s,&ws,json!({"kind":"linkMeetingNote","noteId":note,"id":seed["id"],"title":"Minutes","audio":true})).unwrap();
+        let file = s.import_bytes("meeting.wav", b"RIFF1234WAVEdata").unwrap();
+        let body = format!("Minutes /api/note-files/{}", file.id);
+        mutation(&mut s,&ws,json!({"kind":"saveNote","id":note,"revision":0,"title":"Audio","markdown":body,"tags":[],"links":[]})).unwrap();
+        let selected = |s: &mut Store| {
+            s.snapshot(&ws).unwrap()["events"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|e| e["id"] == seed["id"])
+                .unwrap()
+                .clone()
+        };
+        let before = selected(&mut s);
+        let change = json!({"kind":"setRecurrence","id":seed["id"],"definition":{"title":"Plan","details":{},"allDay":false,"timeZone":zone,"startTime":a,"endTime":b,"endDayOffset":0,"rule":{"version":1,"unit":"DAY","interval":1,"startDate":date}}});
+        for (field, value) in [
+            ("startTime", json!("01:14")),
+            ("endTime", json!("11:00")),
+            ("endDayOffset", json!(1)),
+            ("timeZone", json!("UTC")),
+        ] {
+            let mut invalid = change.clone();
+            invalid["definition"][field] = value;
+            assert!(mutation(&mut s, &ws, invalid).is_err());
+        }
+        for _ in 0..2 {
+            mutation(&mut s, &ws, change.clone()).unwrap();
+        }
+        let backup = s.backup(dir.path()).unwrap();
+        s.restore(&backup).unwrap();
+        let after = selected(&mut s);
+        for k in ["id", "start", "end", "timeZone", "noteId"] {
+            assert_eq!(after[k], before[k]);
+        }
+        assert_eq!(after["noteId"], note);
+        assert_eq!(
+            fs::read(
+                s.root
+                    .join("media")
+                    .join(s.attachment(&file.id).unwrap().filename)
+            )
+            .unwrap(),
+            b"RIFF1234WAVEdata"
+        );
+        assert_eq!(s.snapshot(&ws).unwrap()["notes"][0]["markdown"], body);
+        assert_eq!(s.snapshot(&ws).unwrap()["series"][0]["revision"], 1);
+        assert!(s
+            .db
+            .prepare("SELECT 1 FROM meeting_slots WHERE slot=? AND exception")
+            .unwrap()
+            .exists([date])
+            .unwrap());
+        if !fold {
+            assert_eq!(
+                s.snapshot(&ws).unwrap()["events"][2]["start"],
+                "2026-03-08T03:15:00.000Z"
+            );
+        }
+        let retry = id();
+        prepare(&mut s, &ws, &retry, &source);
+        assert_eq!(
+            request(
+                &mut s.db,
+                &ws,
+                Request::Check {
+                    id: retry.clone(),
+                    target: cal.clone()
+                }
+            )
+            .unwrap()["duplicates"],
+            2
+        );
+        request(
+            &mut s.db,
+            &ws,
+            Request::Confirm {
+                id: retry.clone(),
+                destination: Destination::Existing { id: cal },
+            },
+        )
+        .unwrap();
+        assert_eq!(publish(&mut s, &ws, &retry)["result"]["added"], 0);
+        assert_eq!(selected(&mut s), after);
+    }
+}
+
+#[test]
+fn imported_same_day_collision_is_atomic() {
+    let dir = tempdir().unwrap();
+    let mut s = Store::open(dir.path().join("live")).unwrap();
+    let ws = workspace(&mut s);
+    let key = id();
+    let source = SOURCE.replace(
+        "FREQ=DAILY",
+        "FREQ=DAILY\r\nRDATE;TZID=America/New_York:20260307T120000",
+    );
+    prepare(&mut s, &ws, &key, &source);
+    confirm(&mut s, &ws, &key).unwrap();
+    publish(&mut s, &ws, &key);
+    request(
+        &mut s.db,
+        &ws,
+        Request::Range {
+            from: "2026-03-07".into(),
+            to: "2026-03-08".into(),
+            zone: "UTC".into(),
+            after: None,
+        },
+    )
+    .unwrap();
+    let snap = s.snapshot(&ws).unwrap();
+    assert_eq!(snap["events"].as_array().unwrap().len(), 3);
+    for e in &snap["events"].as_array().unwrap()[1..] {
+        mutation(&mut s,&ws,json!({"kind":"linkMeetingNote","noteId":id(),"id":e["id"],"title":"Minutes","audio":true})).unwrap();
+    }
+    let before = s.snapshot(&ws).unwrap();
+    let change = json!({"kind":"setRecurrence","id":snap["events"][1]["id"],"definition":{"allDay":false,"timeZone":"America/New_York","startTime":"09:00","endTime":"10:00","endDayOffset":0,"rule":{"version":1,"unit":"DAY","interval":1,"startDate":"2026-03-07"}}});
+    for _ in 0..2 {
+        assert!(matches!(
+            mutation(&mut s, &ws, change.clone()),
+            Err(crate::model::Error::Conflict)
+        ));
+        assert_eq!(s.snapshot(&ws).unwrap(), before);
+    }
+}

@@ -1702,3 +1702,23 @@ async fn simultaneous_denials(first: u16) {
     assert!(requests[8].starts_with("PROPFIND /home/B/ "));
     assert!(requests[if first == 403 { 13 } else { 14 }].starts_with("REPORT /home/C/ "));
 }
+
+// Run protocol checks independently from OS credential-store availability.
+#[cfg(any(windows, target_os = "macos"))]
+#[tokio::test]
+async fn discovery_and_writes_with_task_local_credentials() {
+    TEST_SECRETS
+        .scope(Default::default(), async {
+            let dir = tempfile::tempdir().unwrap();
+            let (state, ws) = crate::subscriptions::wire::library(dir.path());
+            check_discovery(&state, &ws, None).await;
+            writer::TEST_LOCATORS
+                .scope(Default::default(), async {
+                    check_write_cycle(false, false).await;
+                    check_write_cycle(true, false).await;
+                    check_write_cycle(true, true).await;
+                })
+                .await;
+        })
+        .await;
+}

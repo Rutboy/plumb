@@ -925,8 +925,33 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
             if !feedback.is_empty() {
                 answer = format!("{}\n\n{}", answer, feedback).trim().to_owned();
             }
+            // The scope statement belongs to the host, even if the model
+            // omits it or mistakes an empty projection for an empty calendar.
+            if evidence.local_meetings_only || evidence.meeting_unavailable || evidence.external {
+                let empty = evidence.empty_meeting_selection
+                    && !attempted
+                    && feedback.is_empty()
+                    && fresh.is_empty()
+                    && evidence.research_review(false)
+                    && evidence
+                        .reads
+                        .iter()
+                        .all(|(q, _)| q.kind == "meeting" || q.name == "query_work_context");
+                if empty {
+                    answer.clear();
+                }
+                if evidence.local_meetings_only {
+                    answer.push_str(if ru {"\n\nПоиск охватывает только локальные календари. Внешние встречи требуют отдельного разрешения для Чата."} else {"\n\nOnly local calendars were searched. Chat needs separate permission for external meetings."});
+                }
+                if evidence.meeting_unavailable {
+                    answer.push_str(if ru {"\n\nЗапрошенные встречи недоступны Чату. Проверьте выбор календарей и разрешение в настройках Встреч."} else {"\n\nChat cannot access the requested meetings. Check calendar selection and permission in Meetings settings."});
+                }
+                if empty && (evidence.local_meetings_only || evidence.external) {
+                    answer.push_str(if ru {" В доступных данных совпадений не найдено. У провайдера могут быть другие встречи."} else {" No matches were found in the available data. The provider may have other meetings."});
+                }
+            }
             if evidence.external {
-                answer.push_str(if ru {"\n\nВо внешних календарях учтены только уже импортированные встречи. Список и количество могут быть неполными."} else {"\n\nOnly imported meetings from external calendars are included. Lists and counts may be incomplete."});
+                answer.push_str(if ru {"\n\nУчтены только уже импортированные встречи из разрешённых внешних календарей. Список и количество могут быть неполными."} else {"\n\nOnly imported meetings from authorized external calendars are included. Lists and counts may be incomplete."});
                 if evidence.reads.iter().any(|(q, _)| {
                     q.kind == "meeting"
                         && q.calendar_proof.is_some()
@@ -938,7 +963,7 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
                     answer.push_str(if ru {" При фильтрации по повторению внешние встречи исключены, поскольку их расписание не подтверждено."} else {" Recurrence filters exclude external meetings because their recurrence is unknown."});
                 }
             }
-            return run.guarded(|db| publish(db, &run.id, &answer, &fresh, &evidence));
+            return run.guarded(|db| publish(db, &run.id, answer.trim(), &fresh, &evidence));
         };
         if body["tools"].is_null() || index >= 6 {
             return Err(BAD);

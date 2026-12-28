@@ -74,6 +74,8 @@ Reference [KakDela 3.1.1](https://github.com/Rutboy/kakdela/tree/3352679a0c42151
 | `lib/calendar/{ai-access,ai-access-policy}.ts`, `lib/tools/meetings-queries.ts`, `lib/ai/chat/meetings.ts` | `src-tauri/src/store/{caldav,work}.rs`, `src-tauri/src/ai/chat/{context,provider,actions}.rs`, migration 26 | SQLite and device authorization replace actor sessions, legal records and server generations. External coverage stays partial |
 | `lib/meetings/service.ts`, `components/meeting-dialog.tsx`, `components/meetings/event-detail.tsx` | `src-tauri/src/store/{ics,meetings}.rs`, corresponding components under `src/` | Explicit replacement preserves native day identity and file deduplication. A collision rolls back |
 
+Stage 6.1 starts at `f5ed6e7` with the same reference. `lib/tools/meetings.ts`, `lib/ai/chat/calendar-access.ts` and `components/chat/calendar-access-notice.tsx` map to `src-tauri/src/store/work.rs`, `src-tauri/src/ai/chat/{context,provider}.rs` and the corresponding Plumb notice. Device scope replaces server policy. Unavailable targets have no identifying hint. `nativeSeriesData` and the recurrence branch in `lib/meetings/service.ts` map to `src-tauri/src/store/ics.rs`. The chosen exception retains exact time. See the [collision comparison](meetings-parity.md#чат-и-импортированные-серии).
+
 ### Stage 5 · conditional CalDAV writes
 
 Reference [KakDela 3.1.1](https://github.com/Rutboy/kakdela/tree/3352679a0c42151764ebebb6d788dff994d4bc78). Plumb started at `6e156c736b74f28348c1798a742bed6289f362a9`, version 0.13.0 and schema 24.

@@ -114,6 +114,9 @@ pub struct Evidence {
     pub conversation: String,
     pub prepared: super::actions::Prepared,
     pub external: bool,
+    pub local_meetings_only: bool,
+    pub meeting_unavailable: bool,
+    pub empty_meeting_selection: bool,
     pub reads: Vec<(Query, String)>,
     pub records: Vec<Value>,
     pub sources: Vec<Value>,
@@ -173,7 +176,7 @@ impl Evidence {
             "INSERT INTO chat_proofs VALUES(?,?)",
             params![
                 run,
-                json!({"external":self.external,"memory":self.memory.refs,"reads":reads,"files":self.files,"media":self.media,"history":self.historical}).to_string()
+                json!({"external":self.external,"calendarAccessNotice":self.local_meetings_only || self.meeting_unavailable,"memory":self.memory.refs,"reads":reads,"files":self.files,"media":self.media,"history":self.historical}).to_string()
             ],
         )?;
         Ok(())
@@ -247,6 +250,10 @@ impl Evidence {
             )?;
             q.run(db).map_err(|_| Error::InvalidRequest)
         })?;
+        self.empty_meeting_selection = (self.reads.is_empty() || self.empty_meeting_selection)
+            && (result["emptySelection"] == true || result["scope"] == "NO_AUTHORIZED_MEETINGS");
+        self.local_meetings_only |= result["scope"] == "LOCAL_MEETINGS_ONLY";
+        self.meeting_unavailable |= result["scope"] == "NO_AUTHORIZED_MEETINGS";
         self.external |= result["scope"] == "AUTHORIZED_LOCAL_MEETINGS";
         self.reads
             .push((q, crate::ai::jobs::digest(result.to_string())));
@@ -258,7 +265,11 @@ impl Evidence {
             items.truncate(remaining);
             result["complete"] = json!(false);
             result["nextCursor"] = Value::Null;
-            result["coverageLimit"] = json!("source_limit");
+            if result["coverageLimit"].is_null() {
+                result["coverageLimit"] = json!("source_limit");
+            } else {
+                result["sourceLimit"] = json!(true);
+            }
         }
         for record in result["items"]
             .as_array_mut()

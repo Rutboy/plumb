@@ -146,6 +146,7 @@ export async function chatSmoke(run, ipc, scratch, fixture, library) {
     db.prepare("INSERT INTO chat_proofs VALUES(?,?)").run(
       memoryRun,
       JSON.stringify({
+        calendarAccessNotice: true,
         memory: [{ id: fact, revision: 1, spaceId: null }],
         files: [],
         reads: [],
@@ -293,6 +294,11 @@ export async function chatSmoke(run, ipc, scratch, fixture, library) {
     };
     await setting(true);
     await page.getByText(memoryTitle, { exact: true }).first().click();
+    const calendarAccess = button(page, "Meetings settings");
+    await calendarAccess.press("Enter");
+    await expect(page.getByRole("dialog")).toContainText("Meeting notes folder");
+    await page.keyboard.press("Escape");
+    await expect(calendarAccess).toBeFocused();
     await button(page, "Enable web search").press("Enter");
     await expect(page.locator("[data-web-search-banner]")).toHaveCount(0);
     await expect(page.locator(".chat-composer-column")).toBeFocused();

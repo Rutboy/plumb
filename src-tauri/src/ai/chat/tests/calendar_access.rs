@@ -107,6 +107,28 @@ fn ceiling_selection_revocation_and_identity() {
     assert_eq!(page["items"].as_array().unwrap().len(), 1);
     assert_eq!(page["accuracy"], "PARTIAL");
     assert_eq!(page["scope"], "AUTHORIZED_LOCAL_MEETINGS");
+    for operation in ["MEETING_CONTENT", "MEETINGS_TASKS"] {
+        let linked = query(
+            &s,
+            &current,
+            "query_work_context",
+            json!({"meetingId":page["items"][0]["id"],"operation":operation}),
+        )
+        .run(&s.db)
+        .unwrap();
+        assert_eq!(linked["accuracy"], "PARTIAL");
+        assert_eq!(linked["coverageLimit"], "EXTERNAL_COVERAGE_UNKNOWN");
+        let mixed = query(
+            &s,
+            &current,
+            "query_work_context",
+            json!({"meetingIds":[page["items"][0]["id"],hidden],"operation":operation}),
+        )
+        .run(&s.db)
+        .unwrap();
+        assert_eq!(mixed["scope"], "NO_AUTHORIZED_MEETINGS");
+        assert_eq!(mixed["items"], json!([]));
+    }
     for (name, args) in [
         ("get_meeting_context", json!({"meetingId":hidden})),
         ("find_meetings", json!({"calendarId":b})),
@@ -116,7 +138,15 @@ fn ceiling_selection_revocation_and_identity() {
         ),
         ("find_tasks", json!({"meetingId":hidden})),
     ] {
-        assert!(query(&s, &current, name, args).run(&s.db).is_err());
+        let result = query(&s, &current, name, args).run(&s.db);
+        if name == "find_tasks" {
+            assert!(result.is_err());
+        } else {
+            let page = result.unwrap();
+            assert_eq!(page["items"], json!([]));
+            assert_eq!(page["accessLimit"], "EXTERNAL_SOURCE_OPT_IN_REQUIRED");
+            assert!(!page.to_string().contains(&hidden));
+        }
     }
     let count = query(
         &s,
@@ -158,6 +188,8 @@ async fn outgoing_calendar_data_and_late_revocation() {
     use crate::ai::Change;
     for mode in [
         "off",
+        "denied",
+        "empty_cache",
         "late",
         "partial",
         "revoke",
@@ -165,8 +197,15 @@ async fn outgoing_calendar_data_and_late_revocation() {
     ] {
         let (dir, mut s) = library();
         let (a, b, hidden) = seed(&mut s);
-        if matches!(mode, "partial" | "revoke" | "withdraw_before_publish") {
+        if matches!(
+            mode,
+            "empty_cache" | "partial" | "revoke" | "withdraw_before_publish"
+        ) {
             allow(&mut s, &[&a]);
+        }
+        if mode == "empty_cache" {
+            s.db.execute("DELETE FROM events WHERE calendar_id=?", [&a])
+                .unwrap();
         }
         let provider = Provider::OpenAI;
         let service = Service::fixture(dir.path());
@@ -191,9 +230,18 @@ async fn outgoing_calendar_data_and_late_revocation() {
         let store = std::sync::Arc::new(std::sync::Mutex::new(s));
         let target = store.clone();
         let tool = |key: &str, name: &str, args: Value| json!([{"type":"function_call","name":name,"arguments":args.to_string(),"call_id":key}]);
+        let source = if matches!(mode, "denied" | "empty_cache") {
+            "EXTERNAL"
+        } else {
+            "ANY"
+        };
         let mut script = vec![
-            tool("find", "find_meetings", json!({})),
-            tool("total", "aggregate_entities", json!({"entity":"meeting"})),
+            tool("find", "find_meetings", json!({"source":source})),
+            tool(
+                "total",
+                "aggregate_entities",
+                json!({"entity":"meeting","source":source}),
+            ),
         ];
         let message = |text: &str| json!([{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":text}]}]);
         if mode != "revoke" {
@@ -201,7 +249,7 @@ async fn outgoing_calendar_data_and_late_revocation() {
                 script.push(message("VISIBLE_CANARY"));
                 script.push(message(&json!({"verdicts":[{"blockIndex":0,"status":"supported","support":[{"citationId":"c33","quote":"VISIBLE_CANARY"}]}]}).to_string()));
             } else {
-                script.push(message("Local results"));
+                script.push(message("Встреч вообще нет."));
                 script.push(message(
                     &json!({"verdicts":[{"blockIndex":0,"status":"non_factual","support":[]}]})
                         .to_string(),
@@ -245,6 +293,40 @@ async fn outgoing_calendar_data_and_late_revocation() {
             wire.contains("VISIBLE_CANARY"),
             matches!(mode, "partial" | "revoke" | "withdraw_before_publish")
         );
+        if matches!(mode, "empty_cache" | "denied") {
+            let denied = mode == "denied";
+            let row = rows(&store.lock().unwrap().db, &id, i64::MAX).unwrap()[0].clone();
+            assert_eq!(row["calendarAccessNotice"], denied);
+            let answer = row["answer"].as_str().unwrap();
+            assert!(!answer.contains("вообще нет"));
+            assert!(
+                answer.contains(if denied {
+                    "недоступны"
+                } else {
+                    "неполными"
+                }),
+                "{answer}"
+            );
+            for request in &requests[1..3] {
+                assert!(request.to_string().contains(if denied {
+                    "NO_AUTHORIZED_MEETINGS"
+                } else {
+                    "AUTHORIZED_LOCAL_MEETINGS"
+                }));
+                assert!(!request
+                    .to_string()
+                    .contains("invalid_arguments_or_unavailable"));
+            }
+        }
+        if matches!(mode, "off" | "late") {
+            for request in &requests[1..3] {
+                assert!(request.to_string().contains("LOCAL_MEETINGS_ONLY"));
+            }
+            let row = rows(&store.lock().unwrap().db, &id, i64::MAX).unwrap()[0].clone();
+            assert_eq!(row["calendarAccessNotice"], true, "{row}");
+            assert!(row["answer"].as_str().unwrap().contains("локальн"));
+            assert!(!row["answer"].as_str().unwrap().contains("вообще нет"));
+        }
         if mode == "partial" {
             assert!(requests[2].to_string().contains("PARTIAL"));
             let conversation = Uuid::parse_str(&id).unwrap();
@@ -299,7 +381,8 @@ async fn outgoing_calendar_data_and_late_revocation() {
             )
             .await;
             let wire = json!(continuation).to_string();
-            assert!(wire.contains("invalid_arguments_or_unavailable"));
+            assert!(wire.contains("EXTERNAL_SOURCE_OPT_IN_REQUIRED"));
+            assert!(!wire.contains("invalid_arguments_or_unavailable"));
             assert!(wire.contains("Earlier evidence unavailable"));
             for marker in [
                 "Permission fixture A",
@@ -366,6 +449,7 @@ fn shared_calendar_ceiling_and_empty_window() {
     );
     let result = empty.run(&s.db).unwrap();
     assert_eq!(result["items"][0]["count"], 0);
+    assert_eq!(result["emptySelection"], true);
     assert_eq!(result["accuracy"], "PARTIAL");
     assert_eq!(result["complete"], false);
     s.db.execute(
@@ -413,6 +497,16 @@ fn filtered_sources_intervals_and_virtual_series_are_scoped() {
     assert_eq!(native["accuracy"], "EXACT");
     assert_eq!(native["items"].as_array().unwrap().len(), 1);
     assert_eq!(native["items"][0]["durationMinutes"], 60.0);
+    let total = query(
+        &s,
+        &run,
+        "aggregate_entities",
+        json!({"entity":"meeting","source":"NATIVE"}),
+    )
+    .run(&s.db)
+    .unwrap();
+    assert_eq!(total["items"][0]["count"], 1);
+    assert_eq!(total["accuracy"], "EXACT");
     for source in ["EXTERNAL", "CALDAV"] {
         let r = find(json!({"source":source})).run(&s.db).unwrap();
         assert_eq!(r["accuracy"], "PARTIAL");
@@ -421,7 +515,12 @@ fn filtered_sources_intervals_and_virtual_series_are_scoped() {
         assert_eq!(r["items"][0]["calendarName"], "Permission fixture A");
         assert!(!r.to_string().contains("Private calendar B"));
     }
-    assert!(find(json!({"source":"YANDEX"})).run(&s.db).is_err());
+    let unavailable = find(json!({"source":"YANDEX"})).run(&s.db).unwrap();
+    assert_eq!(unavailable["items"], json!([]));
+    assert_eq!(
+        unavailable["accessLimit"],
+        "EXTERNAL_SOURCE_OPT_IN_REQUIRED"
+    );
     let unknown = query(
         &s,
         &run,
@@ -468,6 +567,9 @@ fn filtered_sources_intervals_and_virtual_series_are_scoped() {
         params![series, local, definition.to_string()],
     )
     .unwrap();
+    let incomplete = aggregate.run(&s.db).unwrap();
+    assert!(incomplete["items"][0]["count"].is_null());
+    assert!(incomplete["emptySelection"].is_null());
     let mut q = query(
         &s,
         &run,
@@ -555,4 +657,65 @@ fn protected_links_do_not_turn_note_or_memory_into_calendar_access() {
         .to_string();
     assert!(ordinary.contains("Independent text"));
     assert!(!ordinary.contains(&allowed) && !ordinary.contains(&hidden));
+}
+
+#[test]
+fn scope_without_grants_is_independent_of_hidden_sources() {
+    let (_dir, mut s) = library();
+    let run = admit(&s.db, send(Uuid::new_v4(), false), Provider::OpenAI).unwrap();
+    let pages = |s: &Store, run: &str| {
+        ["ANY", "EXTERNAL", "CALDAV", "YANDEX", "NATIVE"].map(|source| {
+            let find = query(s, run, "find_meetings", json!({"source":source}))
+                .run(&s.db)
+                .unwrap();
+            let agg = query(
+                s,
+                run,
+                "aggregate_entities",
+                json!({"source":source,"entity":"meeting"}),
+            )
+            .run(&s.db)
+            .unwrap();
+            if source == "NATIVE" {
+                assert_eq!(find["accuracy"], "EXACT");
+                assert_eq!(agg["items"][0]["count"], 0);
+                assert_eq!(agg["accuracy"], "EXACT");
+                assert!(agg["accessLimit"].is_null());
+            } else {
+                for page in [&find, &agg] {
+                    assert_eq!(page["accuracy"], "PARTIAL");
+                    assert_eq!(page["complete"], false);
+                    assert_eq!(page["accessLimit"], "EXTERNAL_SOURCE_OPT_IN_REQUIRED");
+                    assert!(page["coverageLimit"].is_null());
+                }
+                if source == "ANY" {
+                    assert_eq!(agg["scope"], "LOCAL_MEETINGS_ONLY");
+                    assert_eq!(agg["items"][0]["count"], 0);
+                } else {
+                    assert_eq!(agg["scope"], "NO_AUTHORIZED_MEETINGS");
+                    assert_eq!(agg["items"], json!([]));
+                }
+            }
+            (find, agg)
+        })
+    };
+    let before = pages(&s, &run);
+    let (_, _, hidden) = seed(&mut s);
+    let after = admit(&s.db, send(Uuid::new_v4(), false), Provider::OpenAI).unwrap();
+    assert_eq!(before, pages(&s, &after));
+    for (name, args) in [
+        ("get_meeting_context", json!({})),
+        ("query_work_context", json!({"operation":"MEETINGS_TASKS"})),
+        ("query_work_context", json!({"operation":"MEETING_CONTENT"})),
+    ] {
+        let direct = |id: &str| {
+            let mut args = args.clone();
+            args["meetingId"] = json!(id);
+            query(&s, &after, name, args).run(&s.db).unwrap()
+        };
+        let page = direct(&hidden);
+        assert_eq!(page, direct(&Uuid::new_v4().to_string()));
+        assert_eq!(page["items"], json!([]));
+        assert_eq!(page["accessLimit"], "EXTERNAL_SOURCE_OPT_IN_REQUIRED");
+    }
 }

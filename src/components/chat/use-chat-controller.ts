@@ -47,7 +47,15 @@ export function failure(code: unknown) {
 
 export type Guard = RefObject<(() => Promise<boolean>) | undefined>;
 export function useChatController(guard: Guard) {
-  const { view, activeSpace, router, openAISettings, spaces = [], reload } = useJournalController();
+  const {
+    view,
+    activeSpace,
+    router,
+    openAISettings,
+    openCalendarSettings,
+    spaces = [],
+    reload,
+  } = useJournalController();
   const nav = useJournalNavigation();
   const inChat = view.kind === "chat";
   const conversationId = inChat ? view.conversationId : undefined;
@@ -585,6 +593,7 @@ export function useChatController(guard: Guard) {
     error,
     setError,
     openAISettings,
+    openCalendarSettings,
     checkCurrentState: async () => {
       const run = pendingReceipt.current;
       if (run) {

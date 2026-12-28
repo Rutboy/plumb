@@ -378,6 +378,10 @@ export const workspaceTranslations: Record<string, string> = {
   "Пространство контекста": "Context space",
   "История сохранена. Новый контекст применяется со следующего сообщения.":
     "History kept. The new context applies to your next message.",
+  "Доступ к внешним календарям": "External calendar access",
+  "Выберите подключение и разрешите Чату использовать импортированные встречи.":
+    "Select a connection and allow Chat to use imported meetings.",
+  "Настройки Встреч": "Meetings settings",
   "Проверяю рабочие данные": "Checking workspace data",
   "Источник недоступен": "Source unavailable",
   "Вернуться в диалог": "Return to conversation",

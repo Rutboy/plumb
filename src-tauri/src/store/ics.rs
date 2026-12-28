@@ -707,17 +707,30 @@ fn replace_rule(tx: &Transaction, id: &str, event: &str, d: &Value) -> Result<()
         return Err(Error::Invalid);
     }
     let anchor = text(&definition["rule"], "startDate")?;
-    meetings::check_times(
-        tx,
-        &definition,
-        &crate::model::Occurrence {
-            series_id: id.to_owned(),
-            revision: 1,
-            slot: anchor.into(),
-            start,
-            end,
-        },
-    )?;
+    // The chosen exception keeps its exact instants, including seconds and
+    // either side of a fold. Compare the rule against its civil minutes,
+    // never resolve a wall time back to a possibly different instant.
+    if day {
+        if meetings::slot_times(tx, &definition, anchor)? != (start, end) {
+            return Err(Error::Invalid);
+        }
+    } else {
+        let tz = jiff::tz::TimeZone::get(&zone).map_err(|_| Error::Invalid)?;
+        let start = meetings::instant(&start)?;
+        let end = meetings::instant(&end)?;
+        let last: String = tx.query_row(
+            "SELECT date(?1,?2 || ' days')",
+            params![anchor, definition["endDayOffset"].as_i64()],
+            |r| r.get(0),
+        )?;
+        let matches = |instant, date: &str, key: &str| {
+            let wall = tz.to_datetime(instant);
+            wall.date().to_string() == date && definition[key] == wall.strftime("%H:%M").to_string()
+        };
+        if end <= start || !matches(start, anchor, "startTime") || !matches(end, &last, "endTime") {
+            return Err(Error::Invalid);
+        }
+    }
     let item = parse(&raw)?;
     let (overrides, cancelled) = Engine::new()?.replacement(&raw, &zones)?;
     for row in overrides {
@@ -742,10 +755,13 @@ fn replace_rule(tx: &Transaction, id: &str, event: &str, d: &Value) -> Result<()
         iif(event_id=? OR exception OR moved,1,0) FROM ics_instances WHERE item_id=?",params![event,id])?;
     for date in cancelled {
         valid_day(tx, &date)?;
-        tx.execute(
-            "INSERT INTO meeting_slots(series_id,slot,exception) VALUES(?,?,1)",
+        if tx.execute(
+            "INSERT OR IGNORE INTO meeting_slots(series_id,slot,exception) VALUES(?,?,1)",
             params![id, date],
-        )?;
+        )? != 1
+        {
+            return Err(Error::Conflict);
+        }
     }
     tx.execute("UPDATE events SET import_key=NULL WHERE id IN (SELECT event_id FROM meeting_slots WHERE series_id=?)",[id])?;
     tx.execute("UPDATE events SET time_zone=?1,start=floating_instant(?1,x.source_time->>'start'),

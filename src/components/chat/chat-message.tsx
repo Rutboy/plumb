@@ -9,6 +9,7 @@ import { Message, MessageContent, MessageFooter } from "@/components/ui/message"
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { isActive, type ChatRun } from "@/lib/client/ai-chat";
 import { prepareChatNoteMarkdown } from "@/lib/ai/chat/note-markdown";
+import { CalendarAccessNotice } from "./calendar-access-notice";
 import { ChatActivity } from "./chat-activity";
 import { ChatMarkdown, CopyChatText } from "./chat-markdown";
 import { ChatSourcesDialog, answerComponents, citations } from "./chat-sources";
@@ -59,7 +60,7 @@ export function ChatMessage({
   onRetry?: () => void;
   settings(): void;
 }) {
-  const { openSource, conversationId, spaces } = useChatSession();
+  const { openSource, conversationId, spaces, openCalendarSettings } = useChatSession();
   const text = user ? row.text : row.answer;
   const sources = useMemo(() => (user ? [] : citations(row)), [row, user]);
   const streaming = !user && isActive(row);
@@ -108,6 +109,9 @@ export function ChatMessage({
             ) : null))
           )}
           {hasText && currentActivity}
+          {!user && row.status === "completed" && row.calendarAccessNotice && (
+            <CalendarAccessNotice onSettings={openCalendarSettings} />
+          )}
           {user &&
             row.followups?.map((message, i) => {
               const attached = row.documents?.filter((d) => d.followup === i);
