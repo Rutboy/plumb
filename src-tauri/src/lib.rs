@@ -9,6 +9,7 @@ mod store;
 mod subscriptions;
 #[cfg(test)]
 mod tests;
+mod transfer;
 
 use model::{Attachment, Error, HistoryRequest, Mutation, Result};
 use serde_json::Value;
@@ -130,6 +131,9 @@ fn bootstrap(app: tauri::AppHandle, state: State<AppState>, language: String) ->
     if state.store.get().is_none() {
         let root = app.path().app_data_dir().map_err(|_| Error::File)?;
         let store = Store::open(root)?;
+        if let Ok(downloads) = app.path().download_dir() {
+            let _ = store::transfer::recover_exports(&store.root, &downloads);
+        }
         if state.store.set(Mutex::new(store)).is_ok() {
             ai::jobs::wake(&app);
             subscriptions::start(app.clone());
@@ -567,6 +571,7 @@ pub fn run() {
         )
         .setup(|app| {
             app.manage(ai::Service::new(&app.path().app_data_dir()?));
+            app.manage(transfer::Pending::default());
             app.manage(AppState {
                 store: OnceLock::new(),
                 audio: OnceLock::new(),
@@ -629,6 +634,14 @@ pub fn run() {
             paste_attachment,
             save_attachment,
             save_note_markdown,
+            transfer::prepare_notes,
+            transfer::transfer_image,
+            transfer::discard_notes,
+            transfer::commit_notes,
+            transfer::import_result,
+            transfer::transfer_snapshot,
+            transfer::export_notes,
+            transfer::save_pdf,
             attachment_src,
             media_root,
             open_external,

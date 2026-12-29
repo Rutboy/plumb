@@ -101,7 +101,7 @@ pub(super) fn area(
     }
 }
 
-fn unique_name(
+pub(super) fn unique_name(
     tx: &Transaction,
     ws: &str,
     id: &str,

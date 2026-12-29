@@ -1,3 +1,4 @@
+import { DataTransferActions } from "./components/settings/data-transfer-actions";
 import { CalendarSettings } from "./components/calendar-settings";
 import { useMemo, useRef, useState } from "react";
 import { Button } from "./components/ui/button";
@@ -33,6 +34,7 @@ export function SettingsDialog({
   t,
   onChange,
   onSaveDefaultWorkspace,
+  transfer,
   onBackup,
   onRestore,
   onClose,
@@ -43,6 +45,7 @@ export function SettingsDialog({
   t: Translate;
   onChange(patch: Partial<Settings>): void;
   onSaveDefaultWorkspace(id: string): Promise<void>;
+  transfer?: { flush(): Promise<boolean>; refresh(): Promise<void> };
   onBackup(preferenceDirty: boolean): void;
   onRestore(preferenceDirty: boolean): void;
   onClose(): void;
@@ -186,6 +189,9 @@ export function SettingsDialog({
               visible={section === "calendar"}
               onPendingChange={setConnectionPending}
             />
+            {section === "storage" && transfer && (
+              <DataTransferActions {...transfer} language={settings.language} spaces={journal.spaces} workspace={ws} />
+            )}
             {section === "storage" && (
               <div className="grid gap-3">
                 <h3>{t("Backups")}</h3>

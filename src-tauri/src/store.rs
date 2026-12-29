@@ -10,6 +10,7 @@ pub(crate) mod ics;
 pub(crate) mod ics_engine;
 pub(crate) mod meetings;
 pub(crate) mod subscriptions;
+pub(crate) mod transfer;
 pub(crate) mod tree;
 pub(crate) mod work;
 pub(crate) const INTERRUPT_CHAT: &str = "
@@ -47,6 +48,7 @@ pub const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/024_calendar_access.sql"),
     include_str!("../migrations/025_calendar_writes.sql"),
     include_str!("../migrations/026_calendar_chat.sql"),
+    include_str!("../migrations/027_note_imports.sql"),
 ];
 const HISTORY_PAGE_SIZE: usize = 50;
 
@@ -144,6 +146,7 @@ impl Store {
         repair_search(&mut db)?;
         fs::create_dir_all(&media)?;
         crate::media::directory(&media)?;
+        transfer::recover(&root, &db)?;
         Ok(Self { root, db })
     }
 

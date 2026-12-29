@@ -5,6 +5,7 @@ Tauri resolves the standard application data directory for identifier `app.plumb
 | Tables | Contents |
 | --- | --- |
 | `settings`, `workspaces` | Theme, persisted language and personal workspace metadata |
+| `note_imports` | Schema 27. Operation UUID, digest and committed folder count for [portable imports](transfer.md). Restored with schema 27 backups and cleared for older sources. |
 | `workspace_preferences` | Optional UUID of the workspace selected for startup |
 | `folders`, `notes` | Folder hierarchy, saved-search folders, regular notes, journal date keys, archive, templates and trash |
 | `note_versions` | Earlier note Markdown and titles, tied to the note revision |
@@ -42,7 +43,7 @@ Tauri resolves the standard application data directory for identifier `app.plumb
 | `memory_search`, `memory_suppression`, `memory_operations` | Derived FTS5 data, deletion markers and operation receipts |
 | `chat_saves` | Note creation operation UUID, originating answer and payload digest |
 
-The canonical note body is Markdown text. The inherited `/api/images/<id>`, `/api/note-files/<id>` and `/api/audio/<id>` spellings are document identifiers. A local adapter resolves them without HTTP. Exporting Markdown saves the canonical note body to the system Downloads folder and gives repeated exports distinct names. Use a Plumb backup to move the document together with its media.
+The canonical note body is Markdown text. The inherited `/api/images/<id>`, `/api/note-files/<id>` and `/api/audio/<id>` spellings are document identifiers. A local adapter resolves them without HTTP. Exporting Markdown saves the canonical note body to the system Downloads folder and gives repeated exports distinct names. Use a portable ZIP for readable notes and media. Use a Plumb backup for all library data, including task schedules and revision history.
 
 Smart folders are the built-in destinations Recent, Archive, Templates and Trash. Saved searches from older Plumb libraries remain available in the note tree with their original filters.
 

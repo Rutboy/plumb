@@ -1,6 +1,26 @@
 //! Native-only credentials, selection and request lifetime. No provider URLs in IPC.
 pub mod chat;
 mod decode;
+
+/// Reuse the local streaming decoder without producing a recording or AI job.
+pub(crate) fn valid_m4a(file: std::fs::File) -> bool {
+    let start = std::time::Instant::now();
+    matches!(
+        decode::decode_checked(
+            Box::new(file),
+            false,
+            Some("m4a"),
+            || {
+                if start.elapsed().as_secs() > 120 {
+                    return Err(Error::Cancelled);
+                }
+                Ok(())
+            },
+            |_| Ok(())
+        ),
+        Ok(true)
+    )
+}
 pub mod jobs;
 mod response;
 pub mod speech;

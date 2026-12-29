@@ -121,6 +121,10 @@ The script uses a temporary WebView2 profile, a loopback proxy that rejects outb
 
 Set `PLUMB_TEST_DOWNLOADS` to the Windows Downloads folder to exercise the Markdown menu action and verify the bytes and distinct filenames. The script uses a unique synthetic title and removes the two verified exports.
 
+### Stage 2 transfer
+
+Use a fresh disposable library and the Windows smoke setup below with `PLUMB_TEST_DOWNLOADS` set to the actual Downloads directory. Run `npm run test:desktop -- --transfer`. The test uses WebView2 file drag events, the real Rust commands, the supplied synthetic KakDela ZIP and a restart. It leaves synthetic documents in Downloads and copies them into .tooling/desktop-smoke. To test the exported file, set `PLUMB_TEST_REIMPORT` to the absolute path of that ZIP and rerun with a second empty test library. This second pass also exercises transfer-media.zip and a folder drop. Use the same binary revision. See [the manual protocol](transfer.md#manual-acceptance) for native picker, media, PDF and interrupted-operation checks that need additional evidence.
+
 ### Stage 1 parity
 
 Use a disposable library and WebView profile. On Windows follow the override build procedure above with a unique identifier and an absolute app directory. Set PLUMB_TEST_INSTALL and PLUMB_TEST_LIBRARY to the matching executable and directory. Run `npm run test:desktop -- --parity`. The harness verifies the media root, replaces the test session's clipboard, holds an independent SQLite write lock, interrupts its own process with a pending conflict and restarts it. Use a disposable desktop session with no valuable clipboard content.

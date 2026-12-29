@@ -1,0 +1,393 @@
+import { z } from "zod";
+import { noteProjections } from "@/autosave";
+import type { Attachment, Area, Folder, Named, Note, WikiBinding } from "@/model";
+import { dateKeySchema } from "./date";
+import { findWikiLinks, normalizeWikiLinkTarget as key, formatWikiLink } from "./wiki-links";
+import { localWikiTargets } from "./editor/wiki-note-targets";
+import { resolveInternalNoteLink } from "./internal-note-links";
+import { projectMarkdown, relativePath, resolvePath } from "./transfer-markdown";
+
+export type Library = { spaces: (Named & { notes: Note[]; folders: Folder[] })[]; assets: Attachment[] };
+export type Entry = {
+  path: string;
+  text?: string;
+  asset?: Attachment;
+  issue?: "encoding" | "size" | "damaged";
+  note?: boolean;
+};
+export type Selection = { operation: string; entries: Entry[]; archive: boolean };
+type Issue = {
+  path: string;
+  reason:
+    | "encoding"
+    | "size"
+    | "damaged"
+    | "date"
+    | "name"
+    | "link"
+    | "missing"
+    | "unsupported"
+    | "excluded"
+    | "ambiguous";
+};
+const segment = z
+  .string()
+  .min(1)
+  .max(200)
+  .refine((s) => !!s.trim() && !/[/\\\p{Cc}]/u.test(s) && s !== "." && s !== "..");
+const metadata = z.object({
+  title: z.string().max(200),
+  day: dateKeySchema.nullable(),
+  area: z.enum(["notes", "archive", "templates"]),
+  folder: z.array(segment).max(64),
+  wiki: z.array(z.tuple([z.number().int().nonnegative(), z.string().max(1024).nullable(), z.string().max(2048)])),
+});
+const manifest = z.object({
+  version: z.literal(1),
+  notes: z.record(z.string(), metadata),
+  spaces: z.record(z.string(), z.string().max(200)),
+  names: z.record(z.string(), z.string().max(440)).optional(),
+});
+type Meta = z.output<typeof metadata>;
+type Source = Meta & { path: string; space: string; markdown: string };
+const byPath = (a: Entry, b: Entry) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+
+export function inspect(selection: Selection) {
+  const raw = selection.archive ? selection.entries.find((e) => e.path === "plumb.json")?.text : undefined;
+  const index = raw === undefined ? undefined : manifest.parse(JSON.parse(raw));
+  const notes: Source[] = [],
+    issues: Issue[] = [];
+  const spaces = new Map<string, string>();
+  let found = 0,
+    skipped = 0;
+  const names: Record<string, string> = {};
+  for (const entry of [...selection.entries].sort(byPath)) {
+    const { path, text, issue } = entry;
+    if (path === "plumb.json" && index) continue;
+    if (entry.asset) {
+      const name = index?.names?.[path];
+      if (name) names[entry.asset.id] = name;
+      continue;
+    }
+    if (entry.note || text !== undefined) found++;
+    if (issue) {
+      if (!entry.note) continue;
+      skipped++;
+      issues.push({ path, reason: issue });
+      continue;
+    }
+    if (text === undefined) continue;
+    if (!index && /(^|\/)(?:__MACOSX|\.obsidian|\.git)\//i.test(path)) {
+      skipped++;
+      issues.push({ path, reason: "unsupported" });
+      continue;
+    }
+    const folder = path.split("/");
+    const base = folder.pop()!.replace(/\.(?:md|markdown|txt)$/i, "");
+    const multi =
+      selection.archive && folder[0] === "spaces" && ["notes", "journal", "archive", "templates"].includes(folder[2]);
+    const space = multi ? folder.splice(0, 2)[1] : "";
+    const meta = index?.notes[path];
+    if (index && !meta) throw new Error("manifest");
+    if (selection.archive && folder[0] === "notes") folder.shift();
+    const day = meta ? meta.day : /^\d{4}-\d{2}-\d{2}$/.test(base) ? dateKeySchema.safeParse(base).data : null;
+    if (day === undefined) {
+      skipped++;
+      issues.push({ path, reason: "date" });
+      continue;
+    }
+    if (!meta && !day && (!base.trim() || base.length > 200 || folder.some((f) => !segment.safeParse(f).success))) {
+      skipped++;
+      issues.push({ path, reason: "name" });
+      continue;
+    }
+    spaces.set(space, index?.spaces[space] ?? space);
+    notes.push({
+      path,
+      space,
+      markdown: text,
+      ...(meta ?? { day, title: day ? "" : base, area: "notes" as const, folder: day ? [] : folder, wiki: [] }),
+    });
+  }
+  if (index && notes.length !== Object.keys(index.notes).length) throw new Error("manifest");
+  return { selection, notes, issues, spaces, found, skipped, names };
+}
+export type Preview = ReturnType<typeof inspect>;
+export type Mapping = Map<string, { id: string; name?: string }>;
+export function conflicts(preview: Preview, mapping: Mapping, library: Library) {
+  const days = new Set(
+    library.spaces.flatMap((s) => s.notes.filter((n) => n.day && !n.deletedAt).map((n) => s.id + n.day)),
+  );
+  const append = new Set<string>();
+  for (const note of preview.notes) {
+    const dst = mapping.get(note.space);
+    if (!note.day || !dst) continue;
+    const k = dst.id + note.day;
+    if (days.has(k)) append.add(k);
+    days.add(k);
+  }
+  return append.size;
+}
+type RecordInput = {
+  workspace: string;
+  id: string;
+  revision: number | null;
+  title: string;
+  day: string | null;
+  markdown: string;
+  folder: string[];
+  area: Area;
+  wikiBindings: WikiBinding[];
+};
+export type Progress = (done: number, total: number) => Promise<void>;
+const noop = async () => {};
+export async function planImport(preview: Preview, mapping: Mapping, library: Library, progress: Progress = noop) {
+  const issues = [...preview.issues],
+    targets = new Map<string, RecordInput>(),
+    days = new Map<string, RecordInput>();
+  const used = new Map<string, Attachment>(),
+    spaces: Record<string, string> = {};
+  const entries = new Map(preview.selection.entries.map((e) => [e.path.normalize("NFC"), e]));
+  const selected: Source[] = [];
+  const lookup = new Map<string, Source[]>();
+  function wikiKey(space: string, title: string) {
+    return space + "\0" + key(title);
+  }
+  let skipped = preview.skipped;
+  for (const source of preview.notes) {
+    const dest = mapping.get(source.space);
+    if (!dest) {
+      issues.push({ path: source.path, reason: "excluded" });
+      skipped++;
+      continue;
+    }
+    const workspace = dest.id;
+    if (dest.name !== undefined) spaces[workspace] = dest.name;
+    const { day, folder, title, area } = source;
+    const old = day
+      ? library.spaces.find((s) => s.id === workspace)?.notes.find((n) => n.day === day && !n.deletedAt)
+      : undefined;
+    const target = (day && days.get(workspace + day)) || {
+      workspace,
+      id: old?.id ?? crypto.randomUUID(),
+      title: old?.title ?? title,
+      revision: old?.revision ?? null,
+      markdown: old?.markdown ?? "",
+      wikiBindings: [...(old?.wikiBindings ?? [])],
+      day,
+      area,
+      folder,
+    };
+    if (day) days.set(workspace + day, target);
+    targets.set(source.path.normalize("NFC"), target);
+    selected.push(source);
+    if (!day && area !== "templates") {
+      for (const name of new Set([key(title), key([...folder, title].join("/"))])) {
+        const id = wikiKey(source.space, name);
+        const list = lookup.get(id) ?? [];
+        list.push(source);
+        lookup.set(id, list);
+      }
+    }
+  }
+  let done = 0;
+  for (const source of selected) {
+    await progress(done++, selected.length);
+    const target = targets.get(source.path.normalize("NFC"))!;
+    function warn(ref: string, reason: Issue["reason"]) {
+      issues.push({ path: source.path + " → " + ref, reason });
+    }
+    let markdown = projectMarkdown(
+      source.markdown,
+      (href, image, obsidian) => {
+        if (/^(?:https?:|mailto:|tel:|\/\/|#)/i.test(href)) return;
+        const path = resolvePath(source.path, href);
+        let entry = path ? entries.get(path) : undefined;
+        if (!entry && obsidian && path && !href.includes("/")) {
+          const matches = [...entries.values()].filter((e) => e.path.split("/").at(-1) === href);
+          if (matches.length > 1) {
+            warn(href, "ambiguous");
+            return;
+          }
+          entry = matches[0];
+        }
+        const note = path && targets.get(path);
+        if (note && !image) {
+          const prefix = note.workspace === target.workspace ? "" : "/spaces/" + note.workspace;
+          return prefix + (note.day ? "/day/" + note.day : "/notes/" + note.id);
+        }
+        if (!entry?.asset) {
+          if (image || path || href.startsWith("/api/") || resolveInternalNoteLink(href))
+            warn(href, entry?.issue ?? "missing");
+          if (/^\/(?:api|spaces|day|notes)\//.test(href)) return "#unavailable";
+          return;
+        }
+        const asset = entry.asset;
+        if (image && asset.kind !== "image") {
+          warn(href, "unsupported");
+          return;
+        }
+        used.set(asset.id, asset);
+        return "/api/" + { image: "images", audio: "audio", file: "note-files" }[asset.kind] + "/" + asset.id;
+      },
+      true,
+      !!target.markdown,
+    );
+    const ordinals = findWikiLinks(target.markdown).length;
+    const hints = new Map(source.wiki.map(([ordinal, path, original]) => [ordinal, { path, original }]));
+    for (const link of findWikiLinks(markdown).reverse()) {
+      if (link.date) continue;
+      const hint = hints.get(link.ordinal);
+      const name = key(link.target.replace(/\.md$/i, ""));
+      const matches = hint ? [] : (lookup.get(wikiKey(source.space, name)) ?? []);
+      const path = hint ? hint.path : matches.length === 1 ? matches[0].path : null;
+      const bound = path ? targets.get(path.normalize("NFC")) : undefined;
+      const available = bound && bound.workspace === target.workspace && !bound.day && bound.area !== "templates";
+      if (!available) warn(link.raw, matches.length > 1 ? "ambiguous" : "link");
+      // An opaque missing ID prevents a later same-title note taking this occurrence.
+      target.wikiBindings.push({
+        kind: "WIKI",
+        ordinal: ordinals + link.ordinal,
+        targetId: available ? bound.id : crypto.randomUUID(),
+      });
+      if (hint?.original && !/[\r\n]/.test(hint.original)) {
+        markdown =
+          markdown.slice(0, link.from) +
+          formatWikiLink(hint.original, null, link.inTable).slice(0, -2) +
+          markdown.slice(link.targetTo);
+      }
+    }
+    target.wikiBindings.sort((a, b) => a.ordinal - b.ordinal);
+    target.markdown += (target.markdown ? "\n\n---\n\n" : "") + markdown;
+  }
+  const notes = [...new Set(targets.values())].map((n) => ({ ...n, ...noteProjections(n.markdown) }));
+  const assets = [...used.values()];
+  const count = (kind: Attachment["kind"]) => assets.filter((a) => a.kind === kind).length;
+  return {
+    payload: { operation: preview.selection.operation, notes, spaces, names: preview.names, assets: [...used.keys()] },
+    report: {
+      found: preview.found,
+      regular: notes.filter((n) => !n.day).length,
+      created: notes.filter((n) => n.day && n.revision === null).length,
+      appended: notes.filter((n) => n.revision !== null).length,
+      image: count("image"),
+      audio: count("audio"),
+      file: count("file"),
+      skipped,
+      issues,
+    },
+  };
+}
+
+// Adapted from KakDela lib/export.ts. Allocate all paths before projecting any links.
+function basename(value: string) {
+  let safe =
+    Array.from(
+      value
+        .normalize("NFC")
+        .replace(/[<>:"/\\|?*\p{Cc}]/gu, "_")
+        .trim(),
+    )
+      .slice(0, 52)
+      .join("")
+      .replace(/[ .]+$/, "") || "Untitled";
+  if (/^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³])(?:\.|$)/i.test(safe)) safe = "_" + safe;
+  return safe;
+}
+function fileBasename(name: string) {
+  const ext = name.match(/\.[a-z0-9]{1,12}$/i)?.[0];
+  return ext ? basename(name.slice(0, -ext.length)) + ext : basename(name);
+}
+export async function exportPackage(library: Library, progress: Progress = noop) {
+  const paths = new Map<string, string>(),
+    days = new Map<string, string>(),
+    occupied = new Set<string>();
+  const regular = new Map<string, string>();
+  const names: Record<string, string> = {};
+  const resources = new Map<string, string>(),
+    assets = new Map(library.assets.map((a) => [a.id, a]));
+  const index: z.input<typeof manifest> = { version: 1, notes: {}, spaces: Object.create(null), names };
+  const documents: [string, string][] = [];
+  function allocate(root: string, label: string, extension = "") {
+    const safe = basename(label);
+    let name = root + safe + extension;
+    for (let i = 2; occupied.has(name.toUpperCase()); i++) name = root + safe + " (" + i + ")" + extension;
+    occupied.add(name.toUpperCase());
+    return name;
+  }
+  for (const space of library.spaces) {
+    const slug = library.spaces.length > 1 ? allocate("", space.name) : "";
+    index.spaces[slug] = space.name;
+    const prefix = slug ? "spaces/" + slug + "/" : "";
+    const folders = new Map<string, string>();
+    const targets = localWikiTargets(space.notes, space.folders, { includeArchived: true });
+    for (const note of space.notes) {
+      if (note.deletedAt) continue;
+      let root = prefix + note.area + "/";
+      const folder = note.folderId ? targets.folderPath(note.folderId) : [];
+      for (const segment of folder) {
+        const id = root + "\0" + segment;
+        if (!folders.has(id)) folders.set(id, allocate(root, segment) + "/");
+        root = folders.get(id)!;
+      }
+      const path = note.day
+        ? prefix + "journal/" + note.day.slice(0, 4) + "/" + note.day.slice(5, 7) + "/" + note.day + ".md"
+        : allocate(root, note.title, ".md");
+      paths.set(note.id, path);
+      if (note.day) days.set(space.id + note.day, path);
+      else regular.set(space.id + note.id, path);
+      index.notes[path] = { title: note.title, folder, area: note.area, day: note.day, wiki: [] };
+    }
+  }
+  let done = 0;
+  for (const space of library.spaces) {
+    const targets = localWikiTargets(space.notes, space.folders, { includeArchived: true });
+    for (const note of space.notes) {
+      if (note.deletedAt) continue;
+      await progress(done++, paths.size);
+      const path = paths.get(note.id)!;
+      let text = projectMarkdown(note.markdown, (href) => {
+        const ref = /^\/api\/(images|audio|note-files)\/([^/]+)(?:\/download)?$/i.exec(href);
+        if (ref) {
+          const asset = assets.get(ref[2].toLowerCase());
+          if (!asset || ref[1] !== { image: "images", audio: "audio", file: "note-files" }[asset.kind])
+            throw new Error("asset");
+          let output = resources.get(asset.id);
+          if (!output) {
+            output =
+              asset.kind === "file"
+                ? "files/" + (resources.size + 1) + "/" + fileBasename(asset.name)
+                : ref[1] + "/" + asset.id + "." + asset.filename.split(".").at(-1);
+            resources.set(asset.id, output);
+            names[output] = asset.name;
+          }
+          return relativePath(path, output);
+        }
+        const internal = resolveInternalNoteLink(href);
+        if (!internal) return;
+        const dest =
+          internal.kind === "journal"
+            ? days.get((internal.workspace ?? space.id) + internal.date)
+            : regular.get((internal.workspace ?? space.id) + internal.id);
+        return dest ? relativePath(path, dest) : undefined;
+      });
+      for (const link of findWikiLinks(text).reverse()) {
+        if (link.date) continue;
+        const id = note.wikiBindings?.find((b) => b.ordinal === link.ordinal)?.targetId;
+        const matches = targets.matches(link.target, id);
+        const dest = matches.length === 1 ? paths.get(matches[0].id) : undefined;
+        index.notes[path].wiki.push([link.ordinal, dest ?? null, link.target]);
+        if (dest)
+          text =
+            text.slice(0, link.from) +
+            formatWikiLink(dest, null, link.inTable).slice(0, -2) +
+            text.slice(link.targetTo);
+      }
+      documents.push([path, text]);
+    }
+  }
+  manifest.parse(index);
+  documents.push(["plumb.json", JSON.stringify(index)]);
+  inspect({ entries: documents.map(([path, text]) => ({ path, text })), archive: true, operation: "preview" });
+  return { documents, assets: [...resources].map(([id, path]): [string, string] => [path, id]) };
+}

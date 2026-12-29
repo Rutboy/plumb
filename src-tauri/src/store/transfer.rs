@@ -1,0 +1,1018 @@
+use super::*;
+use crate::{media, model::Attachment};
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+use std::{
+    collections::HashMap,
+    fs::File,
+    io::{self, Read, Seek, SeekFrom, Write},
+    path::Path,
+};
+use unicode_normalization::UnicodeNormalization;
+use zip::{write::SimpleFileOptions, ZipArchive, ZipReadOptions, ZipWriter};
+
+const MIB: u64 = 1024 * 1024;
+const TOTAL: u64 = 256 * MIB;
+const TEXT: u64 = MIB / 2;
+const MANIFEST: &str = "plumb.json";
+const PREFIX: &str = ".note-import-";
+
+fn invalid<T>(_: T) -> Error {
+    Error::Invalid
+}
+
+#[derive(Default)]
+struct Budget {
+    names: HashSet<String>,
+    bytes: u64,
+    text: u64,
+}
+impl Budget {
+    fn admit(&mut self, path: &str, size: u64) -> Result<()> {
+        let parts = path.split('/').collect::<Vec<_>>();
+        if path.len() > 1024
+            || parts.len() > 65
+            || parts.iter().any(|part| {
+                let base = part
+                    .split('.')
+                    .next()
+                    .unwrap_or("")
+                    .trim_end()
+                    .to_uppercase();
+                part.is_empty()
+                    || part.len() > 255
+                    || part.ends_with(['.', ' '])
+                    || part
+                        .chars()
+                        .any(|c| c.is_control() || r#"<>:"\|?*"#.contains(c))
+                    || matches!(
+                        base.as_str(),
+                        "CON" | "NUL" | "PRN" | "AUX" | "CONIN$" | "CONOUT$"
+                    )
+                    || (base.starts_with("COM") || base.starts_with("LPT"))
+                        && base.chars().count() == 4
+                        && base
+                            .ends_with(['1', '2', '3', '4', '5', '6', '7', '8', '9', '¹', '²', '³'])
+            })
+            || !self
+                .names
+                .insert(path.nfc().collect::<String>().to_uppercase())
+        {
+            return Err(Error::Invalid);
+        }
+        if self.names.len() > 1000 || size > TOTAL - self.bytes {
+            return Err(Error::TooLarge);
+        }
+        self.bytes += size;
+        Ok(())
+    }
+    fn note(&mut self, size: u64) -> Result<()> {
+        if size > TEXT || self.text + size > 16 * MIB {
+            return Err(Error::TooLarge);
+        }
+        self.text += size;
+        Ok(())
+    }
+}
+
+pub(crate) struct Stage {
+    folder: tempfile::TempDir,
+    assets: HashMap<String, (Attachment, String)>,
+    pub operation: String,
+    entries: Vec<Value>,
+    budget: Budget,
+    archive: bool,
+}
+impl Stage {
+    pub fn prepare(root: &Path, paths: Vec<PathBuf>) -> Result<Self> {
+        let operation = Uuid::new_v4().to_string();
+        let folder = tempfile::Builder::new()
+            .prefix(&format!("{PREFIX}{operation}"))
+            .rand_bytes(0)
+            .tempdir_in(root)?;
+        let mut stage = Self {
+            folder,
+            assets: HashMap::new(),
+            operation,
+            entries: vec![],
+            budget: Budget::default(),
+            archive: false,
+        };
+        for path in &paths {
+            if path.is_dir() {
+                if paths.len() != 1 {
+                    return Err(Error::Invalid);
+                }
+                media::directory(path)?;
+                stage.walk(path, "")?;
+            } else if path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
+            {
+                if paths.len() != 1 {
+                    return Err(Error::Invalid);
+                }
+                stage.archive = true;
+                stage.zip(media::regular_file(path)?)?;
+            } else {
+                stage.file(
+                    path,
+                    path.file_name()
+                        .and_then(|f| f.to_str())
+                        .ok_or(Error::Invalid)?,
+                )?;
+            }
+        }
+        Ok(stage)
+    }
+    pub fn image(&self, id: &str) -> Result<Vec<u8>> {
+        let (asset, checksum) = self
+            .assets
+            .get(id)
+            .filter(|(a, _)| a.kind == "image" && a.size <= 32 * MIB)
+            .ok_or(Error::Missing)?;
+        let path = self.folder.path().join(&asset.filename);
+        media::verify_file(&path, asset.size, Some(checksum))?;
+        let mut bytes = Vec::new();
+        media::regular_file(&path)?
+            .take(asset.size)
+            .read_to_end(&mut bytes)?;
+        Ok(bytes)
+    }
+    pub fn preview(&self) -> Value {
+        json!({"operation":self.operation,"entries":self.entries,"archive":self.archive})
+    }
+    fn walk(&mut self, root: &Path, prefix: &str) -> Result<()> {
+        for entry in fs::read_dir(root)? {
+            let entry = entry?;
+            let path = entry.path();
+            if path == self.folder.path() {
+                continue;
+            }
+            let relative = format!(
+                "{prefix}{}",
+                entry.file_name().to_str().ok_or(Error::Invalid)?
+            );
+            if entry.file_type()?.is_dir() {
+                media::directory(&path)?;
+                self.budget.admit(&relative, 0)?;
+                self.walk(&path, &format!("{relative}/"))?;
+            } else {
+                self.file(&path, &relative)?
+            }
+        }
+        Ok(())
+    }
+    fn file(&mut self, path: &Path, relative: &str) -> Result<()> {
+        let file = media::regular_file(path)?;
+        self.read(relative, file.metadata()?.len(), file)
+    }
+    fn zip(&mut self, mut file: File) -> Result<()> {
+        let size = file.metadata()?.len();
+        if size > TOTAL {
+            return Err(Error::TooLarge);
+        }
+        // Bound the central directory before the library allocates its index.
+        file.seek(SeekFrom::Start(size.saturating_sub(65557)))?;
+        let mut tail = Vec::new();
+        file.read_to_end(&mut tail)?;
+        let offset = tail
+            .windows(4)
+            .rposition(|b| b == b"PK\x05\x06")
+            .ok_or(Error::Invalid)?;
+        let end = tail.get(offset..offset + 22).ok_or(Error::Invalid)?;
+        let count = u16::from_le_bytes([end[10], end[11]]);
+        let comment = u16::from_le_bytes([end[20], end[21]]) as usize;
+        if offset + 22 + comment != tail.len() || end[4..8] != [0; 4] || end[8..10] != end[10..12] {
+            return Err(Error::Invalid);
+        }
+        if count > 1000
+            || u32::from_le_bytes(end[12..16].try_into().map_err(invalid)?) > 4 * 1024 * 1024
+        {
+            return Err(Error::TooLarge);
+        }
+        file.rewind()?;
+        let mut zip = ZipArchive::new(file).map_err(invalid)?;
+        if zip.len() != usize::from(count)
+            || zip.has_duplicate_names()
+            || zip.has_overlapping_entries().map_err(invalid)?
+        {
+            return Err(Error::Invalid);
+        }
+        for index in 0..zip.len() {
+            let mut item = zip
+                .by_index_with_options(
+                    index,
+                    ZipReadOptions::new().enforce_header_consistency(true),
+                )
+                .map_err(invalid)?;
+            let path = item.name().map_err(invalid)?.into_owned();
+            if item.encrypted()
+                || item.is_symlink()
+                || item.name_raw() != path.as_bytes()
+                || !matches!(
+                    item.unix_mode().unwrap_or(0) & 0o170000,
+                    0 | 0o040000 | 0o100000
+                )
+            {
+                return Err(Error::Invalid);
+            }
+            if item.is_dir() {
+                self.budget
+                    .admit(path.strip_suffix('/').ok_or(Error::Invalid)?, 0)?;
+                if item.size() != 0 || item.read(&mut [0])? != 0 {
+                    return Err(Error::Invalid);
+                }
+            } else {
+                self.read(&path, item.size(), item)?
+            }
+        }
+        Ok(())
+    }
+    fn read(&mut self, path: &str, size: u64, source: impl Read) -> Result<()> {
+        self.budget.admit(path, size)?;
+        let mut input = source.take(size + 1);
+        let name = path.rsplit('/').next().ok_or(Error::Invalid)?;
+        let ext = name
+            .rsplit_once('.')
+            .map_or("", |(_, ext)| ext)
+            .to_ascii_lowercase();
+        let file = path
+            .strip_prefix("files/")
+            .and_then(|s| s.split_once('/'))
+            .is_some_and(|(n, f)| {
+                !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit()) && f == name
+            });
+        let manifest = path == MANIFEST && self.archive;
+        let text = !file && matches!(ext.as_str(), "md" | "markdown" | "txt");
+        let audio = matches!(
+            ext.as_str(),
+            "m4a" | "mp3" | "mp4" | "wav" | "flac" | "aac" | "ogg" | "webm" | "opus" | "oga"
+        );
+        let limit = if manifest {
+            4 * MIB
+        } else if text {
+            TEXT
+        } else if file {
+            64 * MIB
+        } else if audio {
+            120 * MIB
+        } else {
+            32 * MIB
+        };
+        let entry = if size > limit {
+            if io::copy(&mut input, &mut io::sink())? != size || manifest {
+                return Err(Error::TooLarge);
+            }
+            json!({"path":path,"issue":"size","note":text})
+        } else if text || manifest {
+            if text {
+                self.budget.note(size)?
+            }
+            let mut bytes = Vec::new();
+            input.read_to_end(&mut bytes)?;
+            if bytes.len() as u64 != size {
+                return Err(Error::Invalid);
+            }
+            match String::from_utf8(bytes) {
+                Ok(body) if !body.contains('\0') => json!({"path":path,"text":body}),
+                _ if manifest => return Err(Error::Invalid),
+                _ => json!({"path":path,"issue":"encoding","note":true}),
+            }
+        } else {
+            let mut header = Vec::new();
+            input.by_ref().take(32).read_to_end(&mut header)?;
+            let (kind, suffix) = if file {
+                ("file", "bin")
+            } else {
+                media::classification(name, &header)
+            };
+            let image = matches!(
+                ext.as_str(),
+                "jpg" | "jpeg" | "gif" | "webp" | "png" | "avif" | "bmp"
+            );
+            if size == 0
+                || (!file
+                    && (image && kind != "image"
+                        || audio && kind != "audio"
+                        || (image || audio) && size < 20))
+            {
+                if io::copy(&mut input, &mut io::sink())? + header.len() as u64 != size {
+                    return Err(Error::Invalid);
+                }
+                json!({"path":path,"issue":"damaged"})
+            } else {
+                let id = Uuid::new_v4().to_string();
+                let filename = format!("{id}.{suffix}");
+                let target = self.folder.path().join(&filename);
+                let mut out = File::create_new(&target)?;
+                if io::copy(&mut header.as_slice().chain(input), &mut out)? != size {
+                    return Err(Error::Invalid);
+                }
+                out.sync_all()?;
+                if suffix == "m4a" && !crate::ai::valid_m4a(media::regular_file(&target)?) {
+                    self.entries.push(json!({"path":path,"issue":"damaged"}));
+                    return Ok(());
+                }
+                let digest = media::digest(media::regular_file(&target)?)?;
+                let asset = Attachment {
+                    id: id.clone(),
+                    name: media::safe_name(name),
+                    filename,
+                    kind: kind.into(),
+                    size,
+                };
+                let entry = json!({"path":path,"asset":asset});
+                self.assets.insert(id, (asset, digest));
+                entry
+            }
+        };
+        self.entries.push(entry);
+        Ok(())
+    }
+}
+
+// Stage filenames are generated UUIDs. A surviving stage after process death is
+// the list of possible publications. Never sweep unrelated managed files.
+pub(super) fn recover(root: &Path, db: &Connection) -> Result<()> {
+    for item in fs::read_dir(root)? {
+        let item = item?;
+        let name = item.file_name();
+        let Some(id) = name.to_str().and_then(|n| n.strip_prefix(PREFIX)) else {
+            continue;
+        };
+        if valid_id(id).is_err() || media::directory(&item.path()).is_err() {
+            continue;
+        }
+        for entry in fs::read_dir(item.path())? {
+            let entry = entry?;
+            let Ok(file) = entry.file_name().into_string() else {
+                continue;
+            };
+            let Some((id, _)) = file.split_once('.') else {
+                continue;
+            };
+            if media::safe_filename(id, &file).is_err() || !entry.file_type()?.is_file() {
+                continue;
+            }
+            let target = root.join("media").join(&file);
+            if target.try_exists()?
+                && !exists(
+                    db,
+                    "SELECT EXISTS(SELECT 1 FROM attachments WHERE filename=?)",
+                    [&file],
+                )?
+                && media::digest(media::regular_file(&target)?)?
+                    == media::digest(media::regular_file(&entry.path())?)?
+            {
+                fs::remove_file(target)?;
+            }
+            fs::remove_file(entry.path())?;
+        }
+        // Finder and other shell integrations can leave unrelated entries.
+        if fs::read_dir(item.path())?.next().is_none() {
+            fs::remove_dir(item.path())?;
+        }
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ImportNote {
+    workspace: String,
+    id: String,
+    day: Option<String>,
+    title: String,
+    folder: Vec<String>,
+    area: String,
+    revision: Option<i64>,
+    markdown: String,
+    tags: Vec<String>,
+    links: Vec<String>,
+    wiki_bindings: Vec<WikiBinding>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Import {
+    operation: String,
+    spaces: HashMap<String, String>,
+    notes: Vec<ImportNote>,
+    assets: Vec<String>,
+    #[serde(default)]
+    names: HashMap<String, String>,
+}
+fn destination(
+    tx: &Transaction,
+    ws: &str,
+    area: &str,
+    path: &[String],
+    created: &mut i64,
+) -> Result<Option<String>> {
+    if path.len() > 64 {
+        return Err(Error::Invalid);
+    }
+    let mut parent = None;
+    for segment in path {
+        let label = name(segment)?;
+        let mut query = tx.prepare_cached(
+            "SELECT id,name,filter FROM folders WHERE workspace_id=? AND parent_id IS ? AND area=?",
+        )?;
+        let mut rows = query.query(params![ws, parent, area])?;
+        let mut found = None;
+        while let Some(row) = rows.next()? {
+            if row.get::<_, String>(1)?.to_lowercase() == label.to_lowercase() {
+                if row.get::<_, Option<String>>(2)?.is_some() {
+                    return Err(Error::Conflict);
+                }
+                found = Some(row.get::<_, String>(0)?);
+                break;
+            }
+        }
+        parent = Some(if let Some(id) = found {
+            id
+        } else {
+            let id = Uuid::new_v4().to_string();
+            tree::unique_name(tx, ws, &id, parent.as_deref(), area, label)?;
+            tx.execute(
+                "INSERT INTO folders(id,workspace_id,parent_id,name,area) VALUES(?,?,?,?,?)",
+                params![id, ws, parent, label, area],
+            )?;
+            *created += 1;
+            id
+        });
+    }
+    Ok(parent)
+}
+
+impl Store {
+    pub fn import_result(&self, operation: &str) -> Result<Option<i64>> {
+        valid_id(operation)?;
+        Ok(self
+            .db
+            .query_row(
+                "SELECT folders FROM note_imports WHERE operation=?",
+                [operation],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+    pub fn commit_transfer(&mut self, stage: Option<&Stage>, payload: Value) -> Result<i64> {
+        use base64::Engine;
+        let digest = base64::engine::general_purpose::STANDARD.encode(Sha256::digest(
+            serde_json::to_vec(&payload).map_err(invalid)?,
+        ));
+        let request: Import = serde_json::from_value(payload).map_err(invalid)?;
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if let Some((saved, folders)) = tx
+            .query_row(
+                "SELECT digest,folders FROM note_imports WHERE operation=?",
+                [&request.operation],
+                |row| Ok((row.get::<_, String>(0)?, row.get(1)?)),
+            )
+            .optional()?
+        {
+            return if saved == digest {
+                Ok(folders)
+            } else {
+                Err(Error::Conflict)
+            };
+        }
+        let stage = stage
+            .filter(|s| s.operation == request.operation)
+            .ok_or(Error::Missing)?;
+        if request.notes.is_empty()
+            || request.notes.len() > 1000
+            || request.spaces.len() > 1000
+            || request.assets.len() > 1000
+        {
+            return Err(Error::Invalid);
+        }
+        for (id, label) in request.spaces {
+            if exists(
+                &tx,
+                "SELECT EXISTS(SELECT 1 FROM workspaces WHERE id=?)",
+                [&id],
+            )? || label.encode_utf16().count() > 200
+            {
+                return Err(Error::Conflict);
+            }
+            apply(&tx, &id.clone(), Mutation::Workspace { id, name: label })?;
+        }
+        let mut folders = 0;
+        let mut planned = HashSet::new();
+        for n in &request.notes {
+            if !planned.insert(&n.id) {
+                return Err(Error::Conflict);
+            }
+            valid_id(&n.id)?;
+            tree::area(&tx, &n.workspace, None, Some(&n.area))?;
+            if n.markdown.len() > 16 * MIB as usize
+                || n.title.contains('\0')
+                || n.markdown.contains('\0')
+                || n.title.encode_utf16().count() > 200
+            {
+                return Err(Error::Invalid);
+            }
+            if let Some(day) = &n.day {
+                valid_day(&tx, day)?;
+                if n.area != "notes" || !n.folder.is_empty() {
+                    return Err(Error::Invalid);
+                }
+            }
+            if let Some(rev) = n.revision {
+                let day = n.day.as_ref().ok_or(Error::Invalid)?;
+                let current:String=tx.query_row("SELECT markdown FROM notes WHERE workspace_id=? AND id=? AND day=? AND revision=? AND title=? AND deleted_at IS NULL",params![n.workspace,n.id,day,rev,n.title],|r|r.get(0)).optional()?.ok_or(Error::Conflict)?;
+                let prior: String =
+                    tx.query_row("SELECT wiki_bindings FROM notes WHERE id=?", [&n.id], |r| {
+                        r.get(0)
+                    })?;
+                let prior: Vec<WikiBinding> = serde_json::from_str(&prior).map_err(invalid)?;
+                if prior.iter().any(|b| {
+                    !n.wiki_bindings
+                        .iter()
+                        .any(|new| new.ordinal == b.ordinal && new.target_id == b.target_id)
+                }) {
+                    return Err(Error::Conflict);
+                }
+                if !current.is_empty() && !n.markdown.starts_with(&format!("{current}\n\n---\n\n"))
+                {
+                    return Err(Error::Conflict);
+                }
+            } else {
+                if exists(
+                    &tx,
+                    "SELECT EXISTS(SELECT 1 FROM notes WHERE id=?)",
+                    [&n.id],
+                )? {
+                    return Err(Error::Conflict);
+                }
+                let folder = destination(&tx, &n.workspace, &n.area, &n.folder, &mut folders)?;
+                // Creation in Archive is normally disallowed. Reserve an empty
+                // identity through CreateNote, then place it before any saves.
+                let result = apply(
+                    &tx,
+                    &n.workspace,
+                    Mutation::CreateNote {
+                        id: n.id.clone(),
+                        day: n.day.clone(),
+                        title: None,
+                        folder_id: None,
+                        area: None,
+                    },
+                )?;
+                if result != n.id {
+                    return Err(Error::Conflict);
+                }
+                tx.execute(
+                    "UPDATE notes SET folder_id=?,area=? WHERE id=?",
+                    params![folder, n.area, n.id],
+                )?;
+            }
+        }
+        for n in request.notes {
+            apply(
+                &tx,
+                &n.workspace,
+                Mutation::SaveNote {
+                    id: n.id,
+                    revision: n.revision.unwrap_or(0),
+                    title: n.title,
+                    markdown: n.markdown,
+                    tags: n.tags,
+                    links: n.links,
+                    wiki_bindings: Some(n.wiki_bindings),
+                    checklist: None,
+                    task_epoch: None,
+                    wiki_rename: None,
+                    expected_wiki_token: None,
+                },
+            )?;
+        }
+        tx.execute(
+            "INSERT INTO note_imports VALUES(?,?,?)",
+            params![request.operation, digest, folders],
+        )?;
+        let media = self.root.join("media");
+        media::directory(&media)?;
+        let mut published = Vec::new();
+        let result = (|| {
+            media::sync_dir(stage.folder.path())?;
+            media::sync_dir(&self.root)?;
+            for id in request.assets {
+                let (asset, checksum) = stage.assets.get(&id).ok_or(Error::Missing)?;
+                let source = stage.folder.path().join(&asset.filename);
+                let target = media.join(&asset.filename);
+                fs::hard_link(source, &target)?;
+                published.push(target.clone());
+                media::verify_file(&target, asset.size, Some(checksum))?;
+                tx.execute(
+                    "INSERT INTO attachments VALUES(?,?,?,?,?,?)",
+                    params![
+                        id,
+                        request
+                            .names
+                            .get(&id)
+                            .map(|name| media::safe_name(name))
+                            .unwrap_or_else(|| asset.name.clone()),
+                        asset.filename,
+                        asset.kind,
+                        asset.size as i64,
+                        checksum
+                    ],
+                )?;
+            }
+            media::sync_dir(&media)?;
+            #[cfg(test)]
+            crate::tests::checkpoint("notes-before");
+            tx.commit()?;
+            #[cfg(test)]
+            crate::tests::checkpoint("notes-after");
+            Ok(folders)
+        })();
+        if result.is_err() {
+            for file in published {
+                if !exists(
+                    &self.db,
+                    "SELECT EXISTS(SELECT 1 FROM attachments WHERE filename=?)",
+                    [file
+                        .file_name()
+                        .and_then(|s| s.to_str())
+                        .ok_or(Error::Invalid)?],
+                )? {
+                    let _ = fs::remove_file(file);
+                }
+            }
+        }
+        result
+    }
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Package {
+    documents: Vec<(String, String)>,
+    assets: Vec<(String, String)>,
+}
+impl Store {
+    pub fn transfer_snapshot(
+        &self,
+        spaces: Vec<String>,
+        days: Option<Vec<String>>,
+    ) -> Result<Value> {
+        let tx = self.db.unchecked_transaction()?;
+        let mut result = Vec::new();
+        let mut seen = HashSet::new();
+        let filter = days
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(invalid)?;
+        let mut remaining = 32 * MIB as i64;
+        for ws in spaces {
+            valid_id(&ws)?;
+            if !seen.insert(ws.clone()) {
+                return Err(Error::Invalid);
+            }
+            let name: String =
+                tx.query_row("SELECT name FROM workspaces WHERE id=?", [&ws], |row| {
+                    row.get(0)
+                })?;
+            let (bytes,count):(i64,i64)=tx.query_row("SELECT coalesce(sum(length(cast(markdown as blob))),0),count(*) FROM notes WHERE workspace_id=?1 AND deleted_at IS NULL AND (?2 IS NULL OR day IN (SELECT value FROM json_each(?2)))",params![ws,filter],|r|Ok((r.get(0)?,r.get(1)?)))?;
+            remaining -= bytes;
+            if remaining < 0 || count > 1000 {
+                return Err(Error::TooLarge);
+            }
+            let notes=array(&tx,"SELECT json_object('id',id,'title',title,'markdown',markdown,'folderId',folder_id,'day',day,'revision',revision,'area',area,'wikiBindings',json(wiki_bindings)) FROM notes WHERE workspace_id=?1 AND deleted_at IS NULL AND (?2 IS NULL OR day IN (SELECT value FROM json_each(?2))) ORDER BY id",params![ws,filter])?;
+            result.push(json!({"id":ws,"name":name,"folders":if filter.is_some(){vec![]}else{self.folders(&ws)?},"notes":notes}));
+        }
+        let assets = if filter.is_some() {
+            vec![]
+        } else {
+            array(&tx,"SELECT json_object('id',id,'name',name,'filename',filename,'kind',kind,'size',size) FROM attachments",[])?
+        };
+        tx.commit()?;
+        Ok(json!({"spaces":result,"assets":assets}))
+    }
+    pub fn export_package(&self, downloads: &Path, package: Package) -> Result<String> {
+        let mut budget = Budget::default();
+        let (_marker, mut file) = temporary_export(&self.root, downloads)?;
+        let mut zip = ZipWriter::new(file.as_file_mut());
+        let opts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        for (path, text) in package.documents {
+            let size = text.len() as u64;
+            budget.admit(&path, size)?;
+            if path == MANIFEST {
+                if size > 4 * MIB {
+                    return Err(Error::TooLarge);
+                }
+            } else {
+                if !path.ends_with(".md") {
+                    return Err(Error::Invalid);
+                }
+                budget.note(size)?;
+            }
+            zip.start_file(path, opts).map_err(invalid)?;
+            zip.write_all(text.as_bytes())?;
+        }
+        if !budget.names.contains("PLUMB.JSON") {
+            return Err(Error::Invalid);
+        }
+        for (path, id) in package.assets {
+            let asset = self.attachment(&id)?;
+            let limit = match asset.kind.as_str() {
+                "audio" => 120,
+                "image" => 32,
+                _ => 64,
+            };
+            if asset.size > limit * MIB {
+                return Err(Error::TooLarge);
+            }
+            if asset.kind == "audio"
+                && asset.filename.ends_with(".m4a")
+                && !crate::ai::valid_m4a(media::regular_file(
+                    &self.root.join("media").join(&asset.filename),
+                )?)
+            {
+                return Err(Error::Invalid);
+            }
+            budget.admit(&path, asset.size)?;
+            zip.start_file(path, opts).map_err(invalid)?;
+            let mut input = media::regular_file(&self.root.join("media").join(asset.filename))?;
+            if io::copy(&mut input, &mut zip)? != asset.size {
+                return Err(Error::File);
+            }
+        }
+        zip.finish().map_err(invalid)?.sync_all()?;
+        if file.as_file().metadata()?.len() > TOTAL {
+            return Err(Error::TooLarge);
+        }
+        publish(file, downloads, "Plumb", "zip")
+    }
+}
+
+const OUTPUT_PREFIX: &str = ".plumb-export-";
+
+pub(crate) fn temporary_export(
+    root: &Path,
+    downloads: &Path,
+) -> Result<(tempfile::NamedTempFile, tempfile::NamedTempFile)> {
+    let name = format!("{OUTPUT_PREFIX}{}", Uuid::new_v4());
+    let mut builder = tempfile::Builder::new();
+    builder.prefix(&name).rand_bytes(0);
+    let marker = builder.tempfile_in(root)?;
+    media::sync_dir(root)?;
+    let file = builder.suffix(".partial").tempfile_in(downloads)?;
+    Ok((marker, file))
+}
+
+// A private marker records only the operation ID. Never accept a path from
+// the marker or glob for unrelated temporary files in Downloads.
+pub(crate) fn recover_exports(root: &Path, downloads: &Path) -> Result<()> {
+    for entry in fs::read_dir(root)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let Some(id) = name.to_str().and_then(|n| n.strip_prefix(OUTPUT_PREFIX)) else {
+            continue;
+        };
+        if valid_id(id).is_err() || !entry.file_type()?.is_file() {
+            continue;
+        }
+        let partial = downloads.join(format!("{OUTPUT_PREFIX}{id}.partial"));
+        if partial.try_exists()? {
+            fs::remove_file(partial)?;
+        }
+        fs::remove_file(entry.path())?;
+    }
+    Ok(())
+}
+
+pub(crate) fn publish(
+    mut file: tempfile::NamedTempFile,
+    downloads: &Path,
+    stem: &str,
+    ext: &str,
+) -> Result<String> {
+    file.as_file().sync_all()?;
+    for index in 0..10000 {
+        let name = if index == 0 {
+            format!("{stem}.{ext}")
+        } else {
+            format!("{stem} ({index}).{ext}")
+        };
+        match file.persist_noclobber(downloads.join(&name)) {
+            Ok(_) => return Ok(name),
+            Err(e) if e.error.kind() == io::ErrorKind::AlreadyExists => file = e.file,
+            Err(_) => return Err(Error::File),
+        }
+    }
+    Err(Error::File)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn limits_and_paths() {
+        for value in [
+            "../escape",
+            "a/../x",
+            "/root",
+            "c:/file",
+            "a//b",
+            "bad\\path",
+            "NUL.txt",
+            "a/aux",
+            "COM¹.md",
+            "bad.",
+        ] {
+            assert!(Budget::default().admit(value, 1).is_err(), "{value}");
+        }
+        let mut budget = Budget::default();
+        budget.admit("é.md", TOTAL).unwrap();
+        assert!(budget.admit("E\u{301}.md", 0).is_err());
+        assert!(budget.admit("more.md", 1).is_err());
+        assert!(budget.note(TEXT + 1).is_err());
+        assert!(budget.admit(&"a/".repeat(66), 0).is_err());
+    }
+
+    fn archive(path: &Path, names: &[&str]) {
+        let mut zip = ZipWriter::new(File::create_new(path).unwrap());
+        for name in names {
+            zip.start_file(
+                *name,
+                SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored),
+            )
+            .unwrap();
+            zip.write_all(b"hello world").unwrap();
+        }
+        zip.finish().unwrap();
+    }
+    #[test]
+    fn rejects_corruption_and_unsafe_entries() {
+        for names in [
+            vec!["../escape.md"],
+            vec!["dir/A.md", "dir/a.md"],
+            vec!["bad.md"],
+        ] {
+            let tmp = tempfile::tempdir().unwrap();
+            let path = tmp.path().join("notes.zip");
+            archive(&path, &names);
+            if names == ["bad.md"] {
+                let mut bytes = fs::read(&path).unwrap();
+                let start = bytes.windows(11).position(|w| w == b"hello world").unwrap();
+                bytes[start] ^= 1;
+                fs::write(&path, bytes).unwrap();
+            }
+            assert!(Stage::prepare(tmp.path(), vec![path]).is_err());
+            assert_eq!(tmp.path().read_dir().unwrap().count(), 1)
+        }
+    }
+
+    #[test]
+    fn atomic_receipt_media_append_and_reopen() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("library");
+        let mut store = Store::open(root.clone()).unwrap();
+        let workspace = store.bootstrap("en").unwrap()["systemWorkspaceId"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let id = || Uuid::new_v4().to_string();
+        let day = id();
+        let date = "2026-03-01";
+        let task = id();
+        store.db.execute("INSERT INTO notes(id,workspace_id,day,markdown,revision,checklist,task_epoch) VALUES(?,?,?,'- [ ] existing',8,?,4)",params![day,workspace,date,json!([{"id":task,"plannedDate":date}]).to_string()]).unwrap();
+        let path = dir.path().join("notes.zip");
+        archive(&path, &["notes/x.md", "files/1/a.txt", "files/2/a.txt"]);
+        let stage = Stage::prepare(&root, vec![path]).unwrap();
+        assert_eq!(stage.assets.len(), 2);
+        let file = stage.assets.keys().next().unwrap();
+        let link = format!("[a.txt](/api/note-files/{file} \"kakdela-file-v1\")");
+        let regular = id();
+        let mut req = json!({"operation":stage.operation,"spaces":{},"assets":[file],"notes":[
+            {"id":regular,"workspace":workspace,"area":"archive","folder":["A","В"],"title":"2026-01-02","markdown":link,"wikiBindings":[],"links":[],"tags":[]},
+            {"id":day,"workspace":workspace,"area":"notes","folder":[],"revision":7,"day":date,"title":"","markdown":"- [ ] existing\n\n---\n\nnew","wikiBindings":[],"links":[],"tags":[]}
+        ]});
+        assert!(matches!(
+            store.commit_transfer(Some(&stage), req.clone()),
+            Err(Error::Conflict)
+        ));
+        req["notes"][1]["revision"] = json!(8);
+        let pages: i64 = store
+            .db
+            .pragma_query_value(None, "page_count", |row| row.get(0))
+            .unwrap();
+        store
+            .db
+            .pragma_update(None, "max_page_count", pages)
+            .unwrap();
+        let mut large = req.clone();
+        large["notes"][0]["markdown"] = json!("long ".repeat(80000));
+        assert!(store.commit_transfer(Some(&stage), large).is_err());
+        assert_eq!(store.import_result(&stage.operation).unwrap(), None);
+        store
+            .db
+            .pragma_update(None, "max_page_count", pages + 10000)
+            .unwrap();
+        let mut fail = req.clone();
+        fail["assets"] = json!([file, id()]);
+        assert!(store.commit_transfer(Some(&stage), fail).is_err());
+        assert!(store.import_result(&stage.operation).unwrap().is_none());
+        assert_eq!(root.join("media").read_dir().unwrap().count(), 0);
+        assert_eq!(
+            store.snapshot(&workspace).unwrap()["notes"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(store.commit_transfer(Some(&stage), req.clone()).unwrap(), 2);
+        let operation = stage.operation.clone();
+        let file = file.clone();
+        drop(stage);
+        drop(store);
+        let mut store = Store::open(root.clone()).unwrap();
+        assert_eq!(store.import_result(&operation).unwrap(), Some(2));
+        assert_eq!(store.commit_transfer(None, req.clone()).unwrap(), 2);
+        req["notes"][0]["title"] = json!("different");
+        assert!(matches!(
+            store.commit_transfer(None, req),
+            Err(Error::Conflict)
+        ));
+        let snapshot = store.snapshot(&workspace).unwrap();
+        let notes = snapshot["notes"].as_array().unwrap();
+        assert_eq!(notes.len(), 2);
+        let saved = notes.iter().find(|n| n["id"] == day).unwrap();
+        assert_eq!(saved["revision"], 9);
+        assert_eq!(saved["checklist"][0]["id"], task);
+        assert_eq!(saved["taskEpoch"], 4);
+        assert_eq!(saved["markdown"], "- [ ] existing\n\n---\n\nnew");
+        assert_eq!(
+            store.history_snapshot(&workspace, &day, 8).unwrap()["markdown"],
+            "- [ ] existing"
+        );
+        assert_eq!(
+            fs::read(
+                root.join("media")
+                    .join(store.attachment(&file).unwrap().filename)
+            )
+            .unwrap(),
+            b"hello world"
+        );
+
+        let package = || Package {
+            documents: vec![
+                ("notes/x.md".into(), "[a.txt](../files/1/a.txt)".into()),
+                ("plumb.json".into(), "{}".into()),
+            ],
+            assets: vec![("files/1/a.txt".into(), file.clone())],
+        };
+        let name = store.export_package(dir.path(), package()).unwrap();
+        assert_ne!(name, store.export_package(dir.path(), package()).unwrap());
+        let next = Stage::prepare(&root, vec![dir.path().join(name)]).unwrap();
+        let (asset, checksum) = next.assets.values().next().unwrap();
+        assert_eq!(asset.name, "a.txt");
+        assert_eq!(
+            checksum,
+            &media::digest(
+                media::regular_file(
+                    &root
+                        .join("media")
+                        .join(store.attachment(&file).unwrap().filename)
+                )
+                .unwrap()
+            )
+            .unwrap()
+        );
+        // Simulate process death after publication but before SQL commit.
+        let orphan = root.join("media").join(&asset.filename);
+        fs::hard_link(next.folder.path().join(&asset.filename), &orphan).unwrap();
+        let _ = next.folder.keep();
+        drop(store);
+        let store = Store::open(root).unwrap();
+        assert!(!orphan.exists());
+        assert!(store.attachment(&file).is_ok());
+    }
+    #[test]
+    fn reference_archive() {
+        let temp = tempfile::tempdir().unwrap();
+        let stage = Stage::prepare(
+            temp.path(),
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/kakdela.zip")],
+        )
+        .unwrap();
+        assert_eq!(stage.entries.len(), 10);
+        assert_eq!(stage.assets.len(), 2);
+        assert_eq!(
+            stage
+                .entries
+                .iter()
+                .filter(|e| e["text"]
+                    .as_str()
+                    .is_some_and(|s| s.contains("../../../../images/")))
+                .count(),
+            6
+        );
+    }
+}

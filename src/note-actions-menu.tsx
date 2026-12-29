@@ -46,6 +46,7 @@ export function NoteActionsMenu({
   commands,
   applyMarkdown,
   exportMarkdown,
+  exportPdf,
   openHistory,
   openConnections,
   openDelete,
@@ -64,6 +65,7 @@ export function NoteActionsMenu({
   commands(): MarkdownCommandControl | undefined;
   applyMarkdown(markdown: string, mode: "insert" | "replace"): boolean;
   exportMarkdown(): void;
+  exportPdf?(): void;
   openHistory(): void;
   openConnections(): void;
   openDelete(): void;
@@ -325,6 +327,12 @@ export function NoteActionsMenu({
                     <FileText aria-hidden="true" />
                     {t("Markdown")}
                   </DropdownMenuItem>
+                  {exportPdf && (
+                    <DropdownMenuItem disabled={exporting} onSelect={exportPdf}>
+                      <FileText aria-hidden="true" />
+                      PDF
+                    </DropdownMenuItem>
+                  )}
                 </DropdownMenuSubContent>
               </DropdownMenuPortal>
             </DropdownMenuSub>

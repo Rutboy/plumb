@@ -20,6 +20,18 @@ The native checks are in [parity.rs](../src-tauri/src/tests/parity.rs) and [pari
 
 The [regressions](../tests/wiki-rename-save.test.ts) cover edited, deleted and reordered links, duplicate titles, GFM and nested moves. Windows WebView2 exercised all five rows, including both conflict choices, restart and actual Markdown downloads. The macOS application and system clipboard still need the manual protocol above. [Audit §6.1](product-parity-audit.md#61-статус-технической-и-ручной-проверки) separates stage 2 readiness from release acceptance.
 
+## Stage 2 · Moving notes
+
+KakDela 3352679a0c42151764ebebb6d788dff994d4bc78 → Plumb starting at 59a2a1c6c655ffee4cc1b34ff12f170b2c845f0b. [Design, format and limits](transfer.md) and [test protocol](build.md#stage-2-transfer).
+
+| Reference | Plumb and reason for adaptation |
+| --- | --- |
+| components/settings/data-transfer-actions.tsx, components/import-dialog.tsx | src/components/settings/data-transfer-actions.tsx and src/settings-dialog.tsx retain the two actions, drop area, picker buttons, confirmation and result phases. Local space mapping and a separate backup group replace viewer roles and payment checks. |
+| lib/note-import.ts, lib/import/markdown.ts, lib/import/worker.ts, lib/import/zip.ts, lib/note-files/markdown.ts | src/lib/transfer.ts and transfer-markdown.ts use source positions, date rules and the journal divider. src-tauri/src/transfer.rs and store/transfer.rs replace upload jobs with native tickets, staging, SQLite and receipts. The actual portable file projection drops the block title, so restore the editor marker. |
+| app/api/export/route.ts, lib/export.ts | src/lib/transfer.ts allocates names before rewriting a read snapshot. Native ZIP streams originals from managed storage. An optional versioned index retains placement and bound destinations missing from KakDela's ZIP. |
+| lib/client/note-pdf.ts, e2e/note-pdf.spec.ts | src/lib/client/note-pdf.ts and src/note-view.tsx capture the live presentation synchronously. Local WebView layout and raster pages replace server rendering and plan checks. |
+| e2e/import.spec.ts, e2e/journal.spec.ts | tests/transfer.test.ts, scripts/transfer-smoke.mjs and native transfer tests exercise file classification, day merges, real exported data and failures. Hosted accounts, quota and grants have no local equivalents. |
+
 ## Design system parity
 
 The design-system review used the source revision above and Plumb 0.2.9 at

@@ -333,6 +333,19 @@ fn crash_worker() {
             let note = store.search(&ws, "Plan").unwrap()[0].clone();
             mutation(&mut store,&ws,json!({"kind":"saveNote","revision":7,"id":note,"title":"New","markdown":"Committed #saved","tags":["saved"],"links":[],"checklist":[],"taskEpoch":3})).unwrap();
         }
+        "notes-before" | "notes-after" => {
+            let path = root.join("sample.bin");
+            fs::write(&path, b"portable attachment").unwrap();
+            let pending = crate::store::transfer::Stage::prepare(&store.root, vec![path]).unwrap();
+            let asset = pending.preview()["entries"][0]["asset"]["id"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            let payload = json!({"operation":pending.operation,"spaces":{},"assets":[asset],"notes":[{
+             "workspace":ws,"id":id(),"title":"Portable","area":"notes","folder":["Imported"],"markdown":format!("[sample](/api/note-files/{asset} \"kakdela-file-v1\")"),"wikiBindings":[],"tags":[],"links":[]}]});
+            fs::write(root.join("request.json"), payload.to_string()).unwrap();
+            store.commit_transfer(Some(&pending), payload).unwrap();
+        }
         "import-staged" | "import-renamed" => {
             store.import_bytes("file", b"new file").unwrap();
         }
@@ -354,6 +367,8 @@ fn kill_and_reopen_real_wal_and_files() {
         "save-after",
         "migration",
         "initial",
+        "notes-before",
+        "notes-after",
         "import-staged",
         "import-renamed",
         "backup",
@@ -427,13 +442,36 @@ fn kill_and_reopen_real_wal_and_files() {
         );
         assert_eq!(store.attachment(&file).is_ok(), !replaced);
         assert_eq!(store.attachment(&new_file).is_ok(), replaced);
+        if stage.starts_with("notes-") {
+            let committed = stage == "notes-after";
+            let payload: Value =
+                serde_json::from_slice(&fs::read(root.join("request.json")).unwrap()).unwrap();
+            let op = payload["operation"].as_str().unwrap();
+            let asset = payload["assets"][0].as_str().unwrap();
+            assert_eq!(store.import_result(op).unwrap(), committed.then_some(1));
+            assert_eq!(store.attachment(asset).is_ok(), committed);
+            assert_eq!(store.commit_transfer(None, payload).is_ok(), committed);
+            assert_eq!(
+                store
+                    .search(&ws, "Portable")
+                    .unwrap()
+                    .as_array()
+                    .unwrap()
+                    .len(),
+                usize::from(committed)
+            );
+            assert_eq!(
+                store.root.join("media").read_dir().unwrap().count(),
+                1 + usize::from(committed)
+            );
+        }
         assert_eq!(
             store
                 .db
                 .query_row("SELECT count(*) FROM attachments", [], |r| r
                     .get::<_, i64>(0))
                 .unwrap(),
-            1
+            if stage == "notes-after" { 2 } else { 1 }
         );
         if !replaced {
             let committed = stage == "save-after";
@@ -838,6 +876,13 @@ fn restores_every_user_table_and_attachment_without_merging() {
     let mut store = Store::open(source).unwrap();
     super::calendar_import::fixture(&mut store, &ws);
     super::subscriptions::fixture(&mut store, &ws, None, "initial");
+    store
+        .db
+        .execute(
+            "INSERT INTO note_imports VALUES(?1,'test receipt',2)",
+            [id()],
+        )
+        .unwrap();
     let preferred = id();
     mutation(
         &mut store,
@@ -1044,7 +1089,7 @@ fn restores_every_user_table_and_attachment_without_merging() {
             .unwrap();
         let tables=live.db.prepare("SELECT name FROM pragma_table_list WHERE schema='expected' AND type='table' AND strict=1").unwrap()
             .query_map([],|row|row.get::<_,String>(0)).unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap();
-        assert_eq!(tables.len(), 69);
+        assert_eq!(tables.len(), 70);
         for table in tables {
             if table == "calendar_epoch" {
                 assert!(live.db.prepare("SELECT 1 FROM main.calendar_epoch a CROSS JOIN expected.calendar_epoch b WHERE a.value<>b.value").unwrap().exists([]).unwrap());

@@ -19,6 +19,7 @@ assert(
 );
 assert(process.env.APPDATA, "APPDATA is required for the disposable-profile check");
 if (
+  process.argv.includes("--transfer") ||
   process.argv.includes("--parity") ||
   process.argv.includes("--calendar-access") ||
   process.argv.includes("--calendar-wire") ||
@@ -283,7 +284,13 @@ async function checkGrip(page, pid) {
   await checkFileDrop(page, ipc, scratch, workspace, fixture);
 }
 
-if (process.argv.includes("--parity")) {
+if (process.argv.includes("--transfer")) {
+  const { transferSmoke } = await import("./transfer-smoke.mjs");
+  await transferSmoke(run, ipc, scratch, fixture, testDownloads);
+  assert.deepEqual(network, []);
+  assert.deepEqual(failures, []);
+  console.log("Windows transfer smoke passed");
+} else if (process.argv.includes("--parity")) {
   const { paritySmoke } = await import("./parity-smoke.mjs");
   await paritySmoke(run, ipc, scratch, fixture, importFixture, testDownloads);
   assert.deepEqual(network, []);

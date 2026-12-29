@@ -36,6 +36,10 @@ The journal meeting panel shares one disclosure preference across days and space
 
 FullCalendar renders locally packaged views. The build applies the reviewed sizing patch and verifies the upstream snap fix in the locked 7.2.0 package on installation. The local calendar adapter computes civil intervals and candidate slots before a revision-checked Store transaction. The note editor and task list share the same Markdown task parser and scheduling actions.
 
+## Local note transfer
+
+[Transfer](transfer.md) uses a native picker or a one-use main-window drop ticket. Rust owns the bounded selection and temporary UUID files. A separate read transaction returns selected notes for export or matching Journal dates for import. TypeScript uses the editor's Markdown parsers to project paths, references, aliases and destination bindings. The store reserves note IDs, checks Journal revisions and applies SaveNote in one immediate transaction. It publishes only requested, verified media and records the import receipt before acknowledging success. See [storage](storage.md) and [the transfer protocol](build.md#stage-2-transfer).
+
 ## Offline and IPC
 
 - The main window receives named application commands and event listener permissions. It has no frontend filesystem, shell, HTTP, updater or dialog plugin permissions. Native dialogs and URL opening are called by Rust.

@@ -54,7 +54,7 @@ export function installExplorerDrop(onError: () => void) {
       if (
         event.type !== "drop" ||
         !(event.target instanceof Element) ||
-        !event.target.closest(".ProseMirror, [data-calendar-import], [data-chat-files]")
+        !event.target.closest(".ProseMirror, [data-calendar-import], [data-note-import], [data-chat-files]")
       )
         return;
       if (!transfer.files.length) return onError();
@@ -281,6 +281,34 @@ function remember(workspace: string, state: VersionedSnapshot) {
 }
 
 export const local = {
+  async validTransferImage(operation: string, id: string) {
+    const bytes = await invoke<ArrayBuffer>("transfer_image", { operation, id });
+    const url = URL.createObjectURL(new Blob([bytes]));
+    try {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      return image.naturalWidth > 0 && image.naturalHeight > 0;
+    } catch {
+      return false;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  },
+  prepareNotes: (folder: boolean, ticket?: string) =>
+    invoke<import("./lib/transfer").Selection | null>("prepare_notes", { folder, ticket }),
+  discardNotes: (operation: string) => invoke<void>("discard_notes", { operation }),
+  importResult: (operation: string) => invoke<number | null>("import_result", { operation }),
+  commitNotes: (payload: Awaited<ReturnType<typeof import("./lib/transfer").planImport>>["payload"]) =>
+    withReceiptTimeout(invoke<number>("commit_notes", { payload })).finally(() => {
+      writeGeneration++;
+      reading.clear();
+    }),
+  transferSnapshot: (spaces: string[], days?: string[]) =>
+    invoke<import("./lib/transfer").Library>("transfer_snapshot", { spaces, days }),
+  exportNotes: (pkg: Awaited<ReturnType<typeof import("./lib/transfer").exportPackage>>) =>
+    invoke<string>("export_notes", { package: pkg }),
+  savePdf: (title: string, bytes: string) => invoke<string>("save_pdf", { title, bytes }),
   bootstrap: () => invoke<Bootstrap>("bootstrap", { language: systemLanguage() }),
   snapshot(workspace: string, retain = true): Promise<Snapshot> {
     if (restoring) return restoring.then(() => local.snapshot(workspace, retain));
