@@ -1,8 +1,15 @@
 import { dateKeySchema } from "./date";
 import { localWikiTargets } from "./editor/wiki-note-targets";
-import { findWikiLinks, formatWikiLink, normalizeWikiLinkTarget } from "./wiki-links";
+import { findWikiLinks, formatWikiLink, normalizeWikiLinkTarget, type WikiLinkOccurrence } from "./wiki-links";
 import { descendantFolderIds } from "./regular-note-tree";
 import type { Mutation, Note, Snapshot, WikiBinding, WikiRenameEdit } from "@/model";
+
+// Keep the authored separator and alias byte-for-byte, including empty aliases
+// and GFM escapes. The parser normalizes alias whitespace for display.
+function withTarget(link: WikiLinkOccurrence, target: string) {
+  const suffix = link.raw.slice(link.targetTo - link.from);
+  return formatWikiLink(target, null, link.inTable).slice(0, -2) + suffix;
+}
 
 /** Ported from KakDela lib/connections-rename.ts. Only UUID-bound occurrences are changed. */
 export function replaceBoundWikiTargets(markdown: string, ordinals: ReadonlySet<number>, target: string): string {
@@ -10,7 +17,7 @@ export function replaceBoundWikiTargets(markdown: string, ordinals: ReadonlySet<
   for (const link of findWikiLinks(markdown)
     .filter((link) => ordinals.has(link.ordinal) && !link.date)
     .reverse()) {
-    result = result.slice(0, link.from) + formatWikiLink(target, link.alias, link.inTable) + result.slice(link.to);
+    result = result.slice(0, link.from) + withTarget(link, target) + result.slice(link.to);
   }
   return result;
 }
@@ -84,6 +91,51 @@ export function wikiRenameSource(note: Note, targetId: string, target: string) {
   return rewriteSource(note, new Map([[targetId, target]]));
 }
 
+type WikiText = Pick<Note, "markdown" | "wikiBindings">;
+
+// Ordinals belong to a single Markdown version. Join across versions by UUID
+// and original target text so reordering or removing links cannot retarget one.
+function boundPaths(note: WikiText) {
+  const links = findWikiLinks(note.markdown);
+  const paths = new Map<string, Set<string>>();
+  for (const { ordinal, targetId } of note.wikiBindings ?? []) {
+    const link = links[ordinal];
+    if (!link || link.date) continue;
+    if (!paths.has(targetId)) paths.set(targetId, new Set());
+    paths.get(targetId)!.add(link.target);
+  }
+  return paths;
+}
+
+export function conflictWikiMarkdown(
+  base: WikiText,
+  draft: WikiText & Pick<Note, "title">,
+  stored: Note,
+  snapshot: Pick<Snapshot, "notes" | "folders">,
+) {
+  if (stored.area === "templates" || !draft.wikiBindings?.length || !base.wikiBindings?.length) return draft.markdown;
+  const original = boundPaths(base);
+  const saved = boundPaths(stored);
+  // The chosen title can itself introduce or remove a duplicate.
+  const notes = snapshot.notes.map((n) => (n.id === stored.id ? { ...n, title: draft.title } : n));
+  const catalogue = localWikiTargets(notes, snapshot.folders, { includeArchived: true });
+  const targets = new Map(catalogue.candidates.map((n) => [n.id, n.value]));
+  const links = findWikiLinks(draft.markdown);
+  const replacements = new Map<number, string>();
+  for (const { ordinal, targetId } of draft.wikiBindings) {
+    const link = links[ordinal];
+    const target = targets.get(targetId);
+    if (!link || !target || target === link.target || !original.get(targetId)?.has(link.target)) continue;
+    const paths = saved.get(targetId);
+    // The stored writer may also have removed the link. Retain a still-valid
+    // spelling unless the committed version shows a path rewrite for this UUID.
+    const rewritten = paths?.has(target) && !paths.has(link.target);
+    const matches = rewritten ? [] : catalogue.matches(link.target);
+    if (matches.length !== 1 || matches[0].id !== targetId) replacements.set(ordinal, target);
+  }
+  return rewriteOccurrences(draft.markdown, replacements, links)?.markdown ?? draft.markdown;
+}
+
 // Compute all edits against the same source bytes, even if several targets
 // (or a self-link) moved. Each source gets just one revision and checkpoint.
 function rewriteSource(note: Note, targets: ReadonlyMap<string, string>) {
@@ -93,21 +145,23 @@ function rewriteSource(note: Note, targets: ReadonlyMap<string, string>) {
     const target = targets.get(targetId);
     if (target) replacements.set(ordinal, target);
   }
+  if (replacements.size) return rewriteOccurrences(note.markdown, replacements, findWikiLinks(note.markdown));
+}
+
+function rewriteOccurrences(markdown: string, replacements: Map<number, string>, original: WikiLinkOccurrence[]) {
   if (!replacements.size) return;
-  const { markdown } = note;
   const encoder = new TextEncoder();
   let utf16 = 0;
   let bytes = 0;
   let next = "";
   const edits: WikiRenameEdit[] = [];
-  const original = findWikiLinks(markdown);
   for (const link of original) {
     const target = replacements.get(link.ordinal);
     if (!target || link.date || target === link.target) continue;
     const prefix = markdown.slice(utf16, link.from);
     const from = bytes + encoder.encode(prefix).length;
     const to = from + encoder.encode(link.raw).length;
-    const replacement = formatWikiLink(target, link.alias, link.inTable);
+    const replacement = withTarget(link, target);
     edits.push({ ordinal: link.ordinal, from, to, expected: link.raw, replacement });
     next += prefix + replacement;
     utf16 = link.to;

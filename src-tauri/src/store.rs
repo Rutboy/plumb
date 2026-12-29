@@ -1084,7 +1084,7 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
             })?;
             apply(tx, workspace, Mutation::SaveNote {
                 id: id.clone(), title, markdown, revision: 0, links, tags, task_epoch: None,
-                checklist: None, wiki_bindings: None, wiki_rename: None,
+                checklist: None, wiki_bindings: None, wiki_rename: None, expected_wiki_token: None,
             })?;
             tx.execute(
                 "INSERT INTO chat_saves(operation,answer,digest) VALUES(?,?,?)",
@@ -1163,6 +1163,7 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
                     tx,
                     workspace,
                     Mutation::SaveNote {
+                        expected_wiki_token: None,
                         task_epoch: None,
                         id: change.id,
                         revision: change.revision,
@@ -1191,6 +1192,7 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
             return Ok(json!(revision+2));
         }
         Mutation::SaveNote {
+            expected_wiki_token,
             task_epoch,
             checklist,
             id,
@@ -1224,6 +1226,13 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
                     params![id, payload, task_epoch],
                 )? {
                     return Ok(json!(current.0));
+                }
+            }
+            // A conflict choice may depend on a moved target even if the
+            // other writer removed the source link and its binding.
+            if let Some(token) = expected_wiki_token {
+                if change_token(tx)? != token {
+                    return Err(Error::Conflict);
                 }
             }
             if let Some(plan) = &wiki_rename {
@@ -1332,6 +1341,7 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
                 tx,
                 workspace,
                 Mutation::SaveNote {
+                    expected_wiki_token: None,
                     task_epoch: None,
                     checklist: Some(checklist),
                     id: target.clone(),

@@ -16,6 +16,10 @@ The reference is KakDela 3.1.1 at the revision above. The clean Plumb 0.15.0 che
 
 The native checks are in [parity.rs](../src-tauri/src/tests/parity.rs) and [parity-smoke.mjs](../scripts/parity-smoke.mjs). See [the desktop protocol](build.md#stage-1-parity) and [storage](storage.md#commits-and-interruption).
 
+**Stage 1.1 · Plumb 0.16.0.** Starting at `c3bbf12333d45622282b150cdc90ff9703693a13`, keeping an edited source after a folder rename could save the old path under the correct UUID. The Windows test reproduced this after a second rename and explicit reconfirmation. The local adaptation combines E22 and L05 at the existing choice in `src/note-view.tsx`. [The path planner](../src/lib/connections-rename.ts) matches original and draft targets within their UUID, preserves the local alias and uses the selected title in the current workspace catalogue. The optional save token in `src/model.ts` and `src-tauri/src/model.rs` lets the store reject a racing tree write even when the saved writer has removed the link. No schema or backup change.
+
+The [regressions](../tests/wiki-rename-save.test.ts) cover edited, deleted and reordered links, duplicate titles, GFM and nested moves. Windows WebView2 exercised all five rows, including both conflict choices, restart and actual Markdown downloads. The macOS application and system clipboard still need the manual protocol above. [Audit §6.1](product-parity-audit.md#61-статус-технической-и-ручной-проверки) separates stage 2 readiness from release acceptance.
+
 ## Design system parity
 
 The design-system review used the source revision above and Plumb 0.2.9 at

@@ -1,17 +1,22 @@
 import { randomUUID } from "node:crypto";
+import { existsSync, readFileSync, unlinkSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { dirname, join } from "node:path";
 import { expect } from "@playwright/test";
 
 // Real WebView2 clipboard, IPC, guarded navigation and restart. Use a disposable
 // Windows user session. Ctrl+X and Ctrl+V replace its clipboard contents.
-export async function paritySmoke(run, ipc, scratch, fixture) {
+export async function paritySmoke(run, ipc, scratch, fixture, importFixture, downloads) {
   const [other, source, target, remote, folder, first, second, series] = Array.from({ length: 8 }, () => randomUUID());
   let workspace;
   const profile = join(scratch, "parity-" + fixture);
   const title = "Source " + fixture;
   const name = "Old" + fixture;
   const next = "New" + fixture;
+  const chosenName = "Chosen" + fixture;
+  const finalName = "Latest" + fixture;
+  const bytes = Buffer.from("Plumb " + fixture);
+  let file;
   const person = "User_" + fixture;
   const date = "2027-01-21";
   const item = {
@@ -22,6 +27,16 @@ export async function paritySmoke(run, ipc, scratch, fixture) {
     recurrence: { version: 1, unit: "DAY", interval: 2, startDate: date },
   };
   const read = async (page) => (await ipc(page, "snapshot", { workspace })).notes.find((n) => n.id === source);
+  if (!downloads) console.log("Markdown export NOT VERIFIED (set PLUMB_TEST_DOWNLOADS)");
+  const verifyExport = async (page, markdown) => {
+    if (!downloads) return;
+    const path = join(downloads, title + ".md");
+    expect(existsSync(path)).toBe(false);
+    expect(await ipc(page, "save_note_markdown", { workspace, id: source })).toBe(title + ".md");
+    expect(readFileSync(path).equals(Buffer.from(markdown))).toBe(true);
+    unlinkSync(path);
+    console.log("Markdown export verified byte for byte");
+  };
   const open = async (page, href) =>
     page.evaluate((href) => {
       const a = document.createElement("a");
@@ -36,10 +51,13 @@ export async function paritySmoke(run, ipc, scratch, fixture) {
     await mutate({ kind: "settings", language: "ru", theme: "light" });
     await mutate({ kind: "workspace", id: other, name: "Space " + fixture });
     await mutate({ kind: "folder", id: folder, name });
+    const sibling = randomUUID();
+    await mutate({ kind: "folder", id: sibling, name: "Sibling" + fixture });
+    file = await importFixture(page, "fixture.txt", bytes);
     for (const [id, heading, body, space, extra] of [
-      [remote, "Remote", "Foreign @External", other, {}],
+      [remote, "Remote", "Foreign @External @" + person, other, {}],
       [target, "Plan", "@" + person, workspace, { folderId: folder }],
-      [randomUUID(), "Plan", "Duplicate", workspace, {}],
+      [randomUUID(), "Plan", "Duplicate", workspace, { folderId: sibling }],
       [
         source,
         title,
@@ -51,7 +69,9 @@ export async function paritySmoke(run, ipc, scratch, fixture) {
           other +
           "/day/" +
           date +
-          ")\n\n[[" +
+          ")\n\n[fixture.txt](/api/note-files/" +
+          file.id +
+          ' "kakdela-file-v1")\n\n[[' +
           name +
           "/Plan|Alias]]",
         workspace,
@@ -138,9 +158,63 @@ export async function paritySmoke(run, ipc, scratch, fixture) {
     await expect(editor).toContainText(next + "/Plan");
     await expect.poll(async () => (await read(page)).markdown).toContain("[[" + next + "/Plan|Alias]]");
     console.log("L05 rename open source");
+    // A second writer plans against the open source. Enter text and submit
+    // the transaction in one renderer turn, before autosave can dispatch.
+    const rename = async (before, after, input = "") => {
+      const state = await ipc(page, "snapshot", { workspace, wikiRename: true });
+      const n = state.notes.find((note) => note.id === source);
+      const expected = "[[" + before + "/Plan|Alias]]";
+      expect(n.markdown).toContain(expected);
+      const from = Buffer.byteLength(n.markdown.slice(0, n.markdown.indexOf(expected)));
+      const replacement = "[[" + after + "/Plan|Alias]]";
+      const edits = [{ ordinal: 0, from, to: from + Buffer.byteLength(expected), expected, replacement }];
+      const sources = [{ id: source, revision: n.revision, links: [after.toLowerCase() + "/plan"], edits }];
+      const mutation = {
+        kind: "folder",
+        id: folder,
+        name: after,
+        wikiRename: { token: state.wikiRenameToken, sources },
+      };
+      await page.evaluate(
+        ({ workspace, mutation, input }) => {
+          if (input && !document.execCommand("insertText", false, input)) throw Error("Editor input failed");
+          return window.__TAURI_INTERNALS__.invoke("mutate", { workspace, mutation });
+        },
+        { workspace, mutation, input },
+      );
+      expect((await read(page)).markdown).toBe(n.markdown.replace(expected, replacement));
+    };
+    await editor.click();
+    await page.keyboard.press("Control+End");
+    const intermediate = "Moved" + fixture;
+    await rename(next, intermediate, " Concurrent");
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog.getByRole("textbox").first()).toHaveValue(/Concurrent/);
+    const mine = dialog.getByRole("button", { name: "Оставить мою версию" });
+    await rename(intermediate, chosenName);
+    await mine.click();
+    await expect(dialog.getByRole("alert")).toBeVisible();
+    await mine.click();
+    await expect(dialog).toBeHidden();
+    const chosen = await read(page);
+    expect(chosen.markdown).toContain("Concurrent");
+    expect(chosen.wikiBindings).toEqual([{ kind: "WIKI", ordinal: 0, targetId: target }]);
+    expect(chosen.markdown).toContain("[[" + chosenName + "/Plan|Alias]]");
+    expect(chosen.checklist).toEqual(copied);
+    expect(await ipc(page, "search", { workspace, query: chosenName })).toContain(source);
+    expect(await ipc(page, "search", { workspace, query: next })).not.toContain(source);
+    await verifyExport(page, chosen.markdown);
+    console.log("E22/L05 local choice after two folder renames");
+    await editor.click();
+    await page.keyboard.press("Control+End");
+    await page.keyboard.insertText(" BeforeVisit");
     await editor.getByRole("link", { name: "Visit" }).click();
     await expect(editor).toContainText("Foreign");
+    expect((await read(page)).markdown).toContain("BeforeVisit");
     await visit();
+    await open(page, "/spaces/" + other + "/notes/" + randomUUID());
+    await expect(page.getByText("Заметка по этой ссылке не найдена", { exact: true })).toBeVisible();
+    await expect(editor).toContainText("BeforeVisit");
     await editor.getByRole("link", { name: "Day" }).click();
     await expect(editor).not.toContainText("Milk");
     await visit();
@@ -155,7 +229,7 @@ export async function paritySmoke(run, ipc, scratch, fixture) {
         revision: n.revision,
         markdown: n.markdown + suffix,
         tags: [],
-        links: [],
+        links: [chosenName.toLowerCase() + "/plan"],
         wikiBindings: n.wikiBindings,
       });
     };
@@ -163,7 +237,6 @@ export async function paritySmoke(run, ipc, scratch, fixture) {
     await editor.click();
     await page.keyboard.press("Control+End");
     await page.keyboard.insertText(" Local");
-    const dialog = page.getByRole("alertdialog");
     await expect(dialog.getByRole("textbox").last()).toHaveValue(/Stored/);
     await page.screenshot({ path: join(scratch, "parity-conflict.png") });
     await dialog.getByRole("button", { name: "Решить позже" }).click();
@@ -173,6 +246,7 @@ export async function paritySmoke(run, ipc, scratch, fixture) {
     const keep = dialog.getByRole("button", { name: "Оставить сохранённую версию" });
     await expect(keep).toBeEnabled();
     await change(" Updated");
+    await rename(chosenName, finalName);
     await keep.click();
     await expect(dialog.getByRole("alert")).toBeVisible();
     await keep.click();
@@ -184,7 +258,18 @@ export async function paritySmoke(run, ipc, scratch, fixture) {
     async (page) => {
       const saved = await read(page);
       expect(saved.markdown).toContain("Updated");
-      expect(saved.markdown).toContain(next + "/Plan");
+      expect(saved.markdown).toContain("[[" + finalName + "/Plan|Alias]]");
+      expect(saved.markdown).toContain("Concurrent");
+      expect(saved.markdown).toContain("/api/note-files/" + file.id);
+      expect(saved.wikiBindings[0].targetId).toBe(target);
+      expect(readFileSync(join(await ipc(page, "media_root", {}), file.filename))).toEqual(bytes);
+      expect(await ipc(page, "search", { workspace, query: finalName })).toContain(source);
+      expect(await ipc(page, "search", { workspace, query: next })).not.toContain(source);
+      const { references } = await ipc(page, "snapshot", { workspace });
+      expect(references.filter((r) => r.noteId === source && r.kind === "wiki")).toEqual([
+        { noteId: source, kind: "wiki", value: finalName.toLowerCase() + "/plan" },
+      ]);
+      await verifyExport(page, saved.markdown);
       expect(saved.checklist.find((t) => t.id === first)).toMatchObject(item);
       const history = await ipc(page, "history", {
         workspace,
@@ -192,7 +277,12 @@ export async function paritySmoke(run, ipc, scratch, fixture) {
         request: { kind: "snapshot", revision: saved.revision - 1 },
       });
       expect(history.markdown).toContain("Local");
-      await open(page, "/spaces/" + workspace + "/notes/" + source);
+      expect(history.markdown).toContain(chosenName + "/Plan");
+      await open(page, "/spaces/" + workspace + "/notes/" + target);
+      await expect(page.locator(".ProseMirror").first()).toContainText(person);
+      await page.getByRole("button", { name: "Действия заметки", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Связи", exact: true }).click();
+      await page.getByRole("region", { name: "Обратные ссылки" }).getByRole("button", { name: title }).click();
       await expect(page.locator(".ProseMirror").first()).toContainText("Updated");
       console.log("Restart, history, wiki and recurrence");
       const mutate = (mutation) => ipc(page, "mutate", { workspace, mutation });
@@ -237,7 +327,7 @@ export async function paritySmoke(run, ipc, scratch, fixture) {
           revision: n.revision,
           markdown: n.markdown + suffix,
           tags: [],
-          links: [],
+          links: [finalName.toLowerCase() + "/plan"],
           wikiBindings: n.wikiBindings,
         });
       };

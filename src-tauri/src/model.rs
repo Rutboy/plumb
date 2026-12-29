@@ -200,6 +200,7 @@ pub enum Mutation {
         wiki_bindings: Vec<WikiBinding>,
     },
     SaveNote {
+        expected_wiki_token: Option<String>,
         task_epoch: Option<i64>,
         checklist: Option<Vec<ChecklistEntry>>,
         id: String,

@@ -26,7 +26,7 @@ import {
   type KakDelaEditorExperience,
   type KakDelaEditorImageOptions,
 } from "./lib/editor/kakdela-editor";
-import { resolveAuthoredWikiBindings, rewriteWikiTitle } from "./lib/connections-rename";
+import { conflictWikiMarkdown, resolveAuthoredWikiBindings, rewriteWikiTitle } from "./lib/connections-rename";
 import { dateKeySchema, parseDateKey } from "./lib/date";
 import { readAutoDateLinksPreference } from "./lib/editor/editor-preferences";
 import { prepareMarkdownForMilkdown } from "./lib/editor/markdown-compat";
@@ -361,13 +361,14 @@ export function NoteView(props: Props) {
       // at the same ordinal. Preserve locally cut entries if restored.
       const fallback = new Map(detachedTasks.current);
       for (const entry of checklist(taskSource.current)) fallback.set(entry.id, entry);
-      const snapshot = await local.snapshot(workspace);
+      const snapshot = await local.wikiSnapshot(workspace);
       const occupied = new Set(
         snapshot.notes.filter((n) => n.id !== id).flatMap((n) => checklist(n).map((item) => item.id)),
       );
       const bindings = localBindings.map((b) => (occupied.has(b.id) ? { ...b, id: crypto.randomUUID() } : b));
       if (draft !== session.currentDraft || editorRuntime.current?.persistence.dirtySinceEmit) throw Error("conflict");
-      const metadata = reconcileChecklist(stored, draft.markdown, bindings, fallback);
+      const markdown = conflictWikiMarkdown(savedContent.current, draft, stored, snapshot);
+      const metadata = reconcileChecklist(stored, markdown, bindings, fallback);
       const result = await local.saveNote(
         workspace,
         {
@@ -376,8 +377,10 @@ export function NoteView(props: Props) {
           revision,
           taskEpoch,
           ...draft,
+          markdown,
+          expectedWikiToken: draft.wikiBindings?.length ? snapshot.wikiRenameToken : undefined,
           checklist: metadata,
-          ...noteProjections(draft.markdown),
+          ...noteProjections(markdown),
         },
         stored.title,
       );
@@ -385,7 +388,7 @@ export function NoteView(props: Props) {
         ...stored,
         ...draft,
         revision: typeof result === "number" ? result : result.revision,
-        markdown: typeof result === "number" ? draft.markdown : result.markdown,
+        markdown: typeof result === "number" ? markdown : result.markdown,
         checklist: metadata,
         taskEpoch: taskEpoch + Number(JSON.stringify(metadata) !== JSON.stringify(checklist(stored))),
         updatedAt: new Date().toISOString(),

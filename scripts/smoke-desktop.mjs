@@ -285,7 +285,7 @@ async function checkGrip(page, pid) {
 
 if (process.argv.includes("--parity")) {
   const { paritySmoke } = await import("./parity-smoke.mjs");
-  await paritySmoke(run, ipc, scratch, fixture);
+  await paritySmoke(run, ipc, scratch, fixture, importFixture, testDownloads);
   assert.deepEqual(network, []);
   assert.deepEqual(failures, []);
   console.log("Windows parity smoke passed");

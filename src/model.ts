@@ -201,6 +201,7 @@ export type Mutation =
       tags: string[];
       links: string[];
       wikiBindings?: WikiBinding[];
+      expectedWikiToken?: string;
       wikiRename?: WikiRenamePlan;
     }
   | { kind: "moveNote"; destination?: string; id: string; folderId: string | null; area?: Area }

@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { wikiTreeSources } from "@/lib/connections-rename";
+import { conflictWikiMarkdown, wikiTreeSources } from "@/lib/connections-rename";
+import { noteProjections } from "@/autosave";
 import { local } from "../src/platform";
 import type { Mutation, Note } from "../src/model";
 
@@ -33,6 +34,82 @@ const change: Extract<Mutation, { kind: "saveNote" }> = {
 };
 
 beforeEach(() => invoke.mockReset());
+
+const original = note({ ...source, title: "Source", markdown: "[[Old/Plan|План]]" });
+const stored = { ...original, revision: 2, markdown: "[[New/Plan|План]]" };
+const tree = {
+  notes: [stored, { ...target, folderId: "new" }, note({ id: "sibling", folderId: "old" })],
+  folders: [
+    { id: "new", name: "New", parentId: null, filter: null },
+    { id: "old", name: "Old", parentId: null, filter: null },
+  ],
+};
+
+it("keeps local edits and the moved UUID even when a sibling now owns the old path", () => {
+  const draft = { ...original, markdown: original.markdown + "\n\nмой текст #tag" };
+  const result = conflictWikiMarkdown(original, draft, stored, tree);
+  expect(result).toBe("[[New/Plan|План]]\n\nмой текст #tag");
+  expect(noteProjections(result)).toEqual({ links: ["new/plan"], tags: ["tag"] });
+  expect(original.markdown).toBe("[[Old/Plan|План]]");
+  expect(draft.wikiBindings).toEqual([binding]);
+});
+
+it("tracks multiple reordered occurrences, retaining edited aliases, empty aliases, GFM and literal code", () => {
+  const markdown =
+    "[[Other]]\r\n- [ ] [[Old/Plan|  мой план  ]] [[Old/Plan|]]\r\n\r\n| a |\r\n| --- |\r\n| [[Old/Plan\\| table ]] |";
+  const literal = "\r\n\r\n" + String.fromCharCode(96) + "[[Old/Plan]]" + String.fromCharCode(96);
+  const draft = {
+    ...original,
+    markdown: markdown + literal,
+    wikiBindings: [1, 2, 3].map((ordinal) => ({ ...binding, ordinal })),
+  };
+  const base = {
+    ...original,
+    markdown: original.markdown.repeat(3),
+    wikiBindings: [0, 1, 2].map((ordinal) => ({ ...binding, ordinal })),
+  };
+  expect(conflictWikiMarkdown(base, draft, stored, tree)).toBe(markdown.replaceAll("Old/", "New/") + literal);
+});
+
+it.each([
+  ["deleted", "plain text", []],
+  ["converted", "[План](https://example.test)", []],
+  ["unbound", original.markdown, []],
+  ["rebound to the other Plan", original.markdown, [{ ...binding, targetId: "sibling" }]],
+  ["typed a different path", "[[Other/Plan|План]]", [binding]],
+  ["replaced with a date", "[[2027-01-21]]", [binding]],
+] as const)("does not revive the original target when the user %s", (_, markdown, bindings) => {
+  const draft = { ...original, markdown, wikiBindings: [...bindings] };
+  expect(conflictWikiMarkdown(original, draft, stored, tree)).toBe(markdown);
+});
+
+it("uses the current nested path even after the saved writer removed the binding, but skips unavailable UUIDs", () => {
+  const base = { ...original, markdown: "[[Plan]]" };
+  const remote = { ...stored, markdown: "deleted", wikiBindings: [] };
+  const nested = { ...tree, folders: [{ ...tree.folders[0], parentId: "old" }, tree.folders[1]] };
+  expect(conflictWikiMarkdown(base, base, remote, nested)).toBe("[[Old/New/Plan]]");
+  expect(conflictWikiMarkdown(base, base, remote, { ...tree, notes: [tree.notes[2]] })).toBe("[[Plan]]");
+  expect(conflictWikiMarkdown(original, original, { ...stored, area: "templates" }, tree)).toBe(original.markdown);
+});
+
+it("accounts for the chosen title, a renamed target and intentional qualified paths", () => {
+  const single = { ...tree, notes: [stored, tree.notes[1]] };
+  const short = { ...stored, markdown: "[[Plan|План]]" };
+  expect(conflictWikiMarkdown(original, { ...original, title: "Plan" }, short, single)).toBe(stored.markdown);
+  expect(conflictWikiMarkdown(stored, stored, stored, single)).toBe(stored.markdown);
+  const renamed = { ...single, notes: [stored, { ...tree.notes[1], title: "Strategy" }] };
+  expect(conflictWikiMarkdown(original, original, { ...stored, markdown: "[[Strategy]]" }, renamed)).toBe(
+    "[[Strategy|План]]",
+  );
+});
+
+it("does not refresh the conflict tree token behind an explicitly chosen title", async () => {
+  invoke.mockResolvedValueOnce({ wikiRenameToken: "later", notes: [target], folders: [] });
+  await expect(local.saveNote("space", { ...change, expectedWikiToken: "compared" }, target.title)).rejects.toBe(
+    "conflict",
+  );
+  expect(invoke).toHaveBeenCalledTimes(1);
+});
 
 it("replans stale incoming links while retaining the target CAS and preserving later source edits", async () => {
   invoke

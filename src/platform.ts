@@ -120,14 +120,22 @@ async function commitNote(workspace: string, change: SaveNote): Promise<number> 
   }
 }
 
+function wikiSnapshot(workspace: string) {
+  return withReceiptTimeout(
+    invoke<Pick<Snapshot, "notes" | "folders"> & { wikiRenameToken: string }>("snapshot", {
+      workspace,
+      wikiRename: true,
+    }),
+  );
+}
+
 /** Rebuild the ordinal patch after a concurrent source write, while retaining the caller's target revision. */
 async function saveNote(workspace: string, change: SaveNote, previousTitle: string): Promise<number | WikiRenameSave> {
   if (change.title === previousTitle) return commitNote(workspace, change);
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const snapshot = await invoke<Pick<Snapshot, "notes" | "folders"> & { wikiRenameToken: string }>("snapshot", {
-      workspace,
-      wikiRename: true,
-    });
+    const snapshot = await wikiSnapshot(workspace);
+    if (change.expectedWikiToken !== undefined && change.expectedWikiToken !== snapshot.wikiRenameToken)
+      throw "conflict";
     const target = snapshot.notes.find(({ id }) => id === change.id);
     if (!target || target.day || target.area === "templates" || target.title === change.title)
       return commitNote(workspace, change);
@@ -171,10 +179,7 @@ async function saveNote(workspace: string, change: SaveNote, previousTitle: stri
 
 async function commitTree<T>(workspace: string, mutation: TreeEdit) {
   for (let attempt = 0; ; attempt++) {
-    const snapshot = await invoke<Pick<Snapshot, "notes" | "folders"> & { wikiRenameToken: string }>("snapshot", {
-      workspace,
-      wikiRename: true,
-    });
+    const snapshot = await wikiSnapshot(workspace);
     const sources = wikiTreeSources(snapshot, mutation).map(({ id, revision, markdown, edits }) => ({
       id,
       revision,
@@ -327,6 +332,7 @@ export const local = {
     return result;
   },
   saveNote,
+  wikiSnapshot,
   async recoverCopy(workspace: string, id: string, { title, markdown }: Pick<Note, "title" | "markdown">) {
     return withReceiptTimeout(
       local.mutate(workspace, { kind: "recoverDraft", id, title, markdown, ...noteProjections(markdown) }),
