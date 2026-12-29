@@ -1,5 +1,59 @@
 # Plumb · release validation
 
+## Plumb 0.15.0
+
+[Plumb 0.15.0 — Alpha](https://github.com/Rutboy/plumb/releases/tag/v0.15.0) was published as a public prerelease on 29 December 2026 at 11:44 UTC. Tag `v0.15.0` points to [`938504434fa1df99fe496865adb1cd000866dd34`](https://github.com/Rutboy/plumb/commit/938504434fa1df99fe496865adb1cd000866dd34) on `main`. This record follows the tag. The application version remains 0.15.0 and the SQLite schema remains 26.
+
+### Published packages
+
+Both CI artifacts came from [installer run 52487907056](https://github.com/Rutboy/plumb/actions/runs/52487907056), dispatched with `installers=true` and `macos-26`. [Windows x64 artifact 18133350686](https://github.com/Rutboy/plumb/actions/runs/52487907056/artifacts/18133350686) · [Universal macOS artifact 18132566681](https://github.com/Rutboy/plumb/actions/runs/52487907056/artifacts/18132566681). The CI downloads expire after seven days. The two source ZIPs were byte-identical. Their comments matched the full SHA and all 866 files matched the Git tree.
+
+| Release asset | Bytes | SHA-256 |
+| --- | ---: | --- |
+| [`plumb-source.zip`](https://github.com/Rutboy/plumb/releases/download/v0.15.0/plumb-source.zip) | 2609140 | `cfb31646e96caab2b22030006d895db68ad7d116a0272c014701a3d1d0a63983` |
+| [`Plumb-universal.app.zip`](https://github.com/Rutboy/plumb/releases/download/v0.15.0/Plumb-universal.app.zip) | 27700851 | `414a0d0ffaf1e5788c3e76f7781aedf88f935447effe6de3fb45084333decbe8` |
+| [`Plumb_0.15.0_universal.dmg`](https://github.com/Rutboy/plumb/releases/download/v0.15.0/Plumb_0.15.0_universal.dmg) | 27798706 | `115570082ddec83c8657defcedbdf7a8025b4ada96dbd5039d2250a1056210b9` |
+| [`Plumb_0.15.0_x64-setup.exe`](https://github.com/Rutboy/plumb/releases/download/v0.15.0/Plumb_0.15.0_x64-setup.exe) | 308916723 | `c6f09c624eeb8f9121b894d335e37e4472f45becc5f9fe87ebbcc1790582e32e` |
+| [`SHA256SUMS`](https://github.com/Rutboy/plumb/releases/download/v0.15.0/SHA256SUMS) | 359 | `4c13d392b5c272a20bbc23ece4cb87a31b523365bd917fcdec7d713d5ecf7ce5` |
+
+After publication the release page and all five direct downloads in the [bilingual README](https://github.com/Rutboy/plumb/blob/v0.15.0/README.md) were accessible without authentication. All five sizes and digests matched the accepted files and GitHub metadata. The downloaded manifest verified all four payloads by basename. Previous tags, release IDs and the names, IDs, sizes and digests of the 15 earlier assets remained unchanged.
+
+- [Windows packaging](https://github.com/Rutboy/plumb/actions/runs/52487907056/job/162379918919) produced an unsigned per-user NSIS installer with the offline WebView2 installer. The installer and x86_64 application both reported 0.15.0. The unpacked payload contained the expected installer helpers, application and licenses.
+- [Mac packaging](https://github.com/Rutboy/plumb/actions/runs/52487907056/job/162379918956) ran `verify-macos-app.sh` on the original APP, mounted DMG and extracted APP ZIP. Strict signature verification passed. Both slices had ad-hoc signatures with only the audio-input entitlement. The microphone usage description was present. The APP reported 0.15.0, and both Mach-O slices and Info.plist specified macOS 13.0. There is no Developer ID signature or Apple notarization.
+- Both platforms passed the production identifier and development marker checks. Eight license and attribution files, including AGPL-3.0-only and dependency notices, matched the repository.
+
+### Installed acceptance (L3)
+
+| Run | Evidence |
+| --- | --- |
+| [CI on main](https://github.com/Rutboy/plumb/actions/runs/52479351328) · [CodeQL](https://github.com/Rutboy/plumb/actions/runs/52479350936) | Passed. The installer run also passed version checks, fixture tests, lint, formatting, TypeScript, build, dependency licenses, secret scanning, Clippy and native tests. |
+| [Acceptance](https://github.com/Rutboy/plumb/actions/runs/52493089555) | 11/11, attempt 7. Clean install, populated libraries, restart, backup and recovery. Windows also covered standard-user launch, shortcuts, scaling, crash and timing checks. |
+| [Latest](https://github.com/Rutboy/plumb/actions/runs/52493092894) | 10/10, attempt 3. Published 0.9.0 and 0.2.9, synthetic AI credentials and Windows Chat. |
+| [Upgrades](https://github.com/Rutboy/plumb/actions/runs/52493095311) | 10/10, attempt 2. Published 0.2.7 and rebuilt historical fixtures. |
+| [Offline](https://github.com/Rutboy/plumb/actions/runs/52493098267) | 4/4, attempt 2. Windows workspace and backup flows, Mac installation, keyboard editing and saved Markdown after relaunch. Connectivity returned on all four disposable runners. |
+
+Each of the 35 successful job logs identified the same installer run, commit and matching source and platform hashes. The retried jobs on this candidate had no hosted runner and no executed steps on the unsuccessful attempts. Earlier candidates were excluded. Preparation addressed contention between CalDAV test fixtures, missing synthetic memory provenance, Windows restore dialog automation and macOS focus and spelling substitutions. A separate [installer dispatch](https://github.com/Rutboy/plumb/actions/runs/52479350096) on the tagged commit could not acquire a Mac runner. Its Windows output was excluded too.
+
+| Starting point | Windows x64 | Apple Silicon | Intel Mac |
+| --- | --- | --- | --- |
+| Clean install | [Passed](https://github.com/Rutboy/plumb/actions/runs/52493089555/job/162395914962) | [Passed](https://github.com/Rutboy/plumb/actions/runs/52493089555/job/162462205147) | [Passed](https://github.com/Rutboy/plumb/actions/runs/52493089555/job/162395914518) |
+| Published 0.9.0, schema 18 | [Passed](https://github.com/Rutboy/plumb/actions/runs/52493092894/job/162395923022) | [Passed](https://github.com/Rutboy/plumb/actions/runs/52493092894/job/162418717528) | [Passed](https://github.com/Rutboy/plumb/actions/runs/52493092894/job/162395923055) |
+| Published 0.2.9 and 0.2.7 | Passed | Passed | Passed |
+| Rebuilt 0.2.8 and 0.2.5 | Passed | Passed | Passed |
+| Rebuilt 0.2.3 | Passed | Outside matrix | Outside matrix |
+
+The published baselines were checked against pinned SHA-256 values before use. The 0.9.0 installations opened separate synthetic libraries. After migration to schema 26 the checks compared records and relationships across two workspaces, folders, 100 notes, tasks, boards, calendars, recurring meetings, linked notes, settings, Chat history, drafts and memory. All 24 images and the linked WAV matched by SHA-256. SQLite integrity and foreign keys passed. No external Chat grants or scopes appeared.
+
+Windows preserved the library through uninstall and reinstall and restored the upgraded backup with a fresh memory privacy stamp. Both Mac architectures verified backup, refusal of damaged media, restore, restart, Finder attachments and WAV playback. Clean Mac tests checked a meeting, a note with a checklist task and an unsent Chat draft after restart and moving the APP out of Applications. Windows workspace, Chat and storage jobs exercised these local flows separately. Both platforms used synthetic provider keys without live inference.
+
+### Remaining checks for 0.15.0
+
+The installer run passed 1,313 frontend tests with four skipped, 243 Windows Rust tests with five ignored and 241 Mac Rust tests with four ignored. The exclusions cover opt-in performance and editor audits, long or separately supplied audio fixtures and the Windows wire export helper. Dependency review is PR-only. The separate Windows memory soak was outside this run.
+
+Both Mac first-launch jobs ran on macOS 15.8.3. Gatekeeper rejected a separate synthetically quarantined copy on both architectures (`spctl` exit 3). The installed apps launched. Browser downloads, Finder approval, macOS 13 runtime, SmartScreen, Windows without preinstalled WebView2 and physical microphone prompts remain manual. The clean Windows runner already had WebView2.
+
+The [Meetings checklist](meetings-parity.md) remains open for real Yandex Calendar, Yandex 360 and independent CalDAV providers, live ICS refresh and recovery, platform-specific calendar secret storage, and manual acceptance on user devices. See [alpha notes](alpha-notes.md) for permissions and limitations.
+
 ## Plumb 0.9.0
 
 The prerelease was published on 26 December 2026 UTC. Tag `v0.9.0` points to commit `5b08a55af0dbe37bbeb0253fbfab976cae733a7d` on `main`. The branch advanced by fast-forward and retains all commits from `codex/chat-core-083`. This validation record was committed after publication. [Release](https://github.com/Rutboy/plumb/releases/tag/v0.9.0) · [Tagged commit](https://github.com/Rutboy/plumb/commit/5b08a55af0dbe37bbeb0253fbfab976cae733a7d)
