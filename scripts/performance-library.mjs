@@ -222,7 +222,8 @@ export function generate(library, count, source = "current") {
       insert("chat_receipts", "run,step,outcome")(id(805), "answer", "completed");
       db.exec(`INSERT INTO memory_facts(id,category,preference,body,attributes,dependencies,fingerprint,revision)
         VALUES('${id(807)}','PREFERENCE','SHORT','SHORT','{}','[]',lower(hex(randomblob(32))),1);
-        INSERT INTO memory_changes SELECT id,revision,body,attributes,dependencies,updated FROM memory_facts;`);
+        INSERT INTO memory_changes SELECT id,revision,body,attributes,dependencies,updated FROM memory_facts;
+        INSERT INTO memory_origins SELECT id,lower(hex(randomblob(32))) FROM memory_facts;`);
     }
     insert("meeting_series", "id,calendar_id,definition")(
       id(30),

@@ -16,26 +16,41 @@ tell application "System Events" to tell process "plumb"
   keystroke "firstmeeting"
   delay 1
   key code 36
-  delay 3
+end tell
+APPLESCRIPT
+sleep 4
+sqlite3 -readonly "$db" 'select title,start,end from events'
+test "$(sqlite3 -readonly "$db" "select count(*) from events where title='firstmeeting'")" = 1
+osascript <<'APPLESCRIPT'
+tell application "System Events" to tell process "plumb"
+  if not frontmost then error "Lost Plumb focus"
   keystroke "n" using command down
-  delay 2
+  delay 3
+  log (value of attribute "AXFocusedUIElement")
   keystroke "firstnote"
+  delay 1
   repeat 5 times
     key code 48
-    delay 0.6
+    delay 1
+    log (value of attribute "AXFocusedUIElement")
     if role of (value of attribute "AXFocusedUIElement") is "AXTextArea" then exit repeat
   end repeat
+  if role of (value of attribute "AXFocusedUIElement") is not "AXTextArea" then error "Missing note editor"
+  keystroke "- "
+  delay 0.5
+  keystroke "[ ] "
+  delay 0.5
   keystroke "firsttask"
-  delay 1
-  key code 21 using {command down, option down}
   delay 3
 end tell
 APPLESCRIPT
+sqlite3 -readonly "$db" 'select title,markdown,checklist from notes'
 "$control" ai click 'Chat|Чат'
 osascript <<'APPLESCRIPT'
 delay 2
 tell application "System Events" to tell process "plumb"
   if not frontmost then error "Lost Plumb focus"
+  log (value of attribute "AXFocusedUIElement")
   keystroke "firstdraft"
 end tell
 delay 3
@@ -43,6 +58,7 @@ APPLESCRIPT
 "$control" ai click 'Settings|Настройки'
 "$control" ai expect 'Storage|Хранилище'
 check_data() {
+  sqlite3 -readonly "$db" 'select title from events; select title,markdown,checklist from notes; select length(draft) from chat_settings;'
   test "$(sqlite3 -readonly "$db" 'pragma quick_check')" = ok
   test "$(sqlite3 -readonly "$db" "select count(*) from events where title='firstmeeting'")" = 1
   test "$(sqlite3 -readonly "$db" "select count(*) from notes where title='firstnote' and markdown like '%firsttask%' and json_array_length(checklist)=1")" = 1

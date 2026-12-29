@@ -74,6 +74,7 @@ for (const table of [
         "memory_state",
         "memory_facts",
         "memory_changes",
+        "memory_origins",
       ]
     : []),
 ]) {

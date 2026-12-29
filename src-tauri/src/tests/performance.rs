@@ -2,6 +2,27 @@ use super::*;
 use std::time::Instant;
 
 #[test]
+fn installed_upgrade_fixture_supports_native_backup_and_restore() {
+    let dir = tempdir().unwrap();
+    let library = dir.path().join("synthetic");
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap();
+    let generate = "import {generate} from './scripts/performance-library.mjs'; generate(process.argv[1],100,'0.9.0')";
+    assert!(std::process::Command::new("node")
+        .current_dir(root)
+        .args(["--input-type=module", "-e", generate])
+        .arg(&library)
+        .status()
+        .unwrap()
+        .success());
+    let mut store = Store::open(library).unwrap();
+    let backup = store.backup(dir.path()).unwrap();
+    store.restore(&backup).unwrap();
+    crate::store::check_database(&store.db, true).unwrap();
+}
+
+#[test]
 fn conditional_read_requires_unchanged_database_and_workspace() {
     let dir = tempdir().unwrap();
     let mut store = Store::open(dir.path().to_owned()).unwrap();

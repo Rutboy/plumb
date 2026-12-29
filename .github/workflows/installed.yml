@@ -232,8 +232,13 @@ jobs:
             set activeApp to name of (first application process whose frontmost is true)
             log activeApp
             if activeApp is not "Plumb" then error "Wrong focus"
+            -- Establish keyboard focus inside the WebView before sending Command-N.
+            key code 48
+            delay 1
+            tell process "plumb" to log (value of attribute "AXFocusedUIElement")
             keystroke "n" using command down
-            delay 2
+            delay 3
+            tell process "plumb" to log (value of attribute "AXFocusedUIElement")
             keystroke "plumbcheck"
             key code 48
             delay 1
