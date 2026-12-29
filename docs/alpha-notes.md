@@ -1,36 +1,37 @@
-# Plumb 0.9.0 · alpha
+# Plumb 0.15.0 · alpha
 
-Plumb is a local desktop workspace for Markdown notes, a daily journal, tasks and meetings. Start writing without an account. Work in English or Russian, with a light, dark or system theme.
+[Plumb 0.15.0 — Alpha](https://github.com/Rutboy/plumb/releases/tag/v0.15.0) is a test release for Windows x64 and macOS 13+ on Apple Silicon and Intel. Notes, Journal, tasks, local meetings and backups work offline without an account.
 
-- Organize notes with folders, boards, workspaces, tags and wiki links. Use history and trash to recover earlier work.
-- Plan and repeat tasks from your notes. View meetings in a calendar or agenda, import ICS files and link notes.
-- Attach local files, images and audio. Create and restore a whole-library backup from **Settings → Storage**.
-- Earlier updates included editor and workspace fixes, stronger checks on local files and backups, and faster navigation in large libraries.
-- Since 0.2.6, restoring a library and discarding unsaved text or recordings require explicit confirmation in Plumb.
-- In 0.2.7, choosing or dropping another file after an audio save error also requires confirmation. Cancel, close the picker or fail to import the replacement and you can still retry the original recording. A late confirmation cannot replace an already recovered draft.
+## Changes since 0.9.0
 
-## Changes since 0.2.9
+The Meetings port from KakDela is complete. [The comparison and remaining manual tests](meetings-parity.md) cover 42 scenarios. Compatibility with live services still needs testing.
 
-- **Chat and editor AI.** Connect OpenAI or OpenRouter in **Settings → AI**. Use Chat for conversations, voice prompts, workspace search and proposed changes. Review editor suggestions before applying them. Chat can prepare documents and spreadsheets locally and continue from attached audio or video.
-- **Local history and memory.** Chat history, drafts, saved replies and library memory are stored alongside your notes in the local SQLite library. Review, disable or clear memory in Settings. Provider credentials live in the operating system's credential store.
-- **Provider and search controls.** AI requests use the provider you select. Requests may send the text, files, audio or relevant workspace context needed for that operation. Web search is optional and asks for permission. AI features require internet access and provider requests may incur charges. Core notes, tasks, meetings and backups work offline.
-- **Library upgrade.** The app brings existing libraries to SQLite schema 18 on opening. Save your changes, create a complete backup in **Settings → Storage**, and quit Plumb before running the new Windows installer or replacing the app in **Applications** on macOS. Check your library after reopening.
-- **Document processing.** The embedded document extractor uses the updated ZIP library with upstream security fixes.
+- **Plan your week.** Switch between day, week, month and agenda, search meetings and choose a time zone. Drag to move or resize a meeting. Change one occurrence or a series, keep exceptions and stop a local repeat. Show one calendar in several workspaces.
+- **Keep materials with the meeting.** Open meetings from the Journal. Link several notes, create a note in your preferred meeting folder or record audio into a new or linked note. Disconnecting a calendar preserves your notes and recordings.
+- **Import an ICS file offline.** Preview the file before confirming. Plumb checks for duplicates on repeat imports and preserves time zones, recurrence rules and exceptions. Imported meetings are local. You can stop or explicitly replace an imported schedule. Moved and cancelled occurrences are retained. Plumb rejects ambiguous replacements when two occurrences would share a single daily slot.
+- **Subscribe by link.** In Meetings, use **+** in the connected calendars section to preview an HTTPS iCalendar feed. Pick a color and workspaces. Subscriptions refresh automatically while Plumb is open. Their meetings are read-only.
+- **Connect calendars.** In **Settings → Meetings**, connect Yandex Calendar with an app password or another CalDAV service over HTTPS. Select the calendars to sync. Plumb refreshes nearby periods automatically while open and requests more distant dates as you browse. During temporary outages you can read saved meetings. Check the coverage warning and last successful refresh before relying on availability.
+- **Write to a calendar.** Where the server grants the relevant rights and Plumb can verify the change, create, edit, move, resize or delete a meeting in Meetings. Edit a supported series or move or cancel a single occurrence. Changes with guests may send notifications. If another client edited the event, review the server version and your draft. If a response was lost, check the result before retrying.
+- **Choose a startup workspace.** Set a default workspace in Settings to open directly into it on the next launch.
 
-## Changes in 0.2.9
+## Calendar privacy and Chat
 
-[Plumb 0.2.9](https://github.com/Rutboy/plumb/releases/tag/v0.2.9) fixes a first-launch block caused by an incomplete macOS bundle signature. The universal app now has an ad-hoc signature with the microphone entitlement on both Apple Silicon and Intel. This restores the permission prompt when you start recording. The 0.2.8 draft was never published.
+Chat treats file imports as local meetings and excludes subscription events. **Use meetings in Chat** starts off for each Yandex or CalDAV connection. Upgrading grants no access. Review the selected calendars before enabling it. Newly selected calendars need renewed permission. Deselecting a calendar narrows access immediately. Reconnecting or restoring a backup requires fresh permission.
 
-## Before testing
+Chat can search already downloaded occurrences by source and time and reports incomplete coverage. It cannot sync calendars or change external events. Linked notes follow normal workspace access rules. Sending a request can share relevant content with your selected AI provider and incur charges. Revoking access cannot recall data already sent.
 
-Use a separate test profile and sample data. If upgrading, close Plumb after saving and keep a complete backup elsewhere. Install the new package manually. There is no automatic updater or cloud sync.
+## Before installing or upgrading
+
+1. Use a separate test profile and sample data. Save changes, choose **Settings → Storage → Create backup**, keep the entire generated folder in a private location and quit Plumb.
+2. Follow the [download and checksum instructions](../README.md#download-and-install--скачать-и-установить). Install over the previous Windows version or replace Plumb in **Applications** on macOS. Updates are manual.
+3. On first open, Plumb migrates existing libraries to SQLite schema 26, including schema 18 from [0.9.0](https://github.com/Rutboy/plumb/releases/tag/v0.9.0). Check all workspaces, notes, tasks, calendars, Chat history, memory and media. Keep the original backup. An older app needs a compatible copy of its library.
+4. [Restoring a backup](storage.md) replaces the entire active library. Keep its database, checksum and media together. Re-enter subscription links and reconnect accounts to resume sync. Review memory settings after restoring.
 
 ## Known limitations
 
-- An interruption before a save completes can lose recent typing. A recovery prompt can offer a separate copy of surviving text. It cannot recover unsaved metadata or media.
-- Restoring replaces the whole library. Keep the database, checksum and media directory together. Local files and backups rely on OS access controls. Plumb does not automatically purge unused media.
-- ICS import creates local events. It does not keep an external calendar in sync. Recording and playback depend on OS permissions and codecs.
-- Long-session WebView2 memory, lower-memory systems and platform-specific integration still need validation. See [release checks](https://github.com/Rutboy/plumb/blob/main/docs/release-validation.md) for the scope of testing.
-- The published Windows installer is unsigned. SmartScreen may warn on Windows. The macOS app has no Developer ID signature or Apple notarization. Gatekeeper can still block first launch. See [downloads and installation](../README.md#download-and-install--скачать-и-установить).
+- Live Yandex, Yandex 360 and independent CalDAV services, full subscription refresh and recovery, and some system credential store scenarios still need manual acceptance. Use authorized test calendars only. Calendar credentials and subscription links depend on the OS credential store.
+- One active Yandex account and one other CalDAV account are supported. Complex external series with exceptions or additional dates cannot be moved as a whole. Series splitting, invitation management and RSVP are unavailable. Server permissions or missing version information can limit a meeting to viewing and local materials.
+- This alpha still needs hands-on checks on Windows and macOS, including real microphones, browser downloads, OS prompts, macOS 13 and Windows without WebView2. Windows packages are unsigned. The universal Mac app uses an ad-hoc signature without Developer ID or Apple notarization. SmartScreen or Gatekeeper may intervene. See [release validation](release-validation.md).
+- Calendar sync does not sync your entire library across devices. Protect local files and backups with OS access controls. Plumb does not automatically purge unused media. An interruption before a save can lose recent edits. Recovery can offer surviving text but cannot recover unsaved metadata or media.
 
 [Report a bug](https://github.com/Rutboy/plumb/issues/new/choose) with your version, operating system and a synthetic example. For vulnerabilities, use [private reporting](https://github.com/Rutboy/plumb/security/advisories/new). Source is available under AGPL-3.0-only.
