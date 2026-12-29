@@ -332,18 +332,29 @@ if (process.argv.includes("--chat") || process.argv.includes("--ci-chat")) {
   const temp = join(process.env.TEMP, "plumb-backup-test-" + fixture);
   mkdirSync(temp);
   await run(async (page, pid) => {
-    async function choose(command, path) {
-      const response = ipc(page, command, {});
+    async function pick(path) {
       await runFile(
         "powershell.exe",
         ["-NoProfile", "-NonInteractive", "-File", resolve("scripts/picker.ps1"), "-AppId", String(pid), "-Path", path],
         { windowsHide: true, timeout: 14000 },
       );
-      return response;
     }
-    const backup = await choose("create_backup", temp);
-    assert(backup && existsSync(join(backup, "plumb.sqlite3")));
-    assert.equal(await choose("restore_backup", backup), true);
+    const button = (name) => page.getByRole("button", { name, exact: true });
+    await page.locator(".journal-navigation-desktop > nav").getByRole("button", { name: "Настройки" }).click();
+    await button("Хранилище").click();
+    await button("Создать копию").click();
+    await pick(temp);
+    const notice = page.locator(".notice");
+    await expect(notice).toContainText("Копия создана", { timeout: 15000 });
+    // Keep the native dialog under the exact temporary root accepted by picker.ps1.
+    const path = join(temp, (await notice.innerText()).match(/Plumb-[0-9a-f-]{36}/)[0]);
+    assert(existsSync(join(path, "plumb.sqlite3")));
+    console.log("Created backup of upgraded 0.9.0 library");
+    await button("Восстановить копию").click();
+    const warning = page.getByRole("alertdialog", { name: "Восстановить копию" });
+    await warning.getByRole("button", { name: "Восстановить", exact: true }).click();
+    await pick(path);
+    await expect(notice).toContainText("Копия восстановлена", { timeout: 15000 });
   });
   assert.deepEqual(network, []);
   assert.deepEqual(failures, []);

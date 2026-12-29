@@ -13,21 +13,21 @@ delay 2
 tell application "System Events" to tell process "plumb"
   if not frontmost then error "Lost Plumb focus"
   if role of (value of attribute "AXFocusedUIElement") is not "AXTextField" then error "Missing meeting title"
-  keystroke "firstmeeting"
+  keystroke "864259"
   delay 1
   key code 36
 end tell
 APPLESCRIPT
 sleep 4
 sqlite3 -readonly "$db" 'select title,start,end from events'
-test "$(sqlite3 -readonly "$db" "select count(*) from events where title='firstmeeting'")" = 1
+test "$(sqlite3 -readonly "$db" "select count(*) from events where title='864259'")" = 1
 osascript <<'APPLESCRIPT'
 tell application "System Events" to tell process "plumb"
   if not frontmost then error "Lost Plumb focus"
   keystroke "n" using command down
   delay 3
   log (value of attribute "AXFocusedUIElement")
-  keystroke "firstnote"
+  keystroke "251903"
   delay 1
   repeat 5 times
     key code 48
@@ -40,7 +40,8 @@ tell application "System Events" to tell process "plumb"
   delay 0.5
   keystroke "[ ] "
   delay 0.5
-  keystroke "firsttask"
+  -- Numeric markers survive system spelling corrections when focus moves.
+  keystroke "738219"
   delay 3
 end tell
 APPLESCRIPT
@@ -51,7 +52,7 @@ delay 2
 tell application "System Events" to tell process "plumb"
   if not frontmost then error "Lost Plumb focus"
   log (value of attribute "AXFocusedUIElement")
-  keystroke "firstdraft"
+  keystroke "972483"
 end tell
 delay 3
 APPLESCRIPT
@@ -60,9 +61,9 @@ APPLESCRIPT
 check_data() {
   sqlite3 -readonly "$db" 'select title from events; select title,markdown,checklist from notes; select length(draft) from chat_settings;'
   test "$(sqlite3 -readonly "$db" 'pragma quick_check')" = ok
-  test "$(sqlite3 -readonly "$db" "select count(*) from events where title='firstmeeting'")" = 1
-  test "$(sqlite3 -readonly "$db" "select count(*) from notes where title='firstnote' and markdown like '%firsttask%' and json_array_length(checklist)=1")" = 1
-  test "$(sqlite3 -readonly "$db" 'select draft from chat_settings')" = firstdraft
+  test "$(sqlite3 -readonly "$db" "select count(*) from events where title='864259'")" = 1
+  test "$(sqlite3 -readonly "$db" "select count(*) from notes where title='251903' and markdown like '%[ ] 738219%' and json_array_length(checklist)=1")" = 1
+  test "$(sqlite3 -readonly "$db" 'select draft from chat_settings')" = 972483
 }
 quit_plumb() {
   osascript -e 'tell application "Plumb" to quit'
