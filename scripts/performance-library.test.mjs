@@ -18,6 +18,7 @@ test("fixture versions follow the native migration list and reject unknown relea
 for (const [source, version] of [
   ["0.2.3", 10],
   ["0.2.9", 11],
+  ["0.9.0", 18],
   ["current", currentSchema],
 ]) {
   test(`generate a real ${source} library without later columns or tables`, (t) => {
@@ -31,11 +32,20 @@ for (const [source, version] of [
       assert.equal(db.prepare("PRAGMA integrity_check").get().integrity_check, "ok");
       assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
       for (const table of ["audio_jobs", "chat_runs", "memory_state"]) {
-        assert.equal(!!db.prepare("SELECT 1 FROM sqlite_schema WHERE name=?").get(table), source === "current");
+        assert.equal(!!db.prepare("SELECT 1 FROM sqlite_schema WHERE name=?").get(table), version >= 18);
       }
       assert.equal(db.prepare("SELECT count(*) n FROM notes").get().n, 100);
       const files = db.prepare("SELECT * FROM attachments").all();
-      assert.equal(files.length, 24);
+      assert.equal(files.length, source === "0.9.0" ? 25 : 24);
+      if (source === "0.9.0") {
+        assert.equal(db.prepare("SELECT answer FROM chat_runs").get().answer, "Answer");
+        assert.equal(db.prepare("SELECT body FROM memory_facts").get().body, "SHORT");
+        assert.equal(db.prepare("SELECT title FROM tasks").get().title, "Review");
+        const audio = files.find((item) => item.kind === "audio");
+        const note = db.prepare("SELECT markdown FROM notes JOIN meeting_notes ON notes.id=note_id").get();
+        assert(note.markdown.includes("/api/audio/" + audio.id));
+        assert(!db.prepare("SELECT 1 FROM sqlite_schema WHERE name='workspace_preferences'").get());
+      }
       for (const file of files) {
         const bytes = readFileSync(join(library, "media", file.filename));
         assert.equal(file.size, bytes.length);

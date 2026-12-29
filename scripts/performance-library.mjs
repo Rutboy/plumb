@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -25,6 +25,8 @@ export function fixtureSchema(source) {
     case "0.2.8":
     case "0.2.9":
       return 11;
+    case "0.9.0":
+      return 18;
     case "clean":
     case "current":
       return currentSchema;
@@ -182,6 +184,46 @@ export function generate(library, count, source = "current") {
         "Europe/Moscow",
       );
     insert("meeting_notes", "event_id,note_id")(id(50000), noteId(1));
+    if (source === "0.9.0") {
+      insert("boards", "id,workspace_id,name")(id(800), workspace, "Project");
+      insert("tasks", "id,workspace_id,board_id,title,status")(id(801), workspace, id(800), "Review", "doing");
+      insert("calendar_links", "calendar_id,workspace_id")(id(20), id(2));
+      const wav = Buffer.concat([
+        Buffer.from("52494646a400000057415645666d74201000000001000100401f0000803e0000020010006461746180000000", "hex"),
+        Buffer.alloc(128),
+      ]);
+      const filename = id(802) + ".wav";
+      writeFileSync(join(library, "media", filename), wav);
+      insert("attachments", "id,name,filename,kind,size,sha256")(
+        id(802),
+        "Meeting.wav",
+        filename,
+        "audio",
+        wav.length,
+        createHash("sha256").update(wav).digest("hex"),
+      );
+      db.prepare("UPDATE notes SET markdown=markdown || ? WHERE id=?").run(
+        "\n\n[Recording](/api/audio/" + id(802) + ")",
+        noteId(1),
+      );
+      db.exec("UPDATE chat_settings SET web=1,draft='Unsent prompt'");
+      insert("chat_conversations", "id,title,updated,draft")(id(803), "Topic", day(1), "Follow-up");
+      insert("chat_scope", "conversation,scope,revision")(id(803), workspace, 1);
+      insert("chat_turns", "id,conversation,seq,prompt")(id(804), id(803), 1, "Question");
+      insert("chat_runs", "id,turn,answer_id,provider,web,status,answer")(
+        id(805),
+        id(804),
+        id(806),
+        "OPENROUTER",
+        0,
+        "completed",
+        "Answer",
+      );
+      insert("chat_receipts", "run,step,outcome")(id(805), "answer", "completed");
+      db.exec(`INSERT INTO memory_facts(id,category,preference,body,attributes,dependencies,fingerprint,revision)
+        VALUES('${id(807)}','PREFERENCE','SHORT','SHORT','{}','[]',lower(hex(randomblob(32))),1);
+        INSERT INTO memory_changes SELECT id,revision,body,attributes,dependencies,updated FROM memory_facts;`);
+    }
     insert("meeting_series", "id,calendar_id,definition")(
       id(30),
       id(20),

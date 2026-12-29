@@ -1,10 +1,10 @@
-import { requireHosted } from "./require-hosted.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { currentSchema, fixtureSchema, generate, noteId } from "./performance-library.mjs";
+import { requireHosted } from "./require-hosted.mjs";
 
 requireHosted("installed");
 const library = join(
@@ -12,7 +12,7 @@ const library = join(
   "app.plumb.desktop",
 );
 const [action, source] = process.argv.slice(2);
-assert(["generate", "ready", "before", "fresh", "compare"].includes(action));
+assert(["generate", "ready", "before", "fresh", "compare", "restored"].includes(action));
 const schema = fixtureSchema(source);
 if (action === "generate") generate(library, 100, source);
 // A read-only readiness probe can overlap the old application's first WAL write.
@@ -30,6 +30,7 @@ if (action === "ready") {
   process.exit(0);
 }
 if (action === "generate") {
+  if (source === "0.9.0") writeFileSync(join(library, ".plumb-smoke-profile"), "Synthetic upgrade fixture");
   db.prepare("UPDATE notes SET deleted_at=updated_at WHERE id=?").run(noteId(9));
   db.exec("UPDATE settings SET theme='dark'");
 }
@@ -62,8 +63,27 @@ for (const table of [
   "card_positions",
   "folder_preferences",
   "kanban_columns",
+  ...(source === "0.9.0"
+    ? [
+        "chat_settings",
+        "chat_conversations",
+        "chat_scope",
+        "chat_turns",
+        "chat_runs",
+        "chat_receipts",
+        "memory_state",
+        "memory_facts",
+        "memory_changes",
+      ]
+    : []),
 ]) {
   snapshot[table] = rows("SELECT * FROM " + table + " ORDER BY rowid");
+}
+if (expectedSchema >= 26) {
+  for (const table of ["dav_chat_policy", "dav_chat_access", "chat_dav_scope"]) {
+    assert.equal(rows("SELECT count(*) AS n FROM " + table)[0].n, 0, table);
+  }
+  console.log("No external Chat grants or scopes at schema", expectedSchema);
 }
 snapshot.media = rows("SELECT * FROM attachments ORDER BY id").map((item) => {
   const digest = createHash("sha256")
@@ -88,7 +108,8 @@ if (source === "clean") {
   assert(snapshot.notes.some((n) => n.deleted_at));
   assert(snapshot.notes.some((n) => n.day));
   assert(snapshot.notes.some((n) => n.checklist.includes("plannedDate")));
-  assert.equal(snapshot.media.length, 24);
+  assert.equal(snapshot.media.filter((item) => item.kind === "image").length, 24);
+  assert.equal(snapshot.media.length, source === "0.9.0" ? 25 : 24);
 }
 const result = JSON.stringify(snapshot);
 const path = join(process.env.RUNNER_TEMP, "fixture.json");
@@ -108,6 +129,14 @@ if (action === "before") {
   expected.meeting_slots.push(slot);
   assert.equal(result, JSON.stringify(expected));
   writeFileSync(path, result);
+} else if (action === "restored") {
+  assert.equal(source, "0.9.0");
+  const expected = JSON.parse(readFileSync(path, "utf8"));
+  // Restore rotates the privacy stamp even when restoring the same library.
+  assert.notEqual(snapshot.memory_state[0].stamp, expected.memory_state[0].stamp);
+  expected.memory_state[0].stamp = snapshot.memory_state[0].stamp;
+  assert.equal(result, JSON.stringify(expected));
+  console.log("Restored upgraded library and media with a fresh memory stamp");
 } else if (action === "compare") {
   const previous = readFileSync(path, "utf8");
   assert(result === previous, "Changed records");

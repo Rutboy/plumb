@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: ${{ fromJSON(inputs.suite == 'memory' && '["soak","control"]' || inputs.suite == 'latest' && '["0.2.9","ai","chat"]' || inputs.suite == 'upgrades' && '["0.2.8","0.2.7","0.2.5","0.2.3"]' || '["clean","standard","scale","workspace","backups","crash","timing"]') }}
+        scenario: ${{ fromJSON(inputs.suite == 'memory' && '["soak","control"]' || inputs.suite == 'latest' && '["0.9.0","0.2.9","ai","chat"]' || inputs.suite == 'upgrades' && '["0.2.8","0.2.7","0.2.5","0.2.3"]' || '["clean","standard","scale","workspace","backups","crash","timing"]') }}
     runs-on: ${{ matrix.scenario == 'clean' && 'windows-2025' || 'windows-2022' }}
     timeout-minutes: ${{ matrix.scenario == 'soak' && 155 || 45 }}
     steps:
@@ -49,6 +49,15 @@ jobs:
           npm run build:desktop -- --target x86_64-pc-windows-msvc --bundles nsis -- --locked
           mkdir installer-artifacts
           cp src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe installer-artifacts/
+      - name: Fetch the published Windows 0.9.0 fixture
+        if: matrix.scenario == '0.9.0'
+        shell: bash
+        run: |
+          mkdir -p previous/installer-artifacts
+          file=previous/installer-artifacts/Plumb_0.9.0_x64-setup.exe
+          curl --fail --silent --show-error --location --retry 3 \
+            --output "$file" https://github.com/Rutboy/plumb/releases/download/v0.9.0/Plumb_0.9.0_x64-setup.exe
+          echo "98c592eafcd32f1a092b8d776db4e5be995485e126584bd1f6fb8a9bf385841b  $file" | sha256sum --check
       - name: Fetch the published Windows 0.2.9 fixture
         if: matrix.scenario == '0.2.9'
         shell: bash
@@ -83,7 +92,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: [macos-15, macos-15-intel]
-        mode: ${{ fromJSON(inputs.suite == 'latest' && '["upgrade-0.2.9","ai"]' || inputs.suite == 'upgrades' && '["upgrade-0.2.8","upgrade-0.2.7","upgrade-0.2.5"]' || '["first","library"]') }}
+        mode: ${{ fromJSON(inputs.suite == 'latest' && '["upgrade-0.9.0","upgrade-0.2.9","ai"]' || inputs.suite == 'upgrades' && '["upgrade-0.2.8","upgrade-0.2.7","upgrade-0.2.5"]' || '["first","library"]') }}
         edit: [bold]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
@@ -110,6 +119,13 @@ jobs:
         run: |
           npm ci
           npm run build:desktop -- --bundles app -- --locked
+      - name: Fetch the published macOS 0.9.0 fixture
+        if: matrix.mode == 'upgrade-0.9.0'
+        shell: bash
+        run: |
+          curl --fail --silent --show-error --location --retry 3 \
+            --output Plumb_0.9.0_universal.dmg https://github.com/Rutboy/plumb/releases/download/v0.9.0/Plumb_0.9.0_universal.dmg
+          echo '897f7c0e1a959a0d66f83cea2caeba40e3fc89ac90686c9ffd6a906bfea2af29  Plumb_0.9.0_universal.dmg' | shasum -a 256 -c
       - name: Fetch the published macOS 0.2.9 fixture
         if: matrix.mode == 'upgrade-0.2.9'
         shell: bash
@@ -148,7 +164,7 @@ jobs:
             node scripts/installed-library.mjs generate "$fixture"
           fi
           if [[ "$MODE" == upgrade-* ]]; then
-            if [[ "$fixture" == 0.2.7 || "$fixture" == 0.2.9 ]]; then
+            if [[ "$fixture" == 0.2.7 || "$fixture" == 0.2.9 || "$fixture" == 0.9.0 ]]; then
               install_dmg "Plumb_${fixture}_universal.dmg"
             else
               ditto previous/src-tauri/target/release/bundle/macos/Plumb.app "$app"
@@ -202,7 +218,10 @@ jobs:
             sleep 5
             if pgrep -ix plumb; then exit 1; fi
           done
-          if [[ "$MODE" == first ]]; then exit 0; fi
+          if [[ "$MODE" == first ]]; then
+            bash scripts/mac-first.sh
+            exit 0
+          fi
           if [[ "$(osascript -e 'tell application "System Events" to get UI elements enabled')" == "true" ]]; then
             open "$app"
             sleep 12

@@ -1,4 +1,3 @@
-import { requireWindowsInstall } from "./require-hosted.mjs";
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -9,8 +8,8 @@ import { join, normalize, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { chromium, expect } from "@playwright/test";
-
 import { checkFileDrop, editorSmoke, reopenMoved } from "./editor-smoke.mjs";
+import { requireWindowsInstall } from "./require-hosted.mjs";
 
 const exe = process.env.PLUMB_TEST_INSTALL;
 assert(!process.argv.slice(2).includes("-"), "Pass desktop options as complete arguments");
@@ -45,7 +44,12 @@ const library = process.env.PLUMB_TEST_LIBRARY
   : join(process.env.APPDATA, "app.plumb.desktop");
 const marker = join(library, ".plumb-smoke-profile");
 const hosted = process.argv.some((s) => s.startsWith("--ci-") || s === "--native-backup");
-if (hosted) {
+const upgradeBackup = process.argv.length === 3 && process.argv[2] === "--ci-upgrade-backup";
+if (upgradeBackup) {
+  requireWindowsInstall("installed");
+  assert.equal(readFileSync(marker, "utf8"), "Synthetic upgrade fixture");
+  await promisify(execFile)(process.execPath, ["scripts/installed-library.mjs", "compare", "0.9.0"]);
+} else if (hosted) {
   requireWindowsInstall(process.env.PLUMB_OFFLINE_RULE ? "offline" : "installed");
   assert(!existsSync(library));
 }
@@ -322,6 +326,25 @@ if (process.argv.includes("--chat") || process.argv.includes("--ci-chat")) {
       if (state[0] < 768) await expect(page.getByRole("img", { name: "Plumb" }).first()).toBeVisible();
     });
   }
+  assert.deepEqual(network, []);
+  assert.deepEqual(failures, []);
+} else if (upgradeBackup) {
+  const temp = join(process.env.TEMP, "plumb-backup-test-" + fixture);
+  mkdirSync(temp);
+  await run(async (page, pid) => {
+    async function choose(command, path) {
+      const response = ipc(page, command, {});
+      await runFile(
+        "powershell.exe",
+        ["-NoProfile", "-NonInteractive", "-File", resolve("scripts/picker.ps1"), "-AppId", String(pid), "-Path", path],
+        { windowsHide: true, timeout: 14000 },
+      );
+      return response;
+    }
+    const backup = await choose("create_backup", temp);
+    assert(backup && existsSync(join(backup, "plumb.sqlite3")));
+    assert.equal(await choose("restore_backup", backup), true);
+  });
   assert.deepEqual(network, []);
   assert.deepEqual(failures, []);
 } else if (process.argv.includes("--native-backup")) {
