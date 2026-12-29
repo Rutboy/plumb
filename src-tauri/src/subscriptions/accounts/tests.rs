@@ -78,7 +78,6 @@ fn server_policy() {
 #[tokio::test]
 async fn discovery_over_tls() {
     use crate::subscriptions::wire;
-    let _guard = crate::ai::VAULT_TEST.lock().await;
     let dir = tempfile::tempdir().unwrap();
     let (state, ws) = wire::library(dir.path());
     check_discovery(&state, &ws, None).await;
@@ -90,6 +89,8 @@ async fn check_discovery(
     export: Option<tokio::sync::oneshot::Receiver<()>>,
 ) {
     use crate::subscriptions::{transport, wire};
+    // Even task-local credentials share the process-wide GENERIC_CONNECT lock.
+    let _guard = crate::ai::VAULT_TEST.lock().await;
     let _cleanup = Cleanup(state);
     let prop="<d:resourcetype><c:calendar/></d:resourcetype><d:displayname>Shared</d:displayname><c:supported-calendar-component-set><c:comp name=\"VEVENT\"/></c:supported-calendar-component-set><d:current-user-privilege-set><d:privilege><d:all/></d:privilege></d:current-user-privilege-set>";
     let discovery = || {
