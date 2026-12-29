@@ -4,7 +4,13 @@ import { beginCommit, endCommit } from "./lib/client/chat-fence";
 import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { noteProjections, wikiBindingsEqual } from "./autosave";
-import { renamedWikiTarget, rewriteWikiTitle, wikiRenameSource } from "./lib/connections-rename";
+import {
+  renamedWikiTarget,
+  rewriteWikiTitle,
+  wikiRenameSource,
+  wikiTreeSources,
+  type TreeEdit,
+} from "./lib/connections-rename";
 import { formatNoteFileMarkdown } from "./lib/note-files/markdown";
 import type {
   CalendarJob,
@@ -15,6 +21,7 @@ import type {
   HistoryPage,
   Language,
   Mutation,
+  Note,
   Snapshot,
   Version,
   WikiRenameSave,
@@ -93,7 +100,14 @@ async function commitNote(workspace: string, change: SaveNote): Promise<number> 
       );
     if (
       !note ||
-      note.revision !== change.revision + 1 ||
+      // An identity-only reorder advances task_epoch without changing text.
+      (note.revision !== change.revision + 1 &&
+        !(
+          change.checklist &&
+          change.taskEpoch !== undefined &&
+          note.revision === change.revision &&
+          note.taskEpoch === change.taskEpoch + 1
+        )) ||
       note.title !== change.title ||
       note.markdown !== change.markdown ||
       !wikiBindingsEqual(note.wikiBindings, change.wikiBindings) ||
@@ -153,6 +167,29 @@ async function saveNote(workspace: string, change: SaveNote, previousTitle: stri
     }
   }
   throw "conflict";
+}
+
+async function commitTree<T>(workspace: string, mutation: TreeEdit) {
+  for (let attempt = 0; ; attempt++) {
+    const snapshot = await invoke<Pick<Snapshot, "notes" | "folders"> & { wikiRenameToken: string }>("snapshot", {
+      workspace,
+      wikiRename: true,
+    });
+    const sources = wikiTreeSources(snapshot, mutation).map(({ id, revision, markdown, edits }) => ({
+      id,
+      revision,
+      edits,
+      links: noteProjections(markdown).links,
+    }));
+    try {
+      return await invoke<T>("mutate", {
+        workspace,
+        mutation: { ...mutation, wikiRename: { token: snapshot.wikiRenameToken, sources } },
+      });
+    } catch (error) {
+      if (error !== "conflict" || attempt >= 2) throw error;
+    }
+  }
 }
 
 let checkedReferences = new Set<string>();
@@ -254,9 +291,11 @@ export const local = {
     // Moves and shared calendars can invalidate several workspaces at once.
     reading.clear();
     const { summaryRun, ...save } = mutation.kind === "saveNote" ? mutation : { summaryRun: undefined };
-    const result = await invoke<T>(
-      "mutate",
-      summaryRun ? { workspace, mutation: save, summary: summaryRun } : { workspace, mutation },
+    const result = await (mutation.kind === "folder" ||
+    ((mutation.kind === "moveNote" || mutation.kind === "moveFolder") &&
+      (!mutation.destination || mutation.destination === workspace))
+      ? commitTree<T>(workspace, mutation)
+      : invoke<T>("mutate", summaryRun ? { workspace, mutation: save, summary: summaryRun } : { workspace, mutation })
     ).finally(() => {
       writeGeneration++;
       reading.clear();
@@ -265,6 +304,7 @@ export const local = {
     // In Plumb the SQLite commit replaces the replica/outbox notification.
     switch (mutation.kind) {
       case "saveNote":
+      case "keepSaved":
       case "checklistChange":
       case "mergeJournal":
         window.dispatchEvent(new Event("pending-notes-changed"));
@@ -287,6 +327,41 @@ export const local = {
     return result;
   },
   saveNote,
+  async recoverCopy(workspace: string, id: string, { title, markdown }: Pick<Note, "title" | "markdown">) {
+    return withReceiptTimeout(
+      local.mutate(workspace, { kind: "recoverDraft", id, title, markdown, ...noteProjections(markdown) }),
+    );
+  },
+  async keepSaved(workspace: string, stored: Note, change: Extract<Mutation, { kind: "keepSaved" }>): Promise<number> {
+    try {
+      return await withReceiptTimeout(local.mutate<number>(workspace, change));
+    } catch (error) {
+      if (error === "conflict" || error === "invalid" || error === "missing") throw error;
+      const note = await local.readVersion(workspace, stored.id);
+      if (
+        !note ||
+        note.revision !== stored.revision + 2 ||
+        note.taskEpoch !== stored.taskEpoch ||
+        note.markdown !== stored.markdown ||
+        note.title !== stored.title ||
+        !wikiBindingsEqual(note.wikiBindings, stored.wikiBindings)
+      )
+        throw error;
+      const rejected = await withReceiptTimeout(local.historySnapshot(workspace, stored.id, stored.revision + 1));
+      if (
+        rejected.title !== change.title ||
+        rejected.markdown !== change.markdown ||
+        !wikiBindingsEqual(rejected.wikiBindings, change.wikiBindings)
+      )
+        throw error;
+      return note.revision;
+    }
+  },
+  // Bypass snapshot reuse and repair writes while comparing two versions.
+  async readVersion(workspace: string, id: string) {
+    const snapshot = await withReceiptTimeout(invoke<Snapshot>("snapshot", { workspace }));
+    return snapshot.notes.find((n) => n.id === id && !n.deletedAt);
+  },
   search: (workspace: string, query: string) => invoke<string[]>("search", { workspace, query }),
   historyPage: (workspace: string, id: string, before: number | null) =>
     invoke<HistoryPage>("history", { workspace, id, request: { kind: "page", before } }),

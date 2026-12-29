@@ -171,3 +171,48 @@ describe("local note autosave", () => {
     expect(save.mock.calls[1][0]).toMatchObject({ markdown, wikiBindings: [], revision: 1 });
   });
 });
+
+it("serializes identity-only swaps and does not clear a newer draft on conflict or external refresh", async () => {
+  const save = vi.fn().mockRejectedValueOnce("database").mockResolvedValueOnce(1);
+  const pending = vi.fn();
+  const n = {
+    title: "",
+    markdown: "- [ ] Milk\n- [ ] Milk",
+    revision: 1,
+    id: "note",
+    updatedAt: "",
+    day: null,
+    deletedAt: null,
+    folderId: null,
+    area: "notes" as const,
+  };
+  const session = new Autosave(n.id, n, save, vi.fn(), vi.fn(), pending);
+  session.change({}, ["b", "a"]);
+  expect(await session.flush()).toBe(false);
+  expect(await session.flush()).toBe(true);
+  expect(save.mock.calls[1][2]).toEqual(["b", "a"]);
+  session.change({ title: "mine" });
+  session.pauseForConflict();
+  const displayed = session.currentDraft;
+  session.change({ markdown: "new input" });
+  expect(await session.flush()).toBe(false);
+  expect(session.acceptVersion({ ...n, revision: 2 })).toBe(false);
+  expect(session.acceptVersion({ ...n, revision: 2 }, displayed)).toBe(false);
+  expect(pending).toHaveBeenLastCalledWith(expect.objectContaining({ markdown: "new input" }));
+  expect(session.acceptVersion({ ...n, revision: 2 }, session.currentDraft)).toBe(true);
+  expect(await session.flush()).toBe(true);
+  expect(save).toHaveBeenCalledTimes(2);
+});
+
+it("retries a recovery copy with the same UUID until its payload changes", () => {
+  const workspace = crypto.randomUUID();
+  const write = recoveryWriter(workspace, "missing");
+  const draft = { title: "Mine", markdown: "first" };
+  const id = write(draft);
+  expect(write({ ...draft })).toBe(id);
+  const changed = write({ ...draft, markdown: "new input" });
+  expect(changed).not.toBe(id);
+  expect(readRecovery(workspace)?.copyId).toBe(changed);
+  write();
+  expect(readRecovery(workspace)).toBeUndefined();
+});

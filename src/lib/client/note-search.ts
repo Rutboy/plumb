@@ -10,7 +10,7 @@ import {
 } from "@/lib/note-search";
 import { local } from "@/platform";
 import { folderDisplayPaths } from "@/lib/regular-note-tree";
-import { findMentions, parseExactMentionQuery, parseMentionCatalogQuery } from "@/lib/mentions";
+import { findMentions, normalizeMention, parseExactMentionQuery, parseMentionCatalogQuery } from "@/lib/mentions";
 type ConnectionBinding = { kind: string; targetId: string; ordinal: number };
 type PendingRegularNoteChange = {
   id: string;
@@ -121,6 +121,7 @@ export function mergeMentionCatalog(
   remote: MentionSuggestion[],
   pending: Array<{ operation: "PUT" | "DELETE"; markdown?: string; connectionBindings?: ConnectionBinding[] }>,
   prefix: string,
+  limit = NOTE_SEARCH_PAGE_SIZE,
 ): MentionSuggestion[] {
   const key = (item: MentionSuggestion) => (item.memberId ? `member:${item.memberId}` : `mention:${item.normalized}`);
   const mentions = new Map(remote.map((item) => [key(item), item]));
@@ -145,7 +146,28 @@ export function mergeMentionCatalog(
   }
   return [...mentions.values()]
     .sort((left, right) => left.normalized.localeCompare(right.normalized, "ru-RU"))
-    .slice(0, NOTE_SEARCH_PAGE_SIZE);
+    .slice(0, limit);
+}
+
+// The host supplies only the foreground workspace. Reuse the search catalogue
+// and cache its projection while an immutable workspace snapshot is current.
+const catalogues = new WeakMap<readonly object[], MentionSuggestion[]>();
+export function mentionSuggestions(notes: readonly { markdown: string; deletedAt: string | null }[], query: string) {
+  let catalog = catalogues.get(notes);
+  if (!catalog) {
+    catalog = mergeMentionCatalog(
+      [],
+      notes.filter((n) => !n.deletedAt).map(({ markdown }) => ({ operation: "PUT", markdown })),
+      "",
+      Infinity,
+    );
+    catalogues.set(notes, catalog);
+  }
+  const prefix = normalizeMention(query.trim().replace(/^@/, ""));
+  return catalog
+    .filter((item) => item.normalized.startsWith(prefix))
+    .slice(0, NOTE_SEARCH_PAGE_SIZE)
+    .map(({ mention }) => ({ value: mention, label: mention }));
 }
 
 export async function loadNoteSearch(

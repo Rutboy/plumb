@@ -274,6 +274,14 @@ impl Store {
 
     pub fn snapshot_since(&self, workspace: &str, known: &str) -> Result<Value> {
         valid_id(workspace)?;
+        // An empty journal day still needs a live destination workspace.
+        if !exists(
+            &self.db,
+            "SELECT EXISTS(SELECT 1 FROM workspaces WHERE id=?1)",
+            [workspace],
+        )? {
+            return Err(Error::Missing);
+        }
         let token = format!("{workspace}:{}", change_token(&self.db)?);
         if known == token {
             return Ok(Value::Null);
@@ -603,19 +611,32 @@ fn change_token(db: &Connection) -> Result<String> {
 }
 
 fn is_wiki_link(raw: &str) -> bool {
-    raw.starts_with("[[") && raw.ends_with("]]") && !raw.contains(['\n', '\r', '\0'])
+    let Some(body) = raw
+        .strip_prefix("[[")
+        .and_then(|raw| raw.strip_suffix("]]"))
+    else {
+        return false;
+    };
+    !body.is_empty()
+        && !body.contains(['\n', '\r', '\0'])
+        && !body.contains("[[")
+        && !body.contains("]]")
 }
 
 fn apply_wiki_rename(
     tx: &Transaction<'_>,
     workspace: &str,
-    target: &str,
-    sources: Vec<WikiRenameSource>,
+    targets: &HashSet<String>,
+    exclude: Option<&str>,
+    sources: &[WikiRenameSource],
 ) -> Result<()> {
     let mut ids = HashSet::new();
     for source in sources {
         valid_id(&source.id)?;
-        if source.id == target || source.edits.is_empty() || !ids.insert(source.id.clone()) {
+        if Some(source.id.as_str()) == exclude
+            || source.edits.is_empty()
+            || !ids.insert(source.id.clone())
+        {
             return Err(Error::Invalid);
         }
         let (revision, current, bindings): (i64, String, String) = tx.query_row(
@@ -630,12 +651,12 @@ fn apply_wiki_rename(
             serde_json::from_str(&bindings).map_err(|_| Error::Database)?;
         let mut bound_ordinals: HashSet<usize> = bindings
             .into_iter()
-            .filter(|binding| binding.target_id == target)
+            .filter(|binding| targets.contains(&binding.target_id))
             .map(|binding| binding.ordinal)
             .collect();
         let mut next = String::new();
         let mut cursor = 0;
-        for edit in source.edits {
+        for edit in &source.edits {
             if edit.from < cursor
                 || edit.from >= edit.to
                 || current.get(edit.from..edit.to) != Some(edit.expected.as_str())
@@ -664,8 +685,8 @@ fn apply_wiki_rename(
         )?;
         let mut insert =
             tx.prepare_cached("INSERT OR IGNORE INTO references_index VALUES (?1,'wiki',?2)")?;
-        for value in source.links {
-            insert.execute(params![source.id, name(&value)?])?;
+        for value in &source.links {
+            insert.execute(params![source.id, name(value)?])?;
         }
     }
     Ok(())
@@ -849,6 +870,31 @@ pub(crate) fn validate_task_metadata(tx: &Transaction) -> Result<()> {
     Ok(())
 }
 
+// Only editor saves can revive detached entries. Coordinated Journal
+// transfers and Trash merges already validate both participating notes.
+fn validate_added_task_ids(
+    tx: &Transaction,
+    id: &str,
+    entries: &[crate::model::ChecklistEntry],
+) -> Result<()> {
+    if entries.is_empty() {
+        return Ok(());
+    }
+    let ids = serde_json::to_string(&entries.iter().map(|e| &e.id).collect::<Vec<_>>())
+        .map_err(|_| Error::Invalid)?;
+    if exists(
+        tx,
+        "WITH added AS (SELECT value AS uuid FROM json_each(?2)
+        EXCEPT SELECT item.value->>'id' FROM notes n, json_each(n.checklist) item WHERE n.id=?1)
+        SELECT EXISTS(SELECT 1 FROM added JOIN notes n ON n.id<>?1 AND n.checklist<>'[]'
+        JOIN json_each(n.checklist) task ON task.value->>'id'=added.uuid)",
+        params![id, ids],
+    )? {
+        return Err(Error::Conflict);
+    }
+    Ok(())
+}
+
 fn write_checklist(
     tx: &Transaction,
     id: &str,
@@ -888,6 +934,40 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
         | Mutation::DeleteEvent { id } => subscriptions::editable(tx, id)?,
         _ => (),
     }
+    // Check the planning snapshot before any writes advance total_changes.
+    // The existing tree operation and all source patches roll back together.
+    let tree_plan = match &mutation {
+        Mutation::Folder {
+            id,
+            wiki_rename: Some(plan),
+            ..
+        } => Some((id, true, None, plan)),
+        Mutation::MoveFolder {
+            id,
+            wiki_rename: Some(plan),
+            destination,
+            ..
+        } => Some((id, true, destination.as_deref(), plan)),
+        Mutation::MoveNote {
+            id,
+            wiki_rename: Some(plan),
+            destination,
+            ..
+        } => Some((id, false, destination.as_deref(), plan)),
+        _ => None,
+    };
+    if let Some((id, folder, destination, plan)) = tree_plan {
+        if destination.is_some_and(|dest| dest != workspace) {
+            return Err(Error::Invalid);
+        }
+        if change_token(tx)? != plan.token {
+            return Err(Error::Conflict);
+        }
+        if !plan.sources.is_empty() {
+            let targets = tree::path_targets(tx, workspace, id, folder)?;
+            apply_wiki_rename(tx, workspace, &targets, None, &plan.sources)?;
+        }
+    }
     match mutation {
         Mutation::Workspace { id, name: label } => {
             valid_workspace_id(&id)?;
@@ -912,6 +992,7 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
         }
         Mutation::DeleteWorkspace { id } => tree::delete_workspace(tx, &id)?,
         Mutation::Folder {
+            wiki_rename: _,
             id,
             parent_id,
             name,
@@ -927,6 +1008,7 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
             board,
         )?,
         Mutation::MoveFolder {
+            wiki_rename: _,
             id,
             parent_id,
             area,
@@ -1095,6 +1177,19 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
                 )?;
             }
         }
+        Mutation::KeepSaved {id,revision,task_epoch,title,markdown,wiki_bindings} => {
+            valid_id(&id)?;
+            if !exists(tx,"SELECT EXISTS(SELECT 1 FROM notes WHERE workspace_id=?1 AND id=?2 AND revision=?3 AND task_epoch=?4 AND deleted_at IS NULL)",params![workspace,id,revision,task_epoch])?{
+                return Err(Error::Conflict);
+            }
+            let bindings=serialize_wiki_bindings(tx,workspace,&id,&markdown,wiki_bindings)?;
+            // Keep both snapshots without ever publishing the rejected draft
+            // to search, backlinks or the checklist.
+            capture_note_revision(tx,&id)?;
+            tx.execute("INSERT INTO note_versions(note_id,revision,title,markdown,updated_at,wiki_bindings) VALUES(?1,?2+1,?3,?4,strftime('%Y-%m-%dT%H:%M:%fZ','now'),?5)",params![id,revision,title,markdown,bindings])?;
+            tx.execute("UPDATE notes SET revision=revision+2 WHERE id=?1",[id])?;
+            return Ok(json!(revision+2));
+        }
         Mutation::SaveNote {
             task_epoch,
             checklist,
@@ -1149,6 +1244,9 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
                 if current.0 != revision {
                     return Err(Error::Conflict);
                 }
+                if task_epoch.is_some() {
+                    validate_added_task_ids(tx,&id,&entries)?;
+                }
                 write_checklist(tx, &id, &entries)?;
             }
             if identical && current.0 == revision {
@@ -1161,7 +1259,7 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
                 if current.4.is_some() || current.5 == "templates" || current.1 == title {
                     return Err(Error::Invalid);
                 }
-                apply_wiki_rename(tx, workspace, &id, plan.sources)?;
+                apply_wiki_rename(tx, workspace, &HashSet::from([id.clone()]),Some(&id), &plan.sources)?;
             }
             capture_note_revision(tx, &id)?;
             tx.execute("UPDATE notes SET title=?2,markdown=?3,revision=revision+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),wiki_bindings=?4 WHERE id=?1", params![id,title,markdown,bindings])?;
@@ -1169,6 +1267,7 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
             return Ok(json!(revision + 1));
         }
         Mutation::MoveNote {
+            wiki_rename: _,
             id,
             folder_id,
             area,

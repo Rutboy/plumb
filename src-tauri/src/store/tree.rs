@@ -9,6 +9,20 @@ const TREE: &str = "WITH RECURSIVE tree(id) AS (
     UNION SELECT f.id FROM folders f JOIN tree t ON t.id=f.parent_id WHERE f.workspace_id=?1
 )";
 
+pub(super) fn path_targets(
+    tx: &Transaction,
+    ws: &str,
+    id: &str,
+    folder: bool,
+) -> Result<std::collections::HashSet<String>> {
+    let predicate = if folder { "folder_id IN tree" } else { "id=?2" };
+    let mut statement=tx.prepare(&format!("{TREE} SELECT id FROM notes WHERE workspace_id=?1 AND deleted_at IS NULL AND day IS NULL AND area!='templates' AND {predicate}"))?;
+    let ids = statement
+        .query_map(params![ws, id], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(ids)
+}
+
 pub(crate) fn validate_restored_tree(tx: &Transaction) -> Result<()> {
     if exists(tx,"WITH RECURSIVE reachable(id) AS (
         SELECT id FROM folders WHERE parent_id IS NULL UNION

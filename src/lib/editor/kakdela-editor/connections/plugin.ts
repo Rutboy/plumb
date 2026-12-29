@@ -227,7 +227,9 @@ function reconcileWikiMarks(
       const excluded =
         !child.isText ||
         child.marks.some((mark) => ["code_inline", "code", "link", "wiki_link"].includes(mark.type.name));
-      text += excluded ? " ".repeat(child.nodeSize) : child.text;
+      // Mask inline nodes without turning a leading wiki link into four
+      // spaces of Markdown code indentation before an authored mention.
+      text += excluded ? "\ufffc".repeat(child.nodeSize) : child.text;
     });
     const apply = (items: Array<{ from: number; to: number; value: string }>, kind: "tag" | "mention") => {
       const type = kind === "tag" ? tagType : mentionType;

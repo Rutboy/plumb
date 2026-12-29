@@ -2,6 +2,20 @@
 
 Source reviewed at `3352679a0c42151764ebebb6d788dff994d4bc78` (3.1.1). KakDela uses a Next.js App Router frontend and API, React, Tailwind and shadcn components, a product-owned Crepe-derived Markdown editor, Prisma/PostgreSQL projections and canonical note storage backed by object storage. The existing Android wrapper hosts the web app. Product write paths include sessions, editing leases, entitlement checks, HTTP retries and background repair.
 
+## Stage 1 · Notes, tasks and connections
+
+The reference is KakDela 3.1.1 at the revision above. The clean Plumb 0.15.0 checkout started at 03161a0cd3c1828da8d7fcae19091c2dd9773951. Its only addition to upstream main 1e451492f0c2c880c508bd6aeff6a17d8ae172ec was the [product audit](product-parity-audit.md).
+
+| Flow | KakDela source and assertions | Plumb implementation and local boundary |
+| --- | --- | --- |
+| N25 | components/use-note-connections.tsx, lib/client/note-connections.ts, lib/symbol-search.ts, lib/editor/kakdela-editor/connections/connections.test.ts | src/note-view.tsx, src/lib/client/note-search.ts and the ported connections plugin. Use the local snapshot for text suggestions and the existing search event for activation. No membership query. |
+| T15 | lib/editor/kakdela-editor/feature/list-item/tasks.ts, e2e/tasks.spec.ts, docs/tasks.md | Same editor path under src, src/autosave.ts, src/lib/client/tasks.ts and tests/task-dates.test.ts. WebView2 adds a CF_HTML fragment envelope. The mounted editor retains detached entries instead of a server task table. |
+| E22 | components/note-conflict-dialog.tsx, e2e/editor-conflict-recovery.spec.ts | src/components/note-conflict-dialog.tsx, src/note-view.tsx, src/platform.ts, src/recovery.ts, tests/parity-conflict.test.tsx. The same comparison, defer and reconfirm interactions use English and Russian labels for a draft and saved text. SQLite revisions, history and recovery copies replace the remote baseline and leases. |
+| L01 | lib/internal-note-links.ts and its tests, lib/editor/date-link-plugin.ts | src/lib/internal-note-links.ts, src/app.tsx, src/note-view.tsx and tests/workspace-recovery.test.tsx. Local workspace validation and navigation generations replace web routing. |
+| L05 | lib/note-folder-service.ts, lib/connections-rename.ts, lib/connections-rename.integration.test.ts | src/components/journal/shared/journal-controller.tsx, src/lib/connections-rename.ts, src/platform.ts, src-tauri/src/store.rs and store/tree.rs, tests/wiki-rename-save.test.ts. A single SQLite transaction replaces the background worker and editing leases. |
+
+The native checks are in [parity.rs](../src-tauri/src/tests/parity.rs) and [parity-smoke.mjs](../scripts/parity-smoke.mjs). See [the desktop protocol](build.md#stage-1-parity) and [storage](storage.md#commits-and-interruption).
+
 ## Design system parity
 
 The design-system review used the source revision above and Plumb 0.2.9 at

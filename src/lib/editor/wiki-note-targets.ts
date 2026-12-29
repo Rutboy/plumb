@@ -53,7 +53,8 @@ export function localWikiTargets(notes: readonly Note[], folders: readonly Folde
     const key = normalizeWikiLinkTarget(note.title);
     titles.set(key, (titles.get(key) ?? 0) + 1);
   }
-  const candidates = regularNotes.map(({ id, title, folderId }) => {
+  const candidates = regularNotes.map(({ id, title: rawTitle, folderId }) => {
+    const title = rawTitle.trim();
     const path = folderPath(folderId);
     const key = normalizeWikiLinkTarget(title);
     const dateTitle = dateKeySchema.safeParse(title).success;
@@ -64,6 +65,7 @@ export function localWikiTargets(notes: readonly Note[], folders: readonly Folde
 
   return {
     folderPath,
+    candidates,
     search(query: string) {
       if (dateKeySchema.safeParse(query.trim()).success) return [];
       const key = normalizeWikiLinkTarget(query);

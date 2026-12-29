@@ -121,6 +121,17 @@ The script uses a temporary WebView2 profile, a loopback proxy that rejects outb
 
 Set `PLUMB_TEST_DOWNLOADS` to the Windows Downloads folder to exercise the Markdown menu action and verify the bytes and distinct filenames. The script uses a unique synthetic title and removes the two verified exports.
 
+### Stage 1 parity
+
+Use a disposable library and WebView profile. On Windows follow the override build procedure above with a unique identifier and an absolute app directory. Set PLUMB_TEST_INSTALL and PLUMB_TEST_LIBRARY to the matching executable and directory. Run `npm run test:desktop -- --parity`. The harness verifies the media root, replaces the test session's clipboard, holds an independent SQLite write lock, interrupts its own process with a pending conflict and restarts it. Use a disposable desktop session with no valuable clipboard content.
+
+Repeat manually on Windows and macOS with the corresponding build and a fresh app directory. Use Ctrl on Windows and Command on macOS. Record OS, WebView version, build, language, steps and actual results. Compare the synthetic note rows and ordered checklist JSON through a read-only inspection of the closed test library.
+
+1. In workspace A create two identical tasks and a nested checked child. Schedule the first for tomorrow and make it repeat every two days. Record its ID, date, series, occurrence and successor. Select its whole block using the handle, cut with X and paste with V after a paragraph. Repeat with a pause until Saved, then paste twice. Verify the first move preserves all metadata and nesting. Every copy has a fresh ID without planning. Repeat with C, Undo and Redo, and paste into another note and a Journal day. Restart and check the same identities. Also verify the scheduling action that moves a Journal subtree between dates.
+2. Enter a text mention, select by keyboard and pointer, reopen and activate it. Check exact workspace results. Include an email, URL, code, escaped example and wiki alias as negative controls. Follow explicit links to workspace B and an empty day. Verify the startup workspace remains A and a deleted target leaves the current view open.
+3. Rename a parent of two nested folders, move the subtree, then move one of two same-title targets to the root. Include aliases, table cells, date-like titles, Archive and Journal sources, a planned task, attachment and unsaved editor text. Check the UUIDs, backlinks, search, exported Markdown and pre-change history after reopening.
+4. Use a second test connection or the harness to advance a note revision and task epoch. Compare both titles and texts, defer, try navigation, change the stored text again and confirm that another decision is required. Test both choices and inspect history. Hold a writer lock for longer than five seconds and verify ordinary Retry, then repeat during a choice. Delete the target during comparison and save the draft as a copy. Interrupt the isolated app after deferral, reopen and recover the text. Check light and dark themes, Russian and English, keyboard focus and compact tabs.
+
 ### Calendar import checks
 
 Install the locked npm packages before Cargo. `build.rs` invokes `scripts/build-ics.mjs` to bundle the parser into Cargo's output directory. Jiff embeds IANA data. QuickJS-NG uses the platform C toolchain. The installed application needs neither Node nor a timezone download.

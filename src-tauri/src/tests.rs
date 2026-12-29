@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 mod caldav;
 mod calendar_import;
+mod parity;
 mod performance;
 mod reliability;
 mod subscriptions;

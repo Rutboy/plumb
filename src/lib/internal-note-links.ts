@@ -36,6 +36,7 @@ export function resolveInternalNoteLink(value: string, origin?: string): Interna
 
   const dayMatch = DAY_PATH_PATTERN.exec(path);
   if (dayMatch) {
+    if (dayMatch[1] && !spaceIdSchema.safeParse(dayMatch[1]).success) return null;
     try {
       const date = parseDateKey(dayMatch[2]!);
       return {
@@ -43,7 +44,7 @@ export function resolveInternalNoteLink(value: string, origin?: string): Interna
         date,
         href: dayMatch[1] ? `/spaces/${dayMatch[1]}/day/${date}` : `/day/${date}`,
         label: date,
-        workspace: dayMatch[1],
+        workspace: dayMatch[1]?.toLowerCase(),
       };
     } catch {
       return null;
@@ -53,7 +54,7 @@ export function resolveInternalNoteLink(value: string, origin?: string): Interna
   const noteMatch = NOTE_PATH_PATTERN.exec(path);
   if (!noteMatch) return null;
   try {
-    const spaceId = noteMatch[1];
+    const spaceId = noteMatch[1]?.toLowerCase();
     if (spaceId && !spaceIdSchema.safeParse(spaceId).success) return null;
     const decodedId = decodeURIComponent(noteMatch[2]!);
     const parsed = regularNoteIdSchema.safeParse(decodedId);

@@ -140,6 +140,7 @@ export function useLibraryController(host: Host) {
       throw Error(host.language === "ru" ? parsed.error.issues[0].message : "Enter a valid folder name.");
     const name = parsed.data;
     const folder = data.folders.find((f) => f.id === id);
+    if (folder && !(await canLeave())) throw Error(editorText("Не удалось сохранить заметку."));
     const filter = folder?.filter ?? null;
     try {
       await mutate({ kind: "folder", id, name, parentId, filter, board });

@@ -26,7 +26,14 @@ function entry(id: string): ChecklistEntry {
 export function checklist(note: Note) {
   return note.checklist ?? [];
 }
-export function reconcileChecklist(note: Note, markdown: string, bindings?: TaskEditorBinding[]) {
+// Scoped to one mounted editor, like the clipboard and Undo receipts. Only
+// explicit editor UUIDs can revive entries absent from the committed checklist.
+export function reconcileChecklist(
+  note: Note,
+  markdown: string,
+  bindings?: TaskEditorBinding[],
+  detached?: ReadonlyMap<string, ChecklistEntry>,
+) {
   const previous = checklist(note);
   const byId = new Map(previous.map((v) => [v.id, v]));
   const before = parseMarkdownTasks(note.markdown).flatMap((t, i) =>
@@ -35,7 +42,7 @@ export function reconcileChecklist(note: Note, markdown: string, bindings?: Task
   const analysis = new TaskMarkdownAnalysis(markdown);
   const valid = bindings?.length === analysis.tasksFor(markdown).length ? bindings : undefined;
   return reconcileTaskBindings(before, markdown, { bindings: valid, createId: uuid, analysis }).tasks.map(
-    (t) => byId.get(t.id) ?? entry(t.id),
+    (t) => byId.get(t.id) ?? (valid?.[t.ordinal]?.id === t.id ? detached?.get(t.id) : undefined) ?? entry(t.id),
   );
 }
 export function taskItems(note: Note, spaceId: string): TaskItem[] {

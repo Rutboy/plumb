@@ -89,6 +89,7 @@ export function App() {
   const guard = useRef<(() => Promise<boolean>) | undefined>(undefined);
   const dropFiles = useRef<((drop: NativeFileDrop) => void) | undefined>(undefined);
   const dataEpoch = useRef(0);
+  const saveEpoch = useRef(0);
   const actions = useRef<
     | {
         error(error: unknown): void;
@@ -294,10 +295,16 @@ export function App() {
     return guard.current?.() ?? true;
   }
 
+  const mountedNote = useRef(active);
+  mountedNote.current = active;
   const reload = useCallback(async () => {
     if (!ownsWorkspace()) return;
     const epoch = ++dataEpoch.current;
     const next = await local.snapshot(workspace);
+    if (!ownsWorkspace() || epoch !== dataEpoch.current) return;
+    const current = mountedNote.current;
+    if (current && !next.notes.some((n) => n.id === current.id && !n.deletedAt) && !(await (guard.current?.() ?? true)))
+      return;
     if (ownsWorkspace() && epoch === dataEpoch.current) setData(next);
   }, [workspace, generation]);
   useEffect(() => {
@@ -312,22 +319,44 @@ export function App() {
     onCommitted?.();
     await reload();
   }
-  async function navigate(href: string, ordinal?: number) {
+  async function navigate(href: string, ordinal?: number, explicit = false) {
     const epoch = ++navigationEpoch.current;
     const next = appViewFromPathname(href.split("?")[0]);
     if (!next) return report("broken_link");
     const target = next.kind === "chat" ? new URLSearchParams(href.split("?")[1]).get("spaceId") : null;
     const id = next.spaceId ?? (target && bootstrap?.workspaces.some((w) => w.id === target) ? target : workspace);
+    if (explicit && !bootstrap?.workspaces.some((w) => w.id === id)) return report("broken_link");
     if (!(await canLeave()) || epoch !== navigationEpoch.current) return;
     let current = data;
+    if (id !== workspace || explicit) {
+      // Read again if input committed while resolving a same-space link.
+      let before: number;
+      do {
+        before = saveEpoch.current;
+        try {
+          current = await local.snapshot(id);
+        } catch (error) {
+          if (epoch === navigationEpoch.current) report(explicit && error === "missing" ? "broken_link" : error);
+          return;
+        }
+        if (epoch !== navigationEpoch.current) return;
+        if (!(await canLeave()) || epoch !== navigationEpoch.current) return;
+      } while (id === workspace && before !== saveEpoch.current);
+    }
+    if (
+      explicit &&
+      next.kind === "regular-notes" &&
+      !current.notes.some((n) => n.id === next.noteId && !n.day && !n.deletedAt)
+    )
+      return report("broken_link");
     if (id !== workspace) {
-      current = await local.snapshot(id);
-      if (epoch !== navigationEpoch.current) return;
       dataEpoch.current++;
-      if (!(await canLeave()) || epoch !== navigationEpoch.current) return;
       scope.current = { id, generation: generation + 1 };
       setData(current);
       setWorkspace(id);
+    } else if (explicit) {
+      dataEpoch.current++;
+      setData(current);
     }
     setReferenceToFocus(
       ordinal === undefined
@@ -390,15 +419,16 @@ export function App() {
     if (id === workspace) await initialize(true);
     else setBootstrap(await local.bootstrap());
   }
-  function tagSearch(tag?: string) {
+  function symbolSearch(query?: string) {
     window.dispatchEvent(
       new CustomEvent("open-note-search", {
-        detail: tag ? { query: "#" + tag.replace(/^#/, ""), spaceId: workspace } : undefined,
+        detail: query ? { query, spaceId: workspace } : undefined,
       }),
     );
   }
   function onSaved(note: Note, sources: Note[] = []) {
     if (!ownsWorkspace()) return;
+    saveEpoch.current++;
     window.dispatchEvent(new CustomEvent("regular-note-outbox-state", { detail: { id: note.id, status: "saved" } }));
     setData((previous) => {
       const notes = [note];
@@ -498,7 +528,7 @@ export function App() {
     libraryBusy.current = true;
     try {
       const { copyId: id, title, markdown } = recovery;
-      await local.mutate(workspace, { kind: "recoverDraft", id, title, markdown, ...noteProjections(markdown) });
+      await local.recoverCopy(workspace, id, { title, markdown });
       const next = await local.snapshot(workspace);
       setData(next);
       forgetRecovery(workspace, id);
@@ -538,6 +568,11 @@ export function App() {
           referenceToFocus={referenceToFocus?.id === current.id ? referenceToFocus : undefined}
           guard={guard}
           dropFiles={dropFiles}
+          onRecovered={(copy, next) => {
+            dataEpoch.current++;
+            setData(next);
+            setPath(notePathForId(copy.id, workspace));
+          }}
           onOpen={openNote}
           onOpenDay={(date) => void visitDay(date)}
           onCreateWikiNote={createWiki}
@@ -559,7 +594,8 @@ export function App() {
           }}
           focusTitle={focus}
           onTitleFocusConsumed={consumed}
-          onTag={tagSearch}
+          onSymbol={symbolSearch}
+          onInternalLink={followInternalLink}
           onAction={async (kind) => {
             if (kind !== "trash") return false;
             const ok = await trash(current);
@@ -635,30 +671,28 @@ export function App() {
     openCalendarSettings: () => setSettingsOpen("calendar"),
     openAISettings: () => setSettingsOpen("ai"),
   });
+  function followInternalLink(href: string) {
+    const link = resolveInternalNoteLink(href, window.location.origin);
+    if (!link) return report("broken_link");
+    const id = link.workspace ?? workspace;
+    const destination =
+      link.kind === "journal"
+        ? dayPath({ id }, link.date)
+        : notePathForId(link.id, id, id === workspace ? path : undefined);
+    void navigate(destination, undefined, true).catch(report);
+  }
   actions.current = {
     error: report,
     create: () => void controller.createRegularNote(),
-    search: () => tagSearch(),
+    search: () => symbolSearch(),
     follow(href) {
       const attachment = attachmentId(href);
       if (attachment) {
         void local.exportAttachment(attachment).catch(report);
         return;
       }
-      const link = resolveInternalNoteLink(href, window.location.origin);
-      if (link?.workspace && link.workspace !== workspace) {
-        report("broken_link");
-        return;
-      }
-      if (link?.kind === "journal") {
-        void visitDay(link.date);
-        return;
-      }
-      if (link?.kind === "note") {
-        if (data.notes.some((note) => note.id === link.id && !note.deletedAt)) openNote(link.id);
-        else report("broken_link");
-        return;
-      }
+      if (resolveInternalNoteLink(href, window.location.origin) || /^\/(spaces|notes|day)\//.test(href))
+        return followInternalLink(href);
       if (/^https?:\/\//i.test(href)) void local.openExternal(href).catch(report);
     },
   };

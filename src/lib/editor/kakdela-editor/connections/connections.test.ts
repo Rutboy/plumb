@@ -70,6 +70,13 @@ function typeText(view: EditorView, text: string) {
 }
 
 describe("literal connection input", () => {
+  it("keeps a text mention after a leading inline wiki link portable on reopen", async () => {
+    const { editor, view } = await createEditor("[[Work/Plan|Alias]]", options());
+    view.dispatch(view.state.tr.insertText(" @User_123", view.state.doc.content.size - 1));
+    expect(editor.getMarkdown().trim()).toBe("[[Work/Plan|Alias]] @User_123");
+    const reopened = await createEditor(editor.getMarkdown(), options());
+    expect(reopened.root.querySelector("[data-kakdela-mention]")?.textContent).toBe("@User_123");
+  });
   it.each([
     "#product_management_road_map",
     "#план_развития_проекта",

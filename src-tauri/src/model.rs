@@ -119,6 +119,7 @@ pub enum Mutation {
         id: String,
     },
     Folder {
+        wiki_rename: Option<WikiRenamePlan>,
         id: String,
         parent_id: Option<String>,
         name: String,
@@ -130,6 +131,7 @@ pub enum Mutation {
         id: String,
     },
     MoveFolder {
+        wiki_rename: Option<WikiRenamePlan>,
         id: String,
         parent_id: Option<String>,
         area: Option<String>,
@@ -189,6 +191,14 @@ pub enum Mutation {
     ChecklistChange {
         changes: Vec<ChecklistChange>,
     },
+    KeepSaved {
+        id: String,
+        revision: i64,
+        task_epoch: i64,
+        title: String,
+        markdown: String,
+        wiki_bindings: Vec<WikiBinding>,
+    },
     SaveNote {
         task_epoch: Option<i64>,
         checklist: Option<Vec<ChecklistEntry>>,
@@ -202,6 +212,7 @@ pub enum Mutation {
         wiki_rename: Option<WikiRenamePlan>,
     },
     MoveNote {
+        wiki_rename: Option<WikiRenamePlan>,
         destination: Option<String>,
         id: String,
         folder_id: Option<String>,

@@ -22,21 +22,22 @@ export function forgetRecovery(workspace: string, copyId: string) {
 }
 
 export function recoveryWriter(workspace: string, id: string) {
-  let copyId: string | undefined;
+  let pending: Pending | undefined;
   return (draft?: Text) => {
+    if (!draft) {
+      if (pending) forgetRecovery(workspace, pending.copyId);
+      pending = undefined;
+      return;
+    }
+    // A copy may have committed even when the acknowledgement was lost.
+    // Retry an identical payload with the same UUID, never reuse it for edits.
+    if (!pending || pending.title !== draft.title || pending.markdown !== draft.markdown)
+      pending = { id, copyId: crypto.randomUUID(), title: draft.title, markdown: draft.markdown };
     try {
-      if (!draft) {
-        if (copyId) forgetRecovery(workspace, copyId);
-        copyId = undefined;
-        return;
-      }
-      copyId ??= crypto.randomUUID();
-      localStorage.setItem(
-        key(workspace),
-        JSON.stringify({ id, copyId, title: draft.title, markdown: draft.markdown }),
-      );
+      localStorage.setItem(key(workspace), JSON.stringify(pending));
     } catch {
       // Quota/profile errors must never prevent a SQLite save.
     }
+    return pending.copyId;
   };
 }

@@ -377,3 +377,52 @@ it("offers unsaved text from another workspace before opening the default worksp
   expect(within(recovery).getByRole("textbox")).toHaveValue("Pending\nUnsaved in Personal");
   expect(read).toHaveBeenCalledExactlyOnceWith(workspace);
 });
+
+it("guards explicit workspace links, rejects missing targets and cancels slower navigation without changing the default", async () => {
+  const { workspace, snapshot, state } = setup();
+  const from = snapshot("Start");
+  const to = snapshot("Destination");
+  const id = to.notes[0].id;
+  to.notes[0].day = null;
+  const read = vi.spyOn(local, "snapshot").mockImplementation(async (space) => (space === workspace ? from : to));
+  const write = vi.spyOn(local, "mutate");
+  render(<App />);
+  await screen.findByText("Start");
+  const follow = async (href: string) => {
+    const a = document.createElement("a");
+    a.href = href;
+    document.body.appendChild(a);
+    await act(async () => {
+      fireEvent.click(a);
+    });
+    a.remove();
+  };
+  const path = "/spaces/" + otherWorkspace;
+  await follow("/spaces/" + crypto.randomUUID() + "/day/2027-01-21");
+  expect(read).toHaveBeenCalledTimes(1);
+  flush.mockResolvedValueOnce(false);
+  await follow(path + "/notes/" + id);
+  expect(read).toHaveBeenCalledTimes(1);
+  await follow(path + "/notes/" + crypto.randomUUID());
+  expect(screen.getByText("Start")).toBeVisible();
+  read.mockResolvedValueOnce({ ...to, notes: [{ ...to.notes[0], deletedAt: "now" }] });
+  await follow(path + "/notes/" + id);
+  expect(screen.getByText("Start")).toBeVisible();
+  read.mockRejectedValueOnce("database");
+  await follow(path + "/notes/" + id);
+  expect(screen.getByText("Start")).toBeVisible();
+  let finish!: (s: Snapshot) => void;
+  const slow = new Promise<Snapshot>((resolve) => {
+    finish = resolve;
+  });
+  read.mockReturnValueOnce(slow);
+  await follow(path + "/day/2027-01-21");
+  await follow(path + "/notes/" + id);
+  expect(await screen.findByText("Destination")).toBeVisible();
+  await act(async () => finish(to));
+  expect(screen.getByText("Destination")).toBeVisible();
+  await follow("/spaces/" + workspace + "/day/2027-01-21");
+  expect(screen.getByText("/spaces/" + workspace + "/day/2027-01-21")).toBeVisible();
+  expect(write).not.toHaveBeenCalled();
+  expect(state.defaultWorkspaceId).toBe(workspace);
+});

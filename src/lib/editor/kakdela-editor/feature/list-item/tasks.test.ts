@@ -269,26 +269,36 @@ describe("task identity", () => {
     expect(next[1].id).toBe(original.id);
   });
 
-  it("moves the selected of two identical tasks by cut/paste and makes repeated paste a copy", async () => {
-    const { editor, view } = await createEditor("* [ ] Milk\n* [ ] Milk\n\nAfter");
-    const original = editorTaskBindings(view.state.doc);
-    view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, 1)));
-    const data = clipboardTransfer();
-    clipboardEvent(view, "cut", data);
-    expect(editorTaskBindings(view.state.doc).map((binding) => binding.id)).toEqual([original[1].id]);
-    expect(data.getData("text/plain")).not.toContain(original[0].id);
-    expect(data.getData("text/html")).not.toContain(original[0].id);
-    view.dispatch(view.state.tr.setSelection(TextSelection.atEnd(view.state.doc)));
-    clipboardEvent(view, "paste", data);
-    expect(editorTaskBindings(view.state.doc).map((binding) => binding.id)).toEqual([original[1].id, original[0].id]);
-    expect(editor.getMarkdown().match(/\[ \] Milk/g)).toHaveLength(2);
-    view.dispatch(view.state.tr.setSelection(TextSelection.atEnd(view.state.doc)));
-    clipboardEvent(view, "paste", data);
-    const repeated = editorTaskBindings(view.state.doc);
-    expect(repeated).toHaveLength(3);
-    expect(repeated[2].id).not.toBe(original[0].id);
-    expect(new Set(repeated.map((binding) => binding.id)).size).toBe(3);
-  });
+  it.each([false, true])(
+    "moves the selected of two identical tasks by cut/paste and makes repeated paste a copy (CF_HTML %s)",
+    async (wrapped) => {
+      const { editor, view } = await createEditor("* [ ] Milk\n* [ ] Milk\n\nAfter");
+      const original = editorTaskBindings(view.state.doc);
+      view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, 1)));
+      const data = clipboardTransfer();
+      clipboardEvent(view, "cut", data);
+      expect(editorTaskBindings(view.state.doc).map((binding) => binding.id)).toEqual([original[1].id]);
+      expect(data.getData("text/plain")).not.toContain(original[0].id);
+      expect(data.getData("text/html")).not.toContain(original[0].id);
+      if (wrapped)
+        data.setData(
+          "text/html",
+          "<html>\r\n<body>\r\n<!--StartFragment-->" +
+            data.getData("text/html") +
+            "<!--EndFragment-->\r\n</body>\r\n</html>",
+        );
+      view.dispatch(view.state.tr.setSelection(TextSelection.atEnd(view.state.doc)));
+      clipboardEvent(view, "paste", data);
+      expect(editorTaskBindings(view.state.doc).map((binding) => binding.id)).toEqual([original[1].id, original[0].id]);
+      expect(editor.getMarkdown().match(/\[ \] Milk/g)).toHaveLength(2);
+      view.dispatch(view.state.tr.setSelection(TextSelection.atEnd(view.state.doc)));
+      clipboardEvent(view, "paste", data);
+      const repeated = editorTaskBindings(view.state.doc);
+      expect(repeated).toHaveLength(3);
+      expect(repeated[2].id).not.toBe(original[0].id);
+      expect(new Set(repeated.map((binding) => binding.id)).size).toBe(3);
+    },
+  );
 
   it("ordinary copy and cross-editor paste always get new identity", async () => {
     const { view } = await createEditor("* [ ] Milk\n\nAfter");

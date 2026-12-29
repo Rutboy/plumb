@@ -132,6 +132,31 @@ const ru = {
   "No document selected": "Выберите или создайте заметку",
   Saved: "Сохранено",
   "Saving…": "Сохранение…",
+  "This note has changed": "Заметка изменилась",
+  "Keep my version": "Оставить мою версию",
+  "Keep saved version": "Оставить сохранённую версию",
+  "Saved version": "Сохранённая версия",
+  "Saved version text": "Текст сохранённой версии",
+  "Choose which version to keep. The other text will remain in history.":
+    "Выберите версию, которую сохранить. Второй текст останется в истории.",
+  "Could not load the saved version. Your text is safe. Try again.":
+    "Не удалось загрузить вторую версию. Ваш текст не заменён. Попробуйте ещё раз.",
+  "Your draft changed. Compare the updated text and choose again.":
+    "Локальная версия снова изменилась. Сравните обновлённый текст и повторите выбор.",
+  "The saved version changed. Compare the updated text and choose again.":
+    "Вторая версия снова изменилась. Сравните обновлённый текст и повторите выбор.",
+  "Could not resolve the conflict. Your text is safe. Try again.":
+    "Не удалось разрешить конфликт. Ваш текст не заменён. Попробуйте ещё раз.",
+  "Conflict unresolved. Your draft is unchanged.": "Конфликт не разрешён. Локальный текст не заменён.",
+  "Compare versions": "Сравнить версии",
+  "Resolve later": "Решить позже",
+  "My version": "Моя версия",
+  "Local version": "Локальная версия",
+  "Local version text": "Локальная версия — текст",
+  "The note was deleted or moved. Your draft is still on this device.":
+    "Запись удалена или больше недоступна. Локальная версия остаётся на устройстве.",
+  "Loading saved version…": "Загружаем вторую версию…",
+  "Saved version unavailable.": "Вторая версия недоступна.",
   "Retry save": "Повторить сохранение",
   "Unsaved text": "Несохранённый текст",
   "Plumb found an unconfirmed edit. Save the text as a separate note or discard it.":
@@ -139,6 +164,7 @@ const ru = {
   "Discard unsaved text?": "Удалить несохранённый текст?",
   "You cannot undo this action.": "Это действие нельзя отменить.",
   Discard: "Удалить черновик",
+  "Save your draft as a separate note.": "Сохраните черновик отдельной заметкой.",
   "Save a copy": "Сохранить копию",
   "Could not save your changes": "Не удалось сохранить изменения",
   "Loading Plumb…": "Plumb загружается…",

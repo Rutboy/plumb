@@ -170,3 +170,28 @@ it("lists by civil date, excluding archive, templates, trash and finished tasks"
   expect(await query("notes")).toEqual(["No date"]);
   expect(await query("all", true)).toHaveLength(5);
 });
+
+it("revives a nested cut by UUID after autosave and retry without sharing its series with copies", () => {
+  const n = note("- [ ] Milk\n  - [x] Child\n- [ ] Milk");
+  const [first, child, second] = checklist(n);
+  Object.assign(first, {
+    plannedDate: "2027-01-21",
+    seriesId: crypto.randomUUID(),
+    occurrenceDate: "2027-01-21",
+    nextId: crypto.randomUUID(),
+    recurrence: { version: 1, unit: "DAY", interval: 2, startDate: "2027-01-21" },
+  });
+  child.plannedDate = date("2027-02-20");
+  const after = { ...n, markdown: "- [ ] Milk", checklist: [second] };
+  const detached = new Map([first, child].map((item) => [item.id, item]));
+  const body = "- [ ] Milk\n- [ ] Milk\n  - [x] Child";
+  const ids = [second.id, first.id, child.id];
+  const bindings = ids.map((id, ordinal) => ({ id, ordinal }));
+  for (const base of [n, after, after])
+    expect(reconcileChecklist(base, body, bindings, detached)).toEqual([second, first, child]);
+  const copy = crypto.randomUUID();
+  expect(
+    reconcileChecklist(after, body + "\n- [ ] Milk", [...bindings, { id: copy, ordinal: 3 }], detached)[3],
+  ).toMatchObject({ id: copy, plannedDate: null, seriesId: null, recurrence: null, nextId: null });
+  expect(reconcileChecklist(after, body, bindings)[1].plannedDate).toBeNull();
+});

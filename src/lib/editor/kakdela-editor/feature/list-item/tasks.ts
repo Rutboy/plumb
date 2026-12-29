@@ -30,6 +30,13 @@ export const taskIdentityKey = new PluginKey("kakDelaTaskIdentity");
 export const taskIdentityMeta = "kakdela.task-identity";
 const taskOptionsByView = new WeakMap<EditorView, EditorTaskOptions>();
 export const pendingTaskMoveIds = (view: EditorView) => taskOptionsByView.get(view)?.getPendingMoveIds?.();
+// WebView2 wraps the original clipboard fragment in Windows CF_HTML.
+// Accept only that envelope. The payload must still match byte for byte.
+function clipboardFragment(html: string) {
+  return (
+    /^<html>\s*<body>\s*<!--StartFragment-->([\s\S]*)<!--EndFragment-->\s*<\/body>\s*<\/html>$/i.exec(html)?.[1] ?? html
+  );
+}
 type CutReceipt = { slice: Slice; ids: string[]; text: string; html: string };
 
 export function tasksIn(doc: ProseMirrorNode) {
@@ -173,7 +180,7 @@ export function createTaskIdentityPlugin(options?: EditorTaskOptions) {
             const activeIds = new Set(tasksIn(view.state.doc).map(({ node }) => node.attrs.taskId));
             const matches =
               data.getData("text/plain").replace(/\r\n?/g, "\n") === receipt.text.replace(/\r\n?/g, "\n") &&
-              data.getData("text/html") === receipt.html;
+              clipboardFragment(data.getData("text/html")) === receipt.html;
             if (!matches || receipt.ids.some((id) => activeIds.has(id))) {
               clearCutReceipt();
               return false;

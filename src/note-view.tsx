@@ -12,7 +12,8 @@ import { editorViewCtx, parserCtx } from "@milkdown/kit/core";
 import { Check, CircleAlert, LoaderCircle, Lock } from "lucide-react";
 import { toast } from "sonner";
 import { recoveryWriter } from "./recovery";
-import { Autosave, wikiBindingsEqual, type SaveStatus } from "./autosave";
+import { NoteConflictDialog } from "./components/note-conflict-dialog";
+import { noteProjections, Autosave, wikiBindingsEqual, type SaveStatus } from "./autosave";
 import { dateFormat, Modal } from "./components";
 import { localizedError, tFor } from "./i18n";
 import { normalizePastedHtml } from "./components/clipboard-normalization";
@@ -46,7 +47,7 @@ import {
 } from "./lib/editor/native-file-drop";
 import { createInternalNoteLinkSupport } from "./lib/editor/date-link-plugin";
 import { createCaretVisibilityPlugin, createMobileFocusPlugin } from "./lib/editor/product-plugins";
-import { resolveInternalNoteLink } from "./lib/internal-note-links";
+import { mentionSuggestions } from "./lib/client/note-search";
 import { availableWikiTarget, localWikiTargets, type WikiNoteTarget } from "./lib/editor/wiki-note-targets";
 import type { NoteFileResponse } from "./lib/note-files/contract";
 import { findWikiLinks, normalizeWikiLinkTarget } from "./lib/wiki-links";
@@ -56,7 +57,7 @@ import { aiPlatform } from "./platform";
 import { AudioRecovery } from "./audio-recovery";
 import { createLocalAudio } from "./local-audio";
 import { attachmentHref, attachmentUrl, local, type NativeFileDrop } from "./platform";
-import type { Folder, Language, Note, Reference, Version, WikiBinding } from "./model";
+import type { ChecklistEntry, Folder, Language, Note, Reference, Snapshot, Version, WikiBinding } from "./model";
 import { NoteHeader, RegularNoteHeader } from "./note-header";
 import { NoteActionsMenu } from "./note-actions-menu";
 import { NoteConnectionsDialog, connectionExcerpt } from "./note-connections-dialog";
@@ -83,11 +84,13 @@ type Props = {
   guard: RefObject<(() => Promise<boolean>) | undefined>;
   dropFiles: RefObject<((drop: NativeFileDrop) => void) | undefined>;
   onSaved(note: Note, sources?: Note[]): void;
+  onRecovered(note: Note, next: Snapshot): void;
   onOpen(id: string, ordinal?: number): void;
   referenceToFocus?: { ordinal: number };
   onOpenDay(day: string): void;
   onCreateWikiNote(title: string, folderId: string | null): Promise<string | undefined>;
-  onTag(tag: string): void;
+  onSymbol(query: string): void;
+  onInternalLink(href: string): void;
   onAction(action: "trash" | "restore" | "delete"): Promise<boolean>;
   onError(error: unknown): void;
 };
@@ -168,6 +171,7 @@ export function NoteView(props: Props) {
   const restoringHistory = useRef<"preparing" | "applying" | undefined>(undefined);
   const savedId = useRef<string | undefined>(undefined);
   const taskSource = useRef(note);
+  const detachedTasks = useRef(new Map<string, ChecklistEntry>());
   const taskBindings = useRef<EditorTaskBinding[]>(checklist(note).map((m, ordinal) => ({ id: m.id, ordinal })));
   const taskPending = useRef(false);
   const [taskBusy, setTaskBusy] = useState(false);
@@ -203,28 +207,50 @@ export function NoteView(props: Props) {
   }
   const applyingSummary = useRef(false);
   const receipt = useRef<{ run: string; markdown: string } | null>(null);
-  const [session] = useState(
+  const [pendingDraft] = useState(() => recoveryWriter(workspace, note.id));
+  const [conflict, setConflict] = useState(false);
+  const [session] = useState<Autosave>(
     () =>
       new Autosave(
         note.id,
         note,
-        async (change, previousTitle) => {
+        async (change, previousTitle, taskIds) => {
           savedId.current ??= (await latest.current.ensureNote?.()) ?? latest.current.note.id;
           const metadata = reconcileChecklist(
             taskSource.current,
             change.markdown,
-            restoringHistory.current === "applying" ? undefined : taskBindings.current,
+            restoringHistory.current === "applying" ? undefined : taskIds?.map((id, ordinal) => ({ id, ordinal })),
+            detachedTasks.current,
           );
           const taskEpoch = taskSource.current.taskEpoch ?? 0;
           const pending = receipt.current;
           const summaryRun = pending?.markdown === change.markdown ? pending.run : undefined;
-          const result = await local.saveNote(
-            workspace,
-            { ...change, summaryRun, id: savedId.current, checklist: metadata, taskEpoch },
-            previousTitle,
-          );
+          const id = savedId.current;
+          const result = await local
+            .saveNote(
+              workspace,
+              { ...change, summaryRun, id: savedId.current, checklist: metadata, taskEpoch },
+              previousTitle,
+            )
+            .catch(async (error: unknown) => {
+              // CAS also guards rename sources and audio receipts. Only a
+              // divergent target is a note conflict. Busy/transport failures
+              // retain the normal retry path.
+              if ((error === "conflict" || error === "missing") && restoringHistory.current !== "applying") {
+                const stored = await local.readVersion(workspace, id);
+                if (!stored || stored.revision !== change.revision || (stored.taskEpoch ?? 0) !== taskEpoch) {
+                  session.pauseForConflict();
+                  setConflict(true);
+                }
+              }
+              throw error;
+            });
           if (receipt.current === pending) receipt.current = null;
           const changed = JSON.stringify(metadata) !== JSON.stringify(taskSource.current.checklist ?? []);
+          if (changed) {
+            for (const item of checklist(taskSource.current)) detachedTasks.current.set(item.id, item);
+            for (const item of metadata) detachedTasks.current.delete(item.id);
+          }
           taskSource.current = {
             ...taskSource.current,
             markdown: typeof result === "number" ? change.markdown : result.markdown,
@@ -253,7 +279,7 @@ export function NoteView(props: Props) {
             rename?.sources,
           );
         },
-        recoveryWriter(workspace, note.id),
+        pendingDraft,
       ),
   );
   const readonly = Boolean(note.deletedAt);
@@ -269,7 +295,10 @@ export function NoteView(props: Props) {
     wikiBindings.current = bindings;
     initialMarkdown.current = value;
     setMarkdown(value);
-    session.change({ markdown: value, wikiBindings: bindings });
+    session.change(
+      { markdown: value, wikiBindings: bindings },
+      taskBindings.current.map((b) => b.id),
+    );
     if (hydrate) {
       const current = editor.current;
       queueMicrotask(() => {
@@ -278,6 +307,107 @@ export function NoteView(props: Props) {
       });
     }
   };
+
+  function applyVersion(version: Note, expected?: typeof session.currentDraft) {
+    const runtime = editorRuntime.current;
+    if (
+      runtime?.persistence.dirtySinceEmit ||
+      runtime?.instance.editor.action((ctx) => ctx.get(editorViewCtx).composing)
+    )
+      return false;
+    if (!session.acceptVersion(version, expected)) return false;
+    cancelRenamePatch.current?.();
+    runtime?.instance.retireAI();
+    savedContent.current = { title: version.title, markdown: version.markdown, wikiBindings: version.wikiBindings };
+    taskSource.current = version;
+    taskBindings.current = checklist(version).map(({ id }, ordinal) => ({ id, ordinal }));
+    wikiBindings.current = version.wikiBindings ?? [];
+    setTitle(version.title);
+    initialMarkdown.current = version.markdown;
+    setMarkdown(version.markdown);
+    if (!expected && runtime) {
+      applyExternalMarkdown(runtime.instance.editor, runtime.persistence, version.markdown);
+      runtime.instance.connectionControl.refreshBindings();
+      runtime.instance.taskControl.refreshBindings({ getBindings: () => taskBindings.current });
+    } else setGeneration((v) => v + 1);
+    return true;
+  }
+  useEffect(() => {
+    // Tree changes can checkpoint this open source. Input received
+    // during the transaction stays queued against its original revision.
+    if (!restoringHistory.current && note.id === (savedId.current ?? taskSource.current.id)) applyVersion(note);
+  }, [note]);
+
+  async function resolveConflict(stored: Note | undefined, keepLocal: boolean) {
+    const draft = session.currentDraft;
+    const localBindings = taskBindings.current;
+    if (!stored) {
+      if (!keepLocal) throw Error("missing");
+      const id = pendingDraft(draft)!;
+      await local.recoverCopy(workspace, id, draft);
+      const next = await local.snapshot(workspace);
+      const copy = next.notes.find((n) => n.id === id && !n.deletedAt);
+      if (!copy || copy.title !== draft.title || copy.markdown !== draft.markdown || !applyVersion(copy, draft))
+        throw Error("conflict");
+      latest.current.onRecovered(copy, next);
+      return;
+    }
+    const { id, revision } = stored;
+    const taskEpoch = stored.taskEpoch ?? 0;
+    let selected: Note;
+    let sources: Note[] | undefined;
+    if (keepLocal) {
+      // Prefer current scheduling for surviving identities, never a sibling
+      // at the same ordinal. Preserve locally cut entries if restored.
+      const fallback = new Map(detachedTasks.current);
+      for (const entry of checklist(taskSource.current)) fallback.set(entry.id, entry);
+      const snapshot = await local.snapshot(workspace);
+      const occupied = new Set(
+        snapshot.notes.filter((n) => n.id !== id).flatMap((n) => checklist(n).map((item) => item.id)),
+      );
+      const bindings = localBindings.map((b) => (occupied.has(b.id) ? { ...b, id: crypto.randomUUID() } : b));
+      if (draft !== session.currentDraft || editorRuntime.current?.persistence.dirtySinceEmit) throw Error("conflict");
+      const metadata = reconcileChecklist(stored, draft.markdown, bindings, fallback);
+      const result = await local.saveNote(
+        workspace,
+        {
+          kind: "saveNote",
+          id,
+          revision,
+          taskEpoch,
+          ...draft,
+          checklist: metadata,
+          ...noteProjections(draft.markdown),
+        },
+        stored.title,
+      );
+      selected = {
+        ...stored,
+        ...draft,
+        revision: typeof result === "number" ? result : result.revision,
+        markdown: typeof result === "number" ? draft.markdown : result.markdown,
+        checklist: metadata,
+        taskEpoch: taskEpoch + Number(JSON.stringify(metadata) !== JSON.stringify(checklist(stored))),
+        updatedAt: new Date().toISOString(),
+      };
+      if (typeof result !== "number") sources = result.sources;
+    } else {
+      const current = await local.keepSaved(workspace, stored, {
+        kind: "keepSaved",
+        id,
+        revision,
+        taskEpoch,
+        ...draft,
+        wikiBindings: draft.wikiBindings ?? [],
+      });
+      selected = { ...stored, revision: current };
+    }
+    if (!applyVersion(selected, draft)) throw Error("conflict");
+    detachedTasks.current.clear();
+    receipt.current = null;
+    setConflict(false);
+    latest.current.onSaved(selected, sources);
+  }
 
   function applyRenamedMarkdown(markdown: string, wikiTarget: string) {
     cancelRenamePatch.current?.();
@@ -427,13 +557,7 @@ export function NoteView(props: Props) {
         },
       },
       navigate(href) {
-        const current = latest.current;
-        const link = resolveInternalNoteLink(href);
-        if (!link || (link.workspace && link.workspace !== current.workspace)) current.onError("broken_link");
-        else if (link.kind === "journal") current.onOpenDay(link.date);
-        else if (current.notes.some((candidate) => candidate.id === link.id && !candidate.deletedAt))
-          current.onOpen(link.id);
-        else current.onError("broken_link");
+        latest.current.onInternalLink(href);
       },
       async resolveRegularNoteTitle(id) {
         return (
@@ -449,11 +573,37 @@ export function NoteView(props: Props) {
         sourceKind: note.day ? "JOURNAL" : "REGULAR",
         getBindings: () => taskBindings.current,
         onBindingsChange: (bindings) => {
+          if (editorRuntime.current?.persistence.applyingExternal) return;
+          const previous = taskBindings.current;
           taskBindings.current = bindings;
+          if (readonly || (previous.length === bindings.length && previous.every((b, i) => b.id === bindings[i]?.id)))
+            return;
+          // Identical siblings can swap while the Markdown bytes stay equal.
+          const runtime = editorRuntime.current;
+          queueMicrotask(() => {
+            if (
+              !runtime ||
+              runtime !== editorRuntime.current ||
+              taskBindings.current !== bindings ||
+              restoringHistory.current ||
+              runtime.persistence.applyingExternal
+            )
+              return;
+            runtime.flush(true);
+            if (!runtime.persistence.dirtySinceEmit)
+              session.change(
+                {},
+                bindings.map((b) => b.id),
+              );
+          });
         },
         focusTaskId: props.focusTask,
         onBeforeComplete: (target) => {
-          if (!taskSource.current.checklist?.find((t) => t.id === target.id)?.recurrence) return false;
+          if (
+            !(taskSource.current.checklist?.find((t) => t.id === target.id) ?? detachedTasks.current.get(target.id))
+              ?.recurrence
+          )
+            return false;
           void onTaskAction("complete", target);
           return true;
         },
@@ -656,12 +806,12 @@ export function NoteView(props: Props) {
               .filter((tag) => tag.includes(key))
               .slice(0, 12)
               .map((tag) => ({ value: tag, label: "#" + tag }));
-          if (kind === "mention") return [];
+          if (kind === "mention") return mentionSuggestions(latest.current.notes, query);
           return localWikiTargets(latest.current.notes, latest.current.folders).search(query);
         },
         onActivate({ kind, target, targetId, ordinal }) {
           const current = latest.current;
-          if (kind === "tag") current.onTag(target);
+          if (kind !== "wiki") return current.onSymbol((kind === "tag" ? "#" : "@") + target.replace(/^[#@]/, ""));
           if (kind === "wiki") {
             const date = dateKeySchema.safeParse(target);
             if (date.success) {
@@ -819,6 +969,7 @@ export function NoteView(props: Props) {
       }
 
       const saved = savedContent.current;
+      session.restoredChecklist(taskSource.current);
       taskBindings.current = checklist(taskSource.current).map(({ id }, ordinal) => ({ id, ordinal }));
       wikiBindings.current = saved.wikiBindings ?? [];
       setTitle(saved.title);
@@ -978,6 +1129,39 @@ export function NoteView(props: Props) {
           >
             {headerActions}
           </RegularNoteHeader>
+        )}
+        {conflict && (
+          <NoteConflictDialog<Note | undefined>
+            t={t}
+            readOnly={readonly}
+            prepareLocal={async () => {
+              const runtime = editorRuntime.current;
+              runtime?.flush(true);
+              if (runtime?.persistence.dirtySinceEmit) throw Error("busy");
+            }}
+            local={() => ({
+              ...session.currentDraft,
+              token: JSON.stringify([taskBindings.current, session.currentDraft.wikiBindings]),
+            })}
+            loadRemote={async () => {
+              const stored = await local.readVersion(workspace, savedId.current ?? note.id);
+              return {
+                source: stored,
+                unavailable: !stored,
+                title: stored?.title,
+                markdown: stored?.markdown ?? "",
+                token: JSON.stringify([
+                  stored?.revision,
+                  stored?.taskEpoch,
+                  stored?.wikiBindings,
+                  stored?.folderId,
+                  stored?.area,
+                ]),
+              };
+            }}
+            onChooseLocal={(stored) => resolveConflict(stored, true)}
+            onChooseRemote={(stored) => resolveConflict(stored, false)}
+          />
         )}
         {!readonly && !props.draft && <AudioRecovery note={note.id} markdown={markdown} />}
         {exportError && (
