@@ -67,7 +67,7 @@ export async function calendarImportSmoke({ run, profile, scratch, ipc, runFile 
               "-NoProfile",
               "-NonInteractive",
               "-File",
-              resolve("scripts/calendar-file-dialog.ps1"),
+              resolve("scripts/smoke-file-dialog.ps1"),
               "-AppId",
               String(pid),
               "-Token",

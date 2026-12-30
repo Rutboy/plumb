@@ -127,8 +127,11 @@ After generating `--limits`, run
 npm run rust:test -- --lib -- --ignored --test-threads=1 corpus_ video_is_opaque_in_ordinary_import_and_audio_via_drop_ticket recordings::tests::containers three_hours_without_buffering_the_file
 ```
 
-For a test binary with
-sidecars located elsewhere, `PLUMB_TEST_MEDIA_BIN` points to a directory with
+The `corpus_` tests also take audio extracted from E-AC-3 through ZIP export,
+import, backup and restore, checking the remapped Markdown reference and file
+bytes after reopen. Rust tests load the bundled helpers from the Cargo profile
+selected by tauri-build even when the test executable runs in a nested build
+directory. For sidecars located elsewhere, `PLUMB_TEST_MEDIA_BIN` points to a directory with
 `plumb-ffmpeg` and `plumb-ffprobe` (with the Windows executable suffix there).
 Use the same build recipe when checking the release configuration.
 
@@ -384,6 +387,10 @@ Add `--limits` on a disposable volume with 5 GiB free for MP4 inputs one byte be
 ### Audio AI smoke
 
 Use a fresh disposable library per scenario. Run `npm run test:desktop -- --ai` with `PLUMB_TEST_RECORD=1` for the microphone, dictation and disconnected retry controls. Run `npm run test:desktop -- --audio-ai` for a synthetic transcript and ready summary across process restarts. The latter seeds SQLite only between processes in the guarded smoke library. It checks insertion, reopen, duplicate avoidance, English/light and Russian/compact dark controls and transcript replacement. Neither smoke sends paid requests.
+
+On an isolated Windows profile with a fresh library override, run `npm run test:desktop -- --video` with the small corpus in `.tooling/corpus/fixtures` and the independent test FFmpeg in `PLUMB_TEST_RECORDING_ENCODER`. The test drops an MP4 into the journal, cancels and then confirms a MOV replacement through the native file dialog, saves a copy, checks the bytes, duration and selected signal, removes the MOV and checks playback after restart. The downloaded synthetic M4A stays in `.tooling/desktop-smoke`.
+
+On the disposable Windows CI transfer VM, `--recording --consent` keeps the synthetic WebView2 device and disables automatic approval. UI Automation cancels the Plumb microphone dialog, checks denial and allows a second request from a fresh click. This exercises the application permission callback. Windows privacy controls and device removal still require a test endpoint on the Windows audio stack. The separate `--chat` run checks voice cancellation and a mixed file and audio drop.
 
 After `npm run test:desktop -- --recording` with `PLUMB_TEST_RECORD=1` and a dedicated fresh library override, use the same test library for `cargo test --locked --manifest-path src-tauri/Cargo.toml ai::decode -- --ignored`. It checks actual WebView2 WebM input and streams a three-hour synthetic WAV. Allow about 346 MB of temporary storage. Also check real OS permission grant, denial and microphone removal on both desktop systems before claiming hardware coverage.
 

@@ -2049,6 +2049,83 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires synthetic cases.json corpus and bundled decoders"]
+    fn corpus_extracted_audio_survives_transfer_and_restore() {
+        let dir = tempfile::tempdir().unwrap();
+        let corpus = PathBuf::from(std::env::var_os("PLUMB_TEST_MEDIA_CORPUS").unwrap());
+        let source_root = dir.path().join("source");
+        let mut source = Store::open(source_root.clone()).unwrap();
+        source.bootstrap("en").unwrap();
+        let prepared =
+            Store::prepare_audio(&corpus.join("enhanced.mp4"), &source_root, || true).unwrap();
+        let master = source.publish_audio(prepared, || true).unwrap();
+        assert_eq!(master.kind, "audio");
+        assert_eq!(master.name, "enhanced.m4a");
+        let expected = fs::read(source_root.join("media").join(&master.filename)).unwrap();
+        assert!(!expected.is_empty());
+        let package = Package {
+            documents: vec![
+                (
+                    "notes/meeting.md".into(),
+                    "[Recording](../audio/enhanced.m4a)".into(),
+                ),
+                (MANIFEST.into(), "{}".into()),
+            ],
+            assets: vec![("audio/enhanced.m4a".into(), master.id.clone())],
+        };
+        let name = source
+            .export_package(dir.path(), package, &Progress::default())
+            .unwrap();
+        drop(source);
+
+        let root = dir.path().join("import");
+        let mut store = Store::open(root.clone()).unwrap();
+        let workspace = store.bootstrap("en").unwrap()["systemWorkspaceId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let stage = Stage::prepare(&root, vec![dir.path().join(name)]).unwrap();
+        assert_eq!(stage.assets.len(), 1);
+        let (asset, _) = stage.assets.values().next().unwrap();
+        assert_eq!(asset.kind, "audio");
+        assert_ne!(master.id, asset.id);
+        let id = asset.id.clone();
+        let markdown = format!(
+            "[Recording](/api/audio/{id} \"kakdela-audio:{}\")",
+            Uuid::new_v4()
+        );
+        let req = json!({"operation":stage.operation,"spaces":{},"assets":[id],"notes":[{
+            "id":Uuid::new_v4().to_string(),"workspace":workspace,"area":"notes","folder":[],
+            "title":"Meeting","markdown":markdown,"wikiBindings":[],"links":[],"tags":[]
+        }]});
+        store.commit_transfer(Some(&stage), req).unwrap();
+        drop(stage);
+        drop(store);
+        let check = |library: &Store| {
+            let item = library.attachment(&id).unwrap();
+            assert_eq!(item.kind, "audio");
+            assert!(item.filename.ends_with(".m4a"));
+            assert_eq!(
+                fs::read(library.root.join("media").join(item.filename)).unwrap(),
+                expected
+            );
+            assert_eq!(
+                library.snapshot(&workspace).unwrap()["notes"][0]["markdown"],
+                markdown
+            );
+        };
+        let imported = Store::open(root).unwrap();
+        check(&imported);
+        let backup = imported.backup(dir.path()).unwrap();
+        drop(imported);
+        let restored_root = dir.path().join("restored");
+        let mut restored = Store::open(restored_root.clone()).unwrap();
+        restored.restore(&backup).unwrap();
+        drop(restored);
+        check(&Store::open(restored_root).unwrap());
+    }
+
+    #[test]
     fn atomic_receipt_media_append_and_reopen() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("library");

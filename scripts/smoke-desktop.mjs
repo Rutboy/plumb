@@ -2,7 +2,17 @@ import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  constants,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:net";
 import { join, normalize, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -32,6 +42,7 @@ if (
   process.argv.includes("--chat") ||
   process.argv.includes("--audio-ai") ||
   process.argv.includes("--recording") ||
+  process.argv.includes("--video") ||
   process.argv.includes("--workspace-preference")
 ) {
   assert(process.env.PLUMB_TEST_LIBRARY, "This test requires an explicit disposable PLUMB_TEST_LIBRARY");
@@ -79,6 +90,10 @@ const network = [];
 const runFile = promisify(execFile);
 const localHosts = ["tauri.localhost", "ipc.localhost", "asset.localhost"];
 const testRecording = process.env.PLUMB_TEST_RECORD === "1";
+const testConsent = process.argv.includes("--consent");
+if (testConsent) {
+  assert(testRecording && process.argv.includes("--recording") && process.env.ACCEPTANCE_HOST === "github-hosted");
+}
 const testDownloads = process.env.PLUMB_TEST_DOWNLOADS;
 
 async function getPort() {
@@ -152,7 +167,8 @@ async function run(perform, profile, crash = false) {
         "--disable-background-networking",
         "--disable-quic",
         ...(scale ? ["--force-device-scale-factor=" + scale] : []),
-        ...(testRecording ? ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] : []),
+        ...(testRecording ? ["--use-fake-device-for-media-stream"] : []),
+        ...(testRecording && !testConsent ? ["--use-fake-ui-for-media-stream"] : []),
       ].join(" "),
     },
   });
@@ -278,7 +294,7 @@ async function playAudio(audio) {
 
 // Only short, synthetic WebView2 recordings. Stall the third read until Stop
 // so Rust has already committed two chunks before the injected read failure.
-async function recordAndRetry(page, rich) {
+async function recordAndRetry(page, rich, pid) {
   assert(testRecording);
   const button = (name) => page.getByRole("button", { name, exact: true });
   await rich.press("Control+End");
@@ -302,7 +318,31 @@ async function recordAndRetry(page, rich) {
       throw new Error("Synthetic recording chunk read failure");
     };
   });
-  await button("Record").click();
+  if (testConsent) {
+    const choose = (choice) =>
+      runFile(
+        "powershell.exe",
+        [
+          "-NoProfile",
+          "-NonInteractive",
+          "-File",
+          resolve("scripts/smoke-microphone.ps1"),
+          "-AppId",
+          String(pid),
+          "-Choice",
+          choice,
+        ],
+        { windowsHide: true, timeout: 18000 },
+      );
+    await button("Record").click();
+    await choose("Cancel");
+    await expect(rich.getByText("Microphone access denied", { exact: true })).toBeVisible();
+    await expect(rich.locator("audio")).toHaveCount(0);
+    await button("Record").click();
+    await choose("Allow");
+  } else {
+    await button("Record").click();
+  }
   await expect(button("Stop recording")).toBeVisible();
   await delay(400);
   await button("Pause recording").click();
@@ -333,18 +373,143 @@ async function checkGrip(page, pid) {
   await checkFileDrop(page, ipc, scratch, workspace, fixture);
 }
 
-if (process.argv.includes("--recording")) {
+if (process.argv.includes("--video")) {
+  const token = randomUUID();
+  const profile = join(scratch, "video-" + token);
+  const marker = "Extract " + token;
+  const input = join(scratch, "Video " + token + ".mov");
+  const download = join(scratch, "Audio " + token + ".m4a");
+  const fixtures = resolve(".tooling/corpus/fixtures");
+  const decoder = process.env.PLUMB_TEST_RECORDING_ENCODER;
+  assert(decoder && existsSync(decoder), "Set the independent fixture FFmpeg path");
+  assert(!existsSync(download));
+  let workspace, asset;
+  async function references(page) {
+    const note = (await ipc(page, "snapshot", { workspace })).notes.find((n) => n.markdown.includes(marker));
+    return [...(note?.markdown ?? "").matchAll(/\/api\/audio\/([a-f0-9-]{36})/g)].map((match) => match[1]);
+  }
+  async function verifyTone(path, hz) {
+    const { stdout } = await runFile(
+      decoder,
+      ["-nostdin", "-v", "error", "-xerror", "-i", path, "-f", "s16le", "-ac", "1", "-ar", "16000", "pipe:1"],
+      { encoding: "buffer", windowsHide: true, timeout: 10000 },
+    );
+    assert(
+      Math.abs(stdout.length / 32000 - 1) < 0.1,
+      "Unexpected audio length after extracting from three seconds of video",
+    );
+    let crossings = 0;
+    for (let i = 8000; i < 24000; i += 2) if (stdout.readInt16LE(i - 2) <= 0 && stdout.readInt16LE(i) > 0) crossings++;
+    assert(Math.abs(crossings * 2 - hz) < 6, "Unexpected selected track");
+    console.log("Extracted", crossings * 2, "Hz,", stdout.length / 32000, "seconds");
+  }
+  copyFileSync(join(fixtures, "fallback.mov"), input, constants.COPYFILE_EXCL);
+  try {
+    await run(async (page, pid) => {
+      const dialog = (action) =>
+        runFile(
+          "powershell.exe",
+          [
+            "-NoProfile",
+            "-NonInteractive",
+            "-File",
+            resolve("scripts/smoke-file-dialog.ps1"),
+            "-AppId",
+            String(pid),
+            "-Token",
+            token,
+            "-Action",
+            action,
+            "-FixtureType",
+            action === "Save" ? "Audio" : "Video",
+          ],
+          { windowsHide: true, timeout: 18000 },
+        );
+      workspace = (await ipc(page, "bootstrap", { language: "en" })).defaultWorkspaceId;
+      await ipc(page, "mutate", { workspace, mutation: { kind: "settings", language: "en", theme: "light" } });
+      await page.reload();
+      const rich = page.locator(".ProseMirror").first();
+      const audio = rich.locator("audio");
+      const media = await ipc(page, "media_root", {});
+      const menu = async (name) => {
+        await rich.getByRole("button", { name: "Audio actions" }).click();
+        await page.getByRole("menuitem", { name, exact: true }).click();
+      };
+      await rich.click();
+      await page.keyboard.insertText(marker);
+      await rich.press("Enter");
+      await page.keyboard.type("/audio");
+      await page.getByRole("menuitem", { name: "Audio", exact: true }).click();
+      const target = rich.locator(".kakdela-audio-empty");
+      await target.scrollIntoViewIfNeeded();
+      const box = await target.boundingBox();
+      const session = await page.context().newCDPSession(page);
+      try {
+        for (const type of ["dragEnter", "dragOver", "drop"]) {
+          await session.send("Input.dispatchDragEvent", {
+            type,
+            x: box.x + 25,
+            y: box.y + 10,
+            data: { items: [], files: [join(fixtures, "tail.mp4")], dragOperationsMask: 1 },
+          });
+        }
+      } finally {
+        await session.detach();
+      }
+      await expect.poll(() => references(page), { timeout: 20000 }).toHaveLength(1);
+      const [old] = await references(page);
+      const original = await ipc(page, "attachment_src", { id: old });
+      assert.match(original.filename, /\.m4a$/);
+      await verifyTone(join(media, original.filename), 220);
+      await playAudio(audio);
+      await menu("Replace file");
+      await dialog("Cancel");
+      await expect(rich.locator('.kakdela-audio[data-phase="ready"]')).toHaveCount(1);
+      assert.deepEqual(await references(page), [old]);
+      await menu("Replace file");
+      await dialog("Open");
+      await expect
+        .poll(
+          async () => {
+            const ids = await references(page);
+            return ids.length === 1 && ids[0] !== old;
+          },
+          { timeout: 20000 },
+        )
+        .toBe(true);
+      [asset] = await references(page);
+      const current = await ipc(page, "attachment_src", { id: asset });
+      assert.match(current.filename, /\.m4a$/);
+      assert(current.size > 0 && current.size < 1024 * 1024);
+      await playAudio(audio);
+      await menu("Save audio as…");
+      await dialog("Save");
+      await expect.poll(() => existsSync(download) && statSync(download).size).toBe(current.size);
+      assert(readFileSync(download).equals(readFileSync(join(media, current.filename))));
+      await verifyTone(download, 880);
+    }, profile);
+  } finally {
+    unlinkSync(input);
+  }
+  await run(async (page) => {
+    assert.deepEqual(await references(page), [asset]);
+    await playAudio(page.locator(".ProseMirror audio"));
+  }, profile);
+  assert.deepEqual(network, []);
+  assert.deepEqual(failures, []);
+  console.log("WebView2 video drop, picker cancellation, replacement, download and restart passed");
+} else if (process.argv.includes("--recording")) {
   const profile = join(scratch, "recording-" + fixture);
   const marker = "Recorded " + fixture;
   let workspace, asset;
-  await run(async (page) => {
+  await run(async (page, pid) => {
     workspace = (await ipc(page, "bootstrap", { language: "en" })).workspaces[0].id;
     await ipc(page, "mutate", { workspace, mutation: { kind: "settings", language: "en", theme: "light" } });
     await page.reload();
     const rich = page.locator(".ProseMirror").first();
     await rich.click();
     await page.keyboard.insertText(marker);
-    await recordAndRetry(page, rich);
+    await recordAndRetry(page, rich, pid);
     await expect
       .poll(async () => {
         const note = (await ipc(page, "snapshot", { workspace })).notes.find((n) => n.markdown.includes(marker));

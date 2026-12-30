@@ -59,9 +59,15 @@ try {
     'Internet blocked on VM before launch'
     # Use the same isolated binary and fresh libraries for each WebView2 test.
     # These synthetic WebView inputs do not exercise Windows device permissions.
+    $captures = @(Get-CimInstance Win32_PnPEntity -Filter "PNPClass='AudioEndpoint'" | Where-Object {
+        $_.PNPDeviceID -like 'SWD\MMDEVAPI\{0.0.1.*' -and $_.Status -eq 'OK'
+    })
+    "Windows Audio service $((Get-Service Audiosrv).Status), healthy capture endpoints $($captures.Count)"
     $env:PLUMB_TEST_RECORD = '1'
-    foreach ($scenario in @('--recording', '--ai', '--audio-ai')) {
-        node scripts/smoke-desktop.mjs $scenario
+    foreach ($scenario in @('--video', '--recording', '--ai', '--audio-ai', '--chat')) {
+        $options = @($scenario)
+        if ($scenario -eq '--recording') { $options += '--consent' }
+        node scripts/smoke-desktop.mjs @options
         if ($LASTEXITCODE) {throw "WebView2 $scenario failed"}
         if (!(Test-Path "$library\.plumb-smoke-profile")) {throw 'Missing smoke marker'}
         if ($scenario -eq '--recording') {

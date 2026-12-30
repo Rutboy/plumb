@@ -53,21 +53,30 @@ pub(crate) struct Media {
     pub(crate) track: Option<Track>,
 }
 
+// Match tauri-build's externalBin destination. Cargo can run unit tests
+// from either deps/ or build/<package>/<hash>/out/ in the same profile.
+#[cfg(test)]
+fn test_profile(out: &Path) -> Result<&Path> {
+    out.ancestors()
+        .find(|path| path.ends_with("build"))
+        .and_then(Path::parent)
+        .ok_or(Error::File)
+}
+
 fn executable(name: &str) -> Result<PathBuf> {
     let name = format!("plumb-{name}{}", std::env::consts::EXE_SUFFIX);
     #[cfg(test)]
-    if let Some(dir) = std::env::var_os("PLUMB_TEST_MEDIA_BIN") {
-        return Ok(PathBuf::from(dir).join(name).canonicalize()?);
+    {
+        if let Some(dir) = std::env::var_os("PLUMB_TEST_MEDIA_BIN") {
+            return Ok(PathBuf::from(dir).join(name).canonicalize()?);
+        }
+        Ok(test_profile(Path::new(env!("OUT_DIR")))?.join(name))
     }
-    let exe = std::env::current_exe()?;
-    let dir = exe.parent().ok_or(Error::File)?;
-    #[cfg(test)]
-    let dir = if dir.ends_with("deps") {
-        dir.parent().ok_or(Error::File)?
-    } else {
-        dir
-    };
-    Ok(dir.join(name))
+    #[cfg(not(test))]
+    {
+        let exe = std::env::current_exe()?;
+        Ok(exe.parent().ok_or(Error::File)?.join(name))
+    }
 }
 
 struct Process(Child);
@@ -631,6 +640,32 @@ fn wav_part(pcm: &[u8]) -> Vec<u8> {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn test_decoder_uses_the_cargo_profile_for_both_build_layouts() {
+        let profile = Path::new("build/target/debug");
+        for relative in ["build/plumb-hash/out", "build/plumb/hash/out"] {
+            assert_eq!(test_profile(&profile.join(relative)).unwrap(), profile);
+        }
+        assert!(test_profile(Path::new("target/debug/deps")).is_err());
+    }
+
+    #[test]
+    fn bundled_media_executables_start() {
+        for name in ["ffprobe", "ffmpeg"] {
+            let path = executable(name).unwrap();
+            assert!(path.is_file(), "Missing bundled {name} in the test profile");
+            let result = Command::new(path)
+                .env_clear()
+                .arg("-version")
+                .output()
+                .unwrap();
+            assert!(result.status.success());
+            assert!(result
+                .stdout
+                .starts_with(format!("{name} version 8.1.4 ").as_bytes()));
+        }
+    }
 
     fn aac_lc_track(rate: u32, duration: String) -> Track {
         Track {
