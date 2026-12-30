@@ -1,6 +1,7 @@
 """Synthetic stored ZIP and independent comparison of a closed smoke library."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import sqlite3
 import sys
@@ -8,7 +9,8 @@ import zipfile
 
 root = Path(".tooling/desktop-smoke")
 seed = root / "large-seed.zip"
-files = [("large.bin", 257), ("shared.bin", 5)]
+large = os.getenv("PLUMB_TEST_ZIP64") == "1"
+files = [("large.bin", 4097 if large else 257), ("shared.bin", 5)]
 space = "spaces/Alpha/notes/"
 target = "spaces/Beta/notes/Target.md"
 day = "spaces/Alpha/journal/2026/03/2026-03-01.md"
@@ -40,10 +42,18 @@ def fixture():
         for k, (name, size) in enumerate(files, 1):
             path = f"files/{k}/{name}"
             index["names"][path] = name
-            with archive.open(path, "w") as out:
+            with archive.open(path, "w", force_zip64=large) as out:
                 for _ in range(size):
                     out.write(bytes([k]) * 1048576)
         archive.writestr("plumb.json", json.dumps(index))
+    if large:
+        # Match the Rust writer's ZIP32 sentinel fields. The checked ZIP64
+        # footer holds the actual directory size and offset.
+        with seed.open("r+b") as f:
+            f.seek(-22-len(archive.comment), 2)
+            assert f.read(4) == b"PK\x05\x06"
+            f.seek(8, 1)
+            f.write(b"\xff"*8)
     print(seed, seed.stat().st_size)
 
 
