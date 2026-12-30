@@ -379,6 +379,35 @@ export async function planImport(preview: Preview, mapping: Mapping, library: Li
   };
 }
 
+export async function verifiedImport(
+  preview: Preview,
+  mapping: Mapping,
+  library: Library,
+  progress: Progress,
+  verify: (asset: Attachment) => Promise<boolean | "limited" | "onDemand">,
+) {
+  let plan = await planImport(preview, mapping, library, progress);
+  const used = new Set(plan.payload.assets);
+  const invalid = new Set<string>();
+  const warnings: Issue[] = [];
+  for (const { asset, path } of preview.selection.entries) {
+    if (asset?.kind !== "image" || !used.has(asset.id)) continue;
+    const valid = await verify(asset);
+    if (valid === "limited") warnings.push({ path, reason: "previewSize" });
+    else if (valid === "onDemand") warnings.push({ path, reason: "onDemand" });
+    else if (!valid) invalid.add(asset.id);
+  }
+  if (invalid.size) {
+    if (preview.selection.paged) throw new Error("damaged image");
+    const entries = preview.selection.entries.map((entry) =>
+      entry.asset && invalid.has(entry.asset.id) ? { path: entry.path, issue: "damaged" as const } : entry,
+    );
+    plan = await planImport(inspect({ ...preview.selection, entries }), mapping, library, progress);
+  }
+  for (const warning of warnings) plan.report.issues.push(warning);
+  return plan;
+}
+
 // Adapted from KakDela lib/export.ts. Allocate all paths before projecting any links.
 function basename(value: string) {
   let safe =
@@ -391,7 +420,8 @@ function basename(value: string) {
       .slice(0, 52)
       .join("")
       .replace(/[ .]+$/, "") || "Untitled";
-  if (/^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³])(?:\.|$)/i.test(safe)) safe = "_" + safe;
+  if (/^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³])$/i.test(safe.split(".", 1)[0].trimEnd()))
+    safe = "_" + safe;
   return safe;
 }
 function fileBasename(name: string) {

@@ -5,6 +5,7 @@ import {
   exportPackage,
   inspect,
   planImport,
+  verifiedImport,
   type Library,
   type Selection,
 } from "@/lib/transfer";
@@ -357,6 +358,44 @@ describe("portable notes", () => {
     const result = await planImport(exported(pkg.documents.map(([path, text]) => ({ path, text }))), mapping, empty);
     expect(result.payload.notes[0].markdown).toBe(body);
     expect(result.report.links).toBe(1);
+  });
+  it("keeps a legacy original with restricted preview when another image fails", async () => {
+    const large = asset("image", "wide.png"),
+      bad = asset("image", "bad.png");
+    const input = preview([
+      { path: "notes/x.md", text: "![wide](../wide.png) ![bad](../bad.png)" },
+      { path: "wide.png", asset: large },
+      { path: "bad.png", asset: bad },
+      {
+        path: "plumb.json",
+        text: JSON.stringify({
+          version: 1,
+          spaces: { "": "Legacy" },
+          notes: { "notes/x.md": { title: "Photo", area: "notes", folder: [], day: null, wiki: [] } },
+        }),
+      },
+    ]);
+    const result = await verifiedImport(
+      input,
+      mapping,
+      empty,
+      async () => {},
+      async (item) => (item === large ? "limited" : false),
+    );
+    expect(result.payload.assets).toEqual([large.id]);
+    expect(result.payload.notes[0].markdown).toContain("/api/images/" + large.id);
+    expect(result.report.issues.map((i) => i.reason)).toEqual(["damaged", "previewSize"]);
+  });
+  it("uses safe physical names for device prefixes with spaces before the extension", async () => {
+    const pkg = await exportPackage({
+      spaces: [{ id: workspace, name: "Home", folders: [], notes: [note("CON .report", "x"), note("AUX .data", "y")] }],
+      assets: [],
+    });
+    expect(pkg.documents.slice(0, 2).map(([path]) => path)).toEqual(["notes/_CON .report.md", "notes/_AUX .data.md"]);
+    expect(exported(pkg.documents.map(([path, text]) => ({ path, text }))).notes.map((n) => n.title)).toEqual([
+      "AUX .data",
+      "CON .report",
+    ]);
   });
   it("still imports the legacy Plumb v1 manifest", async () => {
     const input = preview([

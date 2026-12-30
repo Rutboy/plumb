@@ -18,7 +18,7 @@ import type { Language, Named } from "@/model";
 import { local } from "@/platform";
 import {
   inspect,
-  planImport,
+  verifiedImport,
   exportPackage,
   conflicts,
   type Preview,
@@ -33,7 +33,7 @@ type Props = {
   flush(): Promise<boolean>;
   refresh(): Promise<void>;
 };
-type Result = Awaited<ReturnType<typeof planImport>>["report"] & { folders: number };
+type Result = Awaited<ReturnType<typeof verifiedImport>>["report"] & { folders: number };
 
 export function DataTransferActions(props: Props) {
   const [mode, setMode] = useState<"import" | "export">();
@@ -261,30 +261,10 @@ function TransferDialog({
         return;
       }
       if (!preview || !library) return;
-      let plan = await planImport(preview, mapping, library, progress);
-      const invalid = new Set<string>();
-      const used = new Set(plan.payload.assets);
-      for (const { asset, path } of preview.selection.entries) {
-        if (cancelled.current) return;
-        if (asset?.kind !== "image" || !used.has(asset.id)) continue;
-        const valid = await local.validTransferImage(
-          preview.selection.operation,
-          asset.id,
-          asset.size,
-          () => cancelled.current,
-        );
-        if (valid === "limited" && preview.selection.paged) plan.report.issues.push({ path, reason: "previewSize" });
-        else if (valid === "onDemand") plan.report.issues.push({ path, reason: "onDemand" });
-        else if (valid !== true) invalid.add(asset.id);
-      }
-      if (invalid.size && preview.selection.paged) throw new Error("damaged image");
-      if (invalid.size) {
-        const entries = preview.selection.entries.map((entry) =>
-          entry.asset && invalid.has(entry.asset.id) ? { path: entry.path, issue: "damaged" as const } : entry,
-        );
-        plan = await planImport(inspect({ ...preview.selection, entries }), mapping, library, progress);
-      }
-      const { payload, report } = plan;
+      const { payload, report } = await verifiedImport(preview, mapping, library, progress, async (asset) => {
+        if (cancelled.current) throw new Error("cancel");
+        return local.validTransferImage(preview.selection.operation, asset.id, asset.size, () => cancelled.current);
+      });
       if (!payload.notes.length) {
         finish({ ...report, folders: 0 });
         return;

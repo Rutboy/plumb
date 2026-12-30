@@ -143,10 +143,12 @@ Both the light note and dark Journal PDFs had 12 pages and passed MuPDF checks f
 
 An initial stress import exceeded the 180 s smoke timeout during repeated full scans of the search index. After process termination, reopen found zero notes, no staged files and no managed media. Inserting new text directly fixed the scans. A subsequent run committed all 32,003 records and passed database comparison, but the normal 7.5 s click deadline expired during workspace refresh. The stress case now waits explicitly for Done to become enabled. Termination during a ZIP64 export left a private partial which was removed on reopen with all 1,003 source records intact.
 
-**Measured runs on Windows NT 10.0.26300, WebView2 159.0.4402.78.** The 32,003-record ZIP had 32,133 entries, 114,232,982 Markdown bytes and 18,930,817 index bytes. The 1,003-record ZIP64 had 1,011 entries and 4,357,382,469 bytes. Both passed independent CRC checks. Both clean reimports matched all Markdown after ID substitution, two workspace groups, five folders, the Journal date, destination IDs, three shared attachment sizes and SHA-256 values. The large BMP opened at 4096×3072. Both cancellations and retry passed with the ZIP64 seed. These measurements preceded the final physical payload bound and deep logical folder guard.
+**Measured runs on Windows NT 10.0.26300, WebView2 159.0.4402.78.** The 32,003-record ZIP had 32,133 entries, 114,232,982 Markdown bytes and 18,930,817 index bytes. The 1,003-record ZIP64 had 1,011 entries and 4,357,382,469 bytes. Both passed independent CRC checks. Both clean reimports matched all Markdown after ID substitution, two workspace groups, five folders, the Journal date, destination IDs, three shared attachment sizes and SHA-256 values. The large BMP opened at 4096×3072. Both cancellations and retry passed with the ZIP64 seed. The stress and ZIP64 measurements below preceded the final physical payload bound and deep logical folder guard. The smaller control ran with both guards enabled.
 
 | Pass | Import / export, seconds | Native / combined peak RSS, MiB | Stage plus spool / Downloads partial, MiB |
 | --- | --- | --- | --- |
+| 1,003, legacy v1 control, 262 MiB of files | 5.383 / 5.029 | 73.8 / 899.1 | 277.3 / 279.5 |
+| 1,003, v2 control reimport | 9.757 / — | 54.0 / 680.6 | 279.5 / — |
 | 32,003, seed and export | 74.223 / 64.813 | 1,624.1 / 5,394.6 | 561.8 / 435.7 |
 | 32,003, clean reimport | 50.683 / — | 205.9 / 1,336.0 | 539.0 / — |
 | 1,003, ZIP64 seed and export | 19.273 / 20.932 | 54.2 / 1,039.3 | 4,155.5 / 4,155.5 |
@@ -154,7 +156,7 @@ An initial stress import exceeded the 180 s smoke timeout during repeated full s
 
 The 32,003 pass includes waiting for the UI refresh before timing import completion. The smaller pass stops the import clock at the report. Combined memory includes shared pages and opening the workspace. Large text and normal workspace refresh are still expensive. Compare the binary-heavy pass with the smaller binary control in stage 2.1. The streamed files did not require their full size in resident memory.
 
-The reference checkout passed 129 tests in eight import, export, dialog and PDF files. Plumb passed 1,354 frontend tests with four skipped. Local Rust reported 242 passed, 13 failed and six ignored. The same credential-dependent tests as stage 2.1 failed in AI, subscription and CalDAV suites, including the three isolated credential probes. The separate ZIP64 directory test passed. The full local native suite remains red.
+The reference checkout passed 129 tests in eight import, export, dialog and PDF files. Plumb passed 1,354 frontend tests with four skipped before two further regression cases for v1 image retention and Windows device names. All 19 focused transfer tests passed. Local Rust reported 242 passed, 13 failed and six ignored. The same credential-dependent tests as stage 2.1 failed in AI, subscription and CalDAV suites, including the three isolated credential probes. The separate ZIP64 directory test passed. The full local native suite remains red.
 
 **Still open.** No interactive macOS, physical drag, system-wide offline run, handler dispatch or limited-volume run was available. This Windows session lacks an administrator-controlled disposable volume. A 64 GiB physical round trip would require more than 320 GiB for five copies before temporary storage. The production budget test accounts for 64 GiB plus one byte and actual ZIP64 I/O is exercised above 4 GiB. Keep acceptance open.
 
