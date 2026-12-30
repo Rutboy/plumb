@@ -22,6 +22,7 @@ const STORED_TOTAL: u64 = 64 * 1024 * MIB;
 const COUNT: usize = 32_000;
 const NOTE_BYTES: u64 = 16 * MIB;
 const TEXT_BYTES: u64 = 96 * MIB;
+const MIN_MEDIA_BYTES: u64 = 20;
 const INDEX_BYTES: u64 = 16 * MIB;
 const TEXT: u64 = MIB / 2;
 const MANIFEST: &str = "plumb.json";
@@ -700,7 +701,7 @@ impl Stage {
                 || (!file
                     && (image && kind != "image"
                         || audio && kind != "audio"
-                        || (image || audio) && size < 20))
+                        || (image || audio) && size < MIN_MEDIA_BYTES))
             {
                 if paged
                     || self.progress.copy(&mut input, io::sink())?.0 + header.len() as u64 != size
@@ -1295,6 +1296,11 @@ impl Store {
             if captured.is_some() && captured != expected {
                 return Err(Error::Conflict);
             }
+            // A direct editor drop can match a signature alone (e.g. "BM").
+            // Do not publish a media entry the strict reader would reject.
+            if asset.size == 0 || asset.kind != "file" && asset.size < MIN_MEDIA_BYTES {
+                return Err(Error::Invalid);
+            }
             if asset.kind == "audio"
                 && asset.filename.ends_with(".m4a")
                 && !crate::ai::valid_m4a(
@@ -1840,6 +1846,39 @@ mod tests {
         );
         assert!(matches!(result, Err(Error::Conflict)));
         assert_eq!(tmp.path().read_dir().unwrap().count(), 1);
+    }
+
+    #[test]
+    fn rejects_signature_only_media_before_publication_but_allows_short_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::open(tmp.path().join("store")).unwrap();
+        for (path, bytes) in [
+            ("images/a.bmp", b"BM".as_slice()),
+            ("audio/a.mp3", b"ID3"),
+            ("files/1/a.txt", b"hi"),
+        ] {
+            let item = store
+                .import_bytes(path.rsplit('/').next().unwrap(), bytes)
+                .unwrap();
+            let result = store.write_package(
+                tmp.path(),
+                [Ok((
+                    MANIFEST.into(),
+                    r#"{"version":2,"spaces":{},"notes":{}}"#.into(),
+                ))]
+                .into_iter(),
+                vec![(path.into(), item.id, None)],
+                &Progress::default(),
+            );
+            if path.starts_with("files/") {
+                let stage =
+                    Stage::prepare(&store.root, vec![tmp.path().join(result.unwrap())]).unwrap();
+                assert_eq!(stage.assets.len(), 1);
+            } else {
+                assert!(matches!(result, Err(Error::Invalid)));
+                assert_eq!(tmp.path().read_dir().unwrap().count(), 1);
+            }
+        }
     }
 
     #[test]
