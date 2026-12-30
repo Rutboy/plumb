@@ -143,7 +143,7 @@ Both the light note and dark Journal PDFs had 12 pages and passed MuPDF checks f
 
 An initial stress import exceeded the 180 s smoke timeout during repeated full scans of the search index. After process termination, reopen found zero notes, no staged files and no managed media. Inserting new text directly fixed the scans. A subsequent run committed all 32,003 records and passed database comparison, but the normal 7.5 s click deadline expired during workspace refresh. The stress case now waits explicitly for Done to become enabled. Termination during a ZIP64 export left a private partial which was removed on reopen with all 1,003 source records intact.
 
-**Measured runs on Windows NT 10.0.26300, WebView2 159.0.4402.78.** The 32,003-record ZIP had 32,133 entries, 114,232,982 Markdown bytes and 18,930,817 index bytes. The 1,003-record ZIP64 had 1,011 entries and 4,357,382,469 bytes. Both passed independent CRC checks. Both clean reimports matched all Markdown after ID substitution, two workspace groups, five folders, the Journal date, destination IDs, three shared attachment sizes and SHA-256 values. The large BMP opened at 4096×3072. Both cancellations and retry passed with the ZIP64 seed. The stress and ZIP64 measurements below preceded the final physical payload bound and deep logical folder guard. The smaller control ran with both guards enabled.
+**Measured runs on Windows NT 10.0.26300, WebView2 159.0.4402.78.** The 32,003-record ZIP had 32,133 entries, 114,232,982 Markdown bytes and 18,930,817 index bytes. The 1,003-record ZIP64 had 1,011 entries and 4,357,382,469 bytes. Both passed independent CRC checks. Both clean reimports matched all Markdown after ID substitution, two workspace groups, five folders, the Journal date, destination IDs, three shared attachment sizes and SHA-256 values. The large BMP opened at 4096×3072. Both cancellations and retry passed with the ZIP64 seed. The smaller control used a56e9d3. The first table retains the earlier stress and ZIP64 measurements for comparison.
 
 | Pass | Import / export, seconds | Native / combined peak RSS, MiB | Stage plus spool / Downloads partial, MiB |
 | --- | --- | --- | --- |
@@ -154,11 +154,24 @@ An initial stress import exceeded the 180 s smoke timeout during repeated full s
 | 1,003, ZIP64 seed and export | 19.273 / 20.932 | 54.2 / 1,039.3 | 4,155.5 / 4,155.5 |
 | 1,003, ZIP64 clean reimport | 25.874 / — | 91.7 / 754.4 | 4,155.5 / — |
 
+After a56e9d3, the transfer path moved raw Markdown into separate files, batched the versioned workspace read and started newly imported branches above 1,000 records collapsed. An earlier restart missed the 20 s smoke deadline. Profiling on the same disposable library measured 39.3 s with all five branches expanded and 6.8 s with them collapsed. The updated smoke passed with the original start deadline. Expanding very large branches may still be expensive.
+
+| Follow-up | Import / export, seconds | Native / combined peak RSS, MiB | Stage plus spool / Downloads partial, MiB |
+| --- | --- | --- | --- |
+| 32,003, seed and export | 38.671 / 22.732 | 363.3 / 1,241.3 | 535.0 / 435.7 |
+| 32,003, clean reimport | 33.267 / — | 135.9 / 1,110.7 | 534.7 / — |
+| 1,003, ZIP64 seed and export | 18.455 / 13.706 | 38.0 / 977.8 | 4,172.5 / 4,155.5 |
+| 1,003, ZIP64 clean reimport | 19.825 / — | 50.7 / 769.1 | 4,172.5 / — |
+
 The 32,003 pass includes waiting for the UI refresh before timing import completion. The smaller pass stops the import clock at the report. Combined memory includes shared pages and opening the workspace. Large text and normal workspace refresh are still expensive. Compare the binary-heavy pass with the smaller binary control in stage 2.1. The streamed files did not require their full size in resident memory.
 
-The reference checkout passed 129 tests in eight import, export, dialog and PDF files. Plumb passed 1,354 frontend tests with four skipped before two further regression cases for v1 image retention and Windows device names. All 19 focused transfer tests passed. Local Rust reported 242 passed, 13 failed and six ignored. The same credential-dependent tests as stage 2.1 failed in AI, subscription and CalDAV suites, including the three isolated credential probes. The separate ZIP64 directory test passed. The full local native suite remains red.
+The reference checkout passed 129 tests in eight import, export, dialog and PDF files. Plumb passed 1,360 frontend tests with four skipped, including 23 focused transfer tests. Local Rust reported 245 passed, 13 failed and eight ignored. The same credential-dependent tests as stage 2.1 failed in AI, subscription and CalDAV suites, including the three isolated credential probes. The separate ZIP64 directory test passed. The full local native suite remains red.
 
-**Still open.** No interactive macOS, physical drag, system-wide offline run, handler dispatch or limited-volume run was available. This Windows session lacks an administrator-controlled disposable volume. A 64 GiB physical round trip would require more than 320 GiB for five copies before temporary storage. The production budget test accounts for 64 GiB plus one byte and actual ZIP64 I/O is exercised above 4 GiB. Keep acceptance open.
+**Volume tests.** Set PLUMB_TEST_SMALL_VOLUME to an empty directory on a dedicated local test volume of 8 to 128 MiB. Never use a normal data volume. Run npm run rust:test -- --lib exhausted_volume_ -- --ignored --test-threads=1 --nocapture. The probe must receive StorageFull. One test checks an existing download, partial cleanup, attachment and Markdown staging and retries. The other requires SQLite WAL support. It leaves about 512 KiB free for a 2 MiB import, checks rollback and the missing receipt, releases pressure and verifies a single committed note after retry, reopen and replay. The macOS CI step creates a private APFS image, checks its mount and capacity and detaches it on exit.
+
+On Windows the production ZIP writer, attachment staging and Markdown spool hit real error 112 on a separate 8 MiB WSL tmpfs. The previous ZIP survived, private files were cleaned and retries on a larger volume succeeded. The WSL network path returned SQLITE_BUSY at WAL setup, so this run does not establish SQLite behavior on a full local NTFS volume. Use a disposable VM for the remaining native Windows check.
+
+**Still open.** Interactive macOS, physical drag, system-wide offline runs, handler dispatch and Windows native volume acceptance remain pending. A 64 GiB physical round trip would require more than 320 GiB for five copies before temporary storage. The production budget test accounts for 64 GiB plus one byte and actual ZIP64 I/O is exercised above 4 GiB. Keep acceptance open.
 
 ### Stage 2.1 acceptance
 

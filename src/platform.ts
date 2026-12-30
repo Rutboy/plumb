@@ -91,7 +91,7 @@ async function commitNote(workspace: string, change: SaveNote): Promise<number> 
   } catch (error) {
     if (error === "conflict" || error === "invalid" || error === "missing") throw error;
     // A transport failure can follow COMMIT. Read without triggering repairs.
-    const state = await withReceiptTimeout(invoke<Snapshot>("snapshot", { workspace })).catch(() => undefined);
+    const state = await withReceiptTimeout(uncachedSnapshot<Snapshot>(workspace)).catch(() => undefined);
     const note = state?.notes.find((n) => n.id === change.id && !n.deletedAt);
     const canonical = (data: unknown) =>
       JSON.stringify(data, (_, value) =>
@@ -123,10 +123,7 @@ async function commitNote(workspace: string, change: SaveNote): Promise<number> 
 
 function wikiSnapshot(workspace: string) {
   return withReceiptTimeout(
-    invoke<Pick<Snapshot, "notes" | "folders"> & { wikiRenameToken: string }>("snapshot", {
-      workspace,
-      wikiRename: true,
-    }),
+    uncachedSnapshot<Pick<Snapshot, "notes" | "folders"> & { wikiRenameToken: string }>(workspace, true),
   );
 }
 
@@ -199,7 +196,67 @@ async function commitTree<T>(workspace: string, mutation: TreeEdit) {
 }
 
 let checkedReferences = new Set<string>();
-type VersionedSnapshot = Snapshot & { snapshotToken: string };
+type VersionedSnapshot = Snapshot & { snapshotToken: string; bodyLengths?: number[] };
+
+type TextSnapshot = Pick<VersionedSnapshot, "snapshotToken" | "bodyLengths" | "notes">;
+
+async function uncachedSnapshot<T extends Pick<Snapshot, "notes">>(workspace: string, wikiRename = false): Promise<T> {
+  const checked = checkedReferences;
+  for (let attempt = 0; ; attempt++) {
+    const state = await invoke<T & TextSnapshot>(
+      "snapshot",
+      wikiRename ? { workspace, wikiRename: true } : { workspace, known: "" },
+    );
+    if (!state || checked !== checkedReferences) throw Error("conflict");
+    try {
+      if (state.bodyLengths) await hydrateSnapshot(workspace, state);
+      if (checked !== checkedReferences) throw Error("conflict");
+      return state;
+    } catch (error) {
+      if (error !== "conflict" || checked !== checkedReferences || attempt >= 2) throw error;
+    }
+  }
+}
+
+async function hydrateSnapshot(workspace: string, state: TextSnapshot) {
+  const lengths = state.bodyLengths;
+  if (!lengths) return;
+  if (lengths.length !== state.notes.length) throw new Error("snapshot size");
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  let index = 0,
+    offset = 0;
+  while (index < lengths.length) {
+    const ranges: [string, number, number][] = [];
+    let remaining = 1024 * 1024;
+    const start = index;
+    while (index < lengths.length && ranges.length < 1024 && remaining > 0) {
+      const size = Math.min(lengths[index] - offset, remaining);
+      if (!offset) state.notes[index].markdown = "";
+      if (size) ranges.push([state.notes[index].id, offset, size]);
+      remaining -= size;
+      offset += size;
+      if (offset === lengths[index]) {
+        index++;
+        offset = 0;
+      }
+    }
+    if (!ranges.length) continue;
+    const bytes = new Uint8Array(
+      await invoke<ArrayBuffer>("snapshot_text", { workspace, token: state.snapshotToken, ranges }),
+    );
+    if (bytes.length !== 1024 * 1024 - remaining) throw new Error("snapshot text");
+    let at = 0,
+      n = start;
+    for (const [, from, size] of ranges) {
+      while (!lengths[n]) n++;
+      state.notes[n].markdown += decoder.decode(bytes.subarray(at, at + size), { stream: from + size < lengths[n] });
+      at += size;
+      n++;
+    }
+  }
+  delete state.bodyLengths;
+}
+
 // Keep at most the foreground workspace and its last switch destination.
 const recent = new Map<string, VersionedSnapshot>();
 const reading = new Map<string, Promise<Snapshot>>();
@@ -237,7 +294,7 @@ async function repairReferences(workspace: string, state: Snapshot) {
   return repaired.size;
 }
 
-async function readSnapshot(workspace: string, retain: boolean): Promise<Snapshot> {
+async function readSnapshot(workspace: string, retain: boolean, attempt = 0): Promise<Snapshot> {
   const checked = checkedReferences;
   const generation = writeGeneration;
   const previous = recent.get(workspace);
@@ -251,6 +308,20 @@ async function readSnapshot(workspace: string, retain: boolean): Promise<Snapsho
     if (!previous) throw Error("missing");
     if (retain) remember(workspace, previous);
     return previous;
+  }
+  if (state.bodyLengths) {
+    try {
+      await hydrateSnapshot(workspace, state);
+    } catch (error) {
+      if (checked !== checkedReferences) throw Error("conflict");
+      if (generation !== writeGeneration) return local.snapshot(workspace, retain);
+      // A background database write can invalidate the native token before
+      // any frontend notification. Avoid rejoining our own pending promise.
+      if (error === "conflict" && attempt < 2) return readSnapshot(workspace, retain, attempt + 1);
+      throw error;
+    }
+    if (checked !== checkedReferences) throw Error("conflict");
+    if (generation !== writeGeneration) return local.snapshot(workspace, retain);
   }
   if (!checked.has(workspace)) {
     const repairs = await repairReferences(workspace, state);
@@ -314,7 +385,60 @@ async function writeTransfer(session: string, parts: Iterable<string>) {
   if (buffer) await send(buffer.length);
 }
 
+// Raw bodies have their own cursors. Keep only a read-ahead chunk and a
+// bounded write buffer while the catalogue stays available for link resolution.
+function transferBodies(session: string, operation?: string) {
+  let bytes = new Uint8Array(0),
+    start = 0,
+    buffer = "",
+    sent = 0,
+    total = 0;
+  const encoder = new TextEncoder();
+  async function flush() {
+    if (!buffer) return;
+    sent = await invoke<number>("write_transfer", { session, body: true, offset: sent, chunk: buffer });
+    if (sent !== total) throw new Error("incomplete text write");
+    buffer = "";
+  }
+  return {
+    flush,
+    async read({ offset, length }: import("./lib/transfer").BodyRange) {
+      const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+      const parts: string[] = [];
+      while (length) {
+        if (offset < start || offset >= start + bytes.length) {
+          start = offset;
+          bytes = new Uint8Array(
+            await invoke<ArrayBuffer>("read_transfer", { session, offset, body: true, operation }),
+          );
+          if (!bytes.length) throw new Error("missing text");
+        }
+        const at = offset - start;
+        const n = Math.min(length, bytes.length - at);
+        parts.push(decoder.decode(bytes.subarray(at, at + n), { stream: n < length }));
+        offset += n;
+        length -= n;
+      }
+      return parts.join("");
+    },
+    async write(text: string) {
+      const offset = total;
+      for (let pos = 0; pos < text.length; ) {
+        let end = Math.min(text.length, pos + 128 * 1024);
+        if (end < text.length && /[\ud800-\udbff]/.test(text[end - 1])) end--;
+        const segment = text.slice(pos, end);
+        buffer += segment;
+        total += encoder.encode(segment).length;
+        if (buffer.length >= 128 * 1024) await flush();
+        pos = end;
+      }
+      return { offset, length: total - offset };
+    },
+  };
+}
+
 export const local = {
+  transferBodies,
   beginTransfer: (session: string) => invoke<void>("begin_transfer", { session }),
   endTransfer: (session: string, accept?: string) => invoke<void>("end_transfer", { session, accept }),
   transferProgress: (session: string) => invoke<number>("transfer_progress", { session }),
@@ -403,7 +527,7 @@ export const local = {
     function* records() {
       yield JSON.stringify([pkg.assets.length, pkg.documents.length]) + "\n";
       for (const asset of pkg.assets) yield JSON.stringify(asset) + "\n";
-      for (const document of pkg.documents) yield JSON.stringify(document) + "\n";
+      for (const [i, [path]] of pkg.documents.entries()) yield JSON.stringify([path, pkg.ranges[i]]) + "\n";
     }
     await writeTransfer(session, records());
     return invoke<string>("export_notes", { session });
@@ -493,7 +617,7 @@ export const local = {
   },
   // Bypass snapshot reuse and repair writes while comparing two versions.
   async readVersion(workspace: string, id: string) {
-    const snapshot = await withReceiptTimeout(invoke<Snapshot>("snapshot", { workspace }));
+    const snapshot = await withReceiptTimeout(uncachedSnapshot<Snapshot>(workspace));
     return snapshot.notes.find((n) => n.id === id && !n.deletedAt);
   },
   search: (workspace: string, query: string) => invoke<string[]>("search", { workspace, query }),
@@ -613,7 +737,7 @@ export async function saveChatNote(workspace: string, mutation: Extract<Mutation
     await withReceiptTimeout(local.mutate(workspace, mutation));
   } catch (error) {
     if (error === "invalid" || error === "conflict") throw error;
-    const state = await withReceiptTimeout(invoke<Snapshot>("snapshot", { workspace }));
+    const state = await withReceiptTimeout(uncachedSnapshot<Snapshot>(workspace));
     const saved = state.notes.find((n) => n.id === mutation.id && !n.deletedAt);
     if (
       !saved ||

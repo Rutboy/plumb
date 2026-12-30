@@ -255,16 +255,27 @@ function TransferDialog({
     await run(async (session) => {
       if (!importing) {
         const snapshot = await local.transferSnapshot(session, selected);
-        const pkg = await exportPackage(snapshot, progress);
+        const bodies = local.transferBodies(session);
+        const pkg = await exportPackage(snapshot, progress, bodies);
+        await bodies.flush();
         status(tr("Запись ZIP…", "Writing ZIP…"));
         saved(await local.exportNotes(session, pkg));
         return;
       }
       if (!preview || !library) return;
-      const { payload, report } = await verifiedImport(preview, mapping, library, progress, async (asset) => {
-        if (cancelled.current) throw new Error("cancel");
-        return local.validTransferImage(preview.selection.operation, asset.id, asset.size, () => cancelled.current);
-      });
+      const bodies = local.transferBodies(session, preview.selection.operation);
+      const { payload, report } = await verifiedImport(
+        preview,
+        mapping,
+        library,
+        progress,
+        async (asset) => {
+          if (cancelled.current) throw new Error("cancel");
+          return local.validTransferImage(preview.selection.operation, asset.id, asset.size, () => cancelled.current);
+        },
+        bodies,
+      );
+      await bodies.flush();
       if (!payload.notes.length) {
         finish({ ...report, folders: 0 });
         return;

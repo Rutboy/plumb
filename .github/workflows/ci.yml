@@ -126,6 +126,21 @@ jobs:
         run: npm run rust:check
       - name: Run Rust tests
         run: npm run rust:test
+      - name: Check transfer rollback on a full APFS image
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          scratch=$(mktemp -d "$RUNNER_TEMP/plumb-volume.XXXXXXXX")
+          mount="$scratch/volume"
+          mkdir "$mount"
+          hdiutil create -size 128m -fs APFS -volname PlumbTest -type SPARSE "$scratch/test.sparseimage"
+          hdiutil attach -nobrowse -mountpoint "$mount" "$scratch/test.sparseimage"
+          trap 'hdiutil detach "$mount"' EXIT
+          test "$(stat -f %d "$mount")" != "$(stat -f %d "$scratch")"
+          test "$(df -k "$mount" | tail -1 | awk '{print $2}')" -le 131072
+          export PLUMB_TEST_SMALL_VOLUME="$mount/transfer"
+          mkdir "$PLUMB_TEST_SMALL_VOLUME"
+          npm run rust:test -- --lib exhausted_volume_ -- --ignored --test-threads=1 --nocapture
       - name: Compile desktop application
         if: inputs.installers != true
         run: npm run build:desktop -- --config .github/tauri-ci.json --target "$TAURI_TARGET" --no-bundle -- --locked

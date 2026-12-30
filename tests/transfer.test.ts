@@ -1,4 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { invoke } from "@tauri-apps/api/core";
+import { local } from "@/platform";
+
+vi.mock("@tauri-apps/api/core", async (original) => ({
+  ...(await original<typeof import("@tauri-apps/api/core")>()),
+  invoke: vi.fn(),
+}));
 import {
   appendImportedMarkdown,
   conflicts,
@@ -41,6 +48,132 @@ const empty: Library = { spaces: [], assets: [] };
 const preview = (entries: Selection["entries"]) => inspect({ operation: uuid(), archive: true, entries });
 const exported = (entries: Selection["entries"]) => inspect({ operation: uuid(), archive: true, paged: true, entries });
 describe("portable notes", () => {
+  it("reassembles imported workspace text with one snapshot token across UTF-8 boundaries", async () => {
+    const workspace = uuid();
+    const encoder = new TextEncoder();
+    const bodies = ["", "x".repeat(1048575) + "😀", "", "\ufeffДень\r\n"];
+    const notes = bodies.map((_, i) => note("n" + i, ""));
+    const data = new Map(notes.map((n, i) => [n.id, encoder.encode(bodies[i])]));
+    const header = {
+      notes,
+      bodyLengths: bodies.map((b) => encoder.encode(b).length),
+      snapshotToken: "stable",
+      references: [],
+    };
+    vi.mocked(invoke).mockImplementation(async (command, args) => {
+      if (command === "snapshot") return header;
+      expect(command).toBe("snapshot_text");
+      const msg = args as { token: string; ranges: [string, number, number][] };
+      expect(msg.token).toBe("stable");
+      const result = new Uint8Array(msg.ranges.reduce((n, r) => n + r[2], 0));
+      let at = 0;
+      for (const [id, offset, len] of msg.ranges) {
+        result.set(data.get(id)!.subarray(offset, offset + len), at);
+        at += len;
+      }
+      return result.buffer;
+    });
+    try {
+      const result = await local.snapshot(workspace, false);
+      expect(result.notes.map((n) => n.markdown)).toEqual(bodies);
+      expect(vi.mocked(invoke)).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.mocked(invoke).mockReset();
+    }
+  });
+  it("restarts a large snapshot when a background write invalidates its token", async () => {
+    const workspace = uuid();
+    const id = uuid();
+    const header = (snapshotToken: string) => ({
+      snapshotToken,
+      bodyLengths: [3],
+      notes: [note("name", "", { id })],
+      references: [],
+    });
+    const call = vi.mocked(invoke);
+    call
+      .mockResolvedValueOnce(header("old"))
+      .mockRejectedValueOnce("conflict")
+      .mockResolvedValueOnce(header("fresh"))
+      .mockResolvedValueOnce(new TextEncoder().encode("new").buffer);
+    try {
+      expect((await local.snapshot(workspace, false)).notes[0].markdown).toBe("new");
+      expect(call).toHaveBeenLastCalledWith("snapshot_text", { workspace, token: "fresh", ranges: [[id, 0, 3]] });
+    } finally {
+      call.mockReset();
+    }
+  });
+  it("streams exact UTF-8 ranges through IPC, including split characters, empty notes and BOM", async () => {
+    const session = uuid();
+    const encoder = new TextEncoder();
+    const values = ["", "a".repeat(131071) + "😀", "\ufeffПривет\r\n世界", "", "z".repeat(220000)];
+    const original = encoder.encode(values.join(""));
+    const written: Uint8Array[] = [];
+    let sent = 0;
+    vi.mocked(invoke).mockImplementation(async (command, args) => {
+      const message = args as { session: string; body: boolean; offset: number; chunk: string };
+      expect(message.session).toBe(session);
+      expect(message.body).toBe(true);
+      if (command === "read_transfer") return original.slice(message.offset, message.offset + 131072).buffer;
+      expect(command).toBe("write_transfer");
+      expect(message.offset).toBe(sent);
+      const data = encoder.encode(message.chunk);
+      expect(data.length).toBeLessThanOrEqual(1024 * 1024);
+      written.push(data);
+      sent += data.length;
+      return sent;
+    });
+    try {
+      const bodies = local.transferBodies(session);
+      const ranges = [];
+      for (const value of values) ranges.push(await bodies.write(value));
+      await bodies.flush();
+      expect(Buffer.concat(written).equals(Buffer.from(original))).toBe(true);
+      for (const i of [1, 3, 4, 0, 2]) expect(await bodies.read(ranges[i])).toBe(values[i]);
+    } finally {
+      vi.mocked(invoke).mockReset();
+    }
+  });
+  it("streams a complete path catalogue before projecting forward links and Journal appends", async () => {
+    const chunks: string[] = [];
+    const store = {
+      async read({ offset }: { offset: number }) {
+        return chunks[offset];
+      },
+      async write(text: string) {
+        return { offset: chunks.push(text) - 1, length: text.length };
+      },
+    };
+    const day = "2026-03-01";
+    const target = note("Target", "body");
+    const notes = [
+      note("Source", "[see](/notes/" + target.id + ")"),
+      ...Array.from({ length: 260 }, (_, i) => note("n" + i, "x")),
+      target,
+      note("", "new", { day }),
+    ];
+    const pkg = await exportPackage(
+      { spaces: [{ id: workspace, name: "Home", folders: [], notes }], assets: [] },
+      async () => {},
+      store,
+    );
+    expect(pkg.documents.every(([, text]) => text === "")).toBe(true);
+    const input = exported(
+      pkg.documents.map(([path], i) =>
+        path.endsWith(".json")
+          ? { path, text: chunks[pkg.ranges[i].offset] }
+          : { path, text: "", body: pkg.ranges[i], nonblank: true },
+      ),
+    );
+    const existing = { ...note("", "", { day, revision: 8 }), body: await store.write("before") };
+    const library = { spaces: [{ id: workspace, name: "Home", folders: [], notes: [existing] }], assets: [] };
+    expect(conflicts(input, mapping, library)).toBe(1);
+    const { payload } = await planImport(input, mapping, library, async () => {}, store);
+    expect(payload.notes.every((n) => n.body && n.markdown === "")).toBe(true);
+    const read = (title: string) => chunks[payload.notes.find((n) => n.title === title)!.body!.offset];
+    expect(read("")).toBe("before\n\n---\n\nnew");
+    expect(read("Source")).toBe("[see](/notes/" + payload.notes.find((n) => n.title === "Target")!.id + ")");
+  });
   it("keeps Journal reference labels private to the incoming fragment", async () => {
     const existing = note("", "![prior][img]\n\n[img]: https://example.org/a.png", { day: "2026-03-01" });
     const image = asset("image", "photo.png");

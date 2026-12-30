@@ -1,8 +1,8 @@
 use super::*;
-use crate::store::transfer::{memory_budget, publish, Progress, Stage};
+use crate::store::transfer::{memory_budget, publish, Body, Progress, Stage};
 use std::{
     fs::File,
-    io::{BufRead, BufReader, BufWriter, Read, Seek, Write},
+    io::{BufRead, BufReader, BufWriter, Read, Seek, SeekFrom, Write},
 };
 use store::valid_id;
 
@@ -14,6 +14,10 @@ struct Session {
     id: String,
     progress: Progress,
     packet: Option<File>,
+    source: Option<File>,
+    projected: Option<File>,
+    projected_size: usize,
+    projected_limit: usize,
     uploaded: usize,
     upload_limit: usize,
     exporting: bool,
@@ -45,18 +49,21 @@ impl Sessions {
         let length = file.stream_position()? as usize;
         file.rewind()?;
         self.access(id, |s| {
-            if s.uploaded > 0 || s.packet.is_some() {
+            if s.uploaded > 0 || s.projected_size > 0 || s.packet.is_some() {
                 return Err(Error::Conflict);
             }
             s.packet = Some(file);
             Ok(length)
         })
     }
-    fn receive(&self, id: &str) -> Result<File> {
+    fn receive(&self, id: &str, exporting: bool) -> Result<(File, Option<File>)> {
         self.access(id, |s| {
+            if s.exporting != exporting || s.uploaded == 0 {
+                return Err(Error::Conflict);
+            }
             let mut file = s.packet.take().ok_or(Error::Missing)?;
             file.rewind()?;
-            Ok(file)
+            Ok((file, s.projected.take()))
         })
     }
 }
@@ -71,6 +78,10 @@ pub fn begin_transfer(sessions: State<'_, Sessions>, session: String) -> Result<
         id: session,
         progress: Progress::default(),
         packet: None,
+        source: None,
+        projected: None,
+        projected_size: 0,
+        projected_limit: 0,
         uploaded: 0,
         upload_limit: memory_budget() as usize,
         exporting: false,
@@ -88,6 +99,7 @@ pub fn end_transfer(
     let mut slot = sessions.0.lock().map_err(|_| Error::Database)?;
     if slot.as_ref().is_some_and(|s| s.id == session) {
         let old = slot.take().ok_or(Error::Missing)?;
+        drop(slot);
         old.progress.cancel();
         if let Some(stage) = old
             .preview
@@ -102,12 +114,40 @@ pub fn end_transfer(
 pub fn transfer_progress(sessions: State<'_, Sessions>, session: String) -> Result<u64> {
     Ok(sessions.progress(&session)?.bytes())
 }
+fn body_chunk(file: &mut File, offset: usize) -> Result<tauri::ipc::Response> {
+    file.seek(SeekFrom::Start(offset as u64))?;
+    let mut bytes = vec![0; CHUNK];
+    let size = file.read(&mut bytes)?;
+    if size == 0 {
+        return Err(Error::Invalid);
+    }
+    bytes.truncate(size);
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
 #[tauri::command]
 pub fn read_transfer(
     sessions: State<'_, Sessions>,
+    pending: State<Pending>,
     session: String,
     offset: usize,
+    body: Option<bool>,
+    operation: Option<String>,
 ) -> Result<tauri::ipc::Response> {
+    if body == Some(true) {
+        if let Some(operation) = operation {
+            sessions.progress(&session)?.check()?;
+            let mut lock = pending.0.lock().map_err(|_| Error::Database)?;
+            let stage = lock
+                .as_mut()
+                .filter(|s| s.operation == operation)
+                .ok_or(Error::Missing)?;
+            return body_chunk(&mut stage.bodies, offset);
+        }
+        return sessions.access(&session, |s| {
+            body_chunk(s.source.as_mut().ok_or(Error::Missing)?, offset)
+        });
+    }
     sessions.access(&session, |s| {
         let file = s.packet.as_mut().ok_or(Error::Missing)?;
         if file.stream_position()? != offset as u64 {
@@ -130,35 +170,57 @@ pub fn write_transfer(
     session: String,
     offset: usize,
     chunk: String,
+    body: Option<bool>,
 ) -> Result<usize> {
-    let importing = offset == 0 && pending.0.lock().map_err(|_| Error::Database)?.is_some();
+    let source_size = if offset == 0 {
+        pending
+            .0
+            .lock()
+            .map_err(|_| Error::Database)?
+            .as_ref()
+            .map(|stage| stage.bodies.metadata().map(|m| m.len() as usize))
+            .transpose()?
+    } else {
+        None
+    };
     let root = if offset == 0 {
         Some(state.store()?.root.clone())
     } else {
         None
     };
     sessions.access(&session, |s| {
-        if chunk.is_empty()
-            || chunk.len() > CHUNK
-            || chunk.len() > s.upload_limit.saturating_sub(s.uploaded)
-        {
+        if chunk.is_empty() || chunk.len() > CHUNK {
             return Err(Error::TooLarge);
         }
-        if offset != s.uploaded {
+        if body == Some(true) && s.uploaded > 0 {
             return Err(Error::Conflict);
         }
+        if offset == 0 && !s.exporting {
+            let size = source_size.ok_or(Error::Conflict)?;
+            s.projected_limit = size.saturating_mul(64).saturating_add(s.upload_limit);
+        }
+        let (file, written, limit) = if body == Some(true) {
+            (&mut s.projected, &mut s.projected_size, s.projected_limit)
+        } else {
+            (&mut s.packet, &mut s.uploaded, s.upload_limit)
+        };
+        if offset != *written {
+            return Err(Error::Conflict);
+        }
+        if chunk.len() > limit.saturating_sub(*written) {
+            return Err(Error::TooLarge);
+        }
         if let Some(root) = root {
-            if s.packet.is_some() || !(s.exporting || importing) {
+            if file.is_some() {
                 return Err(Error::Conflict);
             }
-            s.packet = Some(tempfile::tempfile_in(root)?);
+            *file = Some(tempfile::tempfile_in(root)?);
         }
-        s.packet
-            .as_mut()
+        file.as_mut()
             .ok_or(Error::Missing)?
             .write_all(chunk.as_bytes())?;
-        s.uploaded += chunk.len();
-        Ok(s.uploaded)
+        *written += chunk.len();
+        Ok(*written)
     })
 }
 
@@ -257,17 +319,10 @@ pub async fn commit_notes(
     sessions: State<'_, Sessions>,
     session: String,
 ) -> Result<i64> {
-    sessions.access(&session, |s| {
-        if s.exporting || s.uploaded == 0 {
-            Err(Error::Conflict)
-        } else {
-            Ok(())
-        }
-    })?;
-    let input = sessions.receive(&session)?;
+    let (input, bodies) = sessions.receive(&session, false)?;
     let mut stage = pending.0.lock().map_err(|_| Error::Database)?;
     // Serialize receipt probes with spool decoding as well as publication.
-    let count = state.store()?.commit_file(stage.as_ref(), input)?;
+    let count = state.store()?.commit_file(stage.as_ref(), input, bodies)?;
     *stage = None;
     Ok(count)
 }
@@ -285,20 +340,34 @@ pub async fn transfer_snapshot(
     spaces: Vec<String>,
     days: Option<Vec<String>>,
 ) -> Result<usize> {
-    let store = state.store()?;
+    let root = state.store()?.root.clone();
     let progress = sessions.progress(&session)?;
     let exporting = days.is_none();
+    let mut bodies = if exporting {
+        tempfile::tempfile_in(&root)?
+    } else {
+        sessions.access(&session, |s| {
+            Ok(s.preview
+                .as_ref()
+                .ok_or(Error::Missing)?
+                .bodies
+                .try_clone()?)
+        })?
+    };
     let mut projection = 0;
-    let length = sessions.send(&session, &store.root, |out| {
-        projection = store.transfer_snapshot(spaces, days, &progress, out)?;
+    let length = sessions.send(&session, &root, |out| {
+        projection = state
+            .store()?
+            .transfer_snapshot(spaces, days, &progress, out, &mut bodies)?;
         Ok(())
     })?;
     if exporting {
         sessions.access(&session, |s| {
             s.exporting = true;
+            s.source = Some(bodies);
             // Each projected path can replace a short identifier. Bound the
             // disk spool by the actual source, independently of RAM.
-            s.upload_limit = length
+            s.projected_limit = length
                 .saturating_mul(16)
                 .saturating_add(projection)
                 .saturating_add(CHUNK);
@@ -312,14 +381,11 @@ pub async fn transfer_snapshot(
 pub async fn export_notes(app: tauri::AppHandle, session: String) -> Result<String> {
     let sessions = app.state::<Sessions>();
     let progress = sessions.progress(&session)?;
-    sessions.access(&session, |s| {
-        if !s.exporting || s.uploaded == 0 {
-            Err(Error::Conflict)
-        } else {
-            Ok(())
-        }
-    })?;
-    let mut input = BufReader::new(sessions.receive(&session)?);
+    let (packet, bodies) = sessions.receive(&session, true)?;
+    let mut bodies = bodies.ok_or(Error::Missing)?;
+    let body_bytes = bodies.metadata()?.len();
+    let mut cursor = 0;
+    let mut input = BufReader::new(packet);
     let limit = memory_budget();
     let mut record = || -> Result<Option<String>> {
         let mut line = String::new();
@@ -349,7 +415,16 @@ pub async fn export_notes(app: tauri::AppHandle, session: String) -> Result<Stri
         if i + 1 == document_count && record()?.is_some() {
             return Err(Error::Invalid);
         }
-        serde_json::from_str(&line).map_err(|_| Error::Invalid)
+        let (path, range): (String, Body) =
+            serde_json::from_str(&line).map_err(|_| Error::Invalid)?;
+        if range.offset != cursor {
+            return Err(Error::Invalid);
+        }
+        cursor = cursor.checked_add(range.length).ok_or(Error::Invalid)?;
+        if i + 1 == document_count && cursor != body_bytes {
+            return Err(Error::Invalid);
+        }
+        Ok((path, range.load(&mut bodies, limit)?))
     });
     let downloads = app.path().download_dir().map_err(|_| Error::File)?;
     app.state::<AppState>()

@@ -239,7 +239,42 @@ impl Progress {
     }
 }
 
+// The catalogue needs all identities for link resolution. Bodies stay in an
+// anonymous file. Offsets refer only to this operation's immutable UTF-8 data.
+#[derive(Clone, Copy, serde::Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Body {
+    pub offset: u64,
+    pub length: u64,
+}
+impl Body {
+    fn append(file: &mut File, text: &str) -> Result<Self> {
+        let offset = file.stream_position()?;
+        file.write_all(text.as_bytes())?;
+        Ok(Self {
+            offset,
+            length: text.len() as u64,
+        })
+    }
+    pub fn load(self, file: &mut File, limit: u64) -> Result<String> {
+        if self.length > limit {
+            return Err(Error::TooLarge);
+        }
+        if self.offset.checked_add(self.length).ok_or(Error::Invalid)? > file.metadata()?.len() {
+            return Err(Error::Invalid);
+        }
+        file.seek(SeekFrom::Start(self.offset))?;
+        let mut text = String::new();
+        file.take(self.length).read_to_string(&mut text)?;
+        if text.len() as u64 != self.length {
+            return Err(Error::File);
+        }
+        Ok(text)
+    }
+}
+
 pub(crate) struct Stage {
+    pub bodies: File,
     progress: Progress,
     folder: tempfile::TempDir,
     assets: HashMap<String, (Attachment, String)>,
@@ -261,6 +296,7 @@ impl Stage {
             .rand_bytes(0)
             .tempdir_in(root)?;
         let mut stage = Self {
+            bodies: tempfile::tempfile_in(root)?,
             folder,
             progress,
             assets: HashMap::new(),
@@ -575,7 +611,15 @@ impl Stage {
             json!({"path":path,"issue":"size","note":text})
         } else if text || manifest {
             if text {
-                self.budget.note(size)?
+                if paged {
+                    // Only one note is decoded at a time. Metadata still has
+                    // its aggregate budget and stored bytes must fit the file.
+                    if size > self.budget.remaining {
+                        return Err(Error::TooLarge);
+                    }
+                } else {
+                    self.budget.note(size)?
+                }
             }
             let mut bytes = Vec::new();
             input.read_to_end(&mut bytes)?;
@@ -591,6 +635,13 @@ impl Stage {
                 );
             }
             match String::from_utf8(bytes) {
+                Ok(body) if !body.contains('\0') && paged && text => {
+                    let range = Body::append(&mut self.bodies, &body)?;
+                    let nonblank = body
+                        .chars()
+                        .any(|c| !(c.is_whitespace() && c != '\u{85}' || c == '\u{feff}'));
+                    json!({"path":path,"text":"","body":range,"nonblank":nonblank})
+                }
                 Ok(body) if !body.contains('\0') => json!({"path":path,"text":body}),
                 _ if manifest || paged => return Err(Error::Invalid),
                 _ => json!({"path":path,"issue":"encoding","note":true}),
@@ -718,6 +769,7 @@ struct ImportNote {
     area: String,
     revision: Option<i64>,
     markdown: String,
+    body: Option<Body>,
     tags: Vec<String>,
     links: Vec<String>,
     wiki_bindings: Vec<WikiBinding>,
@@ -737,7 +789,7 @@ fn destination(
     ws: &str,
     area: &str,
     path: &[String],
-    created: &mut i64,
+    created: &mut HashMap<String, usize>,
 ) -> Result<Option<String>> {
     let mut parent = None;
     for segment in path {
@@ -765,9 +817,12 @@ fn destination(
                 "INSERT INTO folders(id,workspace_id,parent_id,name,area) VALUES(?,?,?,?,?)",
                 params![id, ws, parent, label, area],
             )?;
-            *created += 1;
+            created.insert(id.clone(), 0);
             id
         });
+        if let Some(count) = parent.as_ref().and_then(|id| created.get_mut(id)) {
+            *count += 1;
+        }
     }
     Ok(parent)
 }
@@ -788,21 +843,52 @@ impl Store {
     pub fn commit_transfer(&mut self, stage: Option<&Stage>, payload: Value) -> Result<i64> {
         let mut file = tempfile::tempfile_in(&self.root)?;
         serde_json::to_writer(&mut file, &payload).map_err(invalid)?;
-        self.commit_file(stage, file)
+        self.commit_file(stage, file, None)
     }
-    pub fn commit_file(&mut self, stage: Option<&Stage>, mut input: File) -> Result<i64> {
+    pub fn commit_file(
+        &mut self,
+        stage: Option<&Stage>,
+        mut input: File,
+        mut bodies: Option<File>,
+    ) -> Result<i64> {
         input.rewind()?;
         let digest = media::digest(input.try_clone()?)?;
         input.rewind()?;
         let request: Import =
             serde_json::from_reader(io::BufReader::new(input)).map_err(invalid)?;
-        self.commit_import(stage, request, digest)
+        let digest = if let Some(file) = &mut bodies {
+            file.rewind()?;
+            let body_digest = media::digest(file.try_clone()?)?;
+            let mut cursor = 0;
+            for n in &request.notes {
+                let body = n.body.ok_or(Error::Invalid)?;
+                if body.offset != cursor || !n.markdown.is_empty() {
+                    return Err(Error::Invalid);
+                }
+                cursor = cursor.checked_add(body.length).ok_or(Error::Invalid)?;
+            }
+            if cursor != file.metadata()?.len() {
+                return Err(Error::Invalid);
+            }
+            format!("{digest}:{body_digest}")
+        } else {
+            if request
+                .notes
+                .iter()
+                .any(|n| n.body.is_some_and(|b| b.length != 0 || b.offset != 0))
+            {
+                return Err(Error::Invalid);
+            }
+            digest
+        };
+        self.commit_import(stage, request, digest, bodies)
     }
     fn commit_import(
         &mut self,
         stage: Option<&Stage>,
         request: Import,
         digest: String,
+        mut bodies: Option<File>,
     ) -> Result<i64> {
         let tx = self
             .db
@@ -842,17 +928,25 @@ impl Store {
             }
             apply(&tx, &id.clone(), Mutation::Workspace { id, name: label })?;
         }
-        let mut folders = 0;
+        let mut created = HashMap::new();
         let mut planned = HashSet::new();
         let tree_budget = memory_budget() as usize;
+        let load = |n: &ImportNote, file: &mut Option<File>| -> Result<Option<String>> {
+            match (n.body, file.as_mut()) {
+                (Some(range), Some(file)) => Ok(Some(range.load(file, tree_budget as u64)?)),
+                _ => Ok(None),
+            }
+        };
         for n in &request.notes {
+            let full = load(n, &mut bodies)?;
+            let markdown = full.as_deref().unwrap_or(&n.markdown);
             if !planned.insert(&n.id) {
                 return Err(Error::Conflict);
             }
             valid_id(&n.id)?;
             tree::area(&tx, &n.workspace, None, Some(&n.area))?;
             if n.title.contains('\0')
-                || n.markdown.contains('\0')
+                || markdown.contains('\0')
                 || n.title.encode_utf16().count() > 200
             {
                 return Err(Error::Invalid);
@@ -878,7 +972,7 @@ impl Store {
                 }) {
                     return Err(Error::Conflict);
                 }
-                let suffix = n.markdown.strip_prefix(&current).ok_or(Error::Conflict)?;
+                let suffix = markdown.strip_prefix(&current).ok_or(Error::Conflict)?;
                 let whitespace = |c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}';
                 let added = if current.trim_matches(whitespace).is_empty() {
                     suffix
@@ -908,23 +1002,39 @@ impl Store {
                 {
                     return Err(Error::TooLarge);
                 }
-                let folder = destination(&tx, &n.workspace, &n.area, &n.folder, &mut folders)?;
+                let folder = destination(&tx, &n.workspace, &n.area, &n.folder, &mut created)?;
                 // Insert final text once. Updating a placeholder invokes the FTS
                 // trigger's full scan by unindexed ID for every imported row.
                 // Keep the same initial revision and empty history entry.
                 if let Some(day) = &n.day {
                     if exists(&tx,"SELECT EXISTS(SELECT 1 FROM notes WHERE workspace_id=? AND day=? AND deleted_at IS NULL)",params![n.workspace,day])? {return Err(Error::Conflict);}
                 }
-                let saved = !n.title.is_empty() || !n.markdown.is_empty();
+                let saved = !n.title.is_empty() || !markdown.is_empty();
                 tx.prepare_cached("INSERT INTO notes(id,workspace_id,day,folder_id,area,title,markdown,revision) VALUES(?,?,?,?,?,?,?,?)")?
-                    .execute(params![n.id,n.workspace,n.day,folder,n.area,n.title,n.markdown,saved])?;
+                    .execute(params![n.id,n.workspace,n.day,folder,n.area,n.title,markdown,saved])?;
                 if saved {
                     tx.prepare_cached("INSERT INTO note_versions(note_id,revision,title,markdown,updated_at) SELECT id,0,'','',updated_at FROM notes WHERE id=?")?.execute([&n.id])?;
                 }
             }
         }
+        // Keep large imports usable on first open. Only newly created
+        // branches get a default. Never change an existing expansion choice.
+        let folders = created.len() as i64;
+        for (id, count) in created {
+            if count > 1000 {
+                tx.prepare_cached(
+                    "INSERT INTO folder_preferences(folder_id,expanded) VALUES(?,0)",
+                )?
+                .execute([id])?;
+            }
+        }
         // Every identity now exists, including forward and cyclic targets.
-        for n in request.notes {
+        for mut n in request.notes {
+            if n.revision.is_some() || !n.wiki_bindings.is_empty() {
+                if let Some(full) = load(&n, &mut bodies)? {
+                    n.markdown = full;
+                }
+            }
             let Some(revision) = n.revision else {
                 if !n.wiki_bindings.is_empty() {
                     let bindings = serialize_wiki_bindings(
@@ -1030,6 +1140,7 @@ impl Store {
         days: Option<Vec<String>>,
         progress: &Progress,
         out: &mut impl Write,
+        bodies: &mut File,
     ) -> Result<usize> {
         let mut projection = 0usize;
         let tx = self.db.unchecked_transaction()?;
@@ -1055,16 +1166,20 @@ impl Store {
             };
             let header = json!({"id":ws,"name":name,"folders":folders}).to_string();
             writeln!(out, "{header}")?;
-            let mut query=tx.prepare_cached("SELECT json_object('id',id,'title',title,'markdown',markdown,'folderId',folder_id,'day',day,'revision',revision,'area',area,'wikiBindings',json(wiki_bindings)) FROM notes WHERE workspace_id=?1 AND deleted_at IS NULL AND (?2 IS NULL OR day IN (SELECT value FROM json_each(?2))) ORDER BY id")?;
+            let mut query=tx.prepare_cached("SELECT json_object('id',id,'title',title,'markdown','','folderId',folder_id,'day',day,'revision',revision,'area',area,'wikiBindings',json(wiki_bindings)),markdown FROM notes WHERE workspace_id=?1 AND deleted_at IS NULL AND (?2 IS NULL OR day IN (SELECT value FROM json_each(?2))) ORDER BY id")?;
             let mut rows = query.query(params![ws, filter])?;
             while let Some(row) = rows.next()? {
                 progress.check()?;
-                let line = row.get::<_, String>(0)?;
+                let mut line: Value =
+                    serde_json::from_str(&row.get::<_, String>(0)?).map_err(invalid)?;
+                let text = row.get::<_, String>(1)?;
+                line["body"] = json!(Body::append(bodies, &text)?);
                 // A folder chain can recur in every manifest row. Each
                 // reference may expand into escaped and relative ZIP paths.
-                let refs = line.bytes().filter(|c| *c == b'[').count();
+                let refs = text.bytes().filter(|c| *c == b'[').count();
                 projection = projection
                     .saturating_add(header.len())
+                    .saturating_add(text.len())
                     .saturating_add(refs.saturating_mul(8192));
                 writeln!(out, "{line}")?;
             }
@@ -1228,6 +1343,300 @@ pub(crate) fn publish(
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn limited_volume() -> tempfile::TempDir {
+        let volume = PathBuf::from(
+            std::env::var_os("PLUMB_TEST_SMALL_VOLUME").expect("dedicated test volume"),
+        );
+        assert!(volume.is_absolute());
+        media::directory(&volume).unwrap();
+        assert_eq!(fs::read_dir(&volume).unwrap().count(), 0);
+        tempfile::tempdir_in(volume).unwrap()
+    }
+
+    // Only the explicit, empty test volume may receive pressure. A wrong
+    // path must fail the probe after at most 129 MiB of synthetic writes.
+    fn exhaust(target: &Path) -> (File, u64) {
+        let mut pressure = tempfile::tempfile_in(target).unwrap();
+        let block = vec![42; MIB as usize];
+        let error = (0..129)
+            .try_for_each(|_| pressure.write_all(&block))
+            .unwrap_err();
+        eprintln!("Volume probe: {error:?}");
+        assert_eq!(error.kind(), io::ErrorKind::StorageFull);
+        let size = pressure.metadata().unwrap().len();
+        assert!(size >= 4 * MIB);
+        (pressure, size)
+    }
+
+    #[test]
+    #[ignore = "requires a disposable small volume in PLUMB_TEST_SMALL_VOLUME"]
+    fn exhausted_volume_export_and_staging() {
+        let limited = limited_volume();
+        let target = limited.path();
+        let spare = tempfile::tempdir().unwrap();
+        let (probe, size) = exhaust(target);
+        drop(probe);
+        let block = vec![42; MIB as usize];
+        let store = Store::open(spare.path().join("source")).unwrap();
+        let src = spare.path().join("sample.bin");
+        let mut out = File::create_new(&src).unwrap();
+        for _ in 0..(size / MIB + 2) {
+            out.write_all(&block).unwrap();
+        }
+        drop(out);
+        let asset = store
+            .import_files(std::slice::from_ref(&src))
+            .unwrap()
+            .remove(0);
+        let package = || Package {
+            documents: vec![(MANIFEST.into(), "{}".into())],
+            assets: vec![("files/1/sample.bin".into(), asset.id.clone())],
+        };
+        let old = target.join("Plumb.zip");
+        fs::write(&old, b"previous").unwrap();
+        assert!(store
+            .export_package(target, package(), &Progress::default())
+            .is_err());
+        assert_eq!(fs::read(&old).unwrap(), b"previous");
+        assert_eq!(target.read_dir().unwrap().count(), 1);
+        assert!(store.attachment(&asset.id).is_ok());
+        let published = store
+            .export_package(spare.path(), package(), &Progress::default())
+            .unwrap();
+        let zip = spare.path().join(published);
+        eprintln!("Export preserved old archive, cleared partial and succeeded on retry");
+        assert!(Stage::prepare(target, vec![zip.clone()]).is_err());
+        assert_eq!(target.read_dir().unwrap().count(), 1);
+        let retry = Stage::prepare(spare.path(), vec![zip]).unwrap();
+        assert_eq!(retry.assets.len(), 1);
+        eprintln!("Stage failed cleanly and succeeded on retry");
+
+        let name = store
+            .write_package(
+                spare.path(),
+                (0..size / MIB + 2)
+                    .map(|i| Ok((format!("notes/{i}.md"), "x".repeat(MIB as usize))))
+                    .chain([Ok((MANIFEST.into(), "{}".into()))]),
+                vec![],
+                &Progress::default(),
+            )
+            .unwrap();
+        let zip = spare.path().join(name);
+        assert!(matches!(
+            Stage::prepare(target, vec![zip.clone()]),
+            Err(Error::File)
+        ));
+        assert_eq!(target.read_dir().unwrap().count(), 1);
+        let retry = Stage::prepare(spare.path(), vec![zip]).unwrap();
+        assert_eq!(
+            retry.bodies.metadata().unwrap().len(),
+            (size / MIB + 2) * MIB
+        );
+        eprintln!("Markdown spool failed cleanly and succeeded on retry");
+    }
+
+    #[test]
+    #[ignore = "requires a disposable local volume with WAL support in PLUMB_TEST_SMALL_VOLUME"]
+    fn exhausted_volume_sqlite_rollback_and_retry() {
+        let limited = limited_volume();
+        let target = limited.path();
+        let spare = tempfile::tempdir().unwrap();
+        let root = target.join("destination");
+        let mut dest = Store::open(root.clone()).unwrap();
+        let ws = dest.bootstrap("en").unwrap()["systemWorkspaceId"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let note = spare.path().join("test.md");
+        fs::write(&note, b"sample").unwrap();
+        let stage = Stage::prepare(&root, vec![note]).unwrap();
+        let id = Uuid::new_v4().to_string();
+        let mut bodies = tempfile::tempfile_in(spare.path()).unwrap();
+        let range = Body::append(&mut bodies, &"x".repeat(2 * MIB as usize)).unwrap();
+        let data = json!({"operation":stage.operation,"spaces":{},"assets":[],"notes":[
+            {"id":id,"workspace":ws,"area":"notes","folder":["Folder"],"title":"sample","markdown":"","body":range,"tags":[],"links":[],"wikiBindings":[]}
+        ]});
+        let mut request = tempfile::tempfile_in(spare.path()).unwrap();
+        serde_json::to_writer(&mut request, &data).unwrap();
+        let commit = |db: &mut Store, s: Option<&Stage>| {
+            db.commit_file(
+                s,
+                request.try_clone().unwrap(),
+                Some(bodies.try_clone().unwrap()),
+            )
+        };
+        let (pressure, size) = exhaust(target);
+        // Leave enough for metadata, too little for the imported text + FTS.
+        pressure.set_len(size - MIB / 2).unwrap();
+        let result = commit(&mut dest, Some(&stage));
+        eprintln!("Import under pressure: {result:?}");
+        assert!(matches!(result, Err(Error::Database)));
+        drop(pressure);
+        assert_eq!(dest.import_result(&stage.operation).unwrap(), None);
+        assert_eq!(
+            dest.snapshot(&ws).unwrap()["notes"]
+                .as_array()
+                .unwrap()
+                .len(),
+            0
+        );
+        assert_eq!(commit(&mut dest, Some(&stage)).unwrap(), 1);
+        drop(stage);
+        drop(dest);
+        let mut reopened = Store::open(root).unwrap();
+        assert_eq!(commit(&mut reopened, None).unwrap(), 1);
+        assert_eq!(
+            reopened.snapshot(&ws).unwrap()["notes"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn large_import_only_collapses_new_large_branches() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut store = Store::open(tmp.path().join("store")).unwrap();
+        let ws = store.bootstrap("en").unwrap()["systemWorkspaceId"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let existing = Uuid::new_v4().to_string();
+        store
+            .db
+            .execute(
+                "INSERT INTO folders(id,workspace_id,name,area) VALUES(?,?,'Existing','notes')",
+                params![existing, ws],
+            )
+            .unwrap();
+        store
+            .db
+            .execute(
+                "INSERT INTO folder_preferences(folder_id,expanded) VALUES(?,1)",
+                [&existing],
+            )
+            .unwrap();
+        let zip = store
+            .write_package(
+                tmp.path(),
+                (0..1002)
+                    .map(|i| Ok((format!("notes/{i}.md"), String::new())))
+                    .chain([Ok((MANIFEST.into(), "{}".into()))]),
+                vec![],
+                &Progress::default(),
+            )
+            .unwrap();
+        let stage = Stage::prepare(&store.root, vec![tmp.path().join(zip)]).unwrap();
+        let notes=(0..1002).map(|i|json!({"id":Uuid::new_v4().to_string(),"workspace":ws,"area":"notes","folder":["Existing",if i==0{"Small"}else{"Large"}],"title":i.to_string(),"markdown":"","tags":[],"links":[],"wikiBindings":[]})).collect::<Vec<_>>();
+        let data = json!({"operation":stage.operation,"spaces":{},"assets":[],"notes":notes});
+        assert_eq!(store.commit_transfer(Some(&stage), data).unwrap(), 2);
+        let folders = store.folders(&ws).unwrap();
+        for folder in folders {
+            assert_eq!(folder["expanded"], folder["name"] != "Large");
+        }
+    }
+
+    #[test]
+    fn workspace_reads_are_scoped_and_reject_stale_bytes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut store = Store::open(tmp.path().join("store")).unwrap();
+        let ws = store.bootstrap("en").unwrap()["systemWorkspaceId"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let id = Uuid::new_v4().to_string();
+        let text = "a💡";
+        store
+            .db
+            .execute(
+                "INSERT INTO notes(id,workspace_id,markdown) VALUES(?,?,?)",
+                params![id, ws, text],
+            )
+            .unwrap();
+        let token = store.snapshot_since(&ws, "").unwrap()["snapshotToken"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert_eq!(
+            store
+                .snapshot_text(&ws, &token, vec![(id.clone(), 0, 2), (id.clone(), 2, 3)])
+                .unwrap(),
+            text.as_bytes()
+        );
+        assert!(store
+            .snapshot_text(&ws, &token, vec![(id.clone(), 0, 1024 * 1024 + 1)])
+            .is_err());
+        assert!(store
+            .snapshot_text(&ws, &token, vec![(id.clone(), 1, 5)])
+            .is_err());
+        assert!(store
+            .snapshot_text(
+                &Uuid::new_v4().to_string(),
+                &token,
+                vec![(id.clone(), 0, 1)]
+            )
+            .is_err());
+        store
+            .db
+            .execute("UPDATE notes SET markdown='other' WHERE id=?", [&id])
+            .unwrap();
+        assert!(matches!(
+            store.snapshot_text(&ws, &token, vec![(id, 0, 1)]),
+            Err(Error::Conflict)
+        ));
+    }
+
+    #[test]
+    fn body_ranges_preserve_bytes_and_bind_receipt_to_text() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut db = Store::open(tmp.path().join("store")).unwrap();
+        let ws = db.bootstrap("en").unwrap()["systemWorkspaceId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let path = tmp.path().join("test.zip");
+        archive(&path, &["a.md", "b.md", "c.md"]);
+        let stage = Stage::prepare(&db.root, vec![path]).unwrap();
+        let mut bodies = tempfile::tempfile_in(tmp.path()).unwrap();
+        let mut notes = Vec::new();
+        for (i, text) in ["", "\u{feff}Первый\r\n", "📝"].iter().enumerate() {
+            let range = Body::append(&mut bodies, text).unwrap();
+            notes.push(json!({"id":Uuid::new_v4().to_string(),"workspace":ws,"area":"notes","folder":[],"title":i.to_string(),"markdown":"","body":range,"tags":[],"links":[],"wikiBindings":[]}));
+        }
+        let data = json!({"operation":stage.operation,"spaces":{},"assets":[],"notes":notes});
+        let commit = |db: &mut Store, payload: &Value, bodies: &File| {
+            let mut input = tempfile::tempfile_in(tmp.path()).unwrap();
+            serde_json::to_writer(&mut input, payload).unwrap();
+            db.commit_file(Some(&stage), input, Some(bodies.try_clone().unwrap()))
+        };
+        let mut invalid = data.clone();
+        invalid["notes"][2]["body"]["offset"] = json!(0);
+        assert!(matches!(
+            commit(&mut db, &invalid, &bodies),
+            Err(Error::Invalid)
+        ));
+        assert_eq!(db.import_result(&stage.operation).unwrap(), None);
+        commit(&mut db, &data, &bodies).unwrap();
+        commit(&mut db, &data, &bodies).unwrap();
+        bodies.rewind().unwrap();
+        bodies.write_all(b"abc").unwrap();
+        assert!(matches!(
+            commit(&mut db, &data, &bodies),
+            Err(Error::Conflict)
+        ));
+        let snapshot = db.snapshot(&ws).unwrap();
+        let rows = snapshot["notes"].as_array().unwrap();
+        assert_eq!(rows.len(), 3);
+        for (i, text) in ["", "\u{feff}Первый\r\n", "📝"].iter().enumerate() {
+            let title = i.to_string();
+            assert_eq!(
+                rows.iter().find(|r| r["title"] == title).unwrap()["markdown"],
+                *text
+            );
+        }
+    }
+
     #[test]
     fn limits_and_paths() {
         for value in [
@@ -1330,8 +1739,13 @@ mod tests {
             .unwrap()
             .flatten()
             .any(|e| e.file_name().to_string_lossy().starts_with(PREFIX)));
-        let stage = Stage::prepare(&root, vec![path]).unwrap();
-        assert_eq!(stage.entries[1]["text"].as_str().unwrap().len(), 600000);
+        let mut stage = Stage::prepare(&root, vec![path]).unwrap();
+        let body: Body = serde_json::from_value(stage.entries[1]["body"].clone()).unwrap();
+        assert_eq!(
+            body.load(&mut stage.bodies, MIB).unwrap(),
+            "X".repeat(600000)
+        );
+        assert_eq!(stage.entries[1]["text"], "");
         let mut budget = Budget {
             stored: true,
             ..Budget::default()
@@ -1359,8 +1773,9 @@ mod tests {
             .unwrap();
         let asset = store.import_bytes("file.bin", b"before").unwrap();
         let mut out = Vec::new();
+        let mut bodies = tempfile::tempfile_in(&store.root).unwrap();
         store
-            .transfer_snapshot(vec![ws], None, &Progress::default(), &mut out)
+            .transfer_snapshot(vec![ws], None, &Progress::default(), &mut out, &mut bodies)
             .unwrap();
         let hash = store.attachment_metadata(&asset.id).unwrap().1;
         store
@@ -1368,10 +1783,10 @@ mod tests {
             .execute("UPDATE notes SET markdown='after' WHERE id=?", [id])
             .unwrap();
         let rows = String::from_utf8(out).unwrap();
-        assert_eq!(
-            serde_json::from_str::<Value>(rows.lines().nth(1).unwrap()).unwrap()["markdown"],
-            "before"
-        );
+        let entry = serde_json::from_str::<Value>(rows.lines().nth(1).unwrap()).unwrap();
+        let range: Body = serde_json::from_value(entry["body"].clone()).unwrap();
+        assert_eq!(entry["markdown"], "");
+        assert_eq!(range.load(&mut bodies, MIB).unwrap(), "before");
         store
             .db
             .execute("UPDATE attachments SET sha256=NULL WHERE id=?", [&asset.id])

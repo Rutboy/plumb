@@ -16,6 +16,7 @@
     "allow-ai-cancel",
     "allow-bootstrap",
     "allow-snapshot",
+    "allow-snapshot-text",
     "allow-search",
     "allow-history",
     "allow-mutate",

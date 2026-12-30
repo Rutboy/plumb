@@ -57,6 +57,7 @@ fn main() {
             "ai_cancel",
             "bootstrap",
             "snapshot",
+            "snapshot_text",
             "search",
             "history",
             "mutate",
