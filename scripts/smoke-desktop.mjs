@@ -286,7 +286,14 @@ async function checkGrip(page, pid) {
 
 if (process.argv.includes("--transfer")) {
   const { transferSmoke } = await import("./transfer-smoke.mjs");
-  await transferSmoke(run, ipc, scratch, fixture, testDownloads);
+  await transferSmoke(
+    run,
+    ipc,
+    scratch,
+    fixture,
+    testDownloads,
+    process.argv.includes("--volume") ? library : undefined,
+  );
   assert.deepEqual(network, []);
   assert.deepEqual(failures, []);
   console.log("Windows transfer smoke passed");

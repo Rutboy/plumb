@@ -126,9 +126,17 @@ jobs:
         run: npm run rust:check
       - name: Run Rust tests
         run: npm run rust:test
+      - name: Compile desktop application
+        if: inputs.installers != true
+        run: npm run build:desktop -- --config .github/tauri-ci.json --target "$TAURI_TARGET" --no-bundle -- --locked
+        env:
+          TAURI_TARGET: ${{ matrix.target }}
       - name: Check transfer rollback on a full NTFS image
         if: runner.os == 'Windows'
         shell: pwsh
+        env:
+          ACCEPTANCE_HOST: ${{ runner.environment }}
+          CHECK_TRANSFER: ${{ inputs.installers != true && github.repository == 'Rutboy/plumb' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
         run: |
           $ErrorActionPreference = 'Stop'
           $id = [guid]::NewGuid().ToString()
@@ -154,6 +162,7 @@ jobs:
             New-Item -ItemType Directory -Path $env:PLUMB_TEST_SMALL_VOLUME
             npm run rust:test -- --lib exhausted_volume_ -- --ignored --test-threads=1 --nocapture
             if ($LASTEXITCODE) { throw 'NTFS volume tests failed' }
+            if ($env:CHECK_TRANSFER -eq 'true') { ./scripts/transfer-vm.ps1 }
           } finally {
             if ((Get-DiskImage -ImagePath $image -ErrorAction SilentlyContinue).Attached) {
               Dismount-DiskImage -ImagePath $image
@@ -174,11 +183,27 @@ jobs:
           export PLUMB_TEST_SMALL_VOLUME="$mount/transfer"
           mkdir "$PLUMB_TEST_SMALL_VOLUME"
           npm run rust:test -- --lib exhausted_volume_ -- --ignored --test-threads=1 --nocapture
-      - name: Compile desktop application
-        if: inputs.installers != true
-        run: npm run build:desktop -- --config .github/tauri-ci.json --target "$TAURI_TARGET" --no-bundle -- --locked
+      - name: Check WKWebView bootstrap on a clean runner
+        if: runner.os == 'macOS' && inputs.installers != true
         env:
           TAURI_TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          db="$HOME/Library/Application Support/app.plumb.desktop/plumb.sqlite3"
+          test ! -e "${db%/*}"
+          "src-tauri/target/$TAURI_TARGET/release/plumb" &
+          app=$!
+          trap 'kill "$app" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            kill -0 "$app"
+            if test -s "$db" && test "$(sqlite3 -readonly "$db" 'select count(*) from workspaces')" = 1; then
+              test "$(sqlite3 -readonly "$db" 'select count(*) from notes')" = 0
+              echo "WebView bootstrap created one workspace and zero notes"
+              exit 0
+            fi
+            sleep 1
+          done
+          exit 1
       - name: Add Rust targets for universal macOS packaging
         if: inputs.installers && runner.os == 'macOS'
         run: |

@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import { readFileSync, copyFileSync, mkdirSync, writeFileSync, readdirSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 
-export async function transferSmoke(run, ipc, scratch, fixture, downloads) {
+export async function transferSmoke(run, ipc, scratch, fixture, downloads, vmLibrary) {
   expect(downloads).toBeTruthy();
   const profile = join(scratch, "transfer-" + fixture);
   let workspace, other;
@@ -18,7 +18,7 @@ export async function transferSmoke(run, ipc, scratch, fixture, downloads) {
     workspace = (await ipc(page, "bootstrap", { language: "en" })).systemWorkspaceId;
     const mutate = (mutation) => ipc(page, "mutate", { workspace, mutation });
     await mutate({ kind: "settings", language: "en", theme: "light" });
-    if (!reimport && !large) {
+    if (!reimport && !large && !vmLibrary) {
       await mutate({ kind: "createNote", id: source, title, day: null, folderId: null });
       await mutate({
         kind: "saveNote",
@@ -66,6 +66,22 @@ export async function transferSmoke(run, ipc, scratch, fixture, downloads) {
       await session.detach();
     }
     const dialog = page.getByRole("dialog").last();
+    if (vmLibrary) {
+      const { checkVolume } = await import("./transfer-volume.mjs");
+      await checkVolume({
+        page,
+        dialog,
+        settings,
+        button,
+        drop,
+        library: vmLibrary,
+        scratch,
+        downloads,
+        reimport,
+        read: () => read(page, workspace),
+      });
+      return;
+    }
     if (large) {
       if (process.env.PLUMB_TEST_CANCEL === "1") {
         await drop(reimport || join(scratch, stress ? "stress-seed.zip" : "large-seed.zip"));
@@ -371,6 +387,11 @@ export async function transferSmoke(run, ipc, scratch, fixture, downloads) {
     console.log("Verified", zip, title, fixture);
   }, profile);
   await run(async (page) => {
+    if (vmLibrary) {
+      const { verifyVolume } = await import("./transfer-volume.mjs");
+      verifyVolume(vmLibrary, (await read(page, workspace)).notes, reimport);
+      return;
+    }
     if (reimport || large) return;
     expect((await read(page, other)).notes).toHaveLength(4);
     expect((await read(page, workspace)).notes.find((n) => n.id === source).markdown).toContain("Final " + fixture);

@@ -1,0 +1,78 @@
+# Run only inside the disposable CI job that mounted and verified this VHDX.
+$ErrorActionPreference = 'Stop'
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:ACCEPTANCE_HOST -ne 'github-hosted' -or
+    $env:GITHUB_REPOSITORY -ne 'Rutboy/plumb' -or $env:CHECK_TRANSFER -ne 'true' -or
+    $env:GITHUB_WORKFLOW_REF -ne "Rutboy/plumb/.github/workflows/ci.yml@$env:GITHUB_REF") { throw 'CI only' }
+$root = $env:PLUMB_TEST_SMALL_VOLUME
+if ($root -notmatch '^[A-Z]:\\transfer$' -or $root.StartsWith($env:SystemDrive)) {throw 'Expected test volume'}
+$disk = Get-Volume -DriveLetter $root[0]
+if ($disk.FileSystemLabel -ne 'PlumbTest' -or $disk.Size -gt 96MB -or $disk.FileSystem -ne 'NTFS') {throw 'Unexpected disk'}
+$library = Join-Path $root 'library'
+$env:PLUMB_TEST_LIBRARY = $library
+$config = Join-Path $env:RUNNER_TEMP 'transfer.json'
+@{build=@{beforeBuildCommand=$null}; identifier='app.plumb.transfercheck'; app=@{appDirectoriesOverride=$library}} | ConvertTo-Json | Set-Content $config
+npm run build:desktop -- --config $config --target x86_64-pc-windows-msvc --no-bundle -- --locked
+if ($LASTEXITCODE) {throw 'Isolated build failed'}
+$downloads = Join-Path $env:USERPROFILE 'Downloads'
+if ((Test-Path -LiteralPath $library) -or (Get-Process plumb -ErrorAction SilentlyContinue)) {throw 'Expected clean profile'}
+$env:PLUMB_TEST_INSTALL = (Resolve-Path src-tauri/target/x86_64-pc-windows-msvc/release/plumb.exe).Path
+$env:PLUMB_TEST_DOWNLOADS = $downloads
+$runtime = 'C:\Program Files (x86)\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe'
+if (!(Test-Path $runtime)) {
+    $setup = Join-Path $env:RUNNER_TEMP 'WebView2.exe'
+    curl.exe --fail -L 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -o $setup
+    $sig = Get-AuthenticodeSignature $setup
+    if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation,') {throw 'Runtime signature'}
+    $proc = Start-Process $setup -ArgumentList '/silent','/install' -WindowStyle Hidden -PassThru -Wait
+    if ($proc.ExitCode) {throw 'Runtime setup failed'}
+}
+Get-Item $runtime | ForEach-Object { "WebView2 $($_.VersionInfo.ProductVersion)" }
+python -m pip install --disable-pip-version-check --only-binary=:all: pymupdf
+if ($LASTEXITCODE) {throw 'PDF reader setup failed'}
+New-Item -ItemType Directory -Path "$root\output" | Out-Null
+# Make the stored ZIP larger than the text spools used before publication.
+python -c "import zipfile; src=zipfile.ZipFile('tests/fixtures/transfer-media.zip'); out=zipfile.ZipFile('volume-media.zip','x'); [out.writestr(n,src.read(n)+(b'x'*10485760 if n=='files/1/same.txt' else b'')) for n in src.namelist()]; out.close()"
+if ($LASTEXITCODE) {throw 'Fixture setup failed'}
+$previous = "$downloads-$(New-Guid)"
+$gate = 'Plumb-test-' + (New-Guid)
+function Test-ConnectionProbe {
+    curl.exe --noproxy '*' --silent --fail --max-time 4 --head https://github.com/ --output NUL
+    return ($LASTEXITCODE -eq 0)
+}
+if (!(Test-ConnectionProbe)) {throw 'No initial connectivity'}
+try {
+    if (Test-Path -LiteralPath $downloads) {
+        if ((Get-Item $downloads).LinkType) {throw 'Unexpected Downloads link'}
+        Rename-Item -LiteralPath $downloads -NewName (Split-Path $previous -Leaf)
+    }
+    New-Item -ItemType Junction -Path $downloads -Target "$root\output" | Out-Null
+    New-NetFirewallRule -Name $gate -DisplayName $gate -Action Block -Direction Outbound -Profile Any -RemoteAddress Internet | Out-Null
+    if (Test-ConnectionProbe) {throw 'Internet available'}
+    'Internet blocked on VM before launch'
+    node scripts/smoke-desktop.mjs --transfer --volume
+    if ($LASTEXITCODE) {throw 'Export smoke failed'}
+    $env:PLUMB_TEST_REIMPORT = Join-Path $downloads 'Plumb.zip'
+    python -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None; assert any(f.file_size>10485760 for f in z.infolist()); print('ZIP CRCs passed')" $env:PLUMB_TEST_REIMPORT
+    if ($LASTEXITCODE) {throw 'Invalid ZIP'}
+    if (!(Test-Path "$library\.plumb-smoke-profile")) {throw 'Missing marker'}
+    Move-Item -LiteralPath $library -Destination (Join-Path $env:RUNNER_TEMP "plumb-source-$(New-Guid)")
+    node scripts/smoke-desktop.mjs --transfer --volume
+    if ($LASTEXITCODE) {throw 'Reimport smoke failed'}
+    python -c "import pymupdf,sys; d=pymupdf.open(sys.argv[1]); assert any(p.search_for('End of gallery') for p in d); assert sum(len(p.get_images()) for p in d)>=5; print('Offline PDF opened, pages rendered:',len([p.get_pixmap() for p in d]))" "$downloads\Gallery.pdf"
+    if ($LASTEXITCODE) {throw 'PDF check failed'}
+    if (Test-ConnectionProbe) {throw 'Internet returned early'}
+    'Internet still blocked after restart and PDF render'
+} finally {
+    if (Get-NetFirewallRule -Name $gate -ErrorAction SilentlyContinue) {Remove-NetFirewallRule -Name $gate}
+    foreach ($path in @($downloads)) {
+        $item = Get-Item -LiteralPath $path -ErrorAction SilentlyContinue
+        if ($item.LinkType -eq 'Junction' -and $item.LinkTarget.StartsWith("$root\")) { [IO.Directory]::Delete($path) }
+    }
+    if (Test-Path -LiteralPath $previous) {Rename-Item -LiteralPath $previous -NewName 'Downloads'}
+    foreach ($i in 1..10) {
+        if (Test-ConnectionProbe) {break}
+        Start-Sleep 2
+    }
+    if (!(Test-ConnectionProbe)) {throw 'Network did not return'}
+    'VM connectivity restored'
+}
