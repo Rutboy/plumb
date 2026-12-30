@@ -30,5 +30,9 @@ sys.exit(set(entitlements) != {key} or entitlements[key] is not True)'; then
   fi
   echo "Verified $arch ad-hoc signature and audio-input entitlement"
 done
+for helper in plumb-ffmpeg plumb-ffprobe; do
+  lipo "$app/Contents/MacOS/$helper" -verify_arch arm64 x86_64
+done
+node scripts/verify-media.mjs "$app/Contents/MacOS"
 node scripts/verify-release-binary.mjs "$bin"
 node scripts/verify-bundle-notices.mjs "$app/Contents/Resources/licenses"

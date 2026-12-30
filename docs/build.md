@@ -1,6 +1,6 @@
 # Build and test
 
-Use Node.js 24, npm and stable Rust with `rustfmt` and `clippy`. Install the build-only Rust target with `rustup target add wasm32-unknown-unknown` before compiling Plumb. The application embeds the extractor. Commit and use both lockfiles. The first dependency and packaging tool download requires access to the package registries and vendor download hosts.
+Use Node.js 24, npm and stable Rust with `rustfmt` and `clippy`. Install the build-only Rust target with `rustup target add wasm32-unknown-unknown` before compiling Plumb. The application embeds the extractor. Commit and use both lockfiles. The first dependency and packaging tool download requires access to the package registries and vendor download hosts. Before running the native app, Rust checks or desktop packaging, [build the media executables](#build-the-native-media-executables) for the corresponding target.
 
 ```sh
 npm ci
@@ -46,9 +46,9 @@ file and test data outside source control. When a regular Plumb instance is open
 
 ## GitHub Actions
 
-CI checks agent instructions, TypeScript, lint, formatting, tests and the frontend build on Linux. It reuses that frontend output for Windows x64 and Intel macOS (`macos-15-intel`, `x86_64-apple-darwin`). Both desktop jobs run native Clippy and Rust tests before compilation. The Windows job also checks Rust formatting. Separate Linux jobs check [dependency licenses](dependency-licenses.md) and scan for secrets.
+CI checks agent instructions, TypeScript, lint, formatting, tests and the frontend build on Linux. It reuses that frontend output for Windows x64 and Intel macOS (`macos-15-intel`, `x86_64-apple-darwin`). Both desktop jobs run native Clippy and Rust tests before compilation. Both jobs build the pinned offline media tools, generate large boundary inputs locally from the small Linux corpus and run the ignored media and Chat tests. Windows also checks Rust formatting. On macOS, ordinary CI verifies the executable protocols, linked libraries and notices inside the APP. Separate Linux jobs check [dependency licenses](dependency-licenses.md) and scan for secrets.
 
-To create installers for a commit on `main`, select **Run workflow** and enable **Build unsigned Windows and ad-hoc-signed universal macOS installers**. CI checks the Windows EXE for the offline WebView2 payload and verifies the macOS APP in the build output, mounted DMG and extracted ZIP. It checks the bundled licenses and executable markers before hashing. Download the EXE, universal DMG or zipped APP and the matching source archive from the run's artifacts. [CI workflow](https://github.com/Rutboy/plumb/actions/workflows/ci.yml) · [Release validation](release-validation.md)
+To create installers for a commit on `main`, select **Run workflow** and enable **Build unsigned Windows and ad-hoc-signed universal macOS installers**. CI checks the Windows EXE for the offline WebView2 payload and verifies the macOS APP in the build output, mounted DMG and extracted ZIP. It checks the bundled licenses and executable markers before hashing. Download the EXE, universal DMG or zipped APP and both matching source archives (Plumb and FFmpeg) from the run's artifacts. [CI workflow](https://github.com/Rutboy/plumb/actions/workflows/ci.yml) · [Release validation](release-validation.md)
 
 The installer dispatch defaults to `macos-15-intel`, which completed the [0.2.9 universal build on retry](https://github.com/Rutboy/plumb/actions/runs/51527132135/job/159253391135). CI logs Xcode and SDK versions, checks the Rust host against the machine, then adds both Rust targets for universal packaging. The Cargo cache shares only registry indexes and downloads, never compiled output. Installed tests still run separately on `macos-15` (Apple Silicon) and `macos-15-intel`.
 
@@ -111,7 +111,7 @@ bash scripts/build-media.sh <rust-target-triple> <path-to-ffmpeg-archive>
 On Windows use a MinGW-w64 Bash environment with GNU Make, binutils, an xz-capable
 tar and Node.js 24 to build the x64 helpers, then run the ordinary MSVC Tauri
 build. On Apple Silicon and Intel macOS use the matching target, Xcode command
-line tools, GNU Make and Node.js 24. A Linux x64 build can exercise the native
+line tools, GNU Make and Node.js 24. Use `MAKE=gmake` for Homebrew GNU Make. For a universal package, pass `universal-apple-darwin` on a clean build host to build both architectures and combine the helpers with `lipo`. A Linux x64 build can exercise the native
 decoder with a C toolchain, binutils and GNU Make. The recipe prepares
 `src-tauri/.tooling/media-bin` and `src-tauri/.tooling/media-notices`. Tauri
 packages the executables as sidecars. The installed application resolves their
@@ -119,8 +119,15 @@ fixed names beside its own executable. It requires no download or additional
 installation during audio processing.
 
 Run the fixture-driven Rust tests with `PLUMB_TEST_MEDIA_CORPUS` pointing to the
-generator's `fixtures` directory. Run `npm run rust:test -- --lib corpus_
---ignored --test-threads=1` after generating `--limits`. For a test binary with
+[generator's](#synthetic-media-fixtures) absolute `fixtures` directory. Point
+`PLUMB_SYNTHETIC_CLIPS` at the same directory for the Chat container tests.
+After generating `--limits`, run
+
+```sh
+npm run rust:test -- --lib -- --ignored --test-threads=1 corpus_ video_is_opaque_in_ordinary_import_and_audio_via_drop_ticket recordings::tests::containers three_hours_without_buffering_the_file
+```
+
+For a test binary with
 sidecars located elsewhere, `PLUMB_TEST_MEDIA_BIN` points to a directory with
 `plumb-ffmpeg` and `plumb-ffprobe` (with the Windows executable suffix there).
 Use the same build recipe when checking the release configuration.

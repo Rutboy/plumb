@@ -4,14 +4,29 @@ set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 target="${1:?pass the Rust target triple}"
+archive="${2:?pass the FFmpeg source archive}"
 case "$target" in
   x86_64-pc-windows-msvc) suffix=.exe; target_flags=(--arch=x86_64 --target-os=mingw32 --extra-ldexeflags=-static) ;;
-  aarch64-apple-darwin) suffix=; target_flags=(--arch=aarch64 --target-os=darwin) ;;
-  x86_64-apple-darwin) suffix=; target_flags=(--arch=x86_64 --target-os=darwin) ;;
+  universal-apple-darwin)
+    for arch in aarch64 x86_64; do
+      bash "$root/scripts/build-media.sh" "$arch-apple-darwin" "$archive"
+    done
+    for tool in ffmpeg ffprobe; do
+      base="$root/src-tauri/.tooling/media-bin/plumb-$tool"
+      lipo -create "$base-aarch64-apple-darwin" "$base-x86_64-apple-darwin" -output "$base-$target"
+    done
+    exit 0 ;;
+  aarch64-apple-darwin|x86_64-apple-darwin)
+    suffix=
+    arch="${target%%-*}"
+    cpu="${arch/aarch64/arm64}"
+    export MACOSX_DEPLOYMENT_TARGET=13.0
+    target_flags=(--arch="$arch" --target-os=darwin "--extra-cflags=-arch $cpu" "--extra-ldflags=-arch $cpu")
+    if [[ "$(uname -m)" != "$cpu" ]]; then target_flags+=(--enable-cross-compile); fi
+    ;;
   x86_64-unknown-linux-gnu) suffix=; target_flags=(--arch=x86_64 --target-os=linux) ;;
   *) printf 'Unsupported media build target %s\n' "$target" >&2; exit 1 ;;
 esac
-archive="${2:?pass the FFmpeg source archive}"
 archive="$(cd "$(dirname "$archive")" && pwd)/$(basename "$archive")"
 version=8.1.4
 node --input-type=module - "$archive" <<'JS'
@@ -44,7 +59,7 @@ cd "$stage"
   --enable-parser=aac,ac3,flac,mpegaudio,opus,vorbis \
   --enable-filter=asetpts,aresample,aformat \
   --enable-encoder=aac,pcm_s16le --enable-muxer=ipod,pcm_s16le
-make -j"${PLUMB_MEDIA_JOBS:-2}" "ffmpeg$suffix" "ffprobe$suffix"
+"${MAKE:-make}" -j"${PLUMB_MEDIA_JOBS:-2}" "ffmpeg$suffix" "ffprobe$suffix"
 for tool in ffmpeg ffprobe; do
   cp "$tool$suffix" "$root/src-tauri/.tooling/media-bin/plumb-$tool-$target$suffix"
 done

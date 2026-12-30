@@ -53,11 +53,23 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+      - name: Generate small synthetic audio and video inputs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          node scripts/media-corpus.mjs .tooling/corpus
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: synthetic-media
+          path: .tooling/corpus/fixtures/
+          if-no-files-found: error
+          retention-days: 1
+
   desktop:
     name: Desktop (${{ matrix.platform }})
     needs: [frontend, licenses, secrets]
     runs-on: ${{ matrix.platform == 'macos' && inputs.installers && inputs.macos_installer_runner || matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -119,6 +131,33 @@ jobs:
             ~/.cargo/registry/cache
           key: cargo-registry-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
           restore-keys: cargo-registry-${{ runner.os }}-
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: synthetic-media
+          path: .tooling/corpus/fixtures
+      - name: Prepare boundary cases and fetch pinned decoder source
+        run: |
+          node scripts/media-corpus.mjs .tooling/corpus --limits-only
+          curl --fail --silent --show-error --location --retry 3 \
+            -o ffmpeg-8.1.4.tar.xz https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz
+      - name: Build offline media executables with MinGW-w64
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          MSYSTEM: MINGW64
+          MSYS2_PATH_TYPE: inherit
+          CHERE_INVOKING: '1'
+          PLUMB_MEDIA_JOBS: '4'
+        run: |
+          C:\msys64\usr\bin\bash.exe -lc 'set -e; pacman -Sy --needed --noconfirm make mingw-w64-x86_64-gcc diffutils tar xz; CC=gcc bash scripts/build-media.sh x86_64-pc-windows-msvc ffmpeg-8.1.4.tar.xz'
+      - name: Build offline media executables with Xcode
+        if: runner.os == 'macOS'
+        env:
+          MEDIA_TARGET: ${{ inputs.installers && matrix.installer-target || matrix.target }}
+          PLUMB_MEDIA_JOBS: '4'
+        run: |
+          command -v gmake || brew install make
+          MAKE=gmake bash scripts/build-media.sh "$MEDIA_TARGET" ffmpeg-8.1.4.tar.xz
       - name: Check Rust formatting
         if: runner.os == 'Windows'
         run: npm run rust:fmt -- --check
@@ -126,9 +165,26 @@ jobs:
         run: npm run rust:check
       - name: Run Rust tests
         run: npm run rust:test
+      - name: Check selected signals, limits, Chat and storage with bundled decoders
+        run: |
+          PLUMB_TEST_MEDIA_CORPUS=$(node -p "require('node:path').resolve('.tooling/corpus/fixtures')")
+          export PLUMB_TEST_MEDIA_CORPUS
+          export PLUMB_SYNTHETIC_CLIPS="$PLUMB_TEST_MEDIA_CORPUS"
+          npm run rust:test -- --lib -- --ignored --test-threads=1 corpus_ video_is_opaque_in_ordinary_import_and_audio_via_drop_ticket recordings::tests::containers three_hours_without_buffering_the_file
       - name: Compile desktop application
         if: inputs.installers != true
-        run: npm run build:desktop -- --config .github/tauri-ci.json --target "$TAURI_TARGET" --no-bundle -- --locked
+        run: |
+          bundles=(--no-bundle)
+          if [[ "$RUNNER_OS" == macOS ]]; then bundles=(--bundles app); fi
+          npm run build:desktop -- --config .github/tauri-ci.json --target "$TAURI_TARGET" "${bundles[@]}" -- --locked
+          release="src-tauri/target/$TAURI_TARGET/release"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            app="$release/bundle/macos/Plumb.app/Contents"
+            node scripts/verify-media.mjs "$app/MacOS"
+            node scripts/verify-bundle-notices.mjs "$app/Resources/licenses"
+          else
+            node scripts/verify-media.mjs "$release"
+          fi
         env:
           TAURI_TARGET: ${{ matrix.target }}
       - name: Check transfer rollback on a full NTFS image
@@ -225,6 +281,7 @@ jobs:
           extracted="$(mktemp -d)"
           "/c/Program Files/7-Zip/7z.exe" x -y "-o$(cygpath -w "$extracted")" installer-artifacts/*.exe
           test -s "$extracted/"'$TEMP/MicrosoftEdgeWebView2RuntimeInstaller.exe'
+          node scripts/verify-media.mjs "$extracted"
           node scripts/verify-bundle-notices.mjs "$extracted/licenses"
           node scripts/verify-release-binary.mjs "$extracted/plumb.exe"
       - name: Verify the signed APP in the final DMG and ZIP
@@ -250,7 +307,7 @@ jobs:
         run: |
           TZ=UTC git archive --format=zip --prefix=plumb/ -o plumb-source.zip HEAD
           node -e 'const fs = require("node:fs"), crypto = require("node:crypto");
-            for (const file of ["plumb-source.zip", ...fs.readdirSync("installer-artifacts").sort().map(f => "installer-artifacts/" + f)]) {
+            for (const file of ["plumb-source.zip", "ffmpeg-8.1.4.tar.xz", ...fs.readdirSync("installer-artifacts").sort().map(f => "installer-artifacts/" + f)]) {
               console.log(crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex") + "  " + file);
             }' | tee SHA256SUMS
       - name: Upload installers and source
@@ -261,6 +318,7 @@ jobs:
           path: |
             installer-artifacts/
             plumb-source.zip
+            ffmpeg-8.1.4.tar.xz
             SHA256SUMS
           if-no-files-found: error
           retention-days: 7

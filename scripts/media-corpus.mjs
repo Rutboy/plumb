@@ -3,6 +3,8 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
+  constants,
+  statSync,
   copyFileSync,
   mkdirSync,
   openSync,
@@ -14,10 +16,16 @@ import {
 } from "node:fs";
 import { join, resolve } from "node:path";
 
-const root = resolve(process.argv.slice(2).find((arg) => arg !== "--limits") || ".tooling/media-corpus");
+const args = process.argv.slice(2);
+const root = resolve(args.find((arg) => !arg.startsWith("--")) || ".tooling/media-corpus");
 mkdirSync(root, { recursive: true });
-// Require a fresh directory, even when called manually.
 const dir = join(root, "fixtures");
+// CI downloads a small corpus on each platform. Create large files only there.
+if (args.includes("--limits-only")) {
+  addLimits(dir);
+  process.exit(0);
+}
+// Require a fresh directory, even when called manually.
 mkdirSync(dir);
 const cases = [];
 const run = (...args) => execFileSync("ffmpeg", ["-nostdin", "-v", "error", ...args], { timeout: 60000 });
@@ -119,19 +127,40 @@ const duration = mkv.indexOf(Buffer.from([0x44, 0x89, 0x88]));
 assert.ok(duration > 0);
 mkv.writeDoubleBE(100, duration + 3);
 writeFileSync(join(dir, "short-metadata.mkv"), mkv);
-if (process.argv.includes("--limits")) {
+// Exercise the pre-existing Chat format suite using the same synthetic signals.
+for (const [source, ext] of [
+  ["voice.wav", "wav"],
+  ["voice.ogg", "ogg"],
+  ["capture.webm", "webm"],
+  ["tail.mp4", "mp4"],
+  ["camera.mov", "mov"],
+])
+  copyFileSync(join(dir, source), join(dir, "sample." + ext));
+copyFileSync(join(dir, "no-audio.mp4"), join(dir, "silent.mp4"));
+for (const [ext, codec] of [
+  ["mp3", "libmp3lame"],
+  ["flac", "flac"],
+  ["m4a", "aac"],
+  ["aac", "aac"],
+]) {
+  run("-i", join(dir, "voice.wav"), "-c:a", codec, join(dir, "sample." + ext));
+}
+
+if (args.includes("--limits")) addLimits(dir);
+function addLimits(dir) {
+  const sizeOfTail = statSync(join(dir, "tail.mp4")).size;
   // Opt in on a disposable volume. Truncation may allocate space on some filesystems.
   for (const delta of [-1, 0, 1]) {
     // A top-level free box extends the file without changing the decodable signal.
     const mp4 = join(dir, `one-gib-${delta}.mp4`);
-    copyFileSync(join(dir, "tail.mp4"), mp4);
+    copyFileSync(join(dir, "tail.mp4"), mp4, constants.COPYFILE_EXCL);
     const size = 2 ** 30 + delta;
     const free = Buffer.alloc(8);
-    free.writeUInt32BE(size - bytes.length);
+    free.writeUInt32BE(size - sizeOfTail);
     free.write("free", 4);
     const media = openSync(mp4, "r+");
     try {
-      assert.equal(writeSync(media, free, 0, 8, bytes.length), 8);
+      assert.equal(writeSync(media, free, 0, 8, sizeOfTail), 8);
       ftruncateSync(media, size);
     } finally {
       closeSync(media);
@@ -143,7 +172,7 @@ if (process.argv.includes("--limits")) {
     wav.writeUInt32LE(length + data, 4);
     wav.writeUInt32LE(length, data + 4);
     const file = join(dir, `three-hours-${delta}.wav`);
-    writeFileSync(file, wav);
+    writeFileSync(file, wav, { flag: "wx" });
     const fd = openSync(file, "r+");
     try {
       ftruncateSync(fd, data + 8 + length);
