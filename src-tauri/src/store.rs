@@ -10,6 +10,7 @@ pub(crate) mod ics;
 pub(crate) mod ics_engine;
 pub(crate) mod meetings;
 pub(crate) mod subscriptions;
+pub(crate) mod transfer;
 pub(crate) mod tree;
 pub(crate) mod work;
 pub(crate) const INTERRUPT_CHAT: &str = "
@@ -47,6 +48,7 @@ pub const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/024_calendar_access.sql"),
     include_str!("../migrations/025_calendar_writes.sql"),
     include_str!("../migrations/026_calendar_chat.sql"),
+    include_str!("../migrations/027_note_imports.sql"),
 ];
 const HISTORY_PAGE_SIZE: usize = 50;
 
@@ -144,6 +146,7 @@ impl Store {
         repair_search(&mut db)?;
         fs::create_dir_all(&media)?;
         crate::media::directory(&media)?;
+        transfer::recover(&root, &db)?;
         Ok(Self { root, db })
     }
 
@@ -289,6 +292,45 @@ impl Store {
         let mut state = self.snapshot(workspace)?;
         state["snapshotToken"] = Value::String(token);
         Ok(state)
+    }
+
+    // A large import can make the first workspace read exceed the WebView's
+    // JSON string limit. Read byte ranges under the same change token instead
+    // of retaining a second library or an open transaction between IPC calls.
+    pub fn snapshot_text(
+        &self,
+        workspace: &str,
+        token: &str,
+        ranges: Vec<(String, usize, usize)>,
+    ) -> Result<Vec<u8>> {
+        valid_id(workspace)?;
+        if ranges.is_empty() || ranges.len() > 1024 {
+            return Err(Error::Invalid);
+        }
+        let tx = self.db.unchecked_transaction()?;
+        let current = format!("{workspace}:{}", change_token(&tx)?);
+        if token != current {
+            return Err(Error::Conflict);
+        }
+        let mut bytes = Vec::new();
+        let mut query=tx.prepare_cached("SELECT substr(CAST(markdown AS BLOB), ?3, ?4) FROM notes WHERE workspace_id=?1 AND id=?2")?;
+        for (id, offset, len) in ranges {
+            valid_id(&id)?;
+            if len == 0 || len > 1024 * 1024 - bytes.len() || offset >= i32::MAX as usize {
+                return Err(Error::Invalid);
+            }
+            let part: Vec<u8> = query
+                .query_row(params![workspace, id, offset as i64 + 1, len as i64], |r| {
+                    r.get(0)
+                })?;
+            if part.len() != len {
+                return Err(Error::Conflict);
+            }
+            bytes.extend_from_slice(&part);
+        }
+        drop(query);
+        tx.commit()?;
+        Ok(bytes)
     }
 
     pub fn wiki_rename_snapshot(&self, workspace: &str) -> Result<Value> {

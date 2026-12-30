@@ -1,6 +1,6 @@
 # Windows desktop smoke. Use OS input so Chromium cannot intercept and replay
 # the drag over CDP, bypassing WebView2's registered OLE drop target.
-param([int]$AppId)
+param([int]$AppId, [string]$ExplorerSource, [int]$DropX, [int]$DropY)
 $ErrorActionPreference = 'Stop'
 Add-Type @'
 using System;
@@ -11,6 +11,11 @@ public static class Pointer {
     [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr hwnd, ref Point point);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, IntPtr ignored);
+    [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint caller, uint target, bool attach);
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hwnd, int cmd);
+    [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, uint flags);
     [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Point point);
@@ -22,6 +27,10 @@ public static class Pointer {
 [void][Pointer]::SetProcessDPIAware()
 $window = (Get-Process -Id $AppId).MainWindowHandle
 if (!$window) { throw 'No Plumb window' }
+if ($ExplorerSource) {
+    & "$PSScriptRoot/transfer-explorer.ps1" $AppId $ExplorerSource $DropX $DropY
+    return
+}
 [void][Pointer]::SetForegroundWindow($window)
 for ($attempt=0; $attempt -lt 4 -and [Pointer]::GetForegroundWindow() -ne $window; $attempt++) {
     [void][Pointer]::SetWindowPos($window, [IntPtr](-1),0,0,0,0,3)

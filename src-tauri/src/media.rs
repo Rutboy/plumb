@@ -15,6 +15,7 @@ const TABLES: &[&str] = &[
     "settings",
     "workspaces",
     "workspace_preferences",
+    "note_imports",
     "folders",
     "notes",
     "pending_audio_entries",
@@ -76,6 +77,7 @@ const TABLES: &[&str] = &[
 
 fn backup_has_table(version: i64, table: &str) -> bool {
     match table {
+        "note_imports" => version >= 27,
         "dav_candidates" => version >= 24,
         "dav_accounts" | "dav_calendars" | "dav_resources" => version >= 23,
         "ics_subscriptions" => version >= 22,
@@ -129,7 +131,7 @@ pub(crate) fn regular_file(path: &Path) -> Result<File> {
     Ok(File::open(path)?)
 }
 
-fn digest(mut input: File) -> Result<String> {
+pub(crate) fn digest(mut input: File) -> Result<String> {
     let mut hash = Sha256::new();
     let mut buffer = [0; 65536];
     loop {
@@ -139,6 +141,10 @@ fn digest(mut input: File) -> Result<String> {
         }
         hash.update(&buffer[..n]);
     }
+    digest_hex(hash)
+}
+
+pub(crate) fn digest_hex(hash: Sha256) -> Result<String> {
     use std::fmt::Write as _;
     let mut result = String::with_capacity(64);
     for byte in hash.finalize() {
@@ -159,7 +165,7 @@ pub(crate) fn verify_file(path: &Path, size: u64, expected: Option<&str>) -> Res
     Ok(actual)
 }
 
-fn classification(name: &str, header: &[u8]) -> (&'static str, &'static str) {
+pub(crate) fn classification(name: &str, header: &[u8]) -> (&'static str, &'static str) {
     let riff = |tag: &[u8]| header.starts_with(b"RIFF") && header.get(8..12) == Some(tag);
     if header.starts_with(b"\x89PNG\r\n\x1a\n") {
         return ("image", "png");
@@ -200,7 +206,7 @@ fn classification(name: &str, header: &[u8]) -> (&'static str, &'static str) {
     }
 }
 
-fn safe_name(value: &str) -> String {
+pub(crate) fn safe_name(value: &str) -> String {
     let clean: String = value
         .chars()
         .map(|ch| {
@@ -270,18 +276,18 @@ pub(crate) fn safe_filename(id: &str, filename: &str) -> Result<()> {
 }
 
 #[cfg(unix)]
-fn sync_dir(path: &Path) -> Result<()> {
+pub(crate) fn sync_dir(path: &Path) -> Result<()> {
     File::open(path)?.sync_all()?;
     Ok(())
 }
 
 #[cfg(not(unix))]
-fn sync_dir(_: &Path) -> Result<()> {
+pub(crate) fn sync_dir(_: &Path) -> Result<()> {
     Ok(())
 }
 
 impl Store {
-    pub fn attachment(&self, id: &str) -> Result<Attachment> {
+    pub(crate) fn attachment_metadata(&self, id: &str) -> Result<(Attachment, Option<String>)> {
         valid_id(id)?;
         let (item, checksum) = self.db.query_row(
             "SELECT id,name,filename,kind,size,sha256 FROM attachments WHERE id=?1",
@@ -302,6 +308,12 @@ impl Store {
         safe_filename(id, &item.filename)?;
         let media = self.root.join("media");
         directory(&media)?;
+        Ok((item, checksum))
+    }
+
+    pub fn attachment(&self, id: &str) -> Result<Attachment> {
+        let (item, checksum) = self.attachment_metadata(id)?;
+        let media = self.root.join("media");
         verify_file(&media.join(&item.filename), item.size, checksum.as_deref())
             .map_err(|_| Error::File)?;
         Ok(item)

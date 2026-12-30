@@ -738,6 +738,13 @@ export function App() {
                   if (!libraryBusy.current) setSettingsOpen(false);
                 }}
                 onRestore={(dirty) => void libraryOperation(true, dirty)}
+                transfer={{
+                  flush: canLeave,
+                  refresh: async () => {
+                    setBootstrap(await local.bootstrap());
+                    await reload();
+                  },
+                }}
                 onBackup={(dirty) => void libraryOperation(false, dirty)}
               />
             )}

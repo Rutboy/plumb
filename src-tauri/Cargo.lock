@@ -2898,7 +2898,7 @@ dependencies = [
 
 [[package]]
 name = "plumb"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "base64 0.23.1",
  "http-body-util",
@@ -2926,6 +2926,7 @@ dependencies = [
  "tiktoken-rs",
  "tokio",
  "tokio-native-tls",
+ "unicode-normalization",
  "uuid",
  "wasmi",
  "webview2-com",

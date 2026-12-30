@@ -9,6 +9,7 @@ mod store;
 mod subscriptions;
 #[cfg(test)]
 mod tests;
+mod transfer;
 
 use model::{Attachment, Error, HistoryRequest, Mutation, Result};
 use serde_json::Value;
@@ -130,6 +131,9 @@ fn bootstrap(app: tauri::AppHandle, state: State<AppState>, language: String) ->
     if state.store.get().is_none() {
         let root = app.path().app_data_dir().map_err(|_| Error::File)?;
         let store = Store::open(root)?;
+        if let Ok(downloads) = app.path().download_dir() {
+            let _ = store::transfer::recover_exports(&store.root, &downloads);
+        }
         if state.store.set(Mutex::new(store)).is_ok() {
             ai::jobs::wake(&app);
             subscriptions::start(app.clone());
@@ -146,13 +150,43 @@ async fn snapshot(
     known: Option<String>,
 ) -> Result<Value> {
     let store = state.store()?;
-    if wiki_rename == Some(true) {
-        store.wiki_rename_snapshot(&workspace)
+    let mut snapshot = if wiki_rename == Some(true) {
+        let mut value = store.wiki_rename_snapshot(&workspace)?;
+        let token = value["wikiRenameToken"].as_str().ok_or(Error::Database)?;
+        value["snapshotToken"] = Value::String(format!("{workspace}:{token}"));
+        value
     } else if let Some(token) = known {
-        store.snapshot_since(&workspace, &token)
+        store.snapshot_since(&workspace, &token)?
     } else {
-        store.snapshot(&workspace)
+        return store.snapshot(&workspace);
+    };
+    if let Some(notes) = snapshot.get_mut("notes").and_then(Value::as_array_mut) {
+        let size = notes
+            .iter()
+            .filter_map(|n| n["markdown"].as_str())
+            .map(str::len)
+            .sum::<usize>();
+        if size > 8 * 1024 * 1024 {
+            let lengths = notes
+                .iter_mut()
+                .map(|n| n["markdown"].take().as_str().map_or(0, str::len))
+                .collect::<Vec<_>>();
+            snapshot["bodyLengths"] = serde_json::json!(lengths);
+        }
     }
+    Ok(snapshot)
+}
+
+#[tauri::command]
+async fn snapshot_text(
+    state: State<'_, AppState>,
+    workspace: String,
+    token: String,
+    ranges: Vec<(String, usize, usize)>,
+) -> Result<tauri::ipc::Response> {
+    Ok(tauri::ipc::Response::new(
+        state.store()?.snapshot_text(&workspace, &token, ranges)?,
+    ))
 }
 
 #[tauri::command]
@@ -567,6 +601,8 @@ pub fn run() {
         )
         .setup(|app| {
             app.manage(ai::Service::new(&app.path().app_data_dir()?));
+            app.manage(transfer::Pending::default());
+            app.manage(transfer::Sessions::default());
             app.manage(AppState {
                 store: OnceLock::new(),
                 audio: OnceLock::new(),
@@ -618,6 +654,7 @@ pub fn run() {
             ai::ai_cancel,
             bootstrap,
             snapshot,
+            snapshot_text,
             search,
             history,
             mutate,
@@ -629,6 +666,19 @@ pub fn run() {
             paste_attachment,
             save_attachment,
             save_note_markdown,
+            transfer::begin_transfer,
+            transfer::end_transfer,
+            transfer::transfer_progress,
+            transfer::read_transfer,
+            transfer::write_transfer,
+            transfer::prepare_notes,
+            transfer::transfer_image,
+            transfer::discard_notes,
+            transfer::commit_notes,
+            transfer::import_result,
+            transfer::transfer_snapshot,
+            transfer::export_notes,
+            transfer::save_pdf,
             attachment_src,
             media_root,
             open_external,

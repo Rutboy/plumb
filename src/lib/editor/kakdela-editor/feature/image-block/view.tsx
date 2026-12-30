@@ -64,7 +64,7 @@ class ImageBlockNodeView {
   readonly #root: Root;
   readonly #config: ImageBlockViewConfig;
   #node: ProseMirrorNode;
-  #displaySource: string;
+  #displaySource?: string;
   #resolution = 0;
   #destroyed = false;
   #selected = false;
@@ -149,7 +149,7 @@ class ImageBlockNodeView {
   #bind = (node: ProseMirrorNode) => {
     this.#node = node;
     const resolution = ++this.#resolution;
-    this.#displaySource = this.#config.proxyDomURL ? "" : node.attrs.src;
+    this.#displaySource = this.#config.proxyDomURL ? undefined : node.attrs.src;
     this.#render();
     resolveDomURL(
       node.attrs.src,
@@ -159,8 +159,10 @@ class ImageBlockNodeView {
         this.#displaySource = url;
         this.#render();
       },
-      (error) => {
-        if (!this.#destroyed && resolution === this.#resolution) console.error(error);
+      () => {
+        if (this.#destroyed || resolution !== this.#resolution) return;
+        this.#displaySource = "";
+        this.#render();
       },
     );
   };
@@ -198,7 +200,7 @@ class InlineImageNodeView {
   readonly #root: Root;
   readonly #config: InlineImageViewConfig;
   #node: ProseMirrorNode;
-  #displaySource: string;
+  #displaySource?: string;
   #resolution = 0;
   #destroyed = false;
 
@@ -222,6 +224,7 @@ class InlineImageNodeView {
       this.#root.render(
         <InlineImage
           backgroundUpload={canContinueMedia(this.view)}
+          documentSrc={this.#node.attrs.src}
           src={this.#displaySource}
           alt={this.#node.attrs.alt}
           title={this.#node.attrs.title}
@@ -252,7 +255,7 @@ class InlineImageNodeView {
   #bind = (node: ProseMirrorNode) => {
     this.#node = node;
     const resolution = ++this.#resolution;
-    this.#displaySource = this.#config.proxyDomURL ? "" : node.attrs.src;
+    this.#displaySource = this.#config.proxyDomURL ? undefined : node.attrs.src;
     this.#render();
     resolveDomURL(
       node.attrs.src,
@@ -262,8 +265,10 @@ class InlineImageNodeView {
         this.#displaySource = url;
         this.#render();
       },
-      (error) => {
-        if (!this.#destroyed && resolution === this.#resolution) console.error(error);
+      () => {
+        if (this.#destroyed || resolution !== this.#resolution) return;
+        this.#displaySource = "";
+        this.#render();
       },
     );
   };

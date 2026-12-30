@@ -5,6 +5,7 @@ Tauri resolves the standard application data directory for identifier `app.plumb
 | Tables | Contents |
 | --- | --- |
 | `settings`, `workspaces` | Theme, persisted language and personal workspace metadata |
+| `note_imports` | Schema 27. Operation UUID, digest and committed folder count for [portable imports](transfer.md). Restored with schema 27 backups and cleared for older sources. |
 | `workspace_preferences` | Optional UUID of the workspace selected for startup |
 | `folders`, `notes` | Folder hierarchy, saved-search folders, regular notes, journal date keys, archive, templates and trash |
 | `note_versions` | Earlier note Markdown and titles, tied to the note revision |
@@ -42,7 +43,7 @@ Tauri resolves the standard application data directory for identifier `app.plumb
 | `memory_search`, `memory_suppression`, `memory_operations` | Derived FTS5 data, deletion markers and operation receipts |
 | `chat_saves` | Note creation operation UUID, originating answer and payload digest |
 
-The canonical note body is Markdown text. The inherited `/api/images/<id>`, `/api/note-files/<id>` and `/api/audio/<id>` spellings are document identifiers. A local adapter resolves them without HTTP. Exporting Markdown saves the canonical note body to the system Downloads folder and gives repeated exports distinct names. Use a Plumb backup to move the document together with its media.
+The canonical note body is Markdown text. The inherited `/api/images/<id>`, `/api/note-files/<id>` and `/api/audio/<id>` spellings are document identifiers. A local adapter resolves them without HTTP. Exporting Markdown saves the canonical note body to the system Downloads folder and gives repeated exports distinct names. Use a portable ZIP for readable notes and media. Use a Plumb backup for all library data, including task schedules and revision history.
 
 Smart folders are the built-in destinations Recent, Archive, Templates and Trash. Saved searches from older Plumb libraries remain available in the note tree with their original filters.
 
@@ -135,6 +136,12 @@ When keeping a draft with wiki bindings, the editor reads a fresh workspace tree
 
 The WebView profile holds at most one temporary title and Markdown buffer per workspace. It is cleared on acknowledgement or reversion. Startup offers a separate note for divergent text and asks before discarding it. A copy has a stable new ID. Task planning metadata, wiki bindings, history and media bytes are outside this buffer. It is excluded from backups. Profile deletion, quota limits or termination before serialization or profile persistence can lose unconfirmed edits. See the [storage audit](storage-audit.md) for measurements.
 
+## Transfer snapshots
+
+The [portable ZIP](transfer.md) uses a read transaction for the selected notes and media catalogue. It keeps stable managed media IDs and verifies the actual copy against available digests. Normal edits after the read cannot replace the selected text. Missing or changed managed media fail the export before publication. A portable import keeps the schema 27 transaction and receipt. Confirmed Journal appends must preserve the exact stored prefix and prior wiki bindings. Separators apply only after nonblank text. The stage uses generated filenames and the Downloads publisher uses private markers. Cancellation never sweeps unrelated files.
+
+Transfer IPC uses separate temporary files for metadata, source text and rewritten text. These files are closed by the OS on process exit. The importer validates contiguous byte ranges and binds the text digest to the operation receipt before acknowledgement. They are outside the backup payload. Receipt checks and decoding the pending commit share the store lock. A timeout cannot race a commit already decoding its request. For new notes, inserting the final text fires the FTS insert trigger once and avoids a full scan for each placeholder update. Nonblank new records start at revision 1 with the same empty version 0 as a first save. Binding validation and reference projection run after assigning identities. No migration or backup format change is required.
+
 ## Files and backups
 
 Schema 11 adds `attachments.sha256`. Imports flush a private temporary file, rename it and verify the published bytes before recording the attachment. A multi-file selection or drop publishes its rows in one transaction. Intentional independent imports have distinct IDs. Reading or exporting an attachment checks the managed name, file type, length and available digest. Existing pre-11 rows have no original digest. Backing them up records a baseline in the snapshot. Restoring legacy media establishes a baseline from the supplied bytes. Earlier same-length damage cannot be identified without a trusted comparison file.
@@ -143,7 +150,7 @@ Version history lists up to 50 revision summaries at a time in descending revisi
 
 **Create backup** waits for the current editor and writes a private partial folder under the selected folder. Plumb verifies the SQLite snapshot, copies every registered file from its inventory, checks the bytes and publishes the folder by rename. Keep `plumb.sqlite3`, `plumb.sha256` and `media/` together inside `Plumb-<id>`. Checksums detect accidental changes. They provide no authentication against an attacker who can replace the backup.
 
-**Restore backup** replaces the library after confirmation and an editor flush. Make a separate backup first. Schemas 2–17 are supported. Versions 2 and 3 start with empty wiki bindings. Schema 11 and later require both the database checksum and every media digest. Older backups lack these checks. A partial directory or SQLite sidecars indicate a potentially unfinished snapshot. Restore checks a private copy, stages plain tables and validates relationships and files before the replacement transaction commits. A verified file that conflicts with damaged local bytes can use a digest-qualified filename under the same ID. Existing files are retained. Before COMMIT a crash leaves the previous database, afterwards it leaves the replacement even if the UI received no response. Reopen to check which library is active before retrying.
+**Restore backup** replaces the library after confirmation and an editor flush. Make a separate backup first. Restore checks schema 2 through the current migration (27). Versions 2 and 3 start with empty wiki bindings. Schema 11 and later require both the database checksum and every media digest. Older backups lack these checks. A partial directory or SQLite sidecars indicate a potentially unfinished snapshot. Restore checks a private copy, stages plain tables and validates relationships and files before the replacement transaction commits. A verified file that conflicts with damaged local bytes can use a digest-qualified filename under the same ID. Existing files are retained. Before COMMIT a crash leaves the previous database, afterwards it leaves the replacement even if the UI received no response. Reopen to check which library is active before retrying.
 
 Before publishing a backup or committing replacement rows, Plumb checks UTF-8 text, workspace IDs against the router's UUID rules, entity IDs, journal dates, recurrence slots and event intervals as well as relational constraints. Structurally valid SQLite files can still fail these checks.
 

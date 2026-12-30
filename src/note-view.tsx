@@ -58,6 +58,7 @@ import { AudioRecovery } from "./audio-recovery";
 import { createLocalAudio } from "./local-audio";
 import { attachmentHref, attachmentUrl, local, type NativeFileDrop } from "./platform";
 import type { ChecklistEntry, Folder, Language, Note, Reference, Snapshot, Version, WikiBinding } from "./model";
+import { captureNote, renderPdf } from "./lib/client/note-pdf";
 import { NoteHeader, RegularNoteHeader } from "./note-header";
 import { NoteActionsMenu } from "./note-actions-menu";
 import { NoteConnectionsDialog, connectionExcerpt } from "./note-connections-dialog";
@@ -993,12 +994,25 @@ export function NoteView(props: Props) {
       restoringHistory.current = undefined;
     }
   }
-  async function exportMarkdown() {
+  async function exportMarkdown(pdf = false) {
     setExporting(true);
     setExportError(false);
     try {
+      const heading = note.day ?? (title || t("Untitled"));
+      const instance = editor.current;
+      if (pdf && !instance) throw new Error();
+      const snapshot =
+        pdf && instance
+          ? captureNote(
+              { capture: () => instance.capturePresentation() },
+              heading,
+              language === "ru" ? "Аудиозапись" : "Audio recording",
+            )
+          : undefined;
       if (!(await flush())) throw new Error();
-      const filename = await local.exportNoteMarkdown(workspace, savedId.current ?? note.id);
+      const filename = snapshot
+        ? await local.savePdf(heading, await renderPdf(snapshot))
+        : await local.exportNoteMarkdown(workspace, savedId.current ?? note.id);
       toast.success(t("Saved {filename} to Downloads").replace("{filename}", () => filename));
     } catch {
       setExportError(true);
@@ -1079,6 +1093,7 @@ export function NoteView(props: Props) {
           editor.current?.markdownCommands.applyMarkdown(prepareMarkdownForMilkdown(value), mode) ?? false
         }
         exportMarkdown={() => void exportMarkdown()}
+        exportPdf={() => void exportMarkdown(true)}
         openHistory={() => void showHistory()}
         openConnections={() => setConnectionsOpen(true)}
         openDelete={() => setConfirmDelete(true)}

@@ -131,6 +131,79 @@ jobs:
         run: npm run build:desktop -- --config .github/tauri-ci.json --target "$TAURI_TARGET" --no-bundle -- --locked
         env:
           TAURI_TARGET: ${{ matrix.target }}
+      - name: Check transfer rollback on a full NTFS image
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          ACCEPTANCE_HOST: ${{ runner.environment }}
+          CHECK_TRANSFER: ${{ inputs.installers != true && github.repository == 'Rutboy/plumb' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $id = [guid]::NewGuid().ToString()
+          $image = Join-Path $env:RUNNER_TEMP "$id.vhdx"
+          $script = Join-Path $env:RUNNER_TEMP "$id.txt"
+          try {
+            @(
+              "create vdisk file=""$image"" maximum=96 type=fixed"
+              "select vdisk file=""$image"""
+              'attach vdisk'
+              'create partition primary'
+              'format fs=ntfs quick label=PlumbTest'
+              'assign'
+            ) | Set-Content -LiteralPath $script -Encoding ascii
+            diskpart /s $script
+            if ($LASTEXITCODE) { throw 'NTFS setup failed' }
+            $disk = Get-DiskImage -ImagePath $image | Get-Disk
+            if (!$disk -or $disk.IsBoot -or $disk.IsSystem -or $disk.Size -ne 96MB) { throw 'Unexpected disk' }
+            $volume = $disk | Get-Partition | Get-Volume | Where-Object FileSystemLabel -eq PlumbTest
+            if (!$volume.DriveLetter -or $volume.FileSystem -ne 'NTFS' -or $volume.Size -gt 96MB) { throw 'Unexpected volume' }
+            $volume | Format-Table DriveLetter,FileSystem,Size,SizeRemaining
+            $env:PLUMB_TEST_SMALL_VOLUME = "$($volume.DriveLetter):\transfer"
+            New-Item -ItemType Directory -Path $env:PLUMB_TEST_SMALL_VOLUME
+            npm run rust:test -- --lib exhausted_volume_ -- --ignored --test-threads=1 --nocapture
+            if ($LASTEXITCODE) { throw 'NTFS volume tests failed' }
+            if ($env:CHECK_TRANSFER -eq 'true') { ./scripts/transfer-vm.ps1 }
+          } finally {
+            if ((Get-DiskImage -ImagePath $image -ErrorAction SilentlyContinue).Attached) {
+              Dismount-DiskImage -ImagePath $image
+            }
+          }
+      - name: Check transfer rollback on a full APFS image
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          scratch=$(mktemp -d "$RUNNER_TEMP/plumb-volume.XXXXXXXX")
+          mount="$scratch/volume"
+          mkdir "$mount"
+          hdiutil create -size 128m -fs APFS -volname PlumbTest -type SPARSE "$scratch/test.sparseimage"
+          hdiutil attach -nobrowse -mountpoint "$mount" "$scratch/test.sparseimage"
+          trap 'hdiutil detach "$mount"' EXIT
+          test "$(stat -f %d "$mount")" != "$(stat -f %d "$scratch")"
+          test "$(df -k "$mount" | tail -1 | awk '{print $2}')" -le 131072
+          export PLUMB_TEST_SMALL_VOLUME="$mount/transfer"
+          mkdir "$PLUMB_TEST_SMALL_VOLUME"
+          npm run rust:test -- --lib exhausted_volume_ -- --ignored --test-threads=1 --nocapture
+      - name: Check WKWebView bootstrap on a clean runner
+        if: runner.os == 'macOS' && inputs.installers != true
+        env:
+          TAURI_TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          db="$HOME/Library/Application Support/app.plumb.desktop/plumb.sqlite3"
+          test ! -e "${db%/*}"
+          "src-tauri/target/$TAURI_TARGET/release/plumb" &
+          app=$!
+          trap 'kill "$app" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            kill -0 "$app"
+            if test -s "$db" && test "$(sqlite3 -readonly "$db" 'select count(*) from workspaces')" = 1; then
+              test "$(sqlite3 -readonly "$db" 'select count(*) from notes')" = 0
+              echo "WebView bootstrap created one workspace and zero notes"
+              exit 0
+            fi
+            sleep 1
+          done
+          exit 1
       - name: Add Rust targets for universal macOS packaging
         if: inputs.installers && runner.os == 'macOS'
         run: |
