@@ -274,15 +274,11 @@ mod tests {
     fn synthetic_webview_capture() {
         let path = std::path::PathBuf::from(std::env::var_os("PLUMB_TEST_LIBRARY").unwrap());
         assert!(path.join(".plumb-smoke-profile").is_file());
-        let file = std::fs::read_dir(path.join("media"))
-            .unwrap()
-            .filter_map(|e| e.ok())
-            .find(|e| e.path().extension().is_some_and(|ext| ext == "webm"))
-            .unwrap();
+        let file = path.join("synthetic.webm");
         for voice in [false, true] {
             let mut emitted = 0;
             decode(
-                Box::new(std::fs::File::open(file.path()).unwrap()),
+                Box::new(std::fs::File::open(&file).unwrap()),
                 voice,
                 || Ok(()),
                 |p| {

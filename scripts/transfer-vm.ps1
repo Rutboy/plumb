@@ -57,6 +57,20 @@ try {
     New-NetFirewallRule -Name $gate -DisplayName $gate -Action Block -Direction Outbound -Profile Any -RemoteAddress Internet | Out-Null
     if (Test-ConnectionProbe) {throw 'Internet available'}
     'Internet blocked on VM before launch'
+    # Use the same isolated binary and fresh libraries for each WebView2 test.
+    # These synthetic WebView inputs do not exercise Windows device permissions.
+    $env:PLUMB_TEST_RECORD = '1'
+    foreach ($scenario in @('--recording', '--ai', '--audio-ai')) {
+        node scripts/smoke-desktop.mjs $scenario
+        if ($LASTEXITCODE) {throw "WebView2 $scenario failed"}
+        if (!(Test-Path "$library\.plumb-smoke-profile")) {throw 'Missing smoke marker'}
+        if ($scenario -eq '--recording') {
+            npm run rust:test -- --lib synthetic_webview_capture -- --ignored
+            if ($LASTEXITCODE) {throw 'WebView2 prefix decode failed'}
+        }
+        Move-Item -LiteralPath $library -Destination (Join-Path $env:RUNNER_TEMP "plumb-smoke-$(New-Guid)")
+    }
+    Remove-Item Env:PLUMB_TEST_RECORD
     node scripts/smoke-desktop.mjs --transfer --volume
     if ($LASTEXITCODE) {throw 'Export smoke failed'}
     $env:PLUMB_TEST_REIMPORT = Join-Path $downloads 'Plumb.zip'

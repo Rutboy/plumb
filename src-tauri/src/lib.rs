@@ -6,6 +6,7 @@ mod media;
 #[cfg(windows)]
 mod microphone;
 mod model;
+mod recording;
 mod store;
 mod subscriptions;
 #[cfg(test)]
@@ -196,7 +197,8 @@ async fn import_selected_audio(
         let root = state.store()?.root.clone();
         let active = || !stop.load(Ordering::SeqCst);
         let output = Store::prepare_audio(&path, &root, active)?;
-        Ok(vec![state.store()?.publish_audio(output, active)?])
+        let attachment = state.store()?.publish_audio(output, active)?;
+        Ok(vec![attachment])
     })
     .await
     .map_err(|_| Error::File)?
@@ -533,6 +535,70 @@ fn paste_attachment(
 }
 
 #[tauri::command]
+fn begin_recording(
+    state: State<'_, AppState>,
+    recordings: State<'_, recording::Recordings>,
+    extension: String,
+) -> Result<String> {
+    let root = state.store()?.root.clone();
+    Ok(recordings.begin(&root, extension)?.to_string())
+}
+
+#[tauri::command(async)]
+fn append_recording(
+    recordings: State<'_, recording::Recordings>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<()> {
+    let tauri::ipc::InvokeBody::Raw(frame) = request.body() else {
+        return Err(Error::Invalid);
+    };
+    recordings.append(frame)
+}
+
+#[tauri::command]
+async fn save_recording(app: tauri::AppHandle, id: uuid::Uuid) -> Result<Attachment> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let recordings = app.state::<recording::Recordings>();
+        let mut slot = recordings.slot()?;
+        let root = state.store()?.root.clone();
+        recording::current(&mut slot, id)?.save(&root, |prepared| {
+            state.store()?.publish_audio(prepared, || true)
+        })
+    })
+    .await
+    .map_err(|_| Error::File)?
+}
+
+#[tauri::command]
+async fn download_recording(app: tauri::AppHandle, id: uuid::Uuid) -> Result<bool> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let recordings = app.state::<recording::Recordings>();
+        let mut slot = recordings.slot()?;
+        let draft = recording::current(&mut slot, id)?;
+        let Some(path) = app
+            .dialog()
+            .file()
+            .set_file_name(recording::DOWNLOAD_NAME)
+            .blocking_save_file()
+        else {
+            return Ok(false);
+        };
+        let path = path.into_path().map_err(|_| Error::Invalid)?;
+        let target = app.state::<AppState>().store()?.export_target(&path)?;
+        draft.download(&target)?;
+        Ok(true)
+    })
+    .await
+    .map_err(|_| Error::File)?
+}
+
+#[tauri::command]
+fn discard_recording(recordings: State<'_, recording::Recordings>, id: uuid::Uuid) -> Result<()> {
+    recordings.discard(id)
+}
+
+#[tauri::command]
 fn attachment_src(state: State<AppState>, id: String) -> Result<Attachment> {
     state.store()?.attachment(&id)
 }
@@ -715,8 +781,9 @@ pub fn run() {
         .setup(|app| {
             app.manage(ai::Service::new(&app.path().app_data_dir()?));
             app.manage(transfer::Pending::default());
-            app.manage(transfer::Sessions::default())
-                .manage(AudioImports::default());
+            app.manage(transfer::Sessions::default());
+            app.manage(AudioImports::default());
+            app.manage(recording::Recordings::default());
             app.manage(AppState {
                 store: OnceLock::new(),
                 audio: OnceLock::new(),
@@ -780,6 +847,11 @@ pub fn run() {
             calendar_import,
             calendar_accounts,
             paste_attachment,
+            begin_recording,
+            append_recording,
+            save_recording,
+            download_recording,
+            discard_recording,
             save_attachment,
             save_note_markdown,
             transfer::begin_transfer,

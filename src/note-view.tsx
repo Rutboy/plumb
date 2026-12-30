@@ -22,6 +22,7 @@ import { NoteContentEditor } from "./components/note-content-editor";
 import { Button } from "./components/ui/button";
 import { Skeleton } from "./components/ui/skeleton";
 import {
+  type AudioBlockSession,
   dropIntoAudioBlock,
   KakDelaEditor,
   type KakDelaEditorExperience,
@@ -152,7 +153,7 @@ export function NoteView(props: Props) {
   const editorRuntime = useRef<MarkdownEditorRuntime | undefined>(undefined);
   const cancelRenamePatch = useRef<(() => void) | undefined>(undefined);
   const transfers = useRef(new Set<MediaTransfer>());
-  const recordings = useRef(new Set<symbol>());
+  const recordings = useRef(new Set<AudioBlockSession>());
   const importingDrop = useRef(false);
   const creatingWiki = useRef(false);
   const wikiBindings = useRef<WikiBinding[]>(note.wikiBindings ?? []);
@@ -753,11 +754,11 @@ export function NoteView(props: Props) {
         canCreate: () => !readonly,
         onEntitlementRequired() {},
         createSession(src, persist) {
-          const id = Symbol();
-          return createLocalAudio(src, persist, language, (busy) => {
-            if (busy) recordings.current.add(id);
-            else recordings.current.delete(id);
+          const audioSession = createLocalAudio(src, persist, language, (busy) => {
+            if (busy) recordings.current.add(audioSession);
+            else recordings.current.delete(audioSession);
           });
+          return audioSession;
         },
       },
       noteFiles: {
@@ -937,12 +938,15 @@ export function NoteView(props: Props) {
       return;
     }
     if (targets.audioOnly) {
-      if (recordings.current.size) {
-        latest.current.onError("busy_media");
-        return;
-      }
-      current.retireAI();
-      dropIntoAudioBlock(view, targets.position, drop.ticket);
+      dropIntoAudioBlock(view, targets.position, drop.ticket, (target) => {
+        const busy = recordings.current;
+        if (busy.size && !(busy.size === 1 && busy.has(target) && target.getSnapshot().phase === "upload-error")) {
+          latest.current.onError("busy_media");
+          return false;
+        }
+        current.retireAI();
+        return true;
+      });
       return;
     }
     current.retireAI();

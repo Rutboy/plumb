@@ -31,6 +31,7 @@ if (
   process.argv.includes("--ai") ||
   process.argv.includes("--chat") ||
   process.argv.includes("--audio-ai") ||
+  process.argv.includes("--recording") ||
   process.argv.includes("--workspace-preference")
 ) {
   assert(process.env.PLUMB_TEST_LIBRARY, "This test requires an explicit disposable PLUMB_TEST_LIBRARY");
@@ -275,6 +276,54 @@ async function playAudio(audio) {
   await expect.poll(() => audio.evaluate((node) => node.currentTime)).toBeGreaterThan(0);
 }
 
+// Only short, synthetic WebView2 recordings. Stall the third read until Stop
+// so Rust has already committed two chunks before the injected read failure.
+async function recordAndRetry(page, rich) {
+  assert(testRecording);
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  await rich.press("Control+End");
+  await rich.press("Enter");
+  await page.keyboard.type("/audio");
+  await page.getByRole("menuitem", { name: "Audio", exact: true }).click();
+  await page.evaluate(() => {
+    const read = Blob.prototype.arrayBuffer;
+    const prefix = [];
+    Blob.prototype.arrayBuffer = async function () {
+      if (!this.type.startsWith("audio/")) return read.call(this);
+      if (prefix.length < 2) {
+        prefix.push(this);
+        return read.call(this);
+      }
+      Blob.prototype.arrayBuffer = read;
+      await new Promise((resolve) => {
+        window.failChunkRead = resolve;
+        window.webmPrefix = new Blob(prefix, { type: this.type });
+      });
+      throw new Error("Synthetic recording chunk read failure");
+    };
+  });
+  await button("Record").click();
+  await expect(button("Stop recording")).toBeVisible();
+  await delay(400);
+  await button("Pause recording").click();
+  await expect(button("Resume recording")).toBeVisible();
+  await button("Resume recording").click();
+  await expect(button("Pause recording")).toBeVisible();
+  await page.waitForFunction(() => !!window.failChunkRead, undefined, { timeout: 15000 });
+  await button("Stop recording").click();
+  await page.evaluate(() => window.failChunkRead());
+  const failed = rich.locator('.kakdela-audio[data-phase="upload-error"]');
+  await expect(failed.getByRole("button", { name: "Save recording as…" })).toBeVisible();
+  await failed.getByRole("button", { name: "Choose another file" }).click();
+  const discard = page.getByRole("alertdialog", { name: "Discard this recording?" });
+  await discard.getByRole("button", { name: "Cancel" }).click();
+  await expect(discard).toHaveCount(0);
+  await failed.getByRole("button", { name: "Retry" }).click();
+  const recorded = rich.locator('audio:not([aria-label="Smoke audio"])');
+  await playAudio(recorded);
+  await expect.poll(() => recorded.evaluate((node) => node.duration)).toBeGreaterThan(1);
+}
+
 const moveTitle = "Grip " + fixture;
 async function checkGrip(page, pid) {
   const { workspaces } = await ipc(page, "bootstrap", { language: "en" });
@@ -284,7 +333,46 @@ async function checkGrip(page, pid) {
   await checkFileDrop(page, ipc, scratch, workspace, fixture);
 }
 
-if (process.argv.includes("--transfer")) {
+if (process.argv.includes("--recording")) {
+  const profile = join(scratch, "recording-" + fixture);
+  const marker = "Recorded " + fixture;
+  let workspace, asset;
+  await run(async (page) => {
+    workspace = (await ipc(page, "bootstrap", { language: "en" })).workspaces[0].id;
+    await ipc(page, "mutate", { workspace, mutation: { kind: "settings", language: "en", theme: "light" } });
+    await page.reload();
+    const rich = page.locator(".ProseMirror").first();
+    await rich.click();
+    await page.keyboard.insertText(marker);
+    await recordAndRetry(page, rich);
+    await expect
+      .poll(async () => {
+        const note = (await ipc(page, "snapshot", { workspace })).notes.find((n) => n.markdown.includes(marker));
+        const ids = [...(note?.markdown ?? "").matchAll(/\/api\/audio\/([a-f0-9-]+)/g)];
+        asset = ids[0]?.[1];
+        return ids.length;
+      })
+      .toBe(1);
+    const item = await ipc(page, "attachment_src", { id: asset });
+    assert.match(item.filename, /\.m4a$/);
+    assert(item.size > 0 && item.size <= 120 * 1024 * 1024);
+    const prefix = await page.evaluate(async () => {
+      const blob = window.webmPrefix;
+      if (!blob.type.startsWith("audio/webm") || blob.size > 512 * 1024) throw Error("Unexpected WebM fixture");
+      return Array.from(new Uint8Array(await blob.arrayBuffer()));
+    });
+    writeFileSync(join(library, "synthetic.webm"), Buffer.from(prefix), { flag: "wx" });
+    console.log("WebView2 synthetic prefix bytes", prefix.length, "saved M4A bytes", item.size);
+  }, profile);
+  await run(async (page) => {
+    await playAudio(page.locator(".ProseMirror audio"));
+    const note = (await ipc(page, "snapshot", { workspace })).notes.find((n) => n.markdown.includes(marker));
+    assert(note.markdown.includes("/api/audio/" + asset));
+  }, profile);
+  assert.deepEqual(network, []);
+  assert.deepEqual(failures, []);
+  console.log("WebView2 synthetic recording recovery, playback and restart passed");
+} else if (process.argv.includes("--transfer")) {
   const { transferSmoke } = await import("./transfer-smoke.mjs");
   await transferSmoke(
     run,
@@ -1096,36 +1184,7 @@ if (process.argv.includes("--transfer")) {
       .locator("..")
       .screenshot({ path: join(scratch, "installed-audio-card.png"), animations: "disabled" });
     if (testRecording) {
-      await rich.press("Control+End");
-      await rich.press("Enter");
-      await page.keyboard.type("/audio");
-      await page.getByRole("menuitem", { name: "Audio", exact: true }).click();
-      await button("Record").click();
-      await expect(button("Stop recording")).toBeVisible();
-      await delay(400);
-      await button("Pause recording").click();
-      await expect(button("Resume recording")).toBeVisible();
-      await button("Resume recording").click();
-      await expect(button("Pause recording")).toBeVisible();
-      await delay(750);
-      // Fail only the first read of this synthetic recording, before native import.
-      await page.evaluate(() => {
-        const read = File.prototype.arrayBuffer;
-        File.prototype.arrayBuffer = function () {
-          if (!this.name.startsWith("Plumb-")) return read.call(this);
-          delete File.prototype.arrayBuffer;
-          return Promise.reject(new Error("Synthetic recording read failure"));
-        };
-      });
-      await button("Stop recording").click();
-      const failed = rich.locator('.kakdela-audio[data-phase="upload-error"]');
-      await failed.getByRole("button", { name: "Choose another file" }).click();
-      const discard = page.getByRole("alertdialog", { name: "Discard this recording?" });
-      await discard.getByRole("button", { name: "Cancel" }).click();
-      await expect(discard).toHaveCount(0);
-      await failed.getByRole("button", { name: "Retry" }).click();
-      const recorded = rich.locator('audio:not([aria-label="Smoke audio"])');
-      await playAudio(recorded);
+      await recordAndRetry(page, rich);
       await expect
         .poll(async () => {
           const snapshot = await ipc(page, "snapshot", { workspace });

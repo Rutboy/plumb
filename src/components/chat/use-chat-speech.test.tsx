@@ -70,7 +70,7 @@ it.each(["busy", "loading", "mutationPending", "active"])("preserves text when c
   expect(next.setDraft).toHaveBeenCalledWith("Результат.");
   expect(next.send).not.toHaveBeenCalled();
 });
-it.each(["conversationId", "spaceId"])("rejects a late transcript after changing %s", (key) => {
+it.each(["conversationId", "spaceId", "scope"])("rejects a late transcript after changing %s", (key) => {
   const chat = controller();
   const { result, rerender } = renderHook(({ chat }) => useChatSpeech(chat), { initialProps: { chat } });
   act(() => result.current.start());

@@ -11,6 +11,7 @@ export const editorTranslations: Record<string, string> = {
     "Microphone access denied. Allow access in system settings.",
   "Микрофон не найден. Подключите микрофон или введите промпт текстом.":
     "No microphone found. Connect a microphone or type your instruction.",
+  "Микрофон уже используется для другой записи.": "Another recording is using the microphone.",
   "Микрофон недоступен. Возможно, его использует другое приложение.":
     "Microphone unavailable. Another app may be using it.",
   "Не удалось начать запись. Попробуйте ещё раз или введите промпт текстом.":

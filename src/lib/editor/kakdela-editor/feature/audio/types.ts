@@ -5,6 +5,8 @@ export type AudioBlockSnapshot = {
   phase: "empty" | "requesting" | "recording" | "paused" | "uploading" | "importing" | "ready" | "upload-error";
   elapsed: number;
   error?: string;
+  canDownloadDraft?: boolean;
+  downloadingDraft?: boolean;
 };
 
 export interface AudioBlockSession {
@@ -18,7 +20,7 @@ export interface AudioBlockSession {
   cancelImport(): void;
   pick(): Promise<void>;
   retryUpload(): Promise<void>;
-  downloadDraft?(): void;
+  downloadDraft?(): void | Promise<void>;
   confirmDiscard?(retry: () => void): boolean;
   destroy(): void;
 }

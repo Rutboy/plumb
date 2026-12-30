@@ -32,12 +32,17 @@ export function hasAudioDraftInRange(view: EditorView, from: number, to: number)
   return false;
 }
 
-export function dropIntoAudioBlock(view: EditorView, position: number, ticket: string) {
+export function dropIntoAudioBlock(
+  view: EditorView,
+  position: number,
+  ticket: string,
+  admit?: (session: AudioBlockSession) => boolean,
+) {
   const node = view.state.doc.nodeAt(position);
   if (!view.editable || view.composing || node?.type.name !== "audio-block" || node.attrs.src) return;
   for (const entry of sessionsByView.get(view) ?? []) {
     if (entry.node === node && entry.getPos() === position) {
-      void entry.session.drop(ticket);
+      if (!admit || admit(entry.session)) void entry.session.drop(ticket);
       return;
     }
   }

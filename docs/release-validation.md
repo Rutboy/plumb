@@ -1,5 +1,17 @@
 # Plumb · release validation
 
+## Media checks pending for the next desktop candidate
+
+On an isolated Mac profile, exercise WKWebView with a synthetic signal through
+a system input. Check first use, denial, retry, System Settings restrictions,
+device changes, disconnect and reconnect in the audio block, editor dictation
+and Chat. Hide the window while permission is pending and verify capture
+requires a new action. Repeat after relaunch. Check the native picker, Finder
+drop, replacement, playback, save dialog and the downloaded audio independently.
+Record the build SHA, architecture, macOS version, permission history and
+resource measurements. Restore the initial test settings and input selection.
+CI packaging, decoding and APFS tests alone leave these interactive checks open.
+
 ## Plumb 0.15.0
 
 [Plumb 0.15.0 — Alpha](https://github.com/Rutboy/plumb/releases/tag/v0.15.0) was published as a public prerelease on 29 December 2026 at 11:44 UTC. Tag `v0.15.0` points to [`938504434fa1df99fe496865adb1cd000866dd34`](https://github.com/Rutboy/plumb/commit/938504434fa1df99fe496865adb1cd000866dd34) on `main`. This record follows the tag. The application version remains 0.15.0 and the SQLite schema remains 26.

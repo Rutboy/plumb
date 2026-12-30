@@ -124,7 +124,7 @@ function Recorder({
       <div className="kakdela-audio-recorder">
         <span className="kakdela-audio-recording-dot" data-paused={state.phase === "paused"} aria-hidden />
         <div className="kakdela-audio-intro">
-          <output aria-label={editorText("Длительность записи")}>{audioTime(state.elapsed)}</output>
+          <output aria-label={editorText("Длительность записи")}>{audioTime(state.elapsed, true)}</output>
           <span className="kakdela-audio-hint">
             {editorText(state.phase === "paused" ? "На паузе" : "Идёт запись")}
           </span>
@@ -190,6 +190,7 @@ function UploadFailure({
           type="button"
           variant="ghost"
           size="compact"
+          disabled={state.downloadingDraft}
           onClick={() => {
             if (canEdit()) void session.retryUpload();
           }}
@@ -198,12 +199,18 @@ function UploadFailure({
         </Button>
       )}
       {editable && (
-        <Button type="button" variant="ghost" size="compact" onClick={chooseFile}>
+        <Button type="button" variant="ghost" size="compact" disabled={state.downloadingDraft} onClick={chooseFile}>
           {editorText("Выбрать другой файл")}
         </Button>
       )}
-      {session.downloadDraft && (
-        <Button type="button" variant="ghost" size="compact" onClick={() => session.downloadDraft?.()}>
+      {session.downloadDraft && state.canDownloadDraft && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="compact"
+          aria-disabled={state.downloadingDraft || undefined}
+          onClick={() => void session.downloadDraft?.()}
+        >
           <Download aria-hidden />
           {editorText("Скачать запись")}
         </Button>
@@ -371,6 +378,7 @@ export function AudioBlock({
   const block = useRef<HTMLElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const upload = useRef<HTMLButtonElement>(null);
+  const lastControl = useRef<HTMLElement>(null);
   const pickerFocus = useRef(false);
   const cancelFocused = useRef(false);
   useLayoutEffect(() => {
@@ -387,6 +395,20 @@ export function AudioBlock({
       }
     }
   }, [importing]);
+
+  useLayoutEffect(() => {
+    const element = block.current;
+    const control = lastControl.current;
+    if (
+      busy ||
+      !element ||
+      !control ||
+      control.isConnected ||
+      element.ownerDocument.activeElement !== element.ownerDocument.body
+    )
+      return;
+    (element.querySelector<HTMLButtonElement>("button:not(:disabled)") ?? element).focus({ preventScroll: true });
+  }, [busy, state.phase]);
 
   const chooseFile = () => {
     if (!canEdit()) return;
@@ -405,6 +427,10 @@ export function AudioBlock({
     <section
       ref={block}
       className="kakdela-audio"
+      tabIndex={-1}
+      onFocusCapture={(event) => {
+        lastControl.current = event.target;
+      }}
       aria-label={label || editorText("Аудиоблок")}
       data-phase={state.phase}
       onDragOver={(event) => {

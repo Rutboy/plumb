@@ -144,6 +144,17 @@ The current editor drains pending input, resolves the unique block using the Mar
 
 The journal shell hosts the existing `ChatView` at `/chat` and `/chat/<id>`. The sidebar lists personal conversations across the library. A new conversation defaults to the active workspace. Existing conversations keep their own context. Opening Chat or editing a draft sends no workspace content. The composer uses the shared recorder and dictation command. Recognition writes editable text to the original draft before an explicit voice send. Route changes cancel the recorder. The recording is transient.
 
+A user action reserves the [microphone](../src/lib/client/microphone.ts) for one
+of Chat, editor dictation or an audio block. Hiding the window during startup
+invalidates that request even if permission arrives after the window returns.
+A late stream is stopped. An already active meeting recording can continue.
+For an active Chat dictation, interruption or hiding the window stops capture
+and requests recognition of the nonempty part once, for the original draft
+only. A pending Send cannot dispatch that message. Cancellation or leaving
+the conversation suppresses late results. Interrupted editor dictation
+requires explicit retry. [Audio block recording](storage.md#editor-audio-recording)
+stays local until a separate AI action.
+
 Only the main window has the typed `chat` command. The service issues a one-use UUID. Admission checks the expected last run and web preference, then commits the user turn, answer identity and operation before launching the native task. A second delivery can look up the accepted run. A deleted conversation has no reusable admission ticket. On each external step the service checks the selected provider, vault key and connection version and records a submission receipt. No connection or database lock is held over network waits. The guarded database write rejects cancelled or invalidated work.
 
 The renderer reads 20 attempts per history page. It observes a running reply by reading the latest attempt every 200 ms. Leaving the view ends observation only. The native task checkpoints visible text and checks cancellation while waiting for bytes. Stop is local and may follow a charge. An explicit confirmed retry of the latest failed, stopped or interrupted turn creates a new attempt. Startup, restore, normal navigation and status checks never submit inference. See [recovery](storage.md#chat-storage-and-recovery).

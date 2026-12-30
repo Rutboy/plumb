@@ -378,6 +378,17 @@ impl Store {
             "{}.m4a",
             safe_name(&stem).chars().take(216).collect::<String>()
         );
+        let source = regular_file(path)?;
+        Self::stage_audio(root, name, |output| {
+            crate::audio_media::normalize(source, &ext.to_ascii_lowercase(), root, output, active)
+        })
+    }
+
+    pub(crate) fn stage_audio(
+        root: &Path,
+        name: String,
+        encode: impl FnOnce(File) -> Result<File>,
+    ) -> Result<PreparedAudio> {
         let id = Uuid::new_v4().to_string();
         let folder = crate::store::transfer::staging_folder(root, &id)?;
         let filename = format!("{id}.m4a");
@@ -387,13 +398,7 @@ impl Store {
             .write(true)
             .create_new(true)
             .open(&target)?;
-        let output = crate::audio_media::normalize(
-            regular_file(path)?,
-            &ext.to_ascii_lowercase(),
-            root,
-            output,
-            active,
-        )?;
+        let output = encode(output)?;
         let size = output.metadata()?.len();
         output.sync_all()?;
         let checksum = digest(output)?;
@@ -535,17 +540,23 @@ impl Store {
     }
 
     pub fn write_export(&self, target: &Path, contents: impl Read) -> Result<()> {
-        let parent = target.parent().ok_or(Error::Invalid)?.canonicalize()?;
-        if parent.starts_with(self.root.canonicalize()?) {
-            return Err(Error::Invalid);
-        }
+        let target = self.export_target(target)?;
+        let parent = target.parent().ok_or(Error::Invalid)?;
         let staged = parent.join(format!(".plumb-{}.partial", Uuid::new_v4()));
         write_new(&staged, contents)?;
-        if let Err(error) = fs::rename(&staged, target) {
+        if let Err(error) = fs::rename(&staged, &target) {
             let _ = fs::remove_file(&staged);
             return Err(error.into());
         }
         Ok(())
+    }
+
+    pub(crate) fn export_target(&self, target: &Path) -> Result<PathBuf> {
+        let parent = target.parent().ok_or(Error::Invalid)?.canonicalize()?;
+        if parent.starts_with(self.root.canonicalize()?) {
+            return Err(Error::Invalid);
+        }
+        Ok(parent.join(target.file_name().ok_or(Error::Invalid)?))
     }
 
     pub fn write_note_download(

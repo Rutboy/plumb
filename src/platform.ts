@@ -441,6 +441,9 @@ function transferBodies(session: string, operation?: string, projected = false, 
   };
 }
 
+export const MAX_RECORDING_CHUNK_BYTES = 8 * 1024 * 1024;
+export type RecordingExtension = "webm" | "m4a" | "ogg";
+
 export const local = {
   transferBodies,
   beginTransfer: (session: string) => invoke<number>("begin_transfer", { session }),
@@ -625,6 +628,21 @@ export const local = {
     invoke<HistoryPage>("history", { workspace, id, request: { kind: "page", before } }),
   historySnapshot: (workspace: string, id: string, revision: number) =>
     invoke<Version>("history", { workspace, id, request: { kind: "snapshot", revision } }),
+  beginRecording: (extension: RecordingExtension) => invoke<string>("begin_recording", { extension }),
+  async appendRecording(id: string, sequence: number, chunk: Blob) {
+    if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) throw "invalid";
+    if (!Number.isInteger(sequence) || sequence < 0 || sequence > 0xffffffff) throw "invalid";
+    if (!chunk.size) throw "audio_invalid";
+    if (chunk.size > MAX_RECORDING_CHUNK_BYTES) throw "too_large";
+    const bytes = new Uint8Array(40 + chunk.size);
+    bytes.set(new TextEncoder().encode(id));
+    new DataView(bytes.buffer).setUint32(36, sequence, true);
+    bytes.set(new Uint8Array(await chunk.arrayBuffer()), 40);
+    await invoke<void>("append_recording", bytes);
+  },
+  saveRecording: (id: string) => invoke<Attachment>("save_recording", { id }),
+  downloadRecording: (id: string) => invoke<boolean>("download_recording", { id }),
+  discardRecording: (id: string) => invoke<void>("discard_recording", { id }),
   pickAttachments: (kind: "audio", operation: string) => invoke<Attachment[]>("pick_attachments", { kind, operation }),
   importDrop: (
     ...[ticket, audioOnly, operation]:

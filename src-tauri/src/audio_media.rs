@@ -13,6 +13,8 @@ use std::{
 pub(crate) const MAX_INPUT: u64 = 1 << 30;
 const MAX_MASTER: u64 = 120 << 20;
 const MAX_SECONDS: u64 = 3 * 60 * 60;
+const RECORDING_MAX_SECONDS: u64 = MAX_SECONDS + 1;
+const MASTER_END_MS: u64 = MAX_SECONDS * 1000 - 50;
 const FORMATS: &str = "aac,avi,flac,matroska,webm,mov,mp3,ogg,wav";
 const BUFFER: usize = 64 * 1024;
 
@@ -287,18 +289,54 @@ pub(crate) fn probe(
     })
 }
 
-fn decode_command(input: &mut File, track: &Track) -> Result<Command> {
+#[derive(Clone, Copy)]
+pub(crate) enum RecordingOutput {
+    Attachment,
+    Download,
+}
+
+fn limit_to_master(cmd: &mut Command) {
+    // The filter rebuilds the timeline from decoded samples. Leave room for
+    // AAC priming and final packet padding in the encoded master.
+    cmd.args(["-t", &format!("{MASTER_END_MS}ms")]);
+}
+
+fn recording_duration_within_limit(track: &Track, rate: u32, samples: u64) -> bool {
+    if samples <= RECORDING_MAX_SECONDS * u64::from(rate) {
+        return true;
+    }
+    // Recording validation has already checked the container/codec pairing.
+    if track.codec_name.as_deref() != Some("aac") || track.profile.as_deref() != Some("LC") {
+        return false;
+    }
+    let decoded = samples as f64 / f64::from(rate);
+    let Some(duration) = track
+        .duration
+        .as_deref()
+        .and_then(|value| value.parse::<f64>().ok())
+    else {
+        return false;
+    };
+    // Match KakDela's comparison in seconds, including the operation order
+    // at the final AAC-LC packet boundary.
+    duration.is_finite()
+        && duration > 0.
+        && duration <= decoded
+        && decoded - duration <= 1024. / f64::from(rate) + 0.001
+        && duration <= RECORDING_MAX_SECONDS as f64
+}
+
+fn decode_command(input: &mut File, track: &Track, interrupted: bool) -> Result<Command> {
     let mut cmd = command("ffmpeg", input)?;
-    cmd.args(["-nostdin", "-xerror", "-filter_threads", "1"])
-        .args([
-            "-threads",
-            "1",
-            "-err_detect",
-            "explode",
-            "-i",
-            "fd:",
-            "-map",
-        ])
+    cmd.args(["-nostdin", "-filter_threads", "1"]);
+    if interrupted {
+        // A recorder timeslice can end inside the last packet. Keep complete
+        // packets and let the demuxer discard packets flagged as corrupt.
+        cmd.args(["-fflags", "+discardcorrupt"]);
+    } else {
+        cmd.args(["-xerror", "-err_detect", "explode"]);
+    }
+    cmd.args(["-threads", "1", "-i", "fd:", "-map"])
         .arg(format!("0:{}", track.index))
         .args([
             "-vn",
@@ -323,9 +361,23 @@ pub(crate) fn pcm(
     check: &mut impl FnMut() -> Result<()>,
     consume: impl FnMut(&[u8]) -> Result<()>,
 ) -> Result<u64> {
-    let source_rate = track.rate()?;
-    let rate = at_rate.unwrap_or(source_rate);
-    let mut cmd = decode_command(input, track)?;
+    decode_pcm(input, track, at_rate, check, consume, None)
+}
+
+fn decode_pcm(
+    input: &mut File,
+    track: &Track,
+    at_rate: Option<u32>,
+    check: &mut impl FnMut() -> Result<()>,
+    mut consume: impl FnMut(&[u8]) -> Result<()>,
+    recording: Option<RecordingOutput>,
+) -> Result<u64> {
+    let rate = at_rate.unwrap_or(track.rate()?);
+    let strict_max_bytes = MAX_SECONDS * u64::from(rate) * 2;
+    let mut cmd = decode_command(input, track, recording.is_some())?;
+    if matches!(recording, Some(RecordingOutput::Download)) {
+        limit_to_master(&mut cmd);
+    }
     cmd.args([
         "-ar",
         &rate.to_string(),
@@ -336,10 +388,15 @@ pub(crate) fn pcm(
         "pipe:1",
     ]);
     let mut bytes = 0u64;
-    let mut consume = consume;
     read_process(&mut cmd, check, |chunk| {
         bytes += chunk.len() as u64;
-        if bytes > MAX_SECONDS * u64::from(rate) * 2 {
+        let within_limit = match recording {
+            Some(RecordingOutput::Attachment) => {
+                recording_duration_within_limit(track, rate, bytes / 2)
+            }
+            _ => bytes <= strict_max_bytes,
+        };
+        if !within_limit {
             return Err(Error::TooLarge);
         }
         consume(chunk)
@@ -354,7 +411,7 @@ pub(crate) fn normalize(
     mut source: File,
     ext: &str,
     root: &Path,
-    mut output: File,
+    output: File,
     active: impl Fn() -> bool,
 ) -> Result<File> {
     let deadline = Instant::now() + Duration::from_secs(1200);
@@ -393,17 +450,68 @@ pub(crate) fn normalize(
     if copied != size {
         return Err(Error::AudioInvalid);
     }
-    let track = probe(&mut input, ext, &mut check)?
-        .track
-        .ok_or(Error::AudioNoTrack)?;
-    let samples = pcm(&mut input, &track, None, &mut check, |_| Ok(()))?;
+    normalize_frozen(input, ext, output, &mut check, None)
+}
+
+pub(crate) fn recover_recording(
+    input: File,
+    ext: &str,
+    output: File,
+    purpose: RecordingOutput,
+) -> Result<File> {
+    let deadline = Instant::now() + Duration::from_secs(1200);
+    normalize_frozen(
+        input,
+        ext,
+        output,
+        &mut || {
+            if Instant::now() >= deadline {
+                Err(Error::AudioTimeout)
+            } else {
+                Ok(())
+            }
+        },
+        Some(purpose),
+    )
+}
+
+fn normalize_frozen(
+    mut input: File,
+    ext: &str,
+    mut output: File,
+    check: &mut impl FnMut() -> Result<()>,
+    recording: Option<RecordingOutput>,
+) -> Result<File> {
+    let interrupted = recording.is_some();
+    let media = probe(&mut input, ext, check).map_err(|error| match error {
+        Error::AudioUnsupported if interrupted => Error::AudioInvalid,
+        error => error,
+    })?;
+    if interrupted && media.has_video {
+        return Err(Error::AudioInvalid);
+    }
+    let track = media.track.ok_or(if interrupted {
+        Error::AudioInvalid
+    } else {
+        Error::AudioNoTrack
+    })?;
+    if interrupted
+        && !matches!(
+            (ext, track.codec_name.as_deref()),
+            ("webm" | "ogg", Some("opus" | "vorbis")) | ("m4a", Some("aac"))
+        )
+    {
+        return Err(Error::AudioInvalid);
+    }
+    let samples = decode_pcm(&mut input, &track, None, check, |_| Ok(()), recording)?;
     let duration = samples as f64 / f64::from(track.rate()?);
-    let mut cmd = decode_command(&mut input, &track)?;
+    let master_end = MASTER_END_MS as f64 / 1000.;
+    let mut cmd = decode_command(&mut input, &track, interrupted)?;
     // An audio-only conventional MP4 is seekable even for long recordings.
     // Reserve room for AAC priming and final packet padding at the limit,
     // including for the legacy decoder used by portable ZIP validation.
-    if duration >= MAX_SECONDS as f64 - 0.050 {
-        cmd.args(["-t", "10799.950"]);
+    if interrupted || duration >= master_end {
+        limit_to_master(&mut cmd);
     }
     cmd.args([
         "-ar",
@@ -423,11 +531,16 @@ pub(crate) fn normalize(
     .stdout(output.try_clone()?);
     check()?;
     let mut child = Process(cmd.spawn()?);
-    wait(&mut child, &mut check)?;
+    wait(&mut child, check).map_err(|error| match error {
+        // The source passed the same decode above. A failed master write
+        // remains retryable, including a full destination volume.
+        Error::AudioInvalid if interrupted => Error::File,
+        error => error,
+    })?;
     if output.metadata()?.len() > MAX_MASTER {
         return Err(Error::TooLarge);
     }
-    let master = probe(&mut output, "m4a", &mut check)?
+    let master = probe(&mut output, "m4a", check)?
         .track
         .ok_or(Error::AudioInvalid)?;
     let reported = master
@@ -442,8 +555,13 @@ pub(crate) fn normalize(
         return Err(Error::AudioInvalid);
     }
     let retained =
-        pcm(&mut output, &master, None, &mut check, |_| Ok(()))? as f64 / f64::from(master.rate()?);
-    if (retained - duration).abs() > 0.15 {
+        pcm(&mut output, &master, None, check, |_| Ok(()))? as f64 / f64::from(master.rate()?);
+    let expected = if interrupted {
+        duration.min(master_end)
+    } else {
+        duration
+    };
+    if (retained - expected).abs() > 0.15 {
         return Err(Error::AudioInvalid);
     }
     output.rewind()?;
@@ -513,6 +631,81 @@ fn wav_part(pcm: &[u8]) -> Vec<u8> {
 mod tests {
     use super::*;
     use std::fs;
+
+    fn aac_lc_track(rate: u32, duration: String) -> Track {
+        Track {
+            index: 0,
+            codec_type: "audio".into(),
+            codec_name: Some("aac".into()),
+            profile: Some("LC".into()),
+            sample_rate: Some(rate.to_string()),
+            channels: Some(1),
+            duration: Some(duration),
+            disposition: Disposition::default(),
+        }
+    }
+
+    #[test]
+    fn recording_save_only_allows_bounded_aac_lc_padding() {
+        let rate = 48_000;
+        let limit = RECORDING_MAX_SECONDS * u64::from(rate);
+        let mut track = aac_lc_track(rate, RECORDING_MAX_SECONDS.to_string());
+        assert!(recording_duration_within_limit(
+            &track,
+            rate,
+            limit + 1024 + 48
+        ));
+        assert!(!recording_duration_within_limit(
+            &track,
+            rate,
+            limit + 1024 + 49
+        ));
+
+        // Above the strict boundary, these track values cannot justify padding.
+        for duration in [
+            MAX_SECONDS.to_string(),
+            format!("{RECORDING_MAX_SECONDS}.001"),
+            "NaN".into(),
+        ] {
+            track.duration = Some(duration);
+            assert!(recording_duration_within_limit(&track, rate, limit));
+            assert!(!recording_duration_within_limit(&track, rate, limit + 1));
+        }
+        track.duration = Some(RECORDING_MAX_SECONDS.to_string());
+        track.profile = Some("HE-AAC".into());
+        assert!(recording_duration_within_limit(&track, rate, limit));
+        assert!(!recording_duration_within_limit(&track, rate, limit + 1));
+        track.codec_name = Some("opus".into());
+        track.profile = None;
+        assert!(recording_duration_within_limit(&track, rate, limit));
+        assert!(!recording_duration_within_limit(&track, rate, limit + 1));
+    }
+
+    #[test]
+    fn recording_save_accepts_aac_padding_at_24_khz_boundary() {
+        let rate = 24_000;
+        let track = aac_lc_track(rate, "10800.998875".into());
+        assert!(recording_duration_within_limit(&track, rate, 259_225_020));
+        assert!(recording_duration_within_limit(&track, rate, 259_225_021));
+        assert!(!recording_duration_within_limit(&track, rate, 259_225_022));
+    }
+
+    #[test]
+    fn recording_save_rejects_aac_padding_at_96_khz_boundary() {
+        let rate = 96_000;
+        let track = aac_lc_track(rate, "10800.991".into());
+        assert!(recording_duration_within_limit(&track, rate, 1_036_896_255));
+        assert!(!recording_duration_within_limit(
+            &track,
+            rate,
+            1_036_896_256
+        ));
+        assert!(!recording_duration_within_limit(
+            &track,
+            rate,
+            1_036_896_257
+        ));
+    }
 
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]

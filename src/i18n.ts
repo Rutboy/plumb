@@ -275,6 +275,13 @@ const ru = {
   "Stop recording": "Остановить запись",
   "Choose audio": "Выбрать аудио",
   "Replace audio": "Заменить аудио",
+  "The recording exceeds 3 hours or 120 MiB. Download the recoverable audio.":
+    "Запись превышает 3 часа или 120 МиБ. Скачайте доступную часть.",
+  "Recording storage limit reached": "Достигнут предел хранения записи",
+  "Microphone access denied": "Доступ к микрофону запрещён",
+  "Microphone not found": "Микрофон не найден",
+  "Microphone unavailable": "Микрофон недоступен",
+  "Another recording is using the microphone": "Микрофон уже используется для другой записи",
   "Could not record audio": "Не удалось записать аудио",
   "Could not load audio": "Не удалось открыть аудио",
   "Could not process this file. Try another file.": "Не удалось обработать файл. Попробуйте другой файл.",

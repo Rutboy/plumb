@@ -132,6 +132,23 @@ sidecars located elsewhere, `PLUMB_TEST_MEDIA_BIN` points to a directory with
 `plumb-ffmpeg` and `plumb-ffprobe` (with the Windows executable suffix there).
 Use the same build recipe when checking the release configuration.
 
+For recording recovery, set `PLUMB_TEST_RECORDING_ENCODER` to an absolute path
+to a test-only FFmpeg with lavfi, libopus and AAC. CI uses a hash-checked
+imageio-ffmpeg 0.6.0 wheel outside the bundle. Only fixture generation uses
+this encoder. The app and its tests decode through the packaged media tools.
+
+```sh
+npm run rust:test -- --lib -- --ignored --test-threads=1 recording_recovers_playable_ recording_retries_publication_
+npm run rust:test -- --lib -- --ignored --test-threads=1 recording_recovers_at_and_beyond_three_hours recording_save_enforces_one_second_tail_and_download_recovers
+```
+
+The existing `exhausted_volume_` suite includes recording recovery. Set
+`PLUMB_TEST_RECORDING_OUTPUT_VOLUME` to a writable test directory on a separate
+volume with free space. Use only a verified disposable, empty 8–128 MiB
+NTFS or APFS test volume for `PLUMB_TEST_SMALL_VOLUME`. The test fills that
+volume, decodes a download on the other volume and retries after space returns.
+See the guarded [CI setup](../.github/workflows/ci.yml).
+
 ## Installed-product checks
 
 1. Use a disposable OS account or empty library. Install the release package and launch it with networking disabled. Verify that first launch opens a personal workspace.
@@ -368,7 +385,7 @@ Add `--limits` on a disposable volume with 5 GiB free for MP4 inputs one byte be
 
 Use a fresh disposable library per scenario. Run `npm run test:desktop -- --ai` with `PLUMB_TEST_RECORD=1` for the microphone, dictation and disconnected retry controls. Run `npm run test:desktop -- --audio-ai` for a synthetic transcript and ready summary across process restarts. The latter seeds SQLite only between processes in the guarded smoke library. It checks insertion, reopen, duplicate avoidance, English/light and Russian/compact dark controls and transcript replacement. Neither smoke sends paid requests.
 
-After the general desktop smoke with synthetic recording enabled, use the same test library for `cargo test --locked --manifest-path src-tauri/Cargo.toml ai::decode -- --ignored`. It checks actual WebView2 WebM input and streams a three-hour synthetic WAV. Allow about 346 MB of temporary storage. Also check real OS permission grant, denial and microphone removal on both desktop systems before claiming hardware coverage.
+After `npm run test:desktop -- --recording` with `PLUMB_TEST_RECORD=1` and a dedicated fresh library override, use the same test library for `cargo test --locked --manifest-path src-tauri/Cargo.toml ai::decode -- --ignored`. It checks actual WebView2 WebM input and streams a three-hour synthetic WAV. Allow about 346 MB of temporary storage. Also check real OS permission grant, denial and microphone removal on both desktop systems before claiming hardware coverage.
 
 ## Storage regression
 

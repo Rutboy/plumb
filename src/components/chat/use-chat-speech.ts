@@ -12,7 +12,7 @@ import type { ChatController } from "./use-chat-controller";
 type SpeechChat = ChatController;
 export function useChatSpeech(chat: SpeechChat) {
   const input = useRef<HTMLTextAreaElement>(null);
-  const identity = JSON.stringify([chat.conversationId, chat.spaceId]);
+  const identity = JSON.stringify([chat.conversationId, chat.spaceId, chat.scope]);
   const latest = useRef({ chat, identity });
   useLayoutEffect(() => {
     latest.current = { chat, identity };

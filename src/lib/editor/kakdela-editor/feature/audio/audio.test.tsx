@@ -319,7 +319,7 @@ it.each(["desktop", "mobile"] as const)(
     await waitFor(() => expect(app.root).toHaveTextContent("Подключаем микрофон"));
     expect(app.root.querySelector('[aria-label="Начать запись"]')).toBeNull();
     mock.update({ phase: "recording", elapsed: 134 });
-    await waitFor(() => expect(app.root.querySelector("output")).toHaveTextContent("02:14"));
+    await waitFor(() => expect(app.root.querySelector("output")).toHaveTextContent("00:02:14"));
     expect(app.root.querySelector('[aria-label="Действия с аудио"]')).toBeNull();
     fireEvent.click(app.root.querySelector('[aria-label="Приостановить запись"]')!);
     expect(mock.session.pause).toHaveBeenCalledOnce();
@@ -343,7 +343,7 @@ it("keeps a failed local recording downloadable and retryable", async () => {
   app.editor.editor.action((ctx) => runBlockInsert(ctx, "audio"));
   const mock = app.sessions[0]!;
   mock.session.downloadDraft = vi.fn();
-  mock.update({ phase: "upload-error", error: "Не удалось загрузить аудио" });
+  mock.update({ phase: "upload-error", error: "Не удалось загрузить аудио", canDownloadDraft: true });
   await waitFor(() => expect(app.root).toHaveTextContent("Не удалось загрузить аудио"));
   expect(app.root.querySelector('[aria-label="Начать запись"]')).toBeNull();
   fireEvent.click([...app.root.querySelectorAll("button")].find((el) => el.textContent === "Скачать запись")!);
@@ -645,4 +645,61 @@ it("updates live readonly controls and rejects a late upload without changing pe
   expect(app.persisted[0]!(href)).toBe(true);
   expect(app.markdown()).toContain(href);
   expect(app.markdown().trim()).toMatch(/"kakdela-audio:[0-9a-f-]{36}"\)$/);
+});
+
+it("flushes a recorded fragment, applies the native audio link through ProseMirror and discards the draft", async () => {
+  class Capture {
+    static isTypeSupported = () => true;
+    readonly mimeType = "audio/mp4";
+    state = "inactive";
+    ondataavailable?: (event: { data: Blob }) => void;
+    onstop?: () => void;
+
+    start() {
+      this.state = "recording";
+    }
+    stop() {
+      this.state = "inactive";
+      queueMicrotask(() => {
+        this.ondataavailable?.({ data: new Blob(["synthetic"], { type: this.mimeType }) });
+        this.onstop?.();
+      });
+    }
+  }
+  const stop = vi.fn();
+  const capture = vi.fn(async () => ({ getTracks: () => [{ stop }] }));
+  const originalRecorder = globalThis.MediaRecorder;
+  const originalDevices = Object.getOwnPropertyDescriptor(navigator, "mediaDevices");
+  globalThis.MediaRecorder = Capture as unknown as typeof MediaRecorder;
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: capture } });
+  const commands: string[] = [];
+  invoke.mockImplementation(async (command: string) => {
+    commands.push(command);
+    if (command === "begin_recording") return id;
+    if (command === "save_recording") return imported;
+  });
+  try {
+    const app = await create("", true, "desktop", undefined, true);
+    app.editor.editor.action((ctx) => runBlockInsert(ctx, "audio"));
+    const record = await within(app.root).findByRole("button", { name: "Начать запись" });
+    record.focus();
+    fireEvent.click(record);
+    expect(capture).toHaveBeenCalledOnce();
+    const finish = await within(app.root).findByRole("button", { name: "Завершить запись" });
+    expect(app.root.querySelector("output")?.textContent).toBe("00:00:00");
+    finish.focus();
+    fireEvent.click(finish);
+    await waitFor(() => {
+      expect(app.view.state.doc.firstChild?.attrs.src).toBe(href);
+      expect(app.root.querySelector(".kakdela-audio-player")).not.toBeNull();
+      expect(app.root.contains(document.activeElement)).toBe(true);
+    });
+    expect(commands).toEqual(["begin_recording", "append_recording", "save_recording", "discard_recording"]);
+    expect(stop).toHaveBeenCalledOnce();
+  } finally {
+    Reflect.deleteProperty(navigator, "mediaDevices");
+    if (originalDevices) Object.defineProperty(navigator, "mediaDevices", originalDevices);
+    if (originalRecorder === undefined) Reflect.deleteProperty(globalThis, "MediaRecorder");
+    else globalThis.MediaRecorder = originalRecorder;
+  }
 });

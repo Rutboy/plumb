@@ -69,7 +69,7 @@ jobs:
     name: Desktop (${{ matrix.platform }})
     needs: [frontend, licenses, secrets]
     runs-on: ${{ matrix.platform == 'macos' && inputs.installers && inputs.macos_installer_runner || matrix.runner }}
-    timeout-minutes: 75
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -171,6 +171,21 @@ jobs:
           export PLUMB_TEST_MEDIA_CORPUS
           export PLUMB_SYNTHETIC_CLIPS="$PLUMB_TEST_MEDIA_CORPUS"
           npm run rust:test -- --lib -- --ignored --test-threads=1 corpus_ video_is_opaque_in_ordinary_import_and_audio_via_drop_ticket recordings::tests::containers three_hours_without_buffering_the_file
+      - name: Prepare test-only recording encoder outside the application
+        run: |
+          python=python3
+          if [[ "$RUNNER_OS" == Windows ]]; then python=python; fi
+          echo 'imageio-ffmpeg==0.6.0 --hash=sha256:02fa47c83703c37df6bfe4896aab339013f62bf02c5ebf2dce6da56af04ffc0a --hash=sha256:9d2baaf867088508d4a3458e61eeb30e945c4ad8016025545f66c4b5aaef0a61 --hash=sha256:b1ae3173414b5fc5f538a726c4e48ea97edc0d2cdc11f103afee655c463fa742' > .tooling/encoder.txt
+          "$python" -m pip install --only-binary=:all: --no-deps --require-hashes --target .tooling/encoder -r .tooling/encoder.txt
+          "$python" - <<'PY' >> "$GITHUB_ENV"
+          from pathlib import Path
+          import subprocess
+          encoder, = Path(".tooling/encoder/imageio_ffmpeg/binaries").resolve().glob("ffmpeg-*")
+          subprocess.run([encoder, "-version"], check=True, stdout=subprocess.DEVNULL)
+          print(f"PLUMB_TEST_RECORDING_ENCODER={encoder}")
+          PY
+      - name: Recover recorded prefixes and retry failed publication
+        run: npm run rust:test -- --lib -- --ignored --test-threads=1 recording_recovers_playable_ recording_retries_publication_
       - name: Compile desktop application
         if: inputs.installers != true
         run: |
@@ -187,7 +202,7 @@ jobs:
           fi
         env:
           TAURI_TARGET: ${{ matrix.target }}
-      - name: Check transfer rollback on a full NTFS image
+      - name: Check recording recovery and transfer rollback on a full NTFS image
         if: runner.os == 'Windows'
         shell: pwsh
         env:
@@ -215,6 +230,7 @@ jobs:
             if (!$volume.DriveLetter -or $volume.FileSystem -ne 'NTFS' -or $volume.Size -gt 96MB) { throw 'Unexpected volume' }
             $volume | Format-Table DriveLetter,FileSystem,Size,SizeRemaining
             $env:PLUMB_TEST_SMALL_VOLUME = "$($volume.DriveLetter):\transfer"
+            $env:PLUMB_TEST_RECORDING_OUTPUT_VOLUME = $env:RUNNER_TEMP
             New-Item -ItemType Directory -Path $env:PLUMB_TEST_SMALL_VOLUME
             npm run rust:test -- --lib exhausted_volume_ -- --ignored --test-threads=1 --nocapture
             if ($LASTEXITCODE) { throw 'NTFS volume tests failed' }
@@ -224,7 +240,7 @@ jobs:
               Dismount-DiskImage -ImagePath $image
             }
           }
-      - name: Check transfer rollback on a full APFS image
+      - name: Check recording recovery and transfer rollback on a full APFS image
         if: runner.os == 'macOS'
         run: |
           set -euo pipefail
@@ -237,6 +253,7 @@ jobs:
           test "$(stat -f %d "$mount")" != "$(stat -f %d "$scratch")"
           test "$(df -k "$mount" | tail -1 | awk '{print $2}')" -le 131072
           export PLUMB_TEST_SMALL_VOLUME="$mount/transfer"
+          export PLUMB_TEST_RECORDING_OUTPUT_VOLUME="$scratch"
           mkdir "$PLUMB_TEST_SMALL_VOLUME"
           npm run rust:test -- --lib exhausted_volume_ -- --ignored --test-threads=1 --nocapture
       - name: Check WKWebView bootstrap on a clean runner
@@ -260,6 +277,8 @@ jobs:
             sleep 1
           done
           exit 1
+      - name: Verify the three-hour boundary and delayed final packets
+        run: npm run rust:test -- --lib -- --ignored --test-threads=1 recording_recovers_at_and_beyond_three_hours recording_save_enforces_one_second_tail_and_download_recovers
       - name: Add Rust targets for universal macOS packaging
         if: inputs.installers && runner.os == 'macOS'
         run: |
