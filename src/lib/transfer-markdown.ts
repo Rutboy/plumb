@@ -9,17 +9,11 @@ const parser = unified().use(remarkParse).use(remarkGfm);
 export function resolvePath(note: string, href: string): string | null {
   let decoded: string;
   try {
-    decoded = decodeURIComponent(href);
+    decoded = decodeURIComponent(href.split("#", 1)[0]);
   } catch {
     return null;
   }
-  if (
-    !decoded ||
-    /^(?:[a-z][a-z\d+.-]*:|[/\\])/i.test(decoded) ||
-    /[\u0000-\u001f?]/u.test(decoded) ||
-    href.includes("#")
-  )
-    return null;
+  if (!decoded || /^(?:[a-z][a-z\d+.-]*:|[/\\])/i.test(decoded) || /[\u0000-\u001f?]/u.test(decoded)) return null;
   const parts = note.split("/").slice(0, -1);
   for (const part of decoded.replaceAll("\\", "/").split("/")) {
     if (!part || part === ".") continue;
@@ -45,7 +39,13 @@ export function relativePath(from: string, to: string) {
 }
 
 type Resolve = (href: string, image: boolean, obsidian: boolean) => string | undefined;
-export function projectMarkdown(source: string, resolve: Resolve, importing = false, isolate = false) {
+export function projectMarkdown(
+  source: string,
+  resolve: Resolve,
+  importing = false,
+  isolate = false,
+  escaped?: (token: string) => void,
+) {
   // CommonMark definitions apply to the entire document. On append, give
   // incoming definitions a private label so they cannot shadow earlier days.
   const labels = new Map<string, string>();
@@ -79,6 +79,9 @@ export function projectMarkdown(source: string, resolve: Resolve, importing = fa
       edits.push({ from: start, to, text: label(node.identifier) });
     }
     if (node.type === "text" && importing) {
+      // KakDela's remark serializer can escape both opening brackets of a
+      // wiki token. A text node cannot prove it used to be an active link.
+      if (escaped) for (const match of raw.matchAll(/\\\[\\\[[^\]\r\n]+\\?\]\\?\]/gu)) escaped(match[0]);
       for (const match of raw.matchAll(/!\[\[([^\]\r\n]+)\]\]/gu)) {
         if (raw[match.index - 1] === "\\") continue;
         const [href, label] = match[1].split("|", 2);

@@ -13,6 +13,14 @@ use zip::{write::SimpleFileOptions, ZipArchive, ZipReadOptions, ZipWriter};
 
 const MIB: u64 = 1024 * 1024;
 const TOTAL: u64 = 256 * MIB;
+// A separate, non-expanding profile. The comment only selects a parser,
+// never establishes trust. Compressed inputs retain their original budgets.
+const PROFILE: &str = "plumb-stored-v1";
+const STORED_TOTAL: u64 = 64 * 1024 * MIB;
+const COUNT: usize = 32_000;
+const NOTE_BYTES: u64 = 16 * MIB;
+const TEXT_BYTES: u64 = 96 * MIB;
+const INDEX_BYTES: u64 = 16 * MIB;
 const TEXT: u64 = MIB / 2;
 const MANIFEST: &str = "plumb.json";
 const PREFIX: &str = ".note-import-";
@@ -23,6 +31,7 @@ fn invalid<T>(_: T) -> Error {
 
 #[derive(Default)]
 struct Budget {
+    stored: bool,
     names: HashSet<String>,
     bytes: u64,
     text: u64,
@@ -60,14 +69,24 @@ impl Budget {
         {
             return Err(Error::Invalid);
         }
-        if self.names.len() > 1000 || size > TOTAL - self.bytes {
+        let (entries, total) = if self.stored {
+            (COUNT, STORED_TOTAL)
+        } else {
+            (1000, TOTAL)
+        };
+        if self.names.len() > entries || size > total - self.bytes {
             return Err(Error::TooLarge);
         }
         self.bytes += size;
         Ok(())
     }
     fn note(&mut self, size: u64) -> Result<()> {
-        if size > TEXT || self.text + size > 16 * MIB {
+        let (each, total) = if self.stored {
+            (NOTE_BYTES, TEXT_BYTES)
+        } else {
+            (TEXT, 16 * MIB)
+        };
+        if size > each || self.text + size > total {
             return Err(Error::TooLarge);
         }
         self.text += size;
@@ -75,7 +94,51 @@ impl Budget {
     }
 }
 
+#[derive(Default, Clone)]
+pub(crate) struct Progress(std::sync::Arc<ProgressState>);
+#[derive(Default)]
+struct ProgressState {
+    cancelled: std::sync::atomic::AtomicBool,
+    bytes: std::sync::atomic::AtomicU64,
+}
+impl Progress {
+    pub fn cancel(&self) {
+        self.0
+            .cancelled
+            .store(true, std::sync::atomic::Ordering::Relaxed)
+    }
+    pub fn bytes(&self) -> u64 {
+        self.0.bytes.load(std::sync::atomic::Ordering::Relaxed)
+    }
+    fn check(&self) -> Result<()> {
+        if self.0.cancelled.load(std::sync::atomic::Ordering::Relaxed) {
+            Err(Error::Conflict)
+        } else {
+            Ok(())
+        }
+    }
+    fn copy(&self, mut input: impl Read, mut out: impl Write) -> Result<(u64, String)> {
+        let mut hash = Sha256::new();
+        let mut buffer = vec![0; 128 * 1024];
+        let mut total = 0;
+        loop {
+            self.check()?;
+            let n = input.read(&mut buffer)?;
+            if n == 0 {
+                return Ok((total, media::digest_hex(hash)?));
+            }
+            hash.update(&buffer[..n]);
+            out.write_all(&buffer[..n])?;
+            total += n as u64;
+            self.0
+                .bytes
+                .fetch_add(n as u64, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+}
+
 pub(crate) struct Stage {
+    progress: Progress,
     folder: tempfile::TempDir,
     assets: HashMap<String, (Attachment, String)>,
     pub operation: String,
@@ -84,7 +147,11 @@ pub(crate) struct Stage {
     archive: bool,
 }
 impl Stage {
+    #[cfg(test)]
     pub fn prepare(root: &Path, paths: Vec<PathBuf>) -> Result<Self> {
+        Self::prepare_with(root, paths, Progress::default())
+    }
+    pub fn prepare_with(root: &Path, paths: Vec<PathBuf>, progress: Progress) -> Result<Self> {
         let operation = Uuid::new_v4().to_string();
         let folder = tempfile::Builder::new()
             .prefix(&format!("{PREFIX}{operation}"))
@@ -92,6 +159,7 @@ impl Stage {
             .tempdir_in(root)?;
         let mut stage = Self {
             folder,
+            progress,
             assets: HashMap::new(),
             operation,
             entries: vec![],
@@ -139,8 +207,10 @@ impl Stage {
             .read_to_end(&mut bytes)?;
         Ok(bytes)
     }
-    pub fn preview(&self) -> Value {
-        json!({"operation":self.operation,"entries":self.entries,"archive":self.archive})
+    pub fn preview(&mut self) -> Value {
+        let mut result = json!({"operation":self.operation,"archive":self.archive});
+        result["entries"] = Value::Array(std::mem::take(&mut self.entries));
+        result
     }
     fn walk(&mut self, root: &Path, prefix: &str) -> Result<()> {
         for entry in fs::read_dir(root)? {
@@ -169,13 +239,13 @@ impl Stage {
     }
     fn zip(&mut self, mut file: File) -> Result<()> {
         let size = file.metadata()?.len();
-        if size > TOTAL {
+        if size > STORED_TOTAL {
             return Err(Error::TooLarge);
         }
         // Bound the central directory before the library allocates its index.
         file.seek(SeekFrom::Start(size.saturating_sub(65557)))?;
         let mut tail = Vec::new();
-        file.read_to_end(&mut tail)?;
+        Read::by_ref(&mut file).take(65558).read_to_end(&mut tail)?;
         let offset = tail
             .windows(4)
             .rposition(|b| b == b"PK\x05\x06")
@@ -186,9 +256,38 @@ impl Stage {
         if offset + 22 + comment != tail.len() || end[4..8] != [0; 4] || end[8..10] != end[10..12] {
             return Err(Error::Invalid);
         }
-        if count > 1000
-            || u32::from_le_bytes(end[12..16].try_into().map_err(invalid)?) > 4 * 1024 * 1024
+        let stored = tail[offset + 22..] == *PROFILE.as_bytes();
+        self.budget.stored = stored;
+        let length = u32::from_le_bytes(end[12..16].try_into().map_err(invalid)?);
+        if (!stored && (size > TOTAL || count > 1000 || u64::from(length) > 4 * MIB))
+            || usize::from(count) > COUNT
         {
+            return Err(Error::TooLarge);
+        }
+        // Accept just the fixed single-disk ZIP64 footer our writer produces.
+        // Validate the real central-directory size before ZipArchive allocates.
+        let locator = offset >= 20 && &tail[offset - 20..offset - 16] == b"PK\x06\x07";
+        if locator {
+            if !stored || offset < 76 || length != u32::MAX {
+                return Err(Error::Invalid);
+            }
+            let footer = &tail[offset - 76..offset];
+            let field = |i: usize| u64::from_le_bytes(footer[i..i + 8].try_into().unwrap());
+            let position = size - tail.len() as u64 + offset as u64 - 76;
+            if &footer[..4] != b"PK\x06\x06"
+                || field(4) != 44
+                || field(16) != 0
+                || field(24) != u64::from(count)
+                || field(32) != u64::from(count)
+                || field(40) > 40 * MIB
+                || field(48).checked_add(field(40)) != Some(position)
+                || &footer[56..64] != b"PK\x06\x07\0\0\0\0"
+                || field(64) != position
+                || footer[72..] != [1, 0, 0, 0]
+            {
+                return Err(Error::Invalid);
+            }
+        } else if u64::from(length) > 40 * MIB {
             return Err(Error::TooLarge);
         }
         file.rewind()?;
@@ -200,6 +299,7 @@ impl Stage {
             return Err(Error::Invalid);
         }
         for index in 0..zip.len() {
+            self.progress.check()?;
             let mut item = zip
                 .by_index_with_options(
                     index,
@@ -207,6 +307,13 @@ impl Stage {
                 )
                 .map_err(invalid)?;
             let path = item.name().map_err(invalid)?.into_owned();
+            if stored
+                && (item.compression() != zip::CompressionMethod::Stored
+                    || item.size() != item.compressed_size()
+                    || item.is_dir())
+            {
+                return Err(Error::Invalid);
+            }
             if item.encrypted()
                 || item.is_symlink()
                 || item.name_raw() != path.as_bytes()
@@ -227,9 +334,18 @@ impl Stage {
                 self.read(&path, item.size(), item)?
             }
         }
+        if stored
+            && !self
+                .entries
+                .iter()
+                .any(|e| e["path"] == MANIFEST && e["text"].is_string())
+        {
+            return Err(Error::Invalid);
+        }
         Ok(())
     }
     fn read(&mut self, path: &str, size: u64, source: impl Read) -> Result<()> {
+        self.progress.check()?;
         self.budget.admit(path, size)?;
         let mut input = source.take(size + 1);
         let name = path.rsplit('/').next().ok_or(Error::Invalid)?;
@@ -249,7 +365,17 @@ impl Stage {
             ext.as_str(),
             "m4a" | "mp3" | "mp4" | "wav" | "flac" | "aac" | "ogg" | "webm" | "opus" | "oga"
         );
-        let limit = if manifest {
+        let limit = if self.budget.stored {
+            if manifest {
+                INDEX_BYTES
+            } else if text {
+                NOTE_BYTES
+            } else if file || audio {
+                STORED_TOTAL
+            } else {
+                32 * MIB
+            }
+        } else if manifest {
             4 * MIB
         } else if text {
             TEXT
@@ -260,8 +386,11 @@ impl Stage {
         } else {
             32 * MIB
         };
+        if self.budget.stored && size > limit {
+            return Err(Error::TooLarge);
+        }
         let entry = if size > limit {
-            if io::copy(&mut input, &mut io::sink())? != size || manifest {
+            if self.progress.copy(&mut input, io::sink())?.0 != size || manifest {
                 return Err(Error::TooLarge);
             }
             json!({"path":path,"issue":"size","note":text})
@@ -297,7 +426,7 @@ impl Stage {
                         || audio && kind != "audio"
                         || (image || audio) && size < 20))
             {
-                if io::copy(&mut input, &mut io::sink())? + header.len() as u64 != size {
+                if self.progress.copy(&mut input, io::sink())?.0 + header.len() as u64 != size {
                     return Err(Error::Invalid);
                 }
                 json!({"path":path,"issue":"damaged"})
@@ -306,15 +435,21 @@ impl Stage {
                 let filename = format!("{id}.{suffix}");
                 let target = self.folder.path().join(&filename);
                 let mut out = File::create_new(&target)?;
-                if io::copy(&mut header.as_slice().chain(input), &mut out)? != size {
+                let (copied, digest) = self
+                    .progress
+                    .copy(header.as_slice().chain(input), &mut out)?;
+                if copied != size {
                     return Err(Error::Invalid);
                 }
                 out.sync_all()?;
-                if suffix == "m4a" && !crate::ai::valid_m4a(media::regular_file(&target)?) {
+                if suffix == "m4a"
+                    && !crate::ai::valid_m4a(media::regular_file(&target)?, || {
+                        self.progress.check().is_err()
+                    })
+                {
                     self.entries.push(json!({"path":path,"issue":"damaged"}));
                     return Ok(());
                 }
-                let digest = media::digest(media::regular_file(&target)?)?;
                 let asset = Attachment {
                     id: id.clone(),
                     name: media::safe_name(name),
@@ -484,9 +619,9 @@ impl Store {
             .filter(|s| s.operation == request.operation)
             .ok_or(Error::Missing)?;
         if request.notes.is_empty()
-            || request.notes.len() > 1000
-            || request.spaces.len() > 1000
-            || request.assets.len() > 1000
+            || request.notes.len() > COUNT
+            || request.spaces.len() > COUNT
+            || request.assets.len() > COUNT
         {
             return Err(Error::Invalid);
         }
@@ -537,8 +672,14 @@ impl Store {
                 }) {
                     return Err(Error::Conflict);
                 }
-                if !current.is_empty() && !n.markdown.starts_with(&format!("{current}\n\n---\n\n"))
-                {
+                let suffix = n.markdown.strip_prefix(&current).ok_or(Error::Conflict)?;
+                let whitespace = |c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}';
+                let added = if current.trim_matches(whitespace).is_empty() {
+                    suffix
+                } else {
+                    suffix.strip_prefix("\n\n---\n\n").ok_or(Error::Conflict)?
+                };
+                if added.trim_matches(whitespace).is_empty() {
                     return Err(Error::Conflict);
                 }
             } else {
@@ -669,7 +810,8 @@ impl Store {
             .map(serde_json::to_string)
             .transpose()
             .map_err(invalid)?;
-        let mut remaining = 32 * MIB as i64;
+        let mut remaining = TEXT_BYTES as i64;
+        let mut left = COUNT as i64;
         for ws in spaces {
             valid_id(&ws)?;
             if !seen.insert(ws.clone()) {
@@ -681,7 +823,8 @@ impl Store {
                 })?;
             let (bytes,count):(i64,i64)=tx.query_row("SELECT coalesce(sum(length(cast(markdown as blob))),0),count(*) FROM notes WHERE workspace_id=?1 AND deleted_at IS NULL AND (?2 IS NULL OR day IN (SELECT value FROM json_each(?2)))",params![ws,filter],|r|Ok((r.get(0)?,r.get(1)?)))?;
             remaining -= bytes;
-            if remaining < 0 || count > 1000 {
+            left -= count;
+            if remaining < 0 || left < 0 {
                 return Err(Error::TooLarge);
             }
             let notes=array(&tx,"SELECT json_object('id',id,'title',title,'markdown',markdown,'folderId',folder_id,'day',day,'revision',revision,'area',area,'wikiBindings',json(wiki_bindings)) FROM notes WHERE workspace_id=?1 AND deleted_at IS NULL AND (?2 IS NULL OR day IN (SELECT value FROM json_each(?2))) ORDER BY id",params![ws,filter])?;
@@ -695,16 +838,29 @@ impl Store {
         tx.commit()?;
         Ok(json!({"spaces":result,"assets":assets}))
     }
-    pub fn export_package(&self, downloads: &Path, package: Package) -> Result<String> {
-        let mut budget = Budget::default();
+    pub fn export_package(
+        &self,
+        downloads: &Path,
+        package: Package,
+        progress: &Progress,
+    ) -> Result<String> {
+        let mut budget = Budget {
+            stored: true,
+            ..Budget::default()
+        };
         let (_marker, mut file) = temporary_export(&self.root, downloads)?;
         let mut zip = ZipWriter::new(file.as_file_mut());
+        zip.set_comment(PROFILE).map_err(invalid)?;
         let opts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        if !package.documents.iter().any(|(path, _)| path == MANIFEST) {
+            return Err(Error::Invalid);
+        }
         for (path, text) in package.documents {
+            progress.check()?;
             let size = text.len() as u64;
             budget.admit(&path, size)?;
             if path == MANIFEST {
-                if size > 4 * MIB {
+                if size > INDEX_BYTES {
                     return Err(Error::TooLarge);
                 }
             } else {
@@ -716,36 +872,33 @@ impl Store {
             zip.start_file(path, opts).map_err(invalid)?;
             zip.write_all(text.as_bytes())?;
         }
-        if !budget.names.contains("PLUMB.JSON") {
-            return Err(Error::Invalid);
-        }
         for (path, id) in package.assets {
-            let asset = self.attachment(&id)?;
-            let limit = match asset.kind.as_str() {
-                "audio" => 120,
-                "image" => 32,
-                _ => 64,
-            };
-            if asset.size > limit * MIB {
+            progress.check()?;
+            let (asset, expected) = self.attachment_metadata(&id)?;
+            if asset.kind == "image" && asset.size > 32 * MIB {
                 return Err(Error::TooLarge);
             }
             if asset.kind == "audio"
                 && asset.filename.ends_with(".m4a")
-                && !crate::ai::valid_m4a(media::regular_file(
-                    &self.root.join("media").join(&asset.filename),
-                )?)
+                && !crate::ai::valid_m4a(
+                    media::regular_file(&self.root.join("media").join(&asset.filename))?,
+                    || progress.check().is_err(),
+                )
             {
                 return Err(Error::Invalid);
             }
             budget.admit(&path, asset.size)?;
-            zip.start_file(path, opts).map_err(invalid)?;
-            let mut input = media::regular_file(&self.root.join("media").join(asset.filename))?;
-            if io::copy(&mut input, &mut zip)? != asset.size {
+            zip.start_file(path, opts.large_file(asset.size >= u32::MAX as u64))
+                .map_err(invalid)?;
+            let input = media::regular_file(&self.root.join("media").join(asset.filename))?;
+            let (copied, checksum) = progress.copy(input.take(asset.size + 1), &mut zip)?;
+            if copied != asset.size || expected.is_some_and(|hash| hash != checksum) {
                 return Err(Error::File);
             }
         }
         zip.finish().map_err(invalid)?.sync_all()?;
-        if file.as_file().metadata()?.len() > TOTAL {
+        progress.check()?;
+        if file.as_file().metadata()?.len() > STORED_TOTAL {
             return Err(Error::TooLarge);
         }
         publish(file, downloads, "Plumb", "zip")
@@ -848,6 +1001,83 @@ mod tests {
         }
         zip.finish().unwrap();
     }
+    #[test]
+    fn stored_profile_checks_method_manifest_and_zip64_footer() {
+        for (name, method, ok) in [
+            (MANIFEST, zip::CompressionMethod::Stored, true),
+            ("PLUMB.JSON", zip::CompressionMethod::Stored, false),
+            (MANIFEST, zip::CompressionMethod::Deflated, false),
+        ] {
+            let tmp = tempfile::tempdir().unwrap();
+            let path = tmp.path().join("archive.zip");
+            let mut writer = ZipWriter::new(File::create_new(&path).unwrap());
+            writer.set_comment(PROFILE).unwrap();
+            writer.set_raw_zip64_extensible_data_sector(Box::default());
+            writer
+                .start_file(
+                    name,
+                    SimpleFileOptions::default().compression_method(method),
+                )
+                .unwrap();
+            writer.write_all(b"{}").unwrap();
+            writer.finish().unwrap();
+            assert_eq!(Stage::prepare(tmp.path(), vec![path.clone()]).is_ok(), ok);
+            if ok {
+                let mut bytes = fs::read(&path).unwrap();
+                let offset = bytes.windows(4).rposition(|w| w == b"PK\x06\x06").unwrap();
+                bytes[offset + 40..offset + 48].copy_from_slice(&u64::MAX.to_le_bytes());
+                fs::write(&path, bytes).unwrap();
+                assert!(Stage::prepare(tmp.path(), vec![path]).is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn stored_limits_cancellation_integrity_and_retry() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("library");
+        let store = Store::open(root.clone()).unwrap();
+        let asset = store.import_bytes("file.bin", b"1234").unwrap();
+        let media = root.join("media").join(&asset.filename);
+        let package = || Package {
+            documents: vec![
+                (MANIFEST.into(), "{}".into()),
+                ("notes/A.md".into(), "X".repeat(600000)),
+            ],
+            assets: vec![("files/1/file.bin".into(), asset.id.clone())],
+        };
+        let cancelled = Progress::default();
+        cancelled.cancel();
+        assert!(store
+            .export_package(tmp.path(), package(), &cancelled)
+            .is_err());
+        fs::write(&media, b"9999").unwrap();
+        assert!(store
+            .export_package(tmp.path(), package(), &Progress::default())
+            .is_err());
+        assert_eq!(tmp.path().read_dir().unwrap().count(), 1);
+        fs::write(&media, b"1234").unwrap();
+        let name = store
+            .export_package(tmp.path(), package(), &Progress::default())
+            .unwrap();
+        let path = tmp.path().join(name);
+        assert!(Stage::prepare_with(&root, vec![path.clone()], cancelled).is_err());
+        assert!(!root
+            .read_dir()
+            .unwrap()
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().starts_with(PREFIX)));
+        let stage = Stage::prepare(&root, vec![path]).unwrap();
+        assert_eq!(stage.entries[1]["text"].as_str().unwrap().len(), 600000);
+        let mut budget = Budget {
+            stored: true,
+            ..Budget::default()
+        };
+        budget.admit("large.bin", STORED_TOTAL).unwrap();
+        assert!(budget.admit("extra", 1).is_err());
+        assert!(budget.note(NOTE_BYTES + 1).is_err());
+    }
+
     #[test]
     fn rejects_corruption_and_unsafe_entries() {
         for names in [
@@ -968,8 +1198,15 @@ mod tests {
             ],
             assets: vec![("files/1/a.txt".into(), file.clone())],
         };
-        let name = store.export_package(dir.path(), package()).unwrap();
-        assert_ne!(name, store.export_package(dir.path(), package()).unwrap());
+        let name = store
+            .export_package(dir.path(), package(), &Progress::default())
+            .unwrap();
+        assert_ne!(
+            name,
+            store
+                .export_package(dir.path(), package(), &Progress::default())
+                .unwrap()
+        );
         let next = Stage::prepare(&root, vec![dir.path().join(name)]).unwrap();
         let (asset, checksum) = next.assets.values().next().unwrap();
         assert_eq!(asset.name, "a.txt");

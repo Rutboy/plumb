@@ -572,6 +572,7 @@ pub fn run() {
         .setup(|app| {
             app.manage(ai::Service::new(&app.path().app_data_dir()?));
             app.manage(transfer::Pending::default());
+            app.manage(transfer::Sessions::default());
             app.manage(AppState {
                 store: OnceLock::new(),
                 audio: OnceLock::new(),
@@ -634,6 +635,11 @@ pub fn run() {
             paste_attachment,
             save_attachment,
             save_note_markdown,
+            transfer::begin_transfer,
+            transfer::end_transfer,
+            transfer::transfer_progress,
+            transfer::read_transfer,
+            transfer::write_transfer,
             transfer::prepare_notes,
             transfer::transfer_image,
             transfer::discard_notes,

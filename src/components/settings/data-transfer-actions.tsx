@@ -109,6 +109,7 @@ function TransferDialog({
   }, [importing, language]);
   const [result, finish] = useState<Result>();
   const [filename, saved] = useState("");
+  const operationId = useRef("");
   const active = useRef(false),
     cancelled = useRef(false),
     saving = useRef(false),
@@ -119,7 +120,12 @@ function TransferDialog({
   const collisions = preview && library ? conflicts(preview, mapping, library) : 0;
   const issues = result?.issues ?? preview?.issues ?? [];
   const reasons = {
+    anchor: tr("Ссылка ведёт на заметку без перехода к заголовку", "Linked to note without heading navigation"),
+    escaped: tr("Возможная wiki-ссылка оставлена текстом", "Possible wiki link retained as text"),
+    unused: tr("Ресурс не используется", "Unused resource"),
+    empty: tr("Пустая заметка", "Empty note"),
     encoding: tr("Нужен текст UTF-8", "Expected UTF-8 text"),
+    assetSize: tr("Превышен размер вложения", "Attachment too large"),
     size: tr("Превышен размер файла", "File too large"),
     date: tr("Несуществующая дата", "Invalid date"),
     name: tr("Недопустимое имя или путь", "Invalid name or path"),
@@ -137,15 +143,28 @@ function TransferDialog({
     map(next);
     confirm(false);
   }
-  async function run(task: () => Promise<void>) {
+  async function run(task: (session: string) => Promise<void>) {
     if (active.current || complete || checking) return;
     active.current = true;
     cancelled.current = false;
     fail("");
     status(tr("Подготовка…", "Preparing…"));
+    const session = crypto.randomUUID();
+    operationId.current = session;
+    const timer = setInterval(() => {
+      if (cancelled.current || saving.current) return;
+      void local
+        .transferProgress(session)
+        .then((bytes) => {
+          if (bytes && operationId.current === session && !saving.current)
+            status(tr("Скопировано ", "Copied ") + Math.ceil(bytes / 1048576) + tr(" МиБ", " MiB"));
+        })
+        .catch(() => {});
+    }, 400);
     try {
       if (!(await flush())) throw new Error("save");
-      if (!cancelled.current) await task();
+      if (!cancelled.current) await local.beginTransfer(session);
+      if (!cancelled.current) await task(session);
     } catch (err) {
       if (!cancelled.current)
         fail(
@@ -159,27 +178,40 @@ function TransferDialog({
                 ),
         );
     } finally {
+      clearInterval(timer);
+      operationId.current = "";
+      await local.endTransfer(session, cancelled.current ? undefined : pending.current).catch(() => {});
       active.current = false;
       saving.current = false;
       status("");
     }
   }
   async function pick(folder: boolean, ticket?: string) {
-    await run(async () => {
-      const selection = await local.prepareNotes(folder, ticket);
+    await run(async (session) => {
+      const selection = await local.prepareNotes(session, folder, ticket);
       if (!selection) return;
-      pending.current = selection.operation;
+      if (cancelled.current) {
+        await local.discardNotes(selection.operation);
+        return;
+      }
+      if (pending.current) await local.discardNotes(pending.current);
+      pending.current = "";
       setPreview(undefined);
       setLibrary(undefined);
       const next = inspect(selection);
       const snapshot = await local.transferSnapshot(
+        session,
         spaces.map((s) => s.id),
         next.notes.flatMap((n) => (n.day ? [n.day] : [])),
       );
-      if (cancelled.current) return;
+      if (cancelled.current) {
+        await local.discardNotes(selection.operation);
+        return;
+      }
       const first = next.spaces.keys().next().value;
       map(first === undefined ? new Map() : new Map([[first, { id: workspace }]]));
       confirm(false);
+      pending.current = selection.operation;
       setPreview(next);
       setLibrary(snapshot);
     });
@@ -209,12 +241,12 @@ function TransferDialog({
     status(tr("Сохранение…", "Saving…"));
   }
   async function submit() {
-    await run(async () => {
+    await run(async (session) => {
       if (!importing) {
-        const snapshot = await local.transferSnapshot(selected);
+        const snapshot = await local.transferSnapshot(session, selected);
         const pkg = await exportPackage(snapshot, progress);
-        publish();
-        saved(await local.exportNotes(pkg));
+        status(tr("Запись ZIP…", "Writing ZIP…"));
+        saved(await local.exportNotes(session, pkg));
         return;
       }
       if (!preview || !library) return;
@@ -237,9 +269,13 @@ function TransferDialog({
         plan = await planImport(inspect({ ...preview.selection, entries }), mapping, library, progress);
       }
       const { payload, report } = plan;
+      if (!payload.notes.length) {
+        finish({ ...report, folders: 0 });
+        return;
+      }
       publish();
       localStorage.setItem("plumb.pendingImport", payload.operation);
-      const folders = await local.commitNotes(payload).catch(async (err) => {
+      const folders = await local.commitNotes(session, payload).catch(async (err) => {
         const prior = await local.importResult(payload.operation);
         if (prior === null) {
           localStorage.removeItem("plumb.pendingImport");
@@ -312,7 +348,10 @@ function TransferDialog({
               >
                 <FileArchive aria-hidden="true" className="size-5" />
                 <span>{tr("Перетащите файлы или папку сюда", "Drop files or a folder here")}</span>
-                <span className="ui-meta">.md · .markdown · .txt · .zip · {tr("до 256 МиБ", "up to 256 MiB")}</span>
+                <span className="ui-meta">
+                  .md · .markdown · .txt · .zip ·{" "}
+                  {tr("до 256 МиБ, ZIP Plumb до 64 ГиБ", "up to 256 MiB, Plumb ZIP up to 64 GiB")}
+                </span>
               </div>
               <div className="grid gap-2 sm:grid-cols-2">
                 <Button variant="outline" disabled={!!busy} onClick={() => void pick(false)}>
@@ -403,6 +442,7 @@ function TransferDialog({
           <dl className="grid gap-2">
             {Object.entries({
               found: tr("Найдено заметок", "Notes found"),
+              imported: tr("Обработано без пропуска", "Note sources imported"),
               regular: tr("Создано заметок", "Notes created"),
               created: tr("Новые дни", "Days created"),
               appended: tr("Дополненные дни", "Days extended"),
@@ -410,6 +450,10 @@ function TransferDialog({
               image: tr("Изображения", "Images"),
               audio: tr("Аудио", "Audio"),
               file: tr("Файлы", "Files"),
+              unused: tr("Неиспользованные ресурсы", "Unused resources"),
+              unsupported: tr("Не поддерживается", "Unsupported"),
+              unavailable: tr("Недоступные вложения", "Unavailable attachments"),
+              links: tr("Предупреждения о связях", "Link warnings"),
               skipped: tr("Пропущено", "Skipped"),
             }).map(([field, label]) => (
               <div className="flex justify-between" key={field}>
@@ -447,8 +491,10 @@ function TransferDialog({
             variant="outline"
             disabled={!!busy && saving.current}
             onClick={() => {
-              if (active.current) cancelled.current = true;
-              else close();
+              if (active.current) {
+                cancelled.current = true;
+                void local.endTransfer(operationId.current).catch(() => {});
+              } else close();
             }}
           >
             {complete ? tr("Готово", "Done") : tr("Отмена", "Cancel")}

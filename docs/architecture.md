@@ -40,6 +40,8 @@ FullCalendar renders locally packaged views. The build applies the reviewed sizi
 
 [Transfer](transfer.md) uses a native picker or a one-use main-window drop ticket. Rust owns the bounded selection and temporary UUID files. A separate read transaction returns selected notes for export or matching Journal dates for import. TypeScript uses the editor's Markdown parsers to project paths, references, aliases and destination bindings. The store reserves note IDs, checks Journal revisions and applies SaveNote in one immediate transaction. It publishes only requested, verified media and records the import receipt before acknowledging success. See [storage](storage.md) and [the transfer protocol](build.md#stage-2-transfer).
 
+The main window uses a UUID-scoped transfer session for bounded chunks, cancellation and progress. Unaccepted previews belong to the session. Managed files stay in Rust except for individual image validation. The PDF path uses the detached editor presentation, local Inter and a document writer loaded on demand. Only the existing native Downloads publisher receives the encoded file. No other window, filesystem scope or CSP change is needed.
+
 ## Offline and IPC
 
 - The main window receives named application commands and event listener permissions. It has no frontend filesystem, shell, HTTP, updater or dialog plugin permissions. Native dialogs and URL opening are called by Rust.

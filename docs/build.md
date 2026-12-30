@@ -125,6 +125,33 @@ Set `PLUMB_TEST_DOWNLOADS` to the Windows Downloads folder to exercise the Markd
 
 Use a fresh disposable library and the Windows smoke setup below with `PLUMB_TEST_DOWNLOADS` set to the actual Downloads directory. Run `npm run test:desktop -- --transfer`. The test uses WebView2 file drag events, the real Rust commands, the supplied synthetic KakDela ZIP and a restart. It leaves synthetic documents in Downloads and copies them into .tooling/desktop-smoke. To test the exported file, set `PLUMB_TEST_REIMPORT` to the absolute path of that ZIP and rerun with a second empty test library. This second pass also exercises transfer-media.zip and a folder drop. Use the same binary revision. See [the manual protocol](transfer.md#manual-acceptance) for native picker, media, PDF and interrupted-operation checks that need additional evidence.
 
+### Stage 2.1 acceptance
+
+Use the stage 2 setup above, the same desktop build and a fresh disposable library per pass. The regular smoke now switches documents during PDF export. Its reimport pass prepares two long control documents with images, audio and files. With PyMuPDF available outside the application, run `python scripts/verify-transfer-pdf.py FIXTURE` using the ID logged after “Verified managed image PDF”. Inspect the page PNGs in .tooling/desktop-smoke and select and copy in a second viewer. Activate the example.org annotation and verify the query and fragment. The check script extracts text without OCR and requires the last marker, 120 distinct rows, 90 Cyrillic samples, headings, lists, task, quote, code, labels, images, margins and URI destinations. The application does not depend on Python.
+
+For a large test run `python scripts/transfer-library.py`. Set PLUMB_TEST_LARGE=1, unset PLUMB_TEST_REIMPORT and run `npm run test:desktop -- --transfer`. Compare the closed library with `python scripts/transfer-library.py PATH_TO_TEST_LIBRARY`. Repeat in a fresh profile with PLUMB_TEST_REIMPORT pointing to .tooling/desktop-smoke/large-export.zip. Run the same comparison again. PLUMB_TEST_CANCEL=1 adds cancellation and retry to the first pass. Do not mix this mode with the normal fixture.
+
+**Windows WebView2, synthetic Tauri build, 30 December 2026.** The seed and exported ZIP each represent 1,003 records, two workspaces, five folders, a Journal date, 18,112,447 bytes of exported Markdown and two shared files of 257 and 5 MiB. Both files are referenced from one space. Independent read-only SQLite checks compared all bodies, destination IDs, date, placement and SHA-256. Python zipfile verified CRC. Wall time includes UI and IPC. RSS was sampled at 250 ms intervals on the application and its WebView2 children. The sum includes shared pages and other UI work. It is not a measurement of private allocations.
+
+| Pass | Time | Peak sampled native RSS | Peak sampled combined RSS |
+| --- | --- | --- | --- |
+| Seed import and export | 10.302 s and 5.573 s | 67.6 MiB | 873.0 MiB |
+| Clean reimport | 10.762 s | 52.2 MiB | 659.7 MiB |
+
+A separate cancellation pass left no published ZIP, temporary export or staged import and succeeded on retry. Native tests include failed publication, SQLite page exhaustion, corrupted ZIP, fixed ZIP64 footer, digest mismatch, killed writers, receipt replay, migration and restore. Actual disk exhaustion during a large Downloads write and a physical 64 GiB ZIP were not exercised.
+
+| Contract | Windows evidence | macOS |
+| --- | --- | --- |
+| File and folder picker, cancel both | Native dialogs automated with Windows UI Automation | Pending |
+| File and folder drop | WebView2 drag events with real paths, physical Explorer gesture pending | Pending |
+| KakDela and Plumb ZIP, M4A playback | Two desktop passes with restart, Journal merge and five image types | Pending |
+| Large library | See table and comparison above | Pending |
+| PDF | English light and Russian dark, 12 pages each, six images, independent MuPDF inspection. Interactive viewer link launch pending | Pending |
+| Offline | WebView loopback proxy and denied external requests. OS disconnect pending | Pending |
+| Previous stage and backup | T15 clipboard, N25, E22, L01, L05, Markdown bytes, native backup and restore | Pending |
+
+**Owner acceptance remains open.** This machine has no macOS desktop, Finder or WKWebView. Follow [the manual matrix](transfer.md#manual-acceptance) on both systems with network adapters disconnected, both languages, both themes, normal and compact windows. Use the same large seed on macOS, import the exported result in another disposable library and compare the closed database and media. Use the mixed note body in scripts/transfer-smoke.mjs and repeat the PDF checks in Preview. Perform actual Explorer and Finder drops, cancel both pickers, interrupt a large copy, restart and verify cleanup, repeat on a small disposable volume with insufficient space, then retry. Record OS, WebView, commit, screenshots and outcomes. Complete the [clipboard protocol](#stage-1-parity) on macOS. A CI build alone cannot close these items.
+
 ### Stage 1 parity
 
 Use a disposable library and WebView profile. On Windows follow the override build procedure above with a unique identifier and an absolute app directory. Set PLUMB_TEST_INSTALL and PLUMB_TEST_LIBRARY to the matching executable and directory. Run `npm run test:desktop -- --parity`. The harness verifies the media root, replaces the test session's clipboard, holds an independent SQLite write lock, interrupts its own process with a pending conflict and restarts it. Use a disposable desktop session with no valuable clipboard content.

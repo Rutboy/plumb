@@ -1,9 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { conflicts, exportPackage, inspect, planImport, type Library, type Selection } from "@/lib/transfer";
+import {
+  appendImportedMarkdown,
+  conflicts,
+  exportPackage,
+  inspect,
+  planImport,
+  type Library,
+  type Selection,
+} from "@/lib/transfer";
 import { resolvePath } from "@/lib/transfer-markdown";
 import { collectNoteFileReferences } from "@/lib/note-files/markdown";
 import type { Attachment, Note } from "@/model";
-import { encodePages } from "@/lib/client/note-pdf";
+import { pdfDocument } from "@/lib/client/pdf-document";
 
 const uuid = () => crypto.randomUUID();
 const workspace = uuid();
@@ -173,11 +181,152 @@ describe("portable notes", () => {
     expect(bindings[1].targetId).toBe(payload.notes.find((n) => n.markdown === "b")!.id);
     expect(report.issues[0].reason).toBe("ambiguous");
   });
+  it("resolves encoded paths before discarding only real fragments and warns on escaped prose", async () => {
+    const escaped = "\\[\\[Plan|Example]]";
+    const text = [
+      "| Link |",
+      "| --- |",
+      "| [A](Plan%20%23%25.md#results) |",
+      "",
+      "[local](#results) [web](https://example.org/a#b)",
+      "",
+      escaped,
+      "",
+      "~~~",
+      escaped,
+      "~~~",
+      "",
+      "[missing](Gone.md#b)",
+    ].join("\n");
+    const { payload, report } = await planImport(
+      preview([
+        { path: "x.md", text },
+        { path: "Plan #%.md", text: "target" },
+      ]),
+      mapping,
+      empty,
+    );
+    const x = payload.notes.find((n) => n.title === "x")!;
+    expect(x.markdown).toContain("[A](/notes/" + payload.notes.find((n) => n.title === "Plan #%")!.id + ")");
+    expect(x.markdown).toContain("[local](#results) [web](https://example.org/a#b)");
+    expect(x.markdown).toContain(escaped);
+    expect(x.wikiBindings).toEqual([]);
+    expect(report.issues.map((i) => i.reason)).toEqual(["anchor", "escaped", "link"]);
+    for (const url of ["%2fPlan.md#id", "%2e%2e/Plan.md#a", "bad%#a", "https://example.org/#a", "#a"])
+      expect(resolvePath("x.md", url)).toBeNull();
+  });
+  it("preserves Markdown bytes, strips only TXT BOM and skips blank imports", async () => {
+    const raw = "\ufeffA\r\nB\rC";
+    const src = preview([
+      { path: "doc.TXT", text: raw },
+      { path: "doc.md", text: raw },
+      { path: "2026-03-01.txt", text: " " },
+      { path: "blank.md", text: "" },
+      { path: "wrong.txt", issue: "encoding", note: true },
+      { path: "lost.png", issue: "damaged" },
+      { path: "photo.png", asset: asset("image", "photo.png") },
+      { path: "other.xyz", asset: asset("file", "other.xyz") },
+    ]);
+    const { payload, report } = await planImport(src, mapping, empty);
+    expect(payload.notes.map((n) => n.markdown)).toEqual(["A\nB\nC", raw]);
+    expect(report).toMatchObject({
+      found: 5,
+      skipped: 3,
+      unused: 1,
+      unsupported: 1,
+      unavailable: 1,
+      created: 0,
+      regular: 2,
+    });
+    for (const prior of ["", " \r\n", "original"]) {
+      for (const next of ["", "\r\n", "\t "]) expect(appendImportedMarkdown(prior, next)).toBe(prior);
+      expect(appendImportedMarkdown(prior, "next")).toBe(prior + (prior.trim() ? "\n\n---\n\n" : "") + "next");
+    }
+  });
+  it("preserves a bound table alias across a second archive and reports excluded destinations", async () => {
+    const id = uuid(),
+      remote = note("Other", "remote");
+    const target = note("Plan", "target", { area: "archive" });
+    const source = note(
+      "Source",
+      "| Link |\n| --- |\n| [[Plan\\|Alias]] |\n\n[Other](/spaces/" + id + "/notes/" + remote.id + ")",
+      { wikiBindings: [{ kind: "WIKI", ordinal: 0, targetId: target.id }] },
+    );
+    const zip = await exportPackage({
+      assets: [],
+      spaces: [
+        { id: workspace, name: "Home", folders: [], notes: [source, target, note("Plan", "other")] },
+        { id, name: "Away", folders: [], notes: [remote] },
+      ],
+    });
+    const restore = (pkg: typeof zip) => preview(pkg.documents.map(([path, text]) => ({ path, text })));
+    const once = await planImport(restore(zip), new Map([["Home", { id: workspace }]]), empty);
+    expect(once.report.issues.map((i) => i.reason)).toEqual(["excluded", "link"]);
+    const twice = await exportPackage({
+      assets: [],
+      spaces: [
+        {
+          id: workspace,
+          name: "Home",
+          folders: [],
+          notes: once.payload.notes.map((n) =>
+            note(n.title, n.markdown, { id: n.id, area: n.area, wikiBindings: n.wikiBindings }),
+          ),
+        },
+      ],
+    });
+    const { payload } = await planImport(restore(twice), mapping, empty);
+    const saved = payload.notes.find((n) => n.title === "Source")!;
+    expect(saved.markdown).toContain("[[Plan\\|Alias]]");
+    expect(saved.wikiBindings[0].targetId).toBe(payload.notes.find((n) => n.markdown === "target")!.id);
+  });
+  it("reports an empty portable day without changing an existing revision", async () => {
+    const day = "2026-03-01";
+    const lib = { assets: [], spaces: [{ id: workspace, name: "Home", folders: [], notes: [note("", "", { day })] }] };
+    const pkg = await exportPackage(lib);
+    const input = preview(pkg.documents.map(([path, text]) => ({ path, text })));
+    const { report, payload } = await planImport(input, mapping, lib);
+    expect(report).toMatchObject({ skipped: 1, found: 1, appended: 0 });
+    expect(payload.notes).toEqual([]);
+    expect((await planImport(input, mapping, empty)).report.created).toBe(1);
+  });
+  it("shares URI actions across long labels and pages", () => {
+    const doc = pdfDocument();
+    const url = "https://example.org/" + "x".repeat(20000);
+    for (let i = 0; i < 3; i++)
+      doc.page(0, "1 1 1", (p) => {
+        for (let j = 0; j < 20; j++) p.text("Label", 2, 4 + j * 20, 42, 16, 14, "0 0 0", false, false, false, url);
+      });
+    const data = atob(doc.encode());
+    expect(data.match(/\/S \/URI/g)).toHaveLength(1);
+    expect(data.match(/\/Subtype \/Link/g)).toHaveLength(60);
+  });
+  it("retains fallback symbol text and its link action", () => {
+    const doc = pdfDocument();
+    doc.page(0, "1 1 1", (p) => p.image(1, 2, 12, 12, "\xff\x00", 8, 8, "→", "https://example.org"));
+    const data = atob(doc.encode());
+    expect(data).toContain("/ActualText <FEFF2192>");
+    expect(data).toContain("/Subtype /Link");
+  });
   it("checks PDF offsets including binary streams", () => {
-    const pdf = atob(encodePages(["\xff\x00", "two"]));
+    const doc = pdfDocument();
+    doc.page(0, "1 1 1", (p) =>
+      p.text("Поиск", 1, 2, 43, 17, 14, "0 0 0", false, false, false, "https://example.org/a(b)"),
+    );
+    doc.page(0, "1 1 1", (p) => p.text("Copy", 1, 2, 43, 17, 14, "0 0 0", true, false, false, "javascript:alert(1)"));
+    const pdf = atob(doc.encode());
+    expect(pdf).toContain("/ToUnicode");
+    expect(pdf).toContain("/FontFile2");
+    expect(pdf.match(/\/Subtype \/Link/g)).toHaveLength(1);
+    expect(pdf).not.toContain("javascript:");
+    expect(pdf).not.toContain("/Subtype /Image");
     const start = Number(pdf.split("startxref\n")[1].split("\n")[0]);
     expect(pdf.slice(start, start + 4)).toBe("xref");
-    for (const [i, row] of pdf.slice(start).split("\n").slice(3, 11).entries()) {
+    for (const [i, row] of pdf
+      .slice(start)
+      .split("\n")
+      .slice(3, pdf.slice(start).split("\n").indexOf("trailer"))
+      .entries()) {
       expect(pdf.slice(Number(row.slice(0, 10)))).toMatch(new RegExp("^" + (i + 1) + " 0 obj"));
     }
   });

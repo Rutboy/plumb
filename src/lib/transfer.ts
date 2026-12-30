@@ -19,6 +19,7 @@ export type Selection = { operation: string; entries: Entry[]; archive: boolean 
 type Issue = {
   path: string;
   reason:
+    | "assetSize"
     | "encoding"
     | "size"
     | "damaged"
@@ -28,7 +29,11 @@ type Issue = {
     | "missing"
     | "unsupported"
     | "excluded"
-    | "ambiguous";
+    | "ambiguous"
+    | "anchor"
+    | "escaped"
+    | "unused"
+    | "empty";
 };
 const segment = z
   .string()
@@ -71,12 +76,25 @@ export function inspect(selection: Selection) {
     }
     if (entry.note || text !== undefined) found++;
     if (issue) {
-      if (!entry.note) continue;
+      if (!entry.note) {
+        issues.push({ path, reason: issue === "size" ? "assetSize" : issue });
+        continue;
+      }
       skipped++;
       issues.push({ path, reason: issue });
       continue;
     }
-    if (text === undefined) continue;
+    if (text === undefined) {
+      issues.push({ path, reason: "unsupported" });
+      continue;
+    }
+    const markdown = /\.txt$/i.test(path) ? text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n") : text;
+    // Keep intentionally empty notes on Plumb round trips.
+    if (!index && !markdown.trim()) {
+      skipped++;
+      issues.push({ path, reason: "empty" });
+      continue;
+    }
     if (!index && /(^|\/)(?:__MACOSX|\.obsidian|\.git)\//i.test(path)) {
       skipped++;
       issues.push({ path, reason: "unsupported" });
@@ -105,12 +123,16 @@ export function inspect(selection: Selection) {
     notes.push({
       path,
       space,
-      markdown: text,
+      markdown,
       ...(meta ?? { day, title: day ? "" : base, area: "notes" as const, folder: day ? [] : folder, wiki: [] }),
     });
   }
+  if (!notes.length) for (const e of selection.entries) if (e.asset) issues.push(unusedResource(e.path, e.asset));
   if (index && notes.length !== Object.keys(index.notes).length) throw new Error("manifest");
   return { selection, notes, issues, spaces, found, skipped, names };
+}
+function unusedResource(path: string, asset: Attachment): Issue {
+  return { path, reason: asset.kind === "file" && !/^files\/\d+\//.test(path) ? "unsupported" : "unused" };
 }
 export type Preview = ReturnType<typeof inspect>;
 export type Mapping = Map<string, { id: string; name?: string }>;
@@ -123,7 +145,7 @@ export function conflicts(preview: Preview, mapping: Mapping, library: Library) 
     const dst = mapping.get(note.space);
     if (!note.day || !dst) continue;
     const k = dst.id + note.day;
-    if (days.has(k)) append.add(k);
+    if (days.has(k) && note.markdown.trim()) append.add(k);
     days.add(k);
   }
   return append.size;
@@ -139,6 +161,11 @@ type RecordInput = {
   area: Area;
   wikiBindings: WikiBinding[];
 };
+// KakDela lib/note-import.ts. Existing whitespace is part of the note.
+export function appendImportedMarkdown(current: string, incoming: string) {
+  if (!incoming.trim()) return current;
+  return current + (current.trim() ? "\n\n---\n\n" : "") + incoming;
+}
 export type Progress = (done: number, total: number) => Promise<void>;
 const noop = async () => {};
 export async function planImport(preview: Preview, mapping: Mapping, library: Library, progress: Progress = noop) {
@@ -149,6 +176,11 @@ export async function planImport(preview: Preview, mapping: Mapping, library: Li
     spaces: Record<string, string> = {};
   const entries = new Map(preview.selection.entries.map((e) => [e.path.normalize("NFC"), e]));
   const selected: Source[] = [];
+  const existingDays = new Map(
+    library.spaces.flatMap((s) =>
+      s.notes.filter((n) => !!n.day && !n.deletedAt).map((n) => [s.id + n.day, n] as const),
+    ),
+  );
   const lookup = new Map<string, Source[]>();
   function wikiKey(space: string, title: string) {
     return space + "\0" + key(title);
@@ -164,9 +196,7 @@ export async function planImport(preview: Preview, mapping: Mapping, library: Li
     const workspace = dest.id;
     if (dest.name !== undefined) spaces[workspace] = dest.name;
     const { day, folder, title, area } = source;
-    const old = day
-      ? library.spaces.find((s) => s.id === workspace)?.notes.find((n) => n.day === day && !n.deletedAt)
-      : undefined;
+    const old = day ? existingDays.get(workspace + day) : undefined;
     const target = (day && days.get(workspace + day)) || {
       workspace,
       id: old?.id ?? crypto.randomUUID(),
@@ -194,6 +224,11 @@ export async function planImport(preview: Preview, mapping: Mapping, library: Li
   for (const source of selected) {
     await progress(done++, selected.length);
     const target = targets.get(source.path.normalize("NFC"))!;
+    if (target.day && target.revision !== null && !source.markdown.trim()) {
+      skipped++;
+      issues.push({ path: source.path, reason: "empty" });
+      continue;
+    }
     function warn(ref: string, reason: Issue["reason"]) {
       issues.push({ path: source.path + " → " + ref, reason });
     }
@@ -213,12 +248,23 @@ export async function planImport(preview: Preview, mapping: Mapping, library: Li
         }
         const note = path && targets.get(path);
         if (note && !image) {
+          if (href.includes("#")) warn(href, "anchor");
           const prefix = note.workspace === target.workspace ? "" : "/spaces/" + note.workspace;
           return prefix + (note.day ? "/day/" + note.day : "/notes/" + note.id);
         }
         if (!entry?.asset) {
-          if (image || path || href.startsWith("/api/") || resolveInternalNoteLink(href))
-            warn(href, entry?.issue ?? "missing");
+          if (
+            !entry?.issue &&
+            (image ||
+              path ||
+              href.startsWith("/api/") ||
+              resolveInternalNoteLink(href) ||
+              /\.(?:md|markdown|txt)(?:#|$)/i.test(href))
+          )
+            warn(
+              href,
+              entry || (!image && /\.(?:md|markdown|txt)$/i.test(path ?? href.split("#", 1)[0])) ? "link" : "missing",
+            );
           if (/^\/(?:api|spaces|day|notes)\//.test(href)) return "#unavailable";
           return;
         }
@@ -231,7 +277,8 @@ export async function planImport(preview: Preview, mapping: Mapping, library: Li
         return "/api/" + { image: "images", audio: "audio", file: "note-files" }[asset.kind] + "/" + asset.id;
       },
       true,
-      !!target.markdown,
+      !!target.markdown.trim(),
+      (token) => warn(token, "escaped"),
     );
     const ordinals = findWikiLinks(target.markdown).length;
     const hints = new Map(source.wiki.map(([ordinal, path, original]) => [ordinal, { path, original }]));
@@ -258,15 +305,25 @@ export async function planImport(preview: Preview, mapping: Mapping, library: Li
       }
     }
     target.wikiBindings.sort((a, b) => a.ordinal - b.ordinal);
-    target.markdown += (target.markdown ? "\n\n---\n\n" : "") + markdown;
+    target.markdown =
+      target.day && (target.revision !== null || target.markdown.length > 0)
+        ? appendImportedMarkdown(target.markdown, markdown)
+        : markdown;
   }
-  const notes = [...new Set(targets.values())].map((n) => ({ ...n, ...noteProjections(n.markdown) }));
+  for (const { asset, path } of entries.values()) {
+    if (!asset || used.has(asset.id) || !preview.notes.length) continue;
+    issues.push(unusedResource(path, asset));
+  }
+  const notes = [...new Set(targets.values())]
+    .filter((n) => n.revision === null || existingDays.get(n.workspace + n.day)?.markdown !== n.markdown)
+    .map((n) => ({ ...n, ...noteProjections(n.markdown) }));
   const assets = [...used.values()];
   const count = (kind: Attachment["kind"]) => assets.filter((a) => a.kind === kind).length;
   return {
     payload: { operation: preview.selection.operation, notes, spaces, names: preview.names, assets: [...used.keys()] },
     report: {
       found: preview.found,
+      imported: preview.found - skipped,
       regular: notes.filter((n) => !n.day).length,
       created: notes.filter((n) => n.day && n.revision === null).length,
       appended: notes.filter((n) => n.revision !== null).length,
@@ -274,6 +331,10 @@ export async function planImport(preview: Preview, mapping: Mapping, library: Li
       audio: count("audio"),
       file: count("file"),
       skipped,
+      unused: issues.filter((i) => i.reason === "unused").length,
+      unsupported: issues.filter((i) => i.reason === "unsupported").length,
+      unavailable: issues.filter((i) => ["damaged", "missing", "assetSize"].includes(i.reason)).length,
+      links: issues.filter((i) => ["anchor", "escaped", "link", "ambiguous"].includes(i.reason)).length,
       issues,
     },
   };

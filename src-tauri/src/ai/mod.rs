@@ -3,7 +3,7 @@ pub mod chat;
 mod decode;
 
 /// Reuse the local streaming decoder without producing a recording or AI job.
-pub(crate) fn valid_m4a(file: std::fs::File) -> bool {
+pub(crate) fn valid_m4a(file: std::fs::File, cancelled: impl Fn() -> bool) -> bool {
     let start = std::time::Instant::now();
     matches!(
         decode::decode_checked(
@@ -11,7 +11,7 @@ pub(crate) fn valid_m4a(file: std::fs::File) -> bool {
             false,
             Some("m4a"),
             || {
-                if start.elapsed().as_secs() > 120 {
+                if cancelled() || start.elapsed().as_secs() > 120 {
                     return Err(Error::Cancelled);
                 }
                 Ok(())

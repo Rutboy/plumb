@@ -336,7 +336,8 @@ fn crash_worker() {
         "notes-before" | "notes-after" => {
             let path = root.join("sample.bin");
             fs::write(&path, b"portable attachment").unwrap();
-            let pending = crate::store::transfer::Stage::prepare(&store.root, vec![path]).unwrap();
+            let mut pending =
+                crate::store::transfer::Stage::prepare(&store.root, vec![path]).unwrap();
             let asset = pending.preview()["entries"][0]["asset"]["id"]
                 .as_str()
                 .unwrap()

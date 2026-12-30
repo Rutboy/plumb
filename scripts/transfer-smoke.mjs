@@ -1,6 +1,6 @@
 import { expect } from "@playwright/test";
 import { join, resolve } from "node:path";
-import { readFileSync, copyFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { readFileSync, copyFileSync, mkdirSync, writeFileSync, readdirSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 
 export async function transferSmoke(run, ipc, scratch, fixture, downloads) {
@@ -9,21 +9,32 @@ export async function transferSmoke(run, ipc, scratch, fixture, downloads) {
   let workspace, other;
   const title = "Transfer " + fixture;
   const source = randomUUID();
+  const large = process.env.PLUMB_TEST_LARGE === "1";
   const reimport = process.env.PLUMB_TEST_REIMPORT;
   const read = async (page, ws) => ipc(page, "snapshot", { workspace: ws });
   await run(async (page) => {
     workspace = (await ipc(page, "bootstrap", { language: "en" })).systemWorkspaceId;
     const mutate = (mutation) => ipc(page, "mutate", { workspace, mutation });
     await mutate({ kind: "settings", language: "en", theme: "light" });
-    if (!reimport) {
+    if (!reimport && !large) {
       await mutate({ kind: "createNote", id: source, title, day: null, folderId: null });
       await mutate({
         kind: "saveNote",
         id: source,
         title,
         revision: 0,
-        markdown:
-          "# Заголовок\n\n- [x] Done\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n" + "Content Кириллица\n\n".repeat(90),
+        markdown: [
+          "# Заголовок " + "Long heading ".repeat(9),
+          "## Проверка",
+          "[Внешняя ссылка](https://example.org/plumb?q=1#test)",
+          "> Цитата",
+          "1. First\n2. Second",
+          "- List\n- [x] Done\n- [ ] Next",
+          "~~~\nconst n = 123;\n~~~",
+          "| A | B |\n|---|---|\n" +
+            Array.from({ length: 120 }, (_, i) => "| Row" + String(i).padStart(3, "0") + " | строка |").join("\n"),
+          "Content Кириллица\n\n".repeat(90),
+        ].join("\n\n"),
         tags: [],
         links: [],
       });
@@ -50,8 +61,54 @@ export async function transferSmoke(run, ipc, scratch, fixture, downloads) {
       }
       await session.detach();
     }
-    await drop(reimport || "tests/fixtures/kakdela.zip");
     const dialog = page.getByRole("dialog").last();
+    if (large) {
+      if (process.env.PLUMB_TEST_CANCEL === "1") {
+        await drop(reimport || join(scratch, "large-seed.zip"));
+        await expect(dialog).toContainText("Copied ", { timeout: 10000 });
+        await button("Cancel", dialog).click();
+        await expect(button("Choose files", dialog)).toBeEnabled({ timeout: 15000 });
+        expect(readdirSync(process.env.PLUMB_TEST_LIBRARY).filter((x) => x.startsWith(".note-import-"))).toEqual([]);
+        expect((await read(page, workspace)).notes).toHaveLength(0);
+        console.log("Cancelled import before publication, stage released");
+      }
+      const start = Date.now();
+      await drop(reimport || join(scratch, "large-seed.zip"));
+      await expect(dialog).toContainText("Notes found · 1003", { timeout: 120000 });
+      await dialog.getByRole("combobox").last().click();
+      await page.getByRole("option", { name: "New workspace" }).click();
+      await dialog.getByRole("textbox").fill("Study " + fixture);
+      await button("Import", dialog).click();
+      await expect(dialog).toContainText("Notes created1002", { timeout: 180000 });
+      await expect(dialog).toContainText("Files2");
+      await expect(dialog).toContainText("Days created1");
+      console.log("Large import ms", Date.now() - start);
+      await button("Done", dialog).click();
+      if (!reimport) {
+        await button("Export notes", settings).click();
+        if (process.env.PLUMB_TEST_CANCEL === "1") {
+          const outputs = () =>
+            readdirSync(downloads)
+              .filter((x) => x.startsWith(".plumb-export-") || /^Plumb.*\.zip$/.test(x))
+              .sort();
+          const before = outputs();
+          await button("Export ZIP", dialog).click();
+          await expect(dialog).toContainText("Copied ", { timeout: 60000 });
+          await button("Cancel", dialog).click();
+          await expect(button("Export ZIP", dialog)).toBeEnabled({ timeout: 15000 });
+          expect(outputs()).toEqual(before);
+          console.log("Cancelled native copy, no ZIP or partial left");
+        }
+        const started = Date.now();
+        await button("Export ZIP", dialog).click();
+        await expect(dialog).toContainText("Saved to Downloads", { timeout: 180000 });
+        const zip = (await dialog.locator("p").first().innerText()).split(" — ").at(-1);
+        console.log("Large export ms", Date.now() - started, zip);
+        copyFileSync(join(downloads, zip), join(scratch, "large-export.zip"));
+      }
+      return;
+    }
+    await drop(reimport || "tests/fixtures/kakdela.zip");
     await expect(dialog).toContainText("Notes found · " + (reimport ? 9 : 8));
     await dialog.getByRole("combobox").last().click();
     await page.getByRole("option", { name: "New workspace" }).click();
@@ -127,6 +184,21 @@ export async function transferSmoke(run, ipc, scratch, fixture, downloads) {
       console.log("Verified Journal append, partial report, 5 image formats, two same-name files and Markdown folder");
       await button("Done", dialog).click();
       await button("Close", settings).click();
+      // Exercise mixed content in both themes and on both kinds of note.
+      const body = all.find((n) => n.title.startsWith("Transfer ")).markdown;
+      for (const entry of [gallery, imported.find((n) => n.id === journal.id)]) {
+        await mutate({
+          kind: "saveNote",
+          id: entry.id,
+          revision: entry.revision,
+          title: entry.title,
+          markdown: [entry.day ? entry.markdown : "", gallery.markdown, regular.markdown, body].join("\n\n"),
+          tags: [],
+          links: [],
+        });
+      }
+      await page.reload();
+      await button("Settings", nav).waitFor();
       await page.evaluate((id) => {
         const a = document.createElement("a");
         a.href = "/notes/" + id;
@@ -138,6 +210,11 @@ export async function transferSmoke(run, ipc, scratch, fixture, downloads) {
       await expect
         .poll(() => images.evaluateAll((list) => list.filter((img) => img.naturalWidth === 80).length))
         .toBe(5);
+      const active = page.locator(".ProseMirror").first();
+      await active.locator("p").last().click();
+      await page.keyboard.press("Control+End");
+      await page.keyboard.insertText(" Gallery marker " + fixture);
+      await expect(active).toContainText("Gallery marker " + fixture);
       await button("Note actions").click();
       await page.getByRole("menuitem", { name: "Export", exact: true }).hover();
       await page.getByRole("menuitem", { name: "PDF", exact: true }).click();
@@ -157,6 +234,10 @@ export async function transferSmoke(run, ipc, scratch, fixture, downloads) {
         a.remove();
       });
       await expect(page.locator(".ProseMirror").first()).toContainText("Appended");
+      await page.locator(".ProseMirror").first().locator("p").last().click();
+      await page.keyboard.press("Control+End");
+      await page.keyboard.insertText(" Журнал " + fixture);
+      await expect(page.locator(".ProseMirror").first()).toContainText("Журнал " + fixture);
       await button("Действия заметки").click();
       await page.getByRole("menuitem", { name: "Экспорт", exact: true }).focus();
       await page.keyboard.press("ArrowRight");
@@ -217,14 +298,28 @@ export async function transferSmoke(run, ipc, scratch, fixture, downloads) {
     );
     const editor = page.locator(".ProseMirror").first();
     await expect(editor).toContainText("Content");
-    await editor.focus();
+    await editor.locator("p").last().click();
     await page.keyboard.press("Control+End");
     await page.keyboard.insertText("Final " + fixture);
+    await expect(editor).toContainText("Final " + fixture);
     await button("Note actions").click();
     await page.getByRole("menuitem", { name: "Export", exact: true }).hover();
     await page.getByRole("menuitem", { name: "PDF", exact: true }).click();
+    await page.evaluate(
+      (id) => {
+        const link = document.createElement("a");
+        link.href = "/notes/" + id;
+        document.body.append(link);
+        link.click();
+        link.remove();
+      },
+      all.find((n) => n.title === "Друг" && !notes.some((m) => m.id === n.id)).id,
+    );
     await expect(page.getByText(new RegExp(title + "\\.pdf"))).toBeVisible({ timeout: 20000 });
+    await expect(editor).toContainText("Hello");
     const pdf = readFileSync(join(downloads, title + ".pdf")).toString("latin1");
+    expect(pdf).toContain("/ToUnicode");
+    expect(pdf).toContain("/Subtype /Link");
     expect(pdf.startsWith("%PDF-")).toBe(true);
     expect(pdf.match(/\/Type \/Page /g).length).toBeGreaterThan(1);
     expect(pdf.endsWith("%%EOF")).toBe(true);
@@ -232,7 +327,7 @@ export async function transferSmoke(run, ipc, scratch, fixture, downloads) {
     console.log("Verified", zip, title, fixture);
   }, profile);
   await run(async (page) => {
-    if (reimport) return;
+    if (reimport || large) return;
     expect((await read(page, other)).notes).toHaveLength(4);
     expect((await read(page, workspace)).notes.find((n) => n.id === source).markdown).toContain("Final " + fixture);
   }, profile);

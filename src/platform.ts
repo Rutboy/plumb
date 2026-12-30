@@ -280,7 +280,35 @@ function remember(workspace: string, state: VersionedSnapshot) {
   if (recent.size > 2) recent.delete(recent.keys().next().value!);
 }
 
+async function readTransfer<T>(session: string, length: number): Promise<T> {
+  let offset = 0;
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  const chunks: string[] = [];
+  while (offset < length) {
+    const data = await invoke<ArrayBuffer>("read_transfer", { session, offset });
+    if (!data.byteLength || data.byteLength > length - offset) throw new Error("transfer size");
+    offset += data.byteLength;
+    chunks.push(decoder.decode(data, { stream: offset < length }));
+  }
+  return JSON.parse(chunks.join(""));
+}
+
+async function writeTransfer(session: string, value: unknown) {
+  const json = JSON.stringify(value);
+  let offset = 0;
+  for (let i = 0; i < json.length; ) {
+    let end = Math.min(i + 256 * 1024, json.length);
+    // Keep surrogate pairs together even at a chunk boundary.
+    if (end < json.length && /[\ud800-\udbff]/.test(json[end - 1])) end--;
+    offset = await invoke<number>("write_transfer", { session, offset, chunk: json.slice(i, end) });
+    i = end;
+  }
+}
+
 export const local = {
+  beginTransfer: (session: string) => invoke<void>("begin_transfer", { session }),
+  endTransfer: (session: string, accept?: string) => invoke<void>("end_transfer", { session, accept }),
+  transferProgress: (session: string) => invoke<number>("transfer_progress", { session }),
   async validTransferImage(operation: string, id: string) {
     const bytes = await invoke<ArrayBuffer>("transfer_image", { operation, id });
     const url = URL.createObjectURL(new Blob([bytes]));
@@ -295,19 +323,30 @@ export const local = {
       URL.revokeObjectURL(url);
     }
   },
-  prepareNotes: (folder: boolean, ticket?: string) =>
-    invoke<import("./lib/transfer").Selection | null>("prepare_notes", { folder, ticket }),
+  async prepareNotes(session: string, folder: boolean, ticket?: string) {
+    const length = await invoke<number | null>("prepare_notes", { session, folder, ticket });
+    return length === null ? null : readTransfer<import("./lib/transfer").Selection>(session, length);
+  },
   discardNotes: (operation: string) => invoke<void>("discard_notes", { operation }),
   importResult: (operation: string) => invoke<number | null>("import_result", { operation }),
-  commitNotes: (payload: Awaited<ReturnType<typeof import("./lib/transfer").planImport>>["payload"]) =>
-    withReceiptTimeout(invoke<number>("commit_notes", { payload })).finally(() => {
+  async commitNotes(
+    session: string,
+    payload: Awaited<ReturnType<typeof import("./lib/transfer").planImport>>["payload"],
+  ) {
+    await writeTransfer(session, payload);
+    return withReceiptTimeout(invoke<number>("commit_notes", { session })).finally(() => {
       writeGeneration++;
       reading.clear();
-    }),
-  transferSnapshot: (spaces: string[], days?: string[]) =>
-    invoke<import("./lib/transfer").Library>("transfer_snapshot", { spaces, days }),
-  exportNotes: (pkg: Awaited<ReturnType<typeof import("./lib/transfer").exportPackage>>) =>
-    invoke<string>("export_notes", { package: pkg }),
+    });
+  },
+  async transferSnapshot(session: string, spaces: string[], days?: string[]) {
+    const length = await invoke<number>("transfer_snapshot", { session, spaces, days });
+    return readTransfer<import("./lib/transfer").Library>(session, length);
+  },
+  async exportNotes(session: string, pkg: Awaited<ReturnType<typeof import("./lib/transfer").exportPackage>>) {
+    await writeTransfer(session, pkg);
+    return invoke<string>("export_notes", { session });
+  },
   savePdf: (title: string, bytes: string) => invoke<string>("save_pdf", { title, bytes }),
   bootstrap: () => invoke<Bootstrap>("bootstrap", { language: systemLanguage() }),
   snapshot(workspace: string, retain = true): Promise<Snapshot> {

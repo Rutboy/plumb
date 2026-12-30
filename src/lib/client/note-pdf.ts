@@ -1,3 +1,4 @@
+import type { PdfPage } from "./pdf-document";
 import type { EditorPresentationControl } from "@/lib/editor/kakdela-editor";
 
 // Freeze the live editor before autosave or navigation can replace its DOM.
@@ -16,21 +17,19 @@ export function captureNote(control: EditorPresentationControl, title: string, a
   for (const node of content.querySelectorAll(".label")) {
     if (node.classList.contains("ordered")) continue;
     node.textContent = node.classList.contains("checked")
-      ? "☑"
+      ? "[x]"
       : node.classList.contains("unchecked")
-        ? "☐"
+        ? "[ ]"
         : node.classList.contains("canceled")
-          ? "☒"
+          ? "[-]"
           : "•";
   }
   for (const node of content.querySelectorAll("script,style,iframe,object,embed,video,audio,source,svg,link,meta"))
     node.remove();
   for (const block of content.querySelectorAll(".milkdown-image-block"))
     if (!block.querySelector("img[src]")) block.remove();
-  for (const link of content.querySelectorAll<HTMLAnchorElement>("a[href]")) {
-    const href = link.getAttribute("href") ?? "";
-    if (/^(?:https?:\/\/|mailto:|tel:)/i.test(href) && href !== link.textContent)
-      link.append(document.createTextNode(" (" + href + ")"));
+  for (const element of content.querySelectorAll("*")) {
+    for (const attr of element.getAttributeNames()) if (/^on/i.test(attr)) element.removeAttribute(attr);
   }
   for (const image of content.querySelectorAll("img")) {
     image.removeAttribute("srcset");
@@ -62,15 +61,33 @@ export function captureNote(control: EditorPresentationControl, title: string, a
   return root;
 }
 
-// A4 at 96 CSS dpi, 16 mm margins. Paint measured text runs and local images
-// at twice the layout resolution. Both desktop WebViews use this same path.
-const width = 672,
-  height = 1000,
-  scale = 2;
-type Run = { top: number; bottom: number; paint(ctx: CanvasRenderingContext2D): void };
-function layout(root: HTMLElement) {
+// A4 at 96 CSS dpi with 16 mm margins. Convert CSS colors (including
+// oklch) to sRGB using the WebView, independent of the current theme.
+const height = 1000;
+type Run = { top: number; bottom: number; outline?: boolean; paint(page: PdfPage, start: number, end: number): void };
+function palette() {
+  const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+  const colors = new Map<string, string>();
+  return (value: string) => {
+    if (!colors.has(value)) {
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.fillStyle = value;
+      ctx.fillRect(0, 0, 1, 1);
+      colors.set(
+        value,
+        Array.from(ctx.getImageData(0, 0, 1, 1).data.slice(0, 3), (v) => (v / 255).toFixed(3)).join(" "),
+      );
+    }
+    return colors.get(value)!;
+  };
+}
+function layout(root: HTMLElement, rgb: ReturnType<typeof palette>, supports: (c: string) => boolean) {
   const bounds = root.getBoundingClientRect();
   const runs: Run[] = [];
+  function add(run: Run) {
+    if (runs.length >= 150000) throw new Error("PDF layout size");
+    runs.push(run);
+  }
   const range = document.createRange();
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -81,19 +98,43 @@ function layout(root: HTMLElement) {
         bottom = top + box.height;
       const element = node;
       if (element instanceof HTMLImageElement) {
-        runs.push({ top, bottom, paint: (ctx) => ctx.drawImage(element, x, top, box.width, box.height) });
+        if (!box.width || !box.height) continue;
+        add({
+          top,
+          bottom,
+          paint(page) {
+            const canvas = document.createElement("canvas");
+            canvas.width = Math.max(1, Math.min(element.naturalWidth, Math.round(box.width * 2)));
+            canvas.height = Math.max(1, Math.min(element.naturalHeight, Math.round(box.height * 2)));
+            const ctx = canvas.getContext("2d")!;
+            ctx.fillStyle = getComputedStyle(root).backgroundColor;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(element, 0, 0, canvas.width, canvas.height);
+            const data = canvas.toDataURL("image/jpeg", 0.95);
+            if (!data.startsWith("data:image/jpeg;base64,")) throw new Error("PDF image");
+            page.image(
+              x,
+              top,
+              box.width,
+              box.height,
+              atob(data.split(",")[1]),
+              canvas.width,
+              canvas.height,
+              undefined,
+              element.closest("a")?.getAttribute("href") ?? undefined,
+            );
+          },
+        });
       } else if (element.matches("td,th,blockquote,pre,hr")) {
         const color = getComputedStyle(element).color;
         const quote = element.matches("blockquote");
-        runs.push({
+        add({
           top,
           bottom,
-          paint(ctx) {
-            ctx.save();
-            ctx.globalAlpha = 0.32;
-            ctx.strokeStyle = color;
-            ctx.strokeRect(x, top, quote ? 2 : box.width, box.height);
-            ctx.restore();
+          outline: !element.matches("td,th") || box.height > height,
+          paint(page, start, end) {
+            const begin = Math.max(start, top);
+            page.border(x, begin, quote ? 2 : box.width, Math.min(end, bottom) - begin, rgb(color));
           },
         });
       }
@@ -101,15 +142,22 @@ function layout(root: HTMLElement) {
     }
     if (!(node instanceof Text) || !node.length) continue;
     const style = getComputedStyle(node.parentElement!);
-    const font = [style.fontStyle, style.fontWeight, style.fontSize, style.fontFamily].join(" ");
+    const size = parseFloat(style.fontSize);
     const color = style.color;
-    const link = !!node.parentElement?.closest("a");
+    const link = node.parentElement?.closest("a")?.getAttribute("href") ?? undefined;
     const strike = !!node.parentElement?.closest("del,s,.list-item:has(> .label-wrapper > .checked)");
     // Split at visual line boundaries. A long word or code line may wrap mid-token.
     for (const part of node.data.matchAll(/\S+/gu)) {
       let start = part.index;
-      const end = start + part[0].length;
-      while (start < end) {
+      const limit = start + part[0].length;
+      while (start < limit) {
+        const supported = supports(String.fromCodePoint(node.data.codePointAt(start)!));
+        let end = start;
+        while (end < limit && end - start < 512) {
+          const c = String.fromCodePoint(node.data.codePointAt(end)!);
+          if (supports(c) !== supported) break;
+          end += c.length;
+        }
         range.setStart(node, start);
         range.setEnd(node, end);
         let next = end;
@@ -123,6 +171,7 @@ function layout(root: HTMLElement) {
             else low = mid;
           }
           next = low;
+          if (next < end && /[\udc00-\udfff]/.test(node.data[next])) next += next - start === 1 ? 1 : -1;
           range.setEnd(node, next);
         }
         const rect = range.getBoundingClientRect();
@@ -131,15 +180,50 @@ function layout(root: HTMLElement) {
           bottom = top + rect.height;
         const word = node.data.slice(start, next);
         if (rect.width > 0)
-          runs.push({
+          add({
             top,
             bottom,
-            paint(ctx) {
-              ctx.font = font;
-              ctx.fillStyle = color;
-              ctx.textBaseline = "middle";
-              ctx.fillText(word, x, (top + bottom) / 2, rect.width + 1);
-              if (link || strike) ctx.fillRect(x, strike ? (top + bottom) / 2 : bottom - 1, rect.width, 1);
+            paint(page) {
+              if (!supported) {
+                // Only glyphs missing from the bundled Inter subset (e.g. emoji)
+                // need the OS fallback. Preserve their UTF-16 as PDF ActualText.
+                const image = document.createElement("canvas");
+                image.width = Math.ceil(rect.width * 3);
+                image.height = Math.ceil(rect.height * 3);
+                const ctx = image.getContext("2d")!;
+                ctx.scale(3, 3);
+                ctx.fillStyle = getComputedStyle(root).backgroundColor;
+                ctx.fillRect(0, 0, rect.width, rect.height);
+                ctx.font = [style.fontStyle, style.fontWeight, style.fontSize, style.fontFamily].join(" ");
+                ctx.fillStyle = color;
+                ctx.textBaseline = "middle";
+                ctx.fillText(word, 0, rect.height / 2, rect.width);
+                page.image(
+                  x,
+                  top,
+                  rect.width,
+                  rect.height,
+                  atob(image.toDataURL("image/jpeg", 0.98).split(",")[1]),
+                  image.width,
+                  image.height,
+                  word,
+                  link,
+                );
+                return;
+              }
+              page.text(
+                word,
+                x,
+                top,
+                rect.width,
+                rect.height,
+                size,
+                rgb(color),
+                Number(style.fontWeight) >= 550,
+                style.fontStyle === "italic",
+                strike,
+                link,
+              );
             },
           });
         start = next;
@@ -171,80 +255,34 @@ export async function renderPdf(root: HTMLElement) {
   try {
     await document.fonts.ready;
     await Promise.all([...root.querySelectorAll("img")].map((image) => image.decode()));
-    const runs = layout(root);
-    const canvas = document.createElement("canvas");
-    canvas.width = width * scale;
-    canvas.height = height * scale;
-    const ctx = canvas.getContext("2d")!;
-    ctx.scale(scale, scale);
-    const pages: string[] = [];
+    const { pdfDocument } = await import("./pdf-document");
+    const pdf = pdfDocument();
+    const rgb = palette();
+    const background = rgb(getComputedStyle(root).backgroundColor);
+    const runs = layout(root, rgb, pdf.supports);
     let start = 0;
     const total = runs.reduce((v, r) => Math.max(v, r.bottom), 1);
-    const byTop = [...runs].sort((a, b) => b.top - a.top);
+    const byTop = runs.sort((a, b) => a.top - b.top);
+    let first = 0;
     while (start < total) {
       let end = start + height;
-      // Keep lines and images whole. Large table and code outlines can continue.
-      for (const run of byTop) {
-        if (run.top > start && run.top < end && run.bottom > end && run.bottom - run.top < height) end = run.top;
+      while (first < byTop.length && byTop[first].bottom <= start) first++;
+      let last = first;
+      while (last < byTop.length && byTop[last].top < end) last++;
+      const visible = byTop.slice(first, last);
+      for (let i = visible.length - 1; i >= 0; i--) {
+        const run = visible[i];
+        if (!run.outline && run.top > start && run.top < end && run.bottom > end) end = run.top;
       }
-      ctx.clearRect(0, 0, width, height);
-      ctx.fillStyle = getComputedStyle(root).backgroundColor;
-      ctx.fillRect(0, 0, width, height);
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(0, 0, width, end - start);
-      ctx.clip();
-      ctx.translate(0, -start);
-      for (const run of runs) if (run.bottom > start && run.top < end) run.paint(ctx);
-      ctx.restore();
-      pages.push(atob(canvas.toDataURL("image/jpeg", 0.94).split(",")[1]));
+      pdf.page(start, background, (page) => {
+        for (const run of visible)
+          if (run.bottom > start && run.top < end && (run.outline || run.top >= start)) run.paint(page, start, end);
+      });
       start = end;
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
-    return encodePages(pages);
+    return pdf.encode();
   } finally {
     root.remove();
   }
-}
-
-// PDF 1.4 with one DCT image per page. Only fixed operators and canvas bytes
-// enter the PDF. No active content, URLs, external resources or font references.
-export function encodePages(pages: string[]) {
-  let output = "%PDF-1.4\n";
-  const offsets = [0];
-  function object(value: string) {
-    offsets.push(output.length);
-    output += offsets.length - 1 + " 0 obj\n" + value + "\nendobj\n";
-  }
-  object("<< /Type /Catalog /Pages 2 0 R >>");
-  object(
-    "<< /Type /Pages /Count " + pages.length + " /Kids [" + pages.map((_, i) => 3 + i * 3 + " 0 R").join(" ") + "] >>",
-  );
-  for (const data of pages) {
-    const id = offsets.length;
-    object(
-      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /Note " +
-        (id + 1) +
-        " 0 R >> >> /Contents " +
-        (id + 2) +
-        " 0 R >>",
-    );
-    object(
-      "<< /Type /XObject /Subtype /Image /Width " +
-        width * scale +
-        " /Height " +
-        height * scale +
-        " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " +
-        data.length +
-        " >>\nstream\n" +
-        data +
-        "\nendstream",
-    );
-    const draw = "q 504 0 0 750 45 46 cm /Note Do Q";
-    object("<< /Length " + draw.length + " >>\nstream\n" + draw + "\nendstream");
-  }
-  const xref = output.length;
-  output += "xref\n0 " + offsets.length + "\n0000000000 65535 f \n";
-  for (const offset of offsets.slice(1)) output += String(offset).padStart(10, "0") + " 00000 n \n";
-  return btoa(output + "trailer\n<< /Size " + offsets.length + " /Root 1 0 R >>\nstartxref\n" + xref + "\n%%EOF");
 }
