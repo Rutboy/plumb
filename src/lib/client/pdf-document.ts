@@ -79,10 +79,13 @@ function embed(face: Font, insert: Insert) {
 }
 
 export function externalUri(value: string) {
-  if (!/^https?:\/\//i.test(value)) return;
+  if (/[\p{Cc}\\]|%(?:0[0-9a-f]|1[0-9a-f]|7f)/iu.test(value) || value.trim() !== value) return;
   try {
     const url = new URL(value);
     if (url.username || url.password) return;
+    if (url.protocol === "mailto:" || url.protocol === "tel:") {
+      if (!url.pathname || url.pathname.startsWith("/") || url.host || /^(?:mailto|tel):\/\//i.test(value)) return;
+    } else if (!/^https?:\/\/[^/]/i.test(value) || !["http:", "https:"].includes(url.protocol)) return;
     return Array.from(new TextEncoder().encode(url.href), (b) => b.toString(16).padStart(2, "0")).join("");
   } catch {
     return;

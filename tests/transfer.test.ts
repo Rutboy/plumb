@@ -11,6 +11,7 @@ import {
 import { resolvePath } from "@/lib/transfer-markdown";
 import { collectNoteFileReferences } from "@/lib/note-files/markdown";
 import type { Attachment, Note } from "@/model";
+import { safeImageDimensions } from "@/lib/transfer-image";
 import { pdfDocument } from "@/lib/client/pdf-document";
 
 const uuid = () => crypto.randomUUID();
@@ -37,6 +38,7 @@ const note = (title: string, markdown = "", more: Partial<Note> = {}): Note => (
 const mapping = new Map([["", { id: workspace }]]);
 const empty: Library = { spaces: [], assets: [] };
 const preview = (entries: Selection["entries"]) => inspect({ operation: uuid(), archive: true, entries });
+const exported = (entries: Selection["entries"]) => inspect({ operation: uuid(), archive: true, paged: true, entries });
 describe("portable notes", () => {
   it("keeps Journal reference labels private to the incoming fragment", async () => {
     const existing = note("", "![prior][img]\n\n[img]: https://example.org/a.png", { day: "2026-03-01" });
@@ -142,7 +144,7 @@ describe("portable notes", () => {
     expect(zip.documents).toHaveLength(7);
     expect(zip.documents.find(([path]) => path.endsWith("Source.md"))?.[1]).toContain("_CON.md|alias");
     expect(source.markdown).toBe(original);
-    const next = preview([
+    const next = exported([
       ...zip.documents.map(([path, text]) => ({ path, text })),
       { path: zip.assets[0][0], asset: { ...image, id: uuid() } },
     ]);
@@ -259,7 +261,7 @@ describe("portable notes", () => {
         { id, name: "Away", folders: [], notes: [remote] },
       ],
     });
-    const restore = (pkg: typeof zip) => preview(pkg.documents.map(([path, text]) => ({ path, text })));
+    const restore = (pkg: typeof zip) => exported(pkg.documents.map(([path, text]) => ({ path, text })));
     const once = await planImport(restore(zip), new Map([["Home", { id: workspace }]]), empty);
     expect(once.report.issues.map((i) => i.reason)).toEqual(["excluded", "link"]);
     const twice = await exportPackage({
@@ -284,11 +286,127 @@ describe("portable notes", () => {
     const day = "2026-03-01";
     const lib = { assets: [], spaces: [{ id: workspace, name: "Home", folders: [], notes: [note("", "", { day })] }] };
     const pkg = await exportPackage(lib);
-    const input = preview(pkg.documents.map(([path, text]) => ({ path, text })));
+    const input = exported(pkg.documents.map(([path, text]) => ({ path, text })));
     const { report, payload } = await planImport(input, mapping, lib);
     expect(report).toMatchObject({ skipped: 1, found: 1, appended: 0 });
     expect(payload.notes).toEqual([]);
     expect((await planImport(input, mapping, empty)).report.created).toBe(1);
+  });
+  it("checks image dimensions by range before any decoder or whole-file read", async () => {
+    for (const width of [4096, 32769, 0]) {
+      const head = new DataView(new ArrayBuffer(32));
+      head.setUint32(0, 0x89504e47);
+      head.setUint32(16, width);
+      head.setUint32(20, 3072);
+      let limited = false;
+      expect(
+        await safeImageDimensions(
+          80 * 1024 * 1024,
+          async (offset, length) => {
+            expect([offset, length]).toEqual([0, 32]);
+            return head.buffer;
+          },
+          () => {
+            limited = true;
+          },
+        ),
+      ).toBe(width === 4096);
+      expect(limited).toBe(width === 32769);
+    }
+  });
+  it("resolves links and shared originals across index pages and short physical paths", async () => {
+    const photo = asset("image", "original.bmp");
+    photo.size = 36 * 1024 * 1024;
+    const folders: Library["spaces"][number]["folders"] = [];
+    for (let i = 0; i < 70; i++)
+      folders.push({
+        id: uuid(),
+        name: "Ф".repeat(52),
+        parentId: folders.at(-1)?.id ?? null,
+        filter: null,
+        area: "notes",
+      });
+    const dst = note("Target", "![P](/api/images/" + photo.id + ")", { folderId: folders.at(-1)!.id });
+    const src = note("First", "[[Target]] [link](/notes/" + dst.id + ") ![P](/api/images/" + photo.id + ")", {
+      wikiBindings: [{ kind: "WIKI", ordinal: 0, targetId: dst.id }],
+    });
+    const notes = [src, ...Array.from({ length: 520 }, () => note("Duplicate")), dst];
+    const pkg = await exportPackage({ spaces: [{ id: workspace, name: "Home", folders, notes }], assets: [photo] });
+    const entries: Selection["entries"] = pkg.documents.map(([path, text]) => ({ path, text }));
+    expect(pkg.assets).toHaveLength(1);
+    expect(entries.filter((e) => e.path.endsWith(".json"))).toHaveLength(3);
+    expect(entries.every((e) => new TextEncoder().encode(e.path).length <= 1024)).toBe(true);
+    entries.push({ path: pkg.assets[0][0], asset: photo });
+    const { payload } = await planImport(exported(entries), mapping, empty);
+    expect(payload.notes).toHaveLength(notes.length);
+    const target = payload.notes.find((n) => n.title === "Target")!;
+    expect(target.folder).toEqual(folders.map((f) => f.name));
+    const first = payload.notes.find((n) => n.title === "First")!;
+    expect(first.wikiBindings[0].targetId).toBe(target.id);
+    expect(first.markdown).toContain("/notes/" + target.id);
+    expect(payload.assets).toEqual([photo.id]);
+    expect(() => exported(entries.filter((e) => e.path !== "plumb/1.json"))).toThrow();
+    expect(() => preview(entries)).toThrow();
+  });
+  it("preserves an unresolved wiki target beyond the legacy metadata limit", async () => {
+    const body = "[[" + "a".repeat(2049) + "]]";
+    const pkg = await exportPackage({
+      spaces: [{ id: workspace, name: "Home", folders: [], notes: [note("Long", body)] }],
+      assets: [],
+    });
+    const result = await planImport(exported(pkg.documents.map(([path, text]) => ({ path, text }))), mapping, empty);
+    expect(result.payload.notes[0].markdown).toBe(body);
+    expect(result.report.links).toBe(1);
+  });
+  it("still imports the legacy Plumb v1 manifest", async () => {
+    const input = preview([
+      { path: "notes/x.md", text: "body" },
+      {
+        path: "plumb.json",
+        text: JSON.stringify({
+          version: 1,
+          spaces: { "": "Legacy" },
+          notes: { "notes/x.md": { title: "Original", area: "archive", folder: ["F"], day: null, wiki: [] } },
+        }),
+      },
+    ]);
+    expect((await planImport(input, mapping, empty)).payload.notes[0]).toMatchObject({
+      title: "Original",
+      markdown: "body",
+      area: "archive",
+      folder: ["F"],
+    });
+  });
+  it("writes only safe web, mail and phone PDF actions, preserving Unicode and escapes", () => {
+    const doc = pdfDocument();
+    const urls = [
+      "http://example.org/a%23b?x=%25#тест",
+      "https://пример.рф/путь?q=✓&ok=true#一",
+      "mailto:qa@example.org?subject=Привет%20Plumb&body=%23tag",
+      "tel:+12025550123;ext=456",
+    ];
+    doc.page(0, "1 1 1", (p) => {
+      for (const uri of [
+        ...urls,
+        "javascript:alert(1)",
+        "data:text/html,hi",
+        "file:///C:/test",
+        "https://user:pass@example.org",
+        "tel:",
+        "mailto://user@example.com",
+        "mailto:a@b?subject=%0D%0ABcc:x@y",
+        "tel:\n+123",
+        "/notes/test",
+      ])
+        p.text("Link", 1, 2, 43, 17, 14, "0 0 0", false, false, false, uri);
+    });
+    const data = atob(doc.encode());
+    expect(data.match(/\/Subtype \/Link/g)).toHaveLength(4);
+    expect(
+      [...data.matchAll(/\/URI <([a-f0-9]+)>/g)].map((m) =>
+        new TextDecoder().decode(Uint8Array.from(m[1].match(/../g)!, (byte) => parseInt(byte, 16))),
+      ),
+    ).toEqual(urls.map((uri) => new URL(uri).href));
   });
   it("shares URI actions across long labels and pages", () => {
     const doc = pdfDocument();

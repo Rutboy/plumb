@@ -25,7 +25,14 @@ for kind, marker, audio in [("gallery", "Gallery marker ", "Audio recording"),
         assert any(page.search_for("Кириллица") for page in doc)
         assert any(page.search_for(marker + fixture) for page in doc)
         links = [link for page in doc for link in page.get_links()]
-        assert links and all(link.get("uri") == "https://example.org/plumb?q=1#test" for link in links)
+        assert {link.get("uri") for link in links} == {
+            "https://example.org/plumb?q=1#test", "http://example.org/path%23name?p=%25#end",
+            "mailto:qa@example.org?subject=Plumb%20test", "tel:+12025550123",
+        }, links
+        streams = b"".join(page.read_contents() for page in doc).lower()
+        assert b"/actualtext <feff6f22>" in streams and b"/actualtext <feffd83dde00>" in streams
+        for symbol in ("漢", "😀"):
+            print(kind, symbol, "extracted", symbol in text, "searchable", any(p.search_for(symbol) for p in doc))
         assert sum(len(page.get_images()) for page in doc) >= 6
         for page in doc:
             assert all(x >= 35 and y >= 35 and right < 560 and bottom < 810

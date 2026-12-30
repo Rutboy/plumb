@@ -10,6 +10,7 @@ export async function transferSmoke(run, ipc, scratch, fixture, downloads) {
   const title = "Transfer " + fixture;
   const source = randomUUID();
   const large = process.env.PLUMB_TEST_LARGE === "1";
+  const stress = process.env.PLUMB_TEST_STRESS === "1";
   const reimport = process.env.PLUMB_TEST_REIMPORT;
   const read = async (page, ws) => ipc(page, "snapshot", { workspace: ws });
   await run(async (page) => {
@@ -27,6 +28,8 @@ export async function transferSmoke(run, ipc, scratch, fixture, downloads) {
           "# Заголовок " + "Long heading ".repeat(9),
           "## Проверка",
           "[Внешняя ссылка](https://example.org/plumb?q=1#test)",
+          "[HTTP](http://example.org/path%23name?p=%25#end) [Mail](mailto:qa@example.org?subject=Plumb%20test) [Phone](tel:+12025550123)",
+          "Unicode ABC Ж 漢 😀",
           "> Цитата",
           "1. First\n2. Second",
           "- List\n- [x] Done\n- [ ] Next",
@@ -64,7 +67,7 @@ export async function transferSmoke(run, ipc, scratch, fixture, downloads) {
     const dialog = page.getByRole("dialog").last();
     if (large) {
       if (process.env.PLUMB_TEST_CANCEL === "1") {
-        await drop(reimport || join(scratch, "large-seed.zip"));
+        await drop(reimport || join(scratch, stress ? "stress-seed.zip" : "large-seed.zip"));
         await expect(dialog).toContainText("Copied ", { timeout: 10000 });
         await button("Cancel", dialog).click();
         await expect(button("Choose files", dialog)).toBeEnabled({ timeout: 15000 });
@@ -73,17 +76,46 @@ export async function transferSmoke(run, ipc, scratch, fixture, downloads) {
         console.log("Cancelled import before publication, stage released");
       }
       const start = Date.now();
-      await drop(reimport || join(scratch, "large-seed.zip"));
-      await expect(dialog).toContainText("Notes found · 1003", { timeout: 120000 });
+      await drop(reimport || join(scratch, stress ? "stress-seed.zip" : "large-seed.zip"));
+      await expect(dialog).toContainText("Notes found · " + (stress ? 32003 : 1003), { timeout: 120000 });
       await dialog.getByRole("combobox").last().click();
       await page.getByRole("option", { name: "New workspace" }).click();
       await dialog.getByRole("textbox").fill("Study " + fixture);
       await button("Import", dialog).click();
-      await expect(dialog).toContainText("Notes created1002", { timeout: 180000 });
+      await expect(dialog).toContainText("Notes created" + (stress ? 32002 : 1002), { timeout: 180000 });
       await expect(dialog).toContainText("Files2");
+      if (stress || process.env.PLUMB_TEST_IMAGE === "1") await expect(dialog).toContainText("Images1");
       await expect(dialog).toContainText("Days created1");
+      if (stress) await expect(button("Done", dialog)).toBeEnabled({ timeout: 120000 });
       console.log("Large import ms", Date.now() - start);
       await button("Done", dialog).click();
+      if (reimport && !stress && process.env.PLUMB_TEST_IMAGE === "1") {
+        await button("Close", settings).click();
+        const { workspaces } = await ipc(page, "bootstrap", { language: "en" });
+        let destination;
+        for (const ws of workspaces) {
+          const item = (await read(page, ws.id)).notes.find((n) => n.title === "N0000");
+          if (item) destination = "/spaces/" + ws.id + "/notes/" + item.id;
+        }
+        expect(destination).toBeTruthy();
+        await page.evaluate((id) => {
+          const a = document.createElement("a");
+          a.href = id;
+          document.body.append(a);
+          a.click();
+          a.remove();
+        }, destination);
+        await expect
+          .poll(
+            () =>
+              page
+                .locator(".ProseMirror img")
+                .evaluateAll((images) => images.some((img) => img.naturalWidth === 4096 && img.naturalHeight === 3072)),
+            { timeout: 15000 },
+          )
+          .toBe(true);
+        console.log("Verified full-resolution 4096x3072 shared image in editor");
+      }
       if (!reimport) {
         await button("Export notes", settings).click();
         if (process.env.PLUMB_TEST_CANCEL === "1") {
@@ -104,7 +136,7 @@ export async function transferSmoke(run, ipc, scratch, fixture, downloads) {
         await expect(dialog).toContainText("Saved to Downloads", { timeout: 180000 });
         const zip = (await dialog.locator("p").first().innerText()).split(" — ").at(-1);
         console.log("Large export ms", Date.now() - started, zip);
-        copyFileSync(join(downloads, zip), join(scratch, "large-export.zip"));
+        copyFileSync(join(downloads, zip), join(scratch, stress ? "stress-export.zip" : "large-export.zip"));
       }
       return;
     }

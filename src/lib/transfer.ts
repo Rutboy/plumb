@@ -7,7 +7,10 @@ import { localWikiTargets } from "./editor/wiki-note-targets";
 import { resolveInternalNoteLink } from "./internal-note-links";
 import { projectMarkdown, relativePath, resolvePath } from "./transfer-markdown";
 
-export type Library = { spaces: (Named & { notes: Note[]; folders: Folder[] })[]; assets: Attachment[] };
+export type Library = {
+  spaces: (Named & { notes: Note[]; folders: Folder[] })[];
+  assets: (Attachment & { sha256?: string | null })[];
+};
 export type Entry = {
   path: string;
   text?: string;
@@ -15,10 +18,12 @@ export type Entry = {
   issue?: "encoding" | "size" | "damaged";
   note?: boolean;
 };
-export type Selection = { operation: string; entries: Entry[]; archive: boolean };
+export type Selection = { operation: string; entries: Entry[]; archive: boolean; paged?: boolean };
 type Issue = {
   path: string;
   reason:
+    | "onDemand"
+    | "previewSize"
     | "assetSize"
     | "encoding"
     | "size"
@@ -44,11 +49,11 @@ const metadata = z.object({
   title: z.string().max(200),
   day: dateKeySchema.nullable(),
   area: z.enum(["notes", "archive", "templates"]),
-  folder: z.array(segment).max(64),
-  wiki: z.array(z.tuple([z.number().int().nonnegative(), z.string().max(1024).nullable(), z.string().max(2048)])),
+  folder: z.array(segment),
+  wiki: z.array(z.tuple([z.number().int().nonnegative(), z.string().max(1024).nullable(), z.string()])),
 });
 const manifest = z.object({
-  version: z.literal(1),
+  version: z.union([z.literal(1), z.literal(2)]),
   notes: z.record(z.string(), metadata),
   spaces: z.record(z.string(), z.string().max(200)),
   names: z.record(z.string(), z.string().max(440)).optional(),
@@ -60,6 +65,25 @@ const byPath = (a: Entry, b: Entry) => (a.path < b.path ? -1 : a.path > b.path ?
 export function inspect(selection: Selection) {
   const raw = selection.archive ? selection.entries.find((e) => e.path === "plumb.json")?.text : undefined;
   const index = raw === undefined ? undefined : manifest.parse(JSON.parse(raw));
+  if (index && index.version !== (selection.paged ? 2 : 1)) throw new Error("archive profile");
+  const pages = new Set(["plumb.json"]);
+  if (selection.paged) {
+    if (!index) throw new Error("manifest");
+    const parts = selection.entries.filter((e) => /^plumb\/\d+\.json$/.test(e.path));
+    for (const [i, entry] of parts.entries()) {
+      if (entry.path !== "plumb/" + (i + 1) + ".json" || !entry.text) throw new Error("manifest");
+      pages.add(entry.path);
+      const part = manifest.parse(JSON.parse(entry.text));
+      if (part.version !== 2) throw new Error("page version");
+      for (const field of ["notes", "spaces", "names"] as const) {
+        const into = (index[field] ??= {});
+        for (const [key, value] of Object.entries(part[field] ?? {})) {
+          if (Object.hasOwn(into, key)) throw new Error("duplicate manifest key");
+          Object.defineProperty(into, key, { value, enumerable: true });
+        }
+      }
+    }
+  }
   const notes: Source[] = [],
     issues: Issue[] = [];
   const spaces = new Map<string, string>();
@@ -68,13 +92,14 @@ export function inspect(selection: Selection) {
   const names: Record<string, string> = {};
   for (const entry of [...selection.entries].sort(byPath)) {
     const { path, text, issue } = entry;
-    if (path === "plumb.json" && index) continue;
+    if (pages.has(path) && index) continue;
     if (entry.asset) {
       const name = index?.names?.[path];
       if (name) names[entry.asset.id] = name;
       continue;
     }
     if (entry.note || text !== undefined) found++;
+    if (issue && selection.paged) throw new Error("incomplete archive");
     if (issue) {
       if (!entry.note) {
         issues.push({ path, reason: issue === "size" ? "assetSize" : issue });
@@ -107,6 +132,12 @@ export function inspect(selection: Selection) {
     const space = multi ? folder.splice(0, 2)[1] : "";
     const meta = index?.notes[path];
     if (index && !meta) throw new Error("manifest");
+    if (
+      !selection.paged &&
+      meta &&
+      (meta.folder.length > 64 || meta.wiki.some(([, , original]) => original.length > 2048))
+    )
+      throw new Error("legacy metadata");
     if (selection.archive && folder[0] === "notes") folder.shift();
     const day = meta ? meta.day : /^\d{4}-\d{2}-\d{2}$/.test(base) ? dateKeySchema.safeParse(base).data : null;
     if (day === undefined) {
@@ -119,6 +150,7 @@ export function inspect(selection: Selection) {
       issues.push({ path, reason: "name" });
       continue;
     }
+    if (selection.paged && !Object.hasOwn(index!.spaces, space)) throw new Error("workspace");
     spaces.set(space, index?.spaces[space] ?? space);
     notes.push({
       path,
@@ -129,6 +161,13 @@ export function inspect(selection: Selection) {
   }
   if (!notes.length) for (const e of selection.entries) if (e.asset) issues.push(unusedResource(e.path, e.asset));
   if (index && notes.length !== Object.keys(index.notes).length) throw new Error("manifest");
+  if (selection.paged && index) {
+    const assets = new Set(selection.entries.filter((e) => e.asset).map((e) => e.path));
+    if (Object.keys(index.names ?? {}).some((path) => !assets.has(path))) throw new Error("missing original");
+    for (const note of notes)
+      for (const [, path] of note.wiki)
+        if (path !== null && !Object.hasOwn(index.notes, path)) throw new Error("missing wiki destination");
+  }
   return { selection, notes, issues, spaces, found, skipped, names };
 }
 function unusedResource(path: string, asset: Attachment): Issue {
@@ -364,20 +403,41 @@ export async function exportPackage(library: Library, progress: Progress = noop)
     days = new Map<string, string>(),
     occupied = new Set<string>();
   const regular = new Map<string, string>();
-  const names: Record<string, string> = {};
   const resources = new Map<string, string>(),
     assets = new Map(library.assets.map((a) => [a.id, a]));
-  const index: z.input<typeof manifest> = { version: 1, notes: {}, spaces: Object.create(null), names };
+  function page(): z.input<typeof manifest> {
+    return { version: 2, notes: {}, spaces: Object.create(null), names: {} };
+  }
+  let index = page(),
+    count = 0;
+  const pages: [string, string][] = [];
+  function flush() {
+    manifest.parse(index);
+    pages.push([pages.length ? "plumb/" + pages.length + ".json" : "plumb.json", JSON.stringify(index)]);
+    index = page();
+    count = 0;
+  }
+  function reserve() {
+    if (count === 256) flush();
+    count++;
+  }
+  const metadataById = new Map<string, z.input<typeof metadata>>();
   const documents: [string, string][] = [];
+  const suffixes = new Map<string, number>();
   function allocate(root: string, label: string, extension = "") {
-    const safe = basename(label);
+    const base = basename(label);
+    const safe = base === "__proto__" ? "___proto__" : base;
     let name = root + safe + extension;
-    for (let i = 2; occupied.has(name.toUpperCase()); i++) name = root + safe + " (" + i + ")" + extension;
+    const key = name.toUpperCase();
+    let i = suffixes.get(key) ?? 2;
+    while (occupied.has(name.toUpperCase())) name = root + safe + " (" + i++ + ")" + extension;
+    suffixes.set(key, i);
     occupied.add(name.toUpperCase());
     return name;
   }
   for (const space of library.spaces) {
     const slug = library.spaces.length > 1 ? allocate("", space.name) : "";
+    reserve();
     index.spaces[slug] = space.name;
     const prefix = slug ? "spaces/" + slug + "/" : "";
     const folders = new Map<string, string>();
@@ -391,13 +451,17 @@ export async function exportPackage(library: Library, progress: Progress = noop)
         if (!folders.has(id)) folders.set(id, allocate(root, segment) + "/");
         root = folders.get(id)!;
       }
-      const path = note.day
+      let path = note.day
         ? prefix + "journal/" + note.day.slice(0, 4) + "/" + note.day.slice(5, 7) + "/" + note.day + ".md"
         : allocate(root, note.title, ".md");
+      // Preserve the logical tree in the manifest even when a physical
+      // ZIP path would exceed the reader's traversal or UTF-8 limits.
+      if (path.split("/").length > 65 || new TextEncoder().encode(path).length > 1024)
+        path = allocate(prefix + note.area + "/", note.title, ".md");
       paths.set(note.id, path);
       if (note.day) days.set(space.id + note.day, path);
       else regular.set(space.id + note.id, path);
-      index.notes[path] = { title: note.title, folder, area: note.area, day: note.day, wiki: [] };
+      metadataById.set(note.id, { title: note.title, folder, area: note.area, day: note.day, wiki: [] });
     }
   }
   let done = 0;
@@ -420,7 +484,8 @@ export async function exportPackage(library: Library, progress: Progress = noop)
                 ? "files/" + (resources.size + 1) + "/" + fileBasename(asset.name)
                 : ref[1] + "/" + asset.id + "." + asset.filename.split(".").at(-1);
             resources.set(asset.id, output);
-            names[output] = asset.name;
+            reserve();
+            index.names![output] = asset.name;
           }
           return relativePath(path, output);
         }
@@ -432,6 +497,8 @@ export async function exportPackage(library: Library, progress: Progress = noop)
             : regular.get((internal.workspace ?? space.id) + internal.id);
         return dest ? relativePath(path, dest) : undefined;
       });
+      reserve();
+      index.notes[path] = metadataById.get(note.id)!;
       for (const link of findWikiLinks(text).reverse()) {
         if (link.date) continue;
         const id = note.wikiBindings?.find((b) => b.ordinal === link.ordinal)?.targetId;
@@ -447,8 +514,14 @@ export async function exportPackage(library: Library, progress: Progress = noop)
       documents.push([path, text]);
     }
   }
-  manifest.parse(index);
-  documents.push(["plumb.json", JSON.stringify(index)]);
-  inspect({ entries: documents.map(([path, text]) => ({ path, text })), archive: true, operation: "preview" });
-  return { documents, assets: [...resources].map(([id, path]): [string, string] => [path, id]) };
+  if (count || !pages.length) flush();
+  for (const part of pages) documents.push(part);
+  return {
+    documents,
+    assets: [...resources].map(([id, path]): [string, string, string | null] => [
+      path,
+      id,
+      assets.get(id)?.sha256 ?? null,
+    ]),
+  };
 }

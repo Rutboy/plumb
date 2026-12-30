@@ -46,6 +46,8 @@ export function projectMarkdown(
   isolate = false,
   escaped?: (token: string) => void,
 ) {
+  // No inline destination, reference, definition or embed can start without a bracket.
+  if (!source.includes("[")) return source;
   // CommonMark definitions apply to the entire document. On append, give
   // incoming definitions a private label so they cannot shadow earlier days.
   const labels = new Map<string, string>();

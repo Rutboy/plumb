@@ -15,6 +15,8 @@ const MIB: u64 = 1024 * 1024;
 const TOTAL: u64 = 256 * MIB;
 // A separate, non-expanding profile. The comment only selects a parser,
 // never establishes trust. Compressed inputs retain their original budgets.
+const PAGED: &str = "plumb-stored-v2";
+const SEAL: &str = "plumb.sha256";
 const PROFILE: &str = "plumb-stored-v1";
 const STORED_TOTAL: u64 = 64 * 1024 * MIB;
 const COUNT: usize = 32_000;
@@ -29,9 +31,101 @@ fn invalid<T>(_: T) -> Error {
     Error::Invalid
 }
 
+// Reserve room for decoded Markdown, parser projections and the editor.
+// Charge only metadata and text against RAM, never the streamed media bytes.
+#[cfg(windows)]
+pub(crate) fn memory_budget() -> u64 {
+    #[repr(C)]
+    struct Status {
+        length: u32,
+        load: u32,
+        total: u64,
+        available: u64,
+        rest: [u64; 5],
+    }
+    extern "system" {
+        fn GlobalMemoryStatusEx(status: *mut Status) -> i32;
+    }
+    let mut status = Status {
+        length: std::mem::size_of::<Status>() as u32,
+        load: 0,
+        total: 0,
+        available: 0,
+        rest: [0; 5],
+    };
+    // SAFETY: a writable MEMORYSTATUSEX with the required length, valid for this call.
+    if unsafe { GlobalMemoryStatusEx(&mut status) } != 0 {
+        status.available / 8
+    } else {
+        TEXT_BYTES
+    }
+}
+#[cfg(target_os = "macos")]
+pub(crate) fn memory_budget() -> u64 {
+    use std::ffi::{c_char, c_void};
+    extern "C" {
+        fn sysctlbyname(
+            name: *const c_char,
+            old: *mut c_void,
+            len: *mut usize,
+            new: *mut c_void,
+            size: usize,
+        ) -> i32;
+    }
+    let mut bytes = 0u64;
+    let mut len = std::mem::size_of::<u64>();
+    // SAFETY: read-only query with an eight-byte output buffer and its exact size.
+    let result = unsafe {
+        sysctlbyname(
+            c"hw.memsize".as_ptr(),
+            std::ptr::addr_of_mut!(bytes).cast(),
+            &mut len,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if result == 0 && len == 8 {
+        bytes / 16
+    } else {
+        TEXT_BYTES
+    }
+}
+#[cfg(not(any(windows, target_os = "macos")))]
+pub(crate) fn memory_budget() -> u64 {
+    fs::read_to_string("/proc/meminfo")
+        .ok()
+        .and_then(|s| {
+            s.lines().find_map(|line| {
+                line.strip_prefix("MemAvailable:")?
+                    .split_whitespace()
+                    .next()?
+                    .parse::<u64>()
+                    .ok()
+            })
+        })
+        .map_or(TEXT_BYTES, |k| k * 128)
+}
+
+fn index_page(path: &str) -> bool {
+    path == MANIFEST
+        || path
+            .strip_prefix("plumb/")
+            .and_then(|s| s.strip_suffix(".json"))
+            .is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+}
+
+fn seal_entry(hash: &mut Sha256, path: &str, size: u64, digest: &str) {
+    hash.update((path.len() as u64).to_le_bytes());
+    hash.update(path.as_bytes());
+    hash.update(size.to_le_bytes());
+    hash.update(digest.as_bytes());
+}
+
 #[derive(Default)]
 struct Budget {
     stored: bool,
+    paged: bool,
+    remaining: u64,
     names: HashSet<String>,
     bytes: u64,
     text: u64,
@@ -69,6 +163,10 @@ impl Budget {
         {
             return Err(Error::Invalid);
         }
+        if self.paged {
+            self.bytes = self.bytes.checked_add(size).ok_or(Error::TooLarge)?;
+            return Ok(());
+        }
         let (entries, total) = if self.stored {
             (COUNT, STORED_TOTAL)
         } else {
@@ -81,6 +179,10 @@ impl Budget {
         Ok(())
     }
     fn note(&mut self, size: u64) -> Result<()> {
+        if self.paged {
+            self.remaining = self.remaining.checked_sub(size).ok_or(Error::TooLarge)?;
+            return Ok(());
+        }
         let (each, total) = if self.stored {
             (NOTE_BYTES, TEXT_BYTES)
         } else {
@@ -110,7 +212,7 @@ impl Progress {
     pub fn bytes(&self) -> u64 {
         self.0.bytes.load(std::sync::atomic::Ordering::Relaxed)
     }
-    fn check(&self) -> Result<()> {
+    pub fn check(&self) -> Result<()> {
         if self.0.cancelled.load(std::sync::atomic::Ordering::Relaxed) {
             Err(Error::Conflict)
         } else {
@@ -145,6 +247,7 @@ pub(crate) struct Stage {
     entries: Vec<Value>,
     budget: Budget,
     archive: bool,
+    seal: Sha256,
 }
 impl Stage {
     #[cfg(test)]
@@ -165,6 +268,7 @@ impl Stage {
             entries: vec![],
             budget: Budget::default(),
             archive: false,
+            seal: Sha256::new(),
         };
         for path in &paths {
             if path.is_dir() {
@@ -193,20 +297,34 @@ impl Stage {
         }
         Ok(stage)
     }
-    pub fn image(&self, id: &str) -> Result<Vec<u8>> {
-        let (asset, checksum) = self
+    pub fn image(&self, id: &str, offset: u64, length: usize) -> Result<Vec<u8>> {
+        let (asset, _) = self
             .assets
             .get(id)
-            .filter(|(a, _)| a.kind == "image" && a.size <= 32 * MIB)
+            .filter(|(a, _)| a.kind == "image" && offset < a.size)
             .ok_or(Error::Missing)?;
         let path = self.folder.path().join(&asset.filename);
-        media::verify_file(&path, asset.size, Some(checksum))?;
-        let mut bytes = Vec::new();
-        media::regular_file(&path)?
-            .take(asset.size)
-            .read_to_end(&mut bytes)?;
+        // The entire staged digest is checked after linking, before commit.
+        let mut file = media::regular_file(&path)?;
+        file.seek(SeekFrom::Start(offset))?;
+        let mut bytes = vec![0; (asset.size - offset).min(length as u64) as usize];
+        file.read_exact(&mut bytes)?;
         Ok(bytes)
     }
+    pub fn write_preview(&mut self, out: &mut impl Write) -> Result<()> {
+        writeln!(
+            out,
+            "{}",
+            json!({"operation":self.operation,"archive":self.archive,"paged":self.budget.paged})
+        )?;
+        for entry in self.entries.drain(..) {
+            self.progress.check()?;
+            serde_json::to_writer(&mut *out, &entry).map_err(|_| Error::File)?;
+            out.write_all(b"\n")?;
+        }
+        Ok(())
+    }
+    #[cfg(test)]
     pub fn preview(&mut self) -> Value {
         let mut result = json!({"operation":self.operation,"archive":self.archive});
         result["entries"] = Value::Array(std::mem::take(&mut self.entries));
@@ -239,9 +357,7 @@ impl Stage {
     }
     fn zip(&mut self, mut file: File) -> Result<()> {
         let size = file.metadata()?.len();
-        if size > STORED_TOTAL {
-            return Err(Error::TooLarge);
-        }
+
         // Bound the central directory before the library allocates its index.
         file.seek(SeekFrom::Start(size.saturating_sub(65557)))?;
         let mut tail = Vec::new();
@@ -256,17 +372,22 @@ impl Stage {
         if offset + 22 + comment != tail.len() || end[4..8] != [0; 4] || end[8..10] != end[10..12] {
             return Err(Error::Invalid);
         }
-        let stored = tail[offset + 22..] == *PROFILE.as_bytes();
+        let paged = tail[offset + 22..] == *PAGED.as_bytes();
+        let stored = paged || tail[offset + 22..] == *PROFILE.as_bytes();
+        self.budget.paged = paged;
+        let mut actual = u64::from(count);
         self.budget.stored = stored;
         let length = u32::from_le_bytes(end[12..16].try_into().map_err(invalid)?);
         if (!stored && (size > TOTAL || count > 1000 || u64::from(length) > 4 * MIB))
-            || usize::from(count) > COUNT
+            || (!paged && (size > STORED_TOTAL || usize::from(count) > COUNT))
         {
             return Err(Error::TooLarge);
         }
         // Accept just the fixed single-disk ZIP64 footer our writer produces.
         // Validate the real central-directory size before ZipArchive allocates.
         let locator = offset >= 20 && &tail[offset - 20..offset - 16] == b"PK\x06\x07";
+        let mut directory_size = u64::from(length);
+        let mut start = u64::from(u32::from_le_bytes(end[16..20].try_into().map_err(invalid)?));
         if locator {
             if !stored || offset < 76 || length != u32::MAX {
                 return Err(Error::Invalid);
@@ -274,12 +395,22 @@ impl Stage {
             let footer = &tail[offset - 76..offset];
             let field = |i: usize| u64::from_le_bytes(footer[i..i + 8].try_into().unwrap());
             let position = size - tail.len() as u64 + offset as u64 - 76;
+            directory_size = field(40);
+            if paged {
+                actual = field(32);
+                if actual.min(u16::MAX as u64) != u64::from(count)
+                    || start != field(48).min(u32::MAX as u64)
+                {
+                    return Err(Error::Invalid);
+                }
+                start = field(48);
+            }
             if &footer[..4] != b"PK\x06\x06"
                 || field(4) != 44
                 || field(16) != 0
-                || field(24) != u64::from(count)
-                || field(32) != u64::from(count)
-                || field(40) > 40 * MIB
+                || field(24) != actual
+                || field(32) != actual
+                || (!paged && field(40) > 40 * MIB)
                 || field(48).checked_add(field(40)) != Some(position)
                 || &footer[56..64] != b"PK\x06\x07\0\0\0\0"
                 || field(64) != position
@@ -287,12 +418,28 @@ impl Stage {
             {
                 return Err(Error::Invalid);
             }
-        } else if u64::from(length) > 40 * MIB {
+        } else if !paged && u64::from(length) > 40 * MIB {
             return Err(Error::TooLarge);
+        }
+        if paged {
+            // Validate physical bounds before permitting the ZIP reader to allocate.
+            let position = size - tail.len() as u64 + offset as u64 - if locator { 76 } else { 0 };
+            if actual < 2
+                || actual > directory_size / 46
+                || directory_size > actual.saturating_mul(1152)
+                || start.checked_add(directory_size) != Some(position)
+                || start < actual.saturating_mul(30)
+            {
+                return Err(Error::Invalid);
+            }
+            self.budget.remaining = memory_budget()
+                .checked_sub(directory_size)
+                .and_then(|n| n.checked_sub(actual.saturating_mul(1024)))
+                .ok_or(Error::TooLarge)?;
         }
         file.rewind()?;
         let mut zip = ZipArchive::new(file).map_err(invalid)?;
-        if zip.len() != usize::from(count)
+        if zip.len() as u64 != actual
             || zip.has_duplicate_names()
             || zip.has_overlapping_entries().map_err(invalid)?
         {
@@ -321,6 +468,32 @@ impl Stage {
                     item.unix_mode().unwrap_or(0) & 0o170000,
                     0 | 0o040000 | 0o100000
                 )
+            {
+                return Err(Error::Invalid);
+            }
+            if paged && item.size() > start.saturating_sub(self.budget.bytes) {
+                return Err(Error::Invalid);
+            }
+            if !paged && (path == SEAL || path != MANIFEST && index_page(&path)) {
+                return Err(Error::Invalid);
+            }
+            if paged && index + 1 == actual as usize {
+                if path != SEAL || item.size() != 64 {
+                    return Err(Error::Invalid);
+                }
+                let mut expected = String::new();
+                item.take(65).read_to_string(&mut expected)?;
+                if expected != media::digest_hex(std::mem::take(&mut self.seal))? {
+                    return Err(Error::Invalid);
+                }
+                continue;
+            }
+            if paged
+                && !(index_page(&path)
+                    || path.ends_with(".md")
+                    || path.starts_with("files/")
+                    || path.starts_with("images/")
+                    || path.starts_with("audio/"))
             {
                 return Err(Error::Invalid);
             }
@@ -359,13 +532,19 @@ impl Stage {
             .is_some_and(|(n, f)| {
                 !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit()) && f == name
             });
-        let manifest = path == MANIFEST && self.archive;
+        let paged = self.budget.paged;
+        let manifest = self.archive && (path == MANIFEST || (paged && index_page(path)));
         let text = !file && matches!(ext.as_str(), "md" | "markdown" | "txt");
         let audio = matches!(
             ext.as_str(),
             "m4a" | "mp3" | "mp4" | "wav" | "flac" | "aac" | "ogg" | "webm" | "opus" | "oga"
         );
-        let limit = if self.budget.stored {
+        let limit = if paged {
+            if manifest {
+                self.budget.note(size)?;
+            }
+            size
+        } else if self.budget.stored {
             if manifest {
                 INDEX_BYTES
             } else if text {
@@ -403,9 +582,17 @@ impl Stage {
             if bytes.len() as u64 != size {
                 return Err(Error::Invalid);
             }
+            if paged {
+                seal_entry(
+                    &mut self.seal,
+                    path,
+                    size,
+                    &media::digest_hex(Sha256::new().chain_update(&bytes))?,
+                );
+            }
             match String::from_utf8(bytes) {
                 Ok(body) if !body.contains('\0') => json!({"path":path,"text":body}),
-                _ if manifest => return Err(Error::Invalid),
+                _ if manifest || paged => return Err(Error::Invalid),
                 _ => json!({"path":path,"issue":"encoding","note":true}),
             }
         } else {
@@ -426,7 +613,9 @@ impl Stage {
                         || audio && kind != "audio"
                         || (image || audio) && size < 20))
             {
-                if self.progress.copy(&mut input, io::sink())?.0 + header.len() as u64 != size {
+                if paged
+                    || self.progress.copy(&mut input, io::sink())?.0 + header.len() as u64 != size
+                {
                     return Err(Error::Invalid);
                 }
                 json!({"path":path,"issue":"damaged"})
@@ -441,12 +630,18 @@ impl Stage {
                 if copied != size {
                     return Err(Error::Invalid);
                 }
+                if paged {
+                    seal_entry(&mut self.seal, path, size, &digest);
+                }
                 out.sync_all()?;
                 if suffix == "m4a"
                     && !crate::ai::valid_m4a(media::regular_file(&target)?, || {
                         self.progress.check().is_err()
                     })
                 {
+                    if paged {
+                        return Err(Error::Invalid);
+                    }
                     self.entries.push(json!({"path":path,"issue":"damaged"}));
                     return Ok(());
                 }
@@ -529,7 +724,7 @@ struct ImportNote {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Import {
+struct Import {
     operation: String,
     spaces: HashMap<String, String>,
     notes: Vec<ImportNote>,
@@ -544,9 +739,6 @@ fn destination(
     path: &[String],
     created: &mut i64,
 ) -> Result<Option<String>> {
-    if path.len() > 64 {
-        return Err(Error::Invalid);
-    }
     let mut parent = None;
     for segment in path {
         let label = name(segment)?;
@@ -592,12 +784,26 @@ impl Store {
             )
             .optional()?)
     }
+    #[cfg(test)]
     pub fn commit_transfer(&mut self, stage: Option<&Stage>, payload: Value) -> Result<i64> {
-        use base64::Engine;
-        let digest = base64::engine::general_purpose::STANDARD.encode(Sha256::digest(
-            serde_json::to_vec(&payload).map_err(invalid)?,
-        ));
-        let request: Import = serde_json::from_value(payload).map_err(invalid)?;
+        let mut file = tempfile::tempfile_in(&self.root)?;
+        serde_json::to_writer(&mut file, &payload).map_err(invalid)?;
+        self.commit_file(stage, file)
+    }
+    pub fn commit_file(&mut self, stage: Option<&Stage>, mut input: File) -> Result<i64> {
+        input.rewind()?;
+        let digest = media::digest(input.try_clone()?)?;
+        input.rewind()?;
+        let request: Import =
+            serde_json::from_reader(io::BufReader::new(input)).map_err(invalid)?;
+        self.commit_import(stage, request, digest)
+    }
+    fn commit_import(
+        &mut self,
+        stage: Option<&Stage>,
+        request: Import,
+        digest: String,
+    ) -> Result<i64> {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -619,9 +825,9 @@ impl Store {
             .filter(|s| s.operation == request.operation)
             .ok_or(Error::Missing)?;
         if request.notes.is_empty()
-            || request.notes.len() > COUNT
-            || request.spaces.len() > COUNT
-            || request.assets.len() > COUNT
+            || request.notes.len() > stage.budget.names.len()
+            || request.spaces.len() > request.notes.len()
+            || request.assets.len() > stage.assets.len()
         {
             return Err(Error::Invalid);
         }
@@ -638,14 +844,14 @@ impl Store {
         }
         let mut folders = 0;
         let mut planned = HashSet::new();
+        let tree_budget = memory_budget() as usize;
         for n in &request.notes {
             if !planned.insert(&n.id) {
                 return Err(Error::Conflict);
             }
             valid_id(&n.id)?;
             tree::area(&tx, &n.workspace, None, Some(&n.area))?;
-            if n.markdown.len() > 16 * MIB as usize
-                || n.title.contains('\0')
+            if n.title.contains('\0')
                 || n.markdown.contains('\0')
                 || n.title.encode_utf16().count() > 200
             {
@@ -690,36 +896,56 @@ impl Store {
                 )? {
                     return Err(Error::Conflict);
                 }
-                let folder = destination(&tx, &n.workspace, &n.area, &n.folder, &mut folders)?;
-                // Creation in Archive is normally disallowed. Reserve an empty
-                // identity through CreateNote, then place it before any saves.
-                let result = apply(
-                    &tx,
-                    &n.workspace,
-                    Mutation::CreateNote {
-                        id: n.id.clone(),
-                        day: n.day.clone(),
-                        title: None,
-                        folder_id: None,
-                        area: None,
-                    },
-                )?;
-                if result != n.id {
-                    return Err(Error::Conflict);
+                // V2 stores a logical tree separately from bounded physical
+                // ZIP paths. Budget the ancestor lists for a deep chain.
+                let depth = n.folder.len();
+                if depth > 64
+                    && (!stage.budget.paged
+                        || depth
+                            .saturating_mul(depth)
+                            .saturating_mul(std::mem::size_of::<String>())
+                            > tree_budget)
+                {
+                    return Err(Error::TooLarge);
                 }
-                tx.execute(
-                    "UPDATE notes SET folder_id=?,area=? WHERE id=?",
-                    params![folder, n.area, n.id],
-                )?;
+                let folder = destination(&tx, &n.workspace, &n.area, &n.folder, &mut folders)?;
+                // Insert final text once. Updating a placeholder invokes the FTS
+                // trigger's full scan by unindexed ID for every imported row.
+                // Keep the same initial revision and empty history entry.
+                if let Some(day) = &n.day {
+                    if exists(&tx,"SELECT EXISTS(SELECT 1 FROM notes WHERE workspace_id=? AND day=? AND deleted_at IS NULL)",params![n.workspace,day])? {return Err(Error::Conflict);}
+                }
+                let saved = !n.title.is_empty() || !n.markdown.is_empty();
+                tx.prepare_cached("INSERT INTO notes(id,workspace_id,day,folder_id,area,title,markdown,revision) VALUES(?,?,?,?,?,?,?,?)")?
+                    .execute(params![n.id,n.workspace,n.day,folder,n.area,n.title,n.markdown,saved])?;
+                if saved {
+                    tx.prepare_cached("INSERT INTO note_versions(note_id,revision,title,markdown,updated_at) SELECT id,0,'','',updated_at FROM notes WHERE id=?")?.execute([&n.id])?;
+                }
             }
         }
+        // Every identity now exists, including forward and cyclic targets.
         for n in request.notes {
+            let Some(revision) = n.revision else {
+                if !n.wiki_bindings.is_empty() {
+                    let bindings = serialize_wiki_bindings(
+                        &tx,
+                        &n.workspace,
+                        &n.id,
+                        &n.markdown,
+                        n.wiki_bindings,
+                    )?;
+                    tx.prepare_cached("UPDATE notes SET wiki_bindings=? WHERE id=?")?
+                        .execute(params![bindings, n.id])?;
+                }
+                write_references(&tx, &n.id, n.tags, n.links)?;
+                continue;
+            };
             apply(
                 &tx,
                 &n.workspace,
                 Mutation::SaveNote {
                     id: n.id,
-                    revision: n.revision.unwrap_or(0),
+                    revision,
                     title: n.title,
                     markdown: n.markdown,
                     tags: n.tags,
@@ -792,6 +1018,7 @@ impl Store {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg(test)]
 pub(crate) struct Package {
     documents: Vec<(String, String)>,
     assets: Vec<(String, String)>,
@@ -801,17 +1028,17 @@ impl Store {
         &self,
         spaces: Vec<String>,
         days: Option<Vec<String>>,
-    ) -> Result<Value> {
+        progress: &Progress,
+        out: &mut impl Write,
+    ) -> Result<usize> {
+        let mut projection = 0usize;
         let tx = self.db.unchecked_transaction()?;
-        let mut result = Vec::new();
         let mut seen = HashSet::new();
         let filter = days
             .as_ref()
             .map(serde_json::to_string)
             .transpose()
             .map_err(invalid)?;
-        let mut remaining = TEXT_BYTES as i64;
-        let mut left = COUNT as i64;
         for ws in spaces {
             valid_id(&ws)?;
             if !seen.insert(ws.clone()) {
@@ -821,62 +1048,98 @@ impl Store {
                 tx.query_row("SELECT name FROM workspaces WHERE id=?", [&ws], |row| {
                     row.get(0)
                 })?;
-            let (bytes,count):(i64,i64)=tx.query_row("SELECT coalesce(sum(length(cast(markdown as blob))),0),count(*) FROM notes WHERE workspace_id=?1 AND deleted_at IS NULL AND (?2 IS NULL OR day IN (SELECT value FROM json_each(?2)))",params![ws,filter],|r|Ok((r.get(0)?,r.get(1)?)))?;
-            remaining -= bytes;
-            left -= count;
-            if remaining < 0 || left < 0 {
-                return Err(Error::TooLarge);
+            let folders = if filter.is_some() {
+                vec![]
+            } else {
+                self.folders(&ws)?
+            };
+            let header = json!({"id":ws,"name":name,"folders":folders}).to_string();
+            writeln!(out, "{header}")?;
+            let mut query=tx.prepare_cached("SELECT json_object('id',id,'title',title,'markdown',markdown,'folderId',folder_id,'day',day,'revision',revision,'area',area,'wikiBindings',json(wiki_bindings)) FROM notes WHERE workspace_id=?1 AND deleted_at IS NULL AND (?2 IS NULL OR day IN (SELECT value FROM json_each(?2))) ORDER BY id")?;
+            let mut rows = query.query(params![ws, filter])?;
+            while let Some(row) = rows.next()? {
+                progress.check()?;
+                let line = row.get::<_, String>(0)?;
+                // A folder chain can recur in every manifest row. Each
+                // reference may expand into escaped and relative ZIP paths.
+                let refs = line.bytes().filter(|c| *c == b'[').count();
+                projection = projection
+                    .saturating_add(header.len())
+                    .saturating_add(refs.saturating_mul(8192));
+                writeln!(out, "{line}")?;
             }
-            let notes=array(&tx,"SELECT json_object('id',id,'title',title,'markdown',markdown,'folderId',folder_id,'day',day,'revision',revision,'area',area,'wikiBindings',json(wiki_bindings)) FROM notes WHERE workspace_id=?1 AND deleted_at IS NULL AND (?2 IS NULL OR day IN (SELECT value FROM json_each(?2))) ORDER BY id",params![ws,filter])?;
-            result.push(json!({"id":ws,"name":name,"folders":if filter.is_some(){vec![]}else{self.folders(&ws)?},"notes":notes}));
         }
-        let assets = if filter.is_some() {
-            vec![]
-        } else {
-            array(&tx,"SELECT json_object('id',id,'name',name,'filename',filename,'kind',kind,'size',size) FROM attachments",[])?
-        };
+        if filter.is_none() {
+            let mut query=tx.prepare("SELECT json_object('id',id,'name',name,'filename',filename,'kind',kind,'size',size,'sha256',sha256) FROM attachments")?;
+            let mut rows = query.query([])?;
+            while let Some(row) = rows.next()? {
+                progress.check()?;
+                writeln!(out, "{}", row.get::<_, String>(0)?)?;
+            }
+        }
         tx.commit()?;
-        Ok(json!({"spaces":result,"assets":assets}))
+        Ok(projection)
     }
+    #[cfg(test)]
     pub fn export_package(
         &self,
         downloads: &Path,
         package: Package,
         progress: &Progress,
     ) -> Result<String> {
+        self.write_package(
+            downloads,
+            package.documents.into_iter().map(Ok),
+            package
+                .assets
+                .into_iter()
+                .map(|(path, id)| (path, id, None))
+                .collect(),
+            progress,
+        )
+    }
+    pub fn write_package(
+        &self,
+        downloads: &Path,
+        documents: impl Iterator<Item = Result<(String, String)>>,
+        assets: Vec<(String, String, Option<String>)>,
+        progress: &Progress,
+    ) -> Result<String> {
         let mut budget = Budget {
             stored: true,
+            paged: true,
+            remaining: u64::MAX,
             ..Budget::default()
         };
+        let mut seal = Sha256::new();
         let (_marker, mut file) = temporary_export(&self.root, downloads)?;
         let mut zip = ZipWriter::new(file.as_file_mut());
-        zip.set_comment(PROFILE).map_err(invalid)?;
+        zip.set_comment(PAGED).map_err(invalid)?;
         let opts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
-        if !package.documents.iter().any(|(path, _)| path == MANIFEST) {
-            return Err(Error::Invalid);
-        }
-        for (path, text) in package.documents {
+        let mut manifest = false;
+        for document in documents {
+            let (path, text) = document?;
+            manifest |= path == MANIFEST;
             progress.check()?;
             let size = text.len() as u64;
             budget.admit(&path, size)?;
-            if path == MANIFEST {
-                if size > INDEX_BYTES {
-                    return Err(Error::TooLarge);
-                }
-            } else {
-                if !path.ends_with(".md") {
-                    return Err(Error::Invalid);
-                }
-                budget.note(size)?;
+            if !index_page(&path) && !path.ends_with(".md") {
+                return Err(Error::Invalid);
             }
-            zip.start_file(path, opts).map_err(invalid)?;
+            zip.start_file(&path, opts.large_file(size >= u32::MAX as u64))
+                .map_err(invalid)?;
+            let digest = media::digest_hex(Sha256::new().chain_update(text.as_bytes()))?;
+            seal_entry(&mut seal, &path, size, &digest);
             zip.write_all(text.as_bytes())?;
         }
-        for (path, id) in package.assets {
+        if !manifest {
+            return Err(Error::Invalid);
+        }
+        for (path, id, captured) in assets {
             progress.check()?;
             let (asset, expected) = self.attachment_metadata(&id)?;
-            if asset.kind == "image" && asset.size > 32 * MIB {
-                return Err(Error::TooLarge);
+            if captured.is_some() && captured != expected {
+                return Err(Error::Conflict);
             }
             if asset.kind == "audio"
                 && asset.filename.ends_with(".m4a")
@@ -888,19 +1151,19 @@ impl Store {
                 return Err(Error::Invalid);
             }
             budget.admit(&path, asset.size)?;
-            zip.start_file(path, opts.large_file(asset.size >= u32::MAX as u64))
+            zip.start_file(&path, opts.large_file(asset.size >= u32::MAX as u64))
                 .map_err(invalid)?;
             let input = media::regular_file(&self.root.join("media").join(asset.filename))?;
             let (copied, checksum) = progress.copy(input.take(asset.size + 1), &mut zip)?;
+            seal_entry(&mut seal, &path, copied, &checksum);
             if copied != asset.size || expected.is_some_and(|hash| hash != checksum) {
                 return Err(Error::File);
             }
         }
+        zip.start_file(SEAL, opts).map_err(invalid)?;
+        zip.write_all(media::digest_hex(seal)?.as_bytes())?;
         zip.finish().map_err(invalid)?.sync_all()?;
         progress.check()?;
-        if file.as_file().metadata()?.len() > STORED_TOTAL {
-            return Err(Error::TooLarge);
-        }
         publish(file, downloads, "Plumb", "zip")
     }
 }
@@ -1079,6 +1342,129 @@ mod tests {
     }
 
     #[test]
+    fn export_freezes_text_and_rejects_replaced_catalogue_data() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut store = Store::open(tmp.path().join("library")).unwrap();
+        let ws = store.bootstrap("en").unwrap()["systemWorkspaceId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let id = Uuid::new_v4().to_string();
+        store
+            .db
+            .execute(
+                "INSERT INTO notes(id,workspace_id,markdown) VALUES(?,?,'before')",
+                params![id, ws],
+            )
+            .unwrap();
+        let asset = store.import_bytes("file.bin", b"before").unwrap();
+        let mut out = Vec::new();
+        store
+            .transfer_snapshot(vec![ws], None, &Progress::default(), &mut out)
+            .unwrap();
+        let hash = store.attachment_metadata(&asset.id).unwrap().1;
+        store
+            .db
+            .execute("UPDATE notes SET markdown='after' WHERE id=?", [id])
+            .unwrap();
+        let rows = String::from_utf8(out).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(rows.lines().nth(1).unwrap()).unwrap()["markdown"],
+            "before"
+        );
+        store
+            .db
+            .execute("UPDATE attachments SET sha256=NULL WHERE id=?", [&asset.id])
+            .unwrap();
+        let result = store.write_package(
+            tmp.path(),
+            [Ok((MANIFEST.into(), "{}".into()))].into_iter(),
+            vec![("files/1/file.bin".into(), asset.id, hash)],
+            &Progress::default(),
+        );
+        assert!(matches!(result, Err(Error::Conflict)));
+        assert_eq!(tmp.path().read_dir().unwrap().count(), 1);
+    }
+
+    #[test]
+    fn v2_is_non_expanding_and_detects_a_missing_seal_or_profile() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::open(tmp.path().join("library")).unwrap();
+        let name = store
+            .write_package(
+                tmp.path(),
+                [
+                    Ok((MANIFEST.into(), "{}".into())),
+                    Ok(("notes/x.md".into(), "data".into())),
+                ]
+                .into_iter(),
+                vec![],
+                &Progress::default(),
+            )
+            .unwrap();
+        let path = tmp.path().join(name);
+        let mut bytes = fs::read(&path).unwrap();
+        *bytes.last_mut().unwrap() = b'1';
+        fs::write(&path, bytes).unwrap();
+        assert!(Stage::prepare(&store.root, vec![path]).is_err());
+        for (i, (method, seal)) in [
+            (zip::CompressionMethod::Stored, None),
+            (zip::CompressionMethod::Stored, Some("0".repeat(64))),
+            (zip::CompressionMethod::Deflated, Some("0".repeat(64))),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let path = tmp.path().join(format!("damaged-{i}.zip"));
+            let mut writer = ZipWriter::new(File::create_new(&path).unwrap());
+            writer.set_comment(PAGED).unwrap();
+            let opts = SimpleFileOptions::default().compression_method(method);
+            writer.start_file(MANIFEST, opts).unwrap();
+            writer.write_all(b"{}").unwrap();
+            if let Some(value) = seal {
+                writer.start_file(SEAL, opts).unwrap();
+                writer.write_all(value.as_bytes()).unwrap();
+            }
+            writer.finish().unwrap();
+            assert!(Stage::prepare(&store.root, vec![path]).is_err());
+        }
+    }
+
+    #[test]
+    fn v2_charges_text_and_metadata_separately_from_streamed_payloads() {
+        let mut budget = Budget {
+            stored: true,
+            paged: true,
+            remaining: TEXT_BYTES + NOTE_BYTES + 1,
+            ..Budget::default()
+        };
+        budget.admit("files/1/first", STORED_TOTAL).unwrap();
+        budget.admit("files/2/second", 1).unwrap();
+        budget.note(TEXT_BYTES).unwrap();
+        budget.note(NOTE_BYTES + 1).unwrap();
+        assert!(budget.note(1).is_err());
+        assert!(budget.admit("../escape", 1).is_err());
+        assert!(budget.admit("files/2/SECOND", 1).is_err());
+    }
+
+    #[test]
+    #[ignore = "physical ZIP64 directory stress, run separately with --ignored"]
+    fn v2_large_central_directory_round_trip() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::open(tmp.path().join("library")).unwrap();
+        let root = "x".repeat(200) + "/";
+        let prefix = root.repeat(4);
+        let documents = (0..65536)
+            .map(|i| Ok((format!("notes/{prefix}{i}.md"), String::new())))
+            .chain([Ok((MANIFEST.into(), "{}".into()))]);
+        let name = store
+            .write_package(tmp.path(), documents, vec![], &Progress::default())
+            .unwrap();
+        let stage = Stage::prepare(&store.root, vec![tmp.path().join(name)]).unwrap();
+        assert_eq!(stage.entries.len(), 65537);
+    }
+
+    #[test]
     fn rejects_corruption_and_unsafe_entries() {
         for names in [
             vec!["../escape.md"],
@@ -1173,6 +1559,21 @@ mod tests {
         let snapshot = store.snapshot(&workspace).unwrap();
         let notes = snapshot["notes"].as_array().unwrap();
         assert_eq!(notes.len(), 2);
+        let imported = notes.iter().find(|n| n["id"] == regular).unwrap();
+        assert_eq!(imported["revision"], 1);
+        assert_eq!(
+            store.history_snapshot(&workspace, &regular, 0).unwrap()["markdown"],
+            ""
+        );
+        let indexed: String = store
+            .db
+            .query_row(
+                "SELECT markdown FROM note_search WHERE id=?",
+                [&regular],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(indexed, link);
         let saved = notes.iter().find(|n| n["id"] == day).unwrap();
         assert_eq!(saved["revision"], 9);
         assert_eq!(saved["checklist"][0]["id"], task);

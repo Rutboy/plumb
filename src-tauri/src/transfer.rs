@@ -1,17 +1,22 @@
 use super::*;
-use crate::store::transfer::{publish, Package, Progress, Stage};
-use std::io::Write;
+use crate::store::transfer::{memory_budget, publish, Progress, Stage};
+use std::{
+    fs::File,
+    io::{BufRead, BufReader, BufWriter, Read, Seek, Write},
+};
 use store::valid_id;
 
 const CHUNK: usize = 1024 * 1024;
-const MAX_PACKET: usize = 192 * CHUNK;
 
 // The transfer dialog owns one cancellable operation at a time. Never let
 // an old command take a newer operation's bytes or progress handle.
 struct Session {
     id: String,
     progress: Progress,
-    packet: Vec<u8>,
+    packet: Option<File>,
+    uploaded: usize,
+    upload_limit: usize,
+    exporting: bool,
     preview: Option<Stage>,
 }
 #[derive(Default)]
@@ -28,19 +33,31 @@ impl Sessions {
     fn progress(&self, id: &str) -> Result<Progress> {
         self.access(id, |s| Ok(s.progress.clone()))
     }
-    fn send(&self, id: &str, value: Value) -> Result<usize> {
-        let bytes = serde_json::to_vec(&value).map_err(|_| Error::Invalid)?;
-        if bytes.len() > MAX_PACKET {
-            return Err(Error::TooLarge);
-        }
+    fn send(
+        &self,
+        id: &str,
+        root: &std::path::Path,
+        write: impl FnOnce(&mut BufWriter<File>) -> Result<()>,
+    ) -> Result<usize> {
+        let mut out = BufWriter::new(tempfile::tempfile_in(root)?);
+        write(&mut out)?;
+        let mut file = out.into_inner().map_err(|_| Error::File)?;
+        let length = file.stream_position()? as usize;
+        file.rewind()?;
         self.access(id, |s| {
-            s.packet = bytes;
-            Ok(s.packet.len())
+            if s.uploaded > 0 || s.packet.is_some() {
+                return Err(Error::Conflict);
+            }
+            s.packet = Some(file);
+            Ok(length)
         })
     }
-    fn receive<T: serde::de::DeserializeOwned>(&self, id: &str) -> Result<T> {
-        let bytes = self.access(id, |s| Ok(std::mem::take(&mut s.packet)))?;
-        serde_json::from_slice(&bytes).map_err(|_| Error::Invalid)
+    fn receive(&self, id: &str) -> Result<File> {
+        self.access(id, |s| {
+            let mut file = s.packet.take().ok_or(Error::Missing)?;
+            file.rewind()?;
+            Ok(file)
+        })
     }
 }
 #[tauri::command]
@@ -53,7 +70,10 @@ pub fn begin_transfer(sessions: State<'_, Sessions>, session: String) -> Result<
     *slot = Some(Session {
         id: session,
         progress: Progress::default(),
-        packet: Vec::new(),
+        packet: None,
+        uploaded: 0,
+        upload_limit: memory_budget() as usize,
+        exporting: false,
         preview: None,
     });
     Ok(())
@@ -89,31 +109,56 @@ pub fn read_transfer(
     offset: usize,
 ) -> Result<tauri::ipc::Response> {
     sessions.access(&session, |s| {
-        let rest = s.packet.get(offset..).ok_or(Error::Invalid)?;
-        let n = rest.len().min(CHUNK);
-        let chunk = rest[..n].to_vec();
-        if n == rest.len() {
-            s.packet = Vec::new();
+        let file = s.packet.as_mut().ok_or(Error::Missing)?;
+        if file.stream_position()? != offset as u64 {
+            return Err(Error::Conflict);
+        }
+        let mut chunk = vec![0; CHUNK];
+        let n = file.read(&mut chunk)?;
+        chunk.truncate(n);
+        if file.stream_position()? == file.metadata()?.len() {
+            s.packet = None;
         }
         Ok(tauri::ipc::Response::new(chunk))
     })
 }
 #[tauri::command]
 pub fn write_transfer(
+    state: State<AppState>,
+    pending: State<Pending>,
     sessions: State<'_, Sessions>,
     session: String,
     offset: usize,
     chunk: String,
 ) -> Result<usize> {
+    let importing = offset == 0 && pending.0.lock().map_err(|_| Error::Database)?.is_some();
+    let root = if offset == 0 {
+        Some(state.store()?.root.clone())
+    } else {
+        None
+    };
     sessions.access(&session, |s| {
-        if chunk.len() > CHUNK || s.packet.len() + chunk.len() > MAX_PACKET {
+        if chunk.is_empty()
+            || chunk.len() > CHUNK
+            || chunk.len() > s.upload_limit.saturating_sub(s.uploaded)
+        {
             return Err(Error::TooLarge);
         }
-        if offset != s.packet.len() {
+        if offset != s.uploaded {
             return Err(Error::Conflict);
         }
-        s.packet.extend_from_slice(chunk.as_bytes());
-        Ok(s.packet.len())
+        if let Some(root) = root {
+            if s.packet.is_some() || !(s.exporting || importing) {
+                return Err(Error::Conflict);
+            }
+            s.packet = Some(tempfile::tempfile_in(root)?);
+        }
+        s.packet
+            .as_mut()
+            .ok_or(Error::Missing)?
+            .write_all(chunk.as_bytes())?;
+        s.uploaded += chunk.len();
+        Ok(s.uploaded)
     })
 }
 
@@ -153,7 +198,7 @@ pub async fn prepare_notes(
     };
     let root = state.store()?.root.clone();
     let mut stage = Stage::prepare_with(&root, paths, progress)?;
-    let preview = sessions.send(&session, stage.preview())?;
+    let preview = sessions.send(&session, &root, |out| stage.write_preview(out))?;
     sessions.access(&session, |s| {
         s.preview = Some(stage);
         Ok(())
@@ -164,15 +209,36 @@ pub async fn prepare_notes(
 #[tauri::command]
 pub async fn transfer_image(
     pending: State<'_, Pending>,
-    operation: String,
+    state: State<'_, AppState>,
+    operation: Option<String>,
     id: String,
+    offset: u64,
+    length: usize,
 ) -> Result<tauri::ipc::Response> {
+    if length == 0 || length > CHUNK {
+        return Err(Error::Invalid);
+    }
+    let Some(operation) = operation else {
+        if length > 32 {
+            return Err(Error::Invalid);
+        }
+        let store = state.store()?;
+        let (asset, _) = store.attachment_metadata(&id)?;
+        if asset.kind != "image" || offset >= asset.size {
+            return Err(Error::Invalid);
+        }
+        let mut file = media::regular_file(&store.root.join("media").join(asset.filename))?;
+        file.seek(std::io::SeekFrom::Start(offset))?;
+        let mut bytes = vec![0; (asset.size - offset).min(length as u64) as usize];
+        file.read_exact(&mut bytes)?;
+        return Ok(tauri::ipc::Response::new(bytes));
+    };
     let lock = pending.0.lock().map_err(|_| Error::Database)?;
     let stage = lock
         .as_ref()
         .filter(|s| s.operation == operation)
         .ok_or(Error::Missing)?;
-    Ok(tauri::ipc::Response::new(stage.image(&id)?))
+    Ok(tauri::ipc::Response::new(stage.image(&id, offset, length)?))
 }
 
 #[tauri::command]
@@ -191,15 +257,18 @@ pub async fn commit_notes(
     sessions: State<'_, Sessions>,
     session: String,
 ) -> Result<i64> {
-    let payload: Value = sessions.receive(&session)?;
+    sessions.access(&session, |s| {
+        if s.exporting || s.uploaded == 0 {
+            Err(Error::Conflict)
+        } else {
+            Ok(())
+        }
+    })?;
+    let input = sessions.receive(&session)?;
     let mut stage = pending.0.lock().map_err(|_| Error::Database)?;
-    let current = stage
-        .as_ref()
-        .is_some_and(|s| payload["operation"] == s.operation);
-    let count = state.store()?.commit_transfer(stage.as_ref(), payload)?;
-    if current {
-        *stage = None;
-    }
+    // Serialize receipt probes with spool decoding as well as publication.
+    let count = state.store()?.commit_file(stage.as_ref(), input)?;
+    *stage = None;
     Ok(count)
 }
 
@@ -216,19 +285,76 @@ pub async fn transfer_snapshot(
     spaces: Vec<String>,
     days: Option<Vec<String>>,
 ) -> Result<usize> {
-    let snapshot = state.store()?.transfer_snapshot(spaces, days)?;
-    sessions.send(&session, snapshot)
+    let store = state.store()?;
+    let progress = sessions.progress(&session)?;
+    let exporting = days.is_none();
+    let mut projection = 0;
+    let length = sessions.send(&session, &store.root, |out| {
+        projection = store.transfer_snapshot(spaces, days, &progress, out)?;
+        Ok(())
+    })?;
+    if exporting {
+        sessions.access(&session, |s| {
+            s.exporting = true;
+            // Each projected path can replace a short identifier. Bound the
+            // disk spool by the actual source, independently of RAM.
+            s.upload_limit = length
+                .saturating_mul(16)
+                .saturating_add(projection)
+                .saturating_add(CHUNK);
+            Ok(())
+        })?;
+    }
+    Ok(length)
 }
 
 #[tauri::command]
 pub async fn export_notes(app: tauri::AppHandle, session: String) -> Result<String> {
     let sessions = app.state::<Sessions>();
     let progress = sessions.progress(&session)?;
-    let package: Package = sessions.receive(&session)?;
+    sessions.access(&session, |s| {
+        if !s.exporting || s.uploaded == 0 {
+            Err(Error::Conflict)
+        } else {
+            Ok(())
+        }
+    })?;
+    let mut input = BufReader::new(sessions.receive(&session)?);
+    let limit = memory_budget();
+    let mut record = || -> Result<Option<String>> {
+        let mut line = String::new();
+        let size = Read::by_ref(&mut input).take(limit).read_line(&mut line)?;
+        if size == 0 {
+            return Ok(None);
+        }
+        if !line.ends_with('\n') {
+            return Err(Error::Invalid);
+        }
+        Ok(Some(line))
+    };
+    let (asset_count, document_count): (usize, usize) =
+        serde_json::from_str(&record()?.ok_or(Error::Invalid)?).map_err(|_| Error::Invalid)?;
+    let mut assets = Vec::new();
+    let mut asset_budget = limit;
+    for _ in 0..asset_count {
+        progress.check()?;
+        let line = record()?.ok_or(Error::Invalid)?;
+        asset_budget = asset_budget
+            .checked_sub(line.len() as u64 + 128)
+            .ok_or(Error::TooLarge)?;
+        assets.push(serde_json::from_str(&line).map_err(|_| Error::Invalid)?);
+    }
+    let documents = (0..document_count).map(|i| {
+        let line = record()?.ok_or(Error::Invalid)?;
+        if i + 1 == document_count && record()?.is_some() {
+            return Err(Error::Invalid);
+        }
+        serde_json::from_str(&line).map_err(|_| Error::Invalid)
+    });
     let downloads = app.path().download_dir().map_err(|_| Error::File)?;
     app.state::<AppState>()
         .store()?
-        .export_package(&downloads, package, &progress)
+        .write_package(&downloads, documents, assets, &progress)
 }
 
 #[tauri::command]

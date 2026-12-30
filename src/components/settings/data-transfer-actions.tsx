@@ -125,6 +125,14 @@ function TransferDialog({
     unused: tr("Ресурс не используется", "Unused resource"),
     empty: tr("Пустая заметка", "Empty note"),
     encoding: tr("Нужен текст UTF-8", "Expected UTF-8 text"),
+    onDemand: tr(
+      "Оригинал сохранён. Просмотр будет проверен при открытии заметки.",
+      "Original saved. Preview will be checked when you open the note.",
+    ),
+    previewSize: tr(
+      "Оригинал сохранён. Разрешение слишком велико для просмотра.",
+      "Original saved. Resolution too high to preview.",
+    ),
     assetSize: tr("Превышен размер вложения", "Attachment too large"),
     size: tr("Превышен размер файла", "File too large"),
     date: tr("Несуществующая дата", "Invalid date"),
@@ -169,7 +177,10 @@ function TransferDialog({
       if (!cancelled.current)
         fail(
           err === "too_large"
-            ? tr("Превышен лимит переноса. Выберите меньше файлов.", "Transfer limit exceeded. Select fewer files.")
+            ? tr(
+                "Недостаточно памяти или превышен лимит формата. Освободите память или проверьте файлы.",
+                "Memory or format limit reached. Free memory or check the files.",
+              )
             : err === "conflict"
               ? tr("Данные изменились. Выберите источник заново.", "Data changed. Select the source again.")
               : tr(
@@ -229,7 +240,7 @@ function TransferDialog({
     };
   }, [importing]);
   async function progress(done: number, total: number) {
-    if (done % 4 === 0) {
+    if (done % (total > 2000 ? 64 : 4) === 0) {
       status(tr("Обработка ", "Processing ") + (done + 1) + " / " + total);
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
@@ -253,15 +264,20 @@ function TransferDialog({
       let plan = await planImport(preview, mapping, library, progress);
       const invalid = new Set<string>();
       const used = new Set(plan.payload.assets);
-      for (const { asset } of preview.selection.entries) {
+      for (const { asset, path } of preview.selection.entries) {
         if (cancelled.current) return;
-        if (
-          asset?.kind === "image" &&
-          used.has(asset.id) &&
-          !(await local.validTransferImage(preview.selection.operation, asset.id))
-        )
-          invalid.add(asset.id);
+        if (asset?.kind !== "image" || !used.has(asset.id)) continue;
+        const valid = await local.validTransferImage(
+          preview.selection.operation,
+          asset.id,
+          asset.size,
+          () => cancelled.current,
+        );
+        if (valid === "limited" && preview.selection.paged) plan.report.issues.push({ path, reason: "previewSize" });
+        else if (valid === "onDemand") plan.report.issues.push({ path, reason: "onDemand" });
+        else if (valid !== true) invalid.add(asset.id);
       }
+      if (invalid.size && preview.selection.paged) throw new Error("damaged image");
       if (invalid.size) {
         const entries = preview.selection.entries.map((entry) =>
           entry.asset && invalid.has(entry.asset.id) ? { path: entry.path, issue: "damaged" as const } : entry,
@@ -350,7 +366,10 @@ function TransferDialog({
                 <span>{tr("Перетащите файлы или папку сюда", "Drop files or a folder here")}</span>
                 <span className="ui-meta">
                   .md · .markdown · .txt · .zip ·{" "}
-                  {tr("до 256 МиБ, ZIP Plumb до 64 ГиБ", "up to 256 MiB, Plumb ZIP up to 64 GiB")}
+                  {tr(
+                    "до 256 МиБ, для ZIP Plumb действуют отдельные ограничения",
+                    "up to 256 MiB, separate limits for Plumb ZIPs",
+                  )}
                 </span>
               </div>
               <div className="grid gap-2 sm:grid-cols-2">

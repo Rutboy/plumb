@@ -1,3 +1,4 @@
+import { safeImageDimensions, validDimensions } from "./lib/transfer-image";
 import { taskSummary } from "./lib/tasks/summary";
 import type { AIChange, AISettingsDTO } from "./lib/ai/types";
 import { beginCommit, endCommit } from "./lib/client/chat-fence";
@@ -280,43 +281,72 @@ function remember(workspace: string, state: VersionedSnapshot) {
   if (recent.size > 2) recent.delete(recent.keys().next().value!);
 }
 
-async function readTransfer<T>(session: string, length: number): Promise<T> {
-  let offset = 0;
+// Each line is a separate record. A UTF-8 character, JSON escape or record
+// may cross any number of IPC chunks. Never join a selection into one string.
+async function readTransfer(session: string, length: number, accept: (row: unknown) => void) {
+  let offset = 0,
+    pending = "";
   const decoder = new TextDecoder("utf-8", { fatal: true });
-  const chunks: string[] = [];
   while (offset < length) {
     const data = await invoke<ArrayBuffer>("read_transfer", { session, offset });
     if (!data.byteLength || data.byteLength > length - offset) throw new Error("transfer size");
     offset += data.byteLength;
-    chunks.push(decoder.decode(data, { stream: offset < length }));
+    const lines = decoder.decode(data, { stream: offset < length }).split("\n");
+    lines[0] = pending + lines[0];
+    pending = lines.pop()!;
+    for (const line of lines) accept(JSON.parse(line));
   }
-  return JSON.parse(chunks.join(""));
+  if (pending) throw new Error("incomplete record");
 }
 
-async function writeTransfer(session: string, value: unknown) {
-  const json = JSON.stringify(value);
-  let offset = 0;
-  for (let i = 0; i < json.length; ) {
-    let end = Math.min(i + 256 * 1024, json.length);
-    // Keep surrogate pairs together even at a chunk boundary.
-    if (end < json.length && /[\ud800-\udbff]/.test(json[end - 1])) end--;
-    offset = await invoke<number>("write_transfer", { session, offset, chunk: json.slice(i, end) });
-    i = end;
+async function writeTransfer(session: string, parts: Iterable<string>) {
+  let offset = 0,
+    buffer = "";
+  async function send(end: number) {
+    if (end < buffer.length && /[\ud800-\udbff]/.test(buffer[end - 1])) end--;
+    offset = await invoke<number>("write_transfer", { session, offset, chunk: buffer.slice(0, end) });
+    buffer = buffer.slice(end);
   }
+  for (const part of parts) {
+    buffer += part;
+    while (buffer.length > 256 * 1024) await send(256 * 1024);
+  }
+  if (buffer) await send(buffer.length);
 }
 
 export const local = {
   beginTransfer: (session: string) => invoke<void>("begin_transfer", { session }),
   endTransfer: (session: string, accept?: string) => invoke<void>("end_transfer", { session, accept }),
   transferProgress: (session: string) => invoke<number>("transfer_progress", { session }),
-  async validTransferImage(operation: string, id: string) {
-    const bytes = await invoke<ArrayBuffer>("transfer_image", { operation, id });
-    const url = URL.createObjectURL(new Blob([bytes]));
+  async validTransferImage(operation: string, id: string, size: number, cancelled: () => boolean) {
+    const read = (offset: number, length: number) => {
+      if (cancelled()) throw new Error("cancel");
+      return invoke<ArrayBuffer>("transfer_image", { operation, id, offset, length });
+    };
+    let limited = false;
+    if (
+      !(await safeImageDimensions(size, read, () => {
+        limited = true;
+      }))
+    )
+      return limited ? "limited" : false;
+    // Large originals have already passed size, container and SHA checks.
+    // Leave pixel decoding to the editor on demand, using managed media.
+    if (size > 32 * 1024 * 1024) return "onDemand";
+    const parts: Blob[] = [];
+    for (let offset = 0; offset < size; ) {
+      const bytes = await read(offset, Math.min(1024 * 1024, size - offset));
+      if (!bytes.byteLength || bytes.byteLength > size - offset) throw new Error("image size");
+      parts.push(new Blob([bytes]));
+      offset += bytes.byteLength;
+    }
+    const blob = new Blob(parts);
+    const url = URL.createObjectURL(blob);
     try {
       const image = new Image();
       image.src = url;
       await image.decode();
-      return image.naturalWidth > 0 && image.naturalHeight > 0;
+      return validDimensions(image.naturalWidth, image.naturalHeight);
     } catch {
       return false;
     } finally {
@@ -325,7 +355,14 @@ export const local = {
   },
   async prepareNotes(session: string, folder: boolean, ticket?: string) {
     const length = await invoke<number | null>("prepare_notes", { session, folder, ticket });
-    return length === null ? null : readTransfer<import("./lib/transfer").Selection>(session, length);
+    if (length === null) return null;
+    let selection: import("./lib/transfer").Selection | undefined;
+    await readTransfer(session, length, (row) => {
+      if (!selection) selection = { ...(row as Omit<import("./lib/transfer").Selection, "entries">), entries: [] };
+      else selection.entries.push(row as import("./lib/transfer").Entry);
+    });
+    if (!selection) throw new Error("empty selection");
+    return selection as import("./lib/transfer").Selection;
   },
   discardNotes: (operation: string) => invoke<void>("discard_notes", { operation }),
   importResult: (operation: string) => invoke<number | null>("import_result", { operation }),
@@ -333,7 +370,16 @@ export const local = {
     session: string,
     payload: Awaited<ReturnType<typeof import("./lib/transfer").planImport>>["payload"],
   ) {
-    await writeTransfer(session, payload);
+    function* records() {
+      const { notes, ...header } = payload;
+      yield JSON.stringify(header).slice(0, -1) + ',"notes":[';
+      for (const [i, note] of notes.entries()) {
+        if (i) yield ",";
+        yield JSON.stringify(note);
+      }
+      yield "]}";
+    }
+    await writeTransfer(session, records());
     return withReceiptTimeout(invoke<number>("commit_notes", { session })).finally(() => {
       writeGeneration++;
       reading.clear();
@@ -341,10 +387,25 @@ export const local = {
   },
   async transferSnapshot(session: string, spaces: string[], days?: string[]) {
     const length = await invoke<number>("transfer_snapshot", { session, spaces, days });
-    return readTransfer<import("./lib/transfer").Library>(session, length);
+    const library: import("./lib/transfer").Library = { spaces: [], assets: [] };
+    await readTransfer(session, length, (row) => {
+      const item = row as
+        | import("./lib/transfer").Library["spaces"][number]
+        | import("./model").Attachment
+        | import("./model").Note;
+      if ("folders" in item) library.spaces.push({ ...item, notes: [] });
+      else if ("filename" in item) library.assets.push(item);
+      else library.spaces.at(-1)!.notes.push(item);
+    });
+    return library;
   },
   async exportNotes(session: string, pkg: Awaited<ReturnType<typeof import("./lib/transfer").exportPackage>>) {
-    await writeTransfer(session, pkg);
+    function* records() {
+      yield JSON.stringify([pkg.assets.length, pkg.documents.length]) + "\n";
+      for (const asset of pkg.assets) yield JSON.stringify(asset) + "\n";
+      for (const document of pkg.documents) yield JSON.stringify(document) + "\n";
+    }
+    await writeTransfer(session, records());
     return invoke<string>("export_notes", { session });
   },
   savePdf: (title: string, bytes: string) => invoke<string>("save_pdf", { title, bytes }),
@@ -537,6 +598,13 @@ export async function attachmentUrl(href: string, kind: Attachment["kind"]): Pro
   if (!id) return "";
   const [attachment, root] = await Promise.all([local.attachment(id), (mediaRoot ??= invoke<string>("media_root"))]);
   if (attachment.kind !== kind) return "";
+  if (
+    kind === "image" &&
+    !(await safeImageDimensions(attachment.size, (offset, length) =>
+      invoke<ArrayBuffer>("transfer_image", { id, offset, length }),
+    ))
+  )
+    return "";
   return convertFileSrc(`${root}/${attachment.filename}`);
 }
 
