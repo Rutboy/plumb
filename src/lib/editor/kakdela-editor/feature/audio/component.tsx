@@ -1,5 +1,5 @@
 import { AudioControls } from "./controls";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AudioLines, Download, Mic, MoreHorizontal, Pause, Play, Square, Trash2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -366,10 +366,34 @@ export function AudioBlock({
 }) {
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot);
   const recording = state.phase === "recording" || state.phase === "paused";
-  const busy = state.phase === "uploading" || state.phase === "requesting";
-  const canDrop = !state.src && !busy && !recording && editable;
+  const importing = state.phase === "importing";
+  const busy = importing || state.phase === "uploading" || state.phase === "requesting";
+  const block = useRef<HTMLElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const upload = useRef<HTMLButtonElement>(null);
+  const pickerFocus = useRef(false);
+  const cancelFocused = useRef(false);
+  useLayoutEffect(() => {
+    const element = block.current;
+    if (!element) return;
+    const { activeElement, body } = element.ownerDocument;
+    if (importing) {
+      if (pickerFocus.current && (activeElement === body || element.contains(activeElement))) cancel.current?.focus();
+      pickerFocus.current = false;
+    } else if (cancelFocused.current) {
+      cancelFocused.current = false;
+      if (activeElement === body) {
+        (upload.current ?? element.querySelector<HTMLElement>(".kakdela-audio-more"))?.focus();
+      }
+    }
+  }, [importing]);
+
   const chooseFile = () => {
-    if (canEdit()) void session.pick();
+    if (!canEdit()) return;
+    pickerFocus.current = true;
+    void session.pick().finally(() => {
+      pickerFocus.current = false;
+    });
   };
   const removeBlock = () => {
     if (canEdit() && session.confirmDiscard?.(remove) !== false) remove();
@@ -379,18 +403,18 @@ export function AudioBlock({
   };
   return (
     <section
+      ref={block}
       className="kakdela-audio"
       aria-label={label || editorText("Аудиоблок")}
       data-phase={state.phase}
       onDragOver={(event) => {
-        if (canDrop && event.dataTransfer.types.includes("Files")) event.preventDefault();
+        if (!state.src && editable && event.dataTransfer.types.includes("Files")) event.preventDefault();
       }}
       onDrop={(event) => {
-        const file = event.dataTransfer.files[0];
-        if (!canDrop || !file || !canEdit()) return;
+        if (!event.dataTransfer.types.includes("Files")) return;
+        // Explorer and Finder drops enter through the native one-use ticket.
         event.preventDefault();
         event.stopPropagation();
-        void session.upload(file);
       }}
     >
       {!state.src && !busy && !recording && (
@@ -400,7 +424,7 @@ export function AudioBlock({
               <AudioLines aria-hidden />
               <div className="kakdela-audio-intro">
                 <strong>{editorText("Аудио")}</strong>
-                <span className="kakdela-audio-hint">{editorText("Запись до 3 часов · аудиофайл")}</span>
+                <span className="kakdela-audio-hint">{editorText("Запись до 3 часов · аудио или видео")}</span>
               </div>
             </div>
             {state.phase !== "upload-error" && editable && (
@@ -417,7 +441,7 @@ export function AudioBlock({
                   <Mic aria-hidden />
                   {editorText("Записать")}
                 </Button>
-                <Button type="button" variant="ghost" size="compact" onClick={chooseFile}>
+                <Button ref={upload} type="button" variant="ghost" size="compact" onClick={chooseFile}>
                   <Upload aria-hidden />
                   {editorText("Загрузить")}
                 </Button>
@@ -430,7 +454,27 @@ export function AudioBlock({
           )}
         </>
       )}
-      {busy && (
+      {importing && (
+        <div className="kakdela-audio-status flex-wrap">
+          <Spinner aria-hidden />
+          <span className="flex-1" role="status">
+            {editorText("Импортируем аудио…")}
+          </span>
+          <Button
+            ref={cancel}
+            type="button"
+            variant="ghost"
+            size="compact"
+            onFocus={() => {
+              cancelFocused.current = true;
+            }}
+            onClick={() => session.cancelImport()}
+          >
+            {editorText("Отменить импорт")}
+          </Button>
+        </div>
+      )}
+      {busy && !importing && (
         <div className="kakdela-audio-status" role="status">
           <Spinner aria-hidden />
           <div className="kakdela-audio-intro">
@@ -448,7 +492,7 @@ export function AudioBlock({
       {recording && <Recorder state={state} editable={editable} canEdit={canEdit} session={session} />}
       {state.src && !busy && !recording && (
         <AudioPlayer
-          key={state.src}
+          key={"player:" + state.src}
           src={state.src}
           label={label}
           editable={editable}
@@ -459,7 +503,7 @@ export function AudioBlock({
       )}
       {jobs && state.phase === "ready" && state.src && ensureOccurrence && replaceTranscript && (
         <AudioControls
-          key={state.src}
+          key={"jobs:" + state.src}
           host={jobs}
           src={state.src}
           occurrence={occurrence || null}

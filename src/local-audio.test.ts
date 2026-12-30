@@ -8,8 +8,18 @@ vi.mock("./confirm-action", () => ({ confirmAction: vi.fn() }));
 
 vi.mock("./platform", async (load) => ({
   ...(await load<typeof import("./platform")>()),
-  local: { putFile: vi.fn(), pickAttachments: vi.fn() },
+  local: { putFile: vi.fn(), pickAttachments: vi.fn(), importDrop: vi.fn(), cancelAudioImport: vi.fn(async () => {}) },
 }));
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
 
 const id = "04a90af5-bf47-4d2e-8b4d-fc1ca724c857";
 const href = `/api/audio/${id}`;
@@ -134,33 +144,101 @@ it("keeps paused time out of the elapsed recording and saves once when stopped w
   }
 });
 
-it("keeps the previous recording and retries the same local draft after a failed import", async () => {
+it("keeps the saved recording when a replacement fails or the picker closes", async () => {
   const previous = "/api/audio/11111111-1111-4111-8111-111111111111";
   const persist = vi.fn(() => true);
-  const draft = new File(["recording"], "replacement.webm", { type: "audio/webm" });
-  vi.mocked(local.putFile).mockRejectedValueOnce(new Error("import failed"));
   const session = createLocalAudio(previous, persist, "en", vi.fn());
   try {
-    await session.upload(draft);
-    expect(session.getSnapshot()).toMatchObject({ phase: "upload-error", src: previous });
-    expect(persist).not.toHaveBeenCalled();
+    vi.mocked(local.pickAttachments).mockRejectedValueOnce("audio_no_track").mockResolvedValueOnce([]);
     await session.pick();
-    expect(session.getSnapshot()).toMatchObject({ phase: "upload-error", src: previous });
-    await session.retryUpload();
-    expect(local.putFile).toHaveBeenNthCalledWith(1, draft);
-    expect(local.putFile).toHaveBeenNthCalledWith(2, draft);
-    expect(persist).toHaveBeenCalledExactlyOnceWith(href);
-    expect(session.getSnapshot()).toMatchObject({ phase: "ready", src: href });
+    expect(session.getSnapshot()).toMatchObject({
+      phase: "ready",
+      src: previous,
+      error: "This video has no audio track",
+    });
+    await session.pick();
+    expect(session.getSnapshot()).toMatchObject({ phase: "ready", src: previous });
+    expect(persist).not.toHaveBeenCalled();
+    expect(local.putFile).not.toHaveBeenCalled();
   } finally {
     session.destroy();
   }
 });
 
+it("cancels the current UUID, releases busy, and ignores a late success after retry", async () => {
+  const persist = vi.fn(() => true);
+  const setBusy = vi.fn();
+  const session = createLocalAudio("", persist, "en", setBusy);
+  const old = deferred<(typeof attachment)[]>();
+  const next = deferred<(typeof attachment)[]>();
+  vi.mocked(local.pickAttachments).mockReturnValueOnce(old.promise);
+  vi.mocked(local.importDrop).mockReturnValueOnce(next.promise);
+  const choosing = session.pick();
+  const operation = vi.mocked(local.pickAttachments).mock.calls[0][1];
+  expect(operation).toMatch(/^[a-f0-9-]{36}$/);
+  expect(setBusy).toHaveBeenLastCalledWith(true);
+  await session.drop("ignored-ticket");
+  expect(local.importDrop).not.toHaveBeenCalled();
+  session.cancelImport();
+  session.cancelImport();
+  expect(local.cancelAudioImport).toHaveBeenCalledExactlyOnceWith(operation);
+  expect(setBusy).toHaveBeenLastCalledWith(false);
+  const dropping = session.drop("fresh-ticket");
+  const nextOperation = vi.mocked(local.importDrop).mock.calls[0][2];
+  expect(local.importDrop).toHaveBeenCalledExactlyOnceWith("fresh-ticket", true, nextOperation);
+  expect(nextOperation).not.toBe(operation);
+  old.resolve([attachment]);
+  await choosing;
+  expect(persist).not.toHaveBeenCalled();
+  expect(session.getSnapshot().phase).toBe("importing");
+  next.resolve([attachment]);
+  await dropping;
+  expect(persist).toHaveBeenCalledExactlyOnceWith(href, attachment.name);
+  expect(setBusy).toHaveBeenLastCalledWith(false);
+  expect(local.putFile).not.toHaveBeenCalled();
+  session.destroy();
+});
+
+it("cancels at teardown and ignores a late rejection", async () => {
+  const persist = vi.fn(() => true);
+  const setBusy = vi.fn();
+  const session = createLocalAudio("", persist, "ru", setBusy);
+  const result = deferred<(typeof attachment)[]>();
+  vi.mocked(local.importDrop).mockReturnValueOnce(result.promise);
+  const importing = session.drop("ticket");
+  const operation = vi.mocked(local.importDrop).mock.calls[0][2];
+  session.destroy();
+  expect(local.cancelAudioImport).toHaveBeenCalledExactlyOnceWith(operation);
+  expect(setBusy).toHaveBeenLastCalledWith(false);
+  result.reject("audio_cancelled");
+  await importing;
+  expect(persist).not.toHaveBeenCalled();
+  expect(session.getSnapshot().error).toBeUndefined();
+});
+
+it.each([
+  ["audio_invalid", "Не удалось обработать файл. Попробуйте другой файл."],
+  ["audio_unsupported", "Этот аудиокодек не поддерживается"],
+  ["audio_no_track", "В этом видео нет звуковой дорожки"],
+  ["audio_timeout", "Время импорта аудио истекло. Попробуйте ещё раз."],
+  ["too_large", "Файл превышает ограничения импорта аудио"],
+  ["conflict", "Элемент изменился или уже существует"],
+  ["file", "Не удалось прочитать или записать файл"],
+  ["audio_cancelled", undefined],
+])("restores the transient block and localizes %s", async (code, error) => {
+  const persist = vi.fn(() => true);
+  const session = createLocalAudio("", persist, "ru", vi.fn());
+  vi.mocked(local.importDrop).mockRejectedValueOnce(code);
+  await session.drop("ticket");
+  expect(session.getSnapshot()).toMatchObject({ src: "", phase: "empty", error });
+  expect(persist).not.toHaveBeenCalled();
+  session.destroy();
+});
+
 it.each(["drop", "pick"])("protects the original recording through a failed replacement via %s", async (method) => {
   const persist = vi.fn(() => true);
   const session = createLocalAudio("", persist, "en", vi.fn());
-  const replacement = new File(["other"], "other.webm", { type: "audio/webm" });
-  const replace = () => (method === "drop" ? session.upload(replacement) : session.pick());
+  const replace = () => (method === "drop" ? session.drop("ticket") : session.pick());
   try {
     vi.mocked(local.putFile).mockRejectedValueOnce(new Error("disk full"));
     await session.record();
@@ -174,11 +252,11 @@ it.each(["drop", "pick"])("protects the original recording through a failed repl
     expect(local.putFile).toHaveBeenCalledTimes(1);
     expect(local.pickAttachments).not.toHaveBeenCalled();
     vi.mocked(confirmAction).mockResolvedValueOnce(true);
-    if (method === "drop") vi.mocked(local.putFile).mockRejectedValueOnce(new Error("still full"));
+    if (method === "drop") vi.mocked(local.importDrop).mockRejectedValueOnce("file");
     else vi.mocked(local.pickAttachments).mockResolvedValueOnce([]);
     await replace();
-    if (method === "drop") expect(local.putFile).toHaveBeenLastCalledWith(replacement);
-    else expect(local.pickAttachments).toHaveBeenCalledWith("audio");
+    if (method === "drop") expect(local.importDrop).toHaveBeenCalledWith("ticket", true, expect.any(String));
+    else expect(local.pickAttachments).toHaveBeenCalledWith("audio", expect.any(String));
     expect(session.getSnapshot().phase).toBe("upload-error");
     expect(persist).not.toHaveBeenCalled();
     await session.retryUpload();
@@ -196,15 +274,17 @@ it.each(["drop", "pick"])("commits a replacement via %s only after consent", asy
     await session.record();
     activeRecorder?.onerror?.();
     vi.mocked(confirmAction).mockResolvedValueOnce(true);
-    if (method === "drop") await session.upload(new File(["replacement"], "replacement.webm"));
-    else {
+    if (method === "drop") {
+      vi.mocked(local.importDrop).mockResolvedValueOnce([attachment]);
+      await session.drop("ticket");
+    } else {
       vi.mocked(local.pickAttachments).mockResolvedValueOnce([attachment]);
       await session.pick();
     }
     expect(confirmAction).toHaveBeenCalledTimes(1);
     expect(session.getSnapshot()).toMatchObject({ phase: "ready", src: href });
     await session.retryUpload();
-    expect(persist).toHaveBeenCalledExactlyOnceWith(href);
+    expect(persist).toHaveBeenCalledExactlyOnceWith(...(method === "drop" ? [href, attachment.name] : [href]));
   } finally {
     session.destroy();
   }

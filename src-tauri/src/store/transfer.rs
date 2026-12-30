@@ -410,6 +410,14 @@ pub(crate) struct Stage {
     archive: bool,
     seal: Sha256,
 }
+pub(crate) fn staging_folder(root: &Path, operation: &str) -> Result<tempfile::TempDir> {
+    valid_id(operation)?;
+    Ok(tempfile::Builder::new()
+        .prefix(&format!("{PREFIX}{operation}"))
+        .rand_bytes(0)
+        .tempdir_in(root)?)
+}
+
 impl Stage {
     #[cfg(test)]
     pub fn prepare(root: &Path, paths: Vec<PathBuf>) -> Result<Self> {
@@ -417,10 +425,7 @@ impl Stage {
     }
     pub fn prepare_with(root: &Path, paths: Vec<PathBuf>, progress: Progress) -> Result<Self> {
         let operation = Uuid::new_v4().to_string();
-        let folder = tempfile::Builder::new()
-            .prefix(&format!("{PREFIX}{operation}"))
-            .rand_bytes(0)
-            .tempdir_in(root)?;
+        let folder = staging_folder(root, &operation)?;
         let mut stage = Self {
             bodies: tempfile::tempfile_in(root)?,
             folder,
@@ -724,10 +729,15 @@ impl Stage {
                     seal_entry(&mut self.seal, path, size, &digest);
                 }
                 out.sync_all()?;
-                if suffix == "m4a"
-                    && !crate::ai::valid_m4a(media::regular_file(&target)?, || {
-                        self.progress.check().is_err()
-                    })
+                if (matches!(suffix, "m4a" | "webm")
+                    && !paged
+                    && !media::audio_container_only(&target, suffix, || {
+                        self.progress.check().is_ok()
+                    })?)
+                    || (suffix == "m4a"
+                        && !crate::ai::valid_m4a(media::regular_file(&target)?, || {
+                            self.progress.check().is_err()
+                        }))
                 {
                     if paged {
                         return Err(Error::Invalid);

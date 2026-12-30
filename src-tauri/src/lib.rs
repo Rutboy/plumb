@@ -1,4 +1,5 @@
 mod ai;
+mod audio_media;
 #[cfg(windows)]
 mod file_drop;
 mod media;
@@ -108,20 +109,97 @@ impl AppState {
         Ok((calendar_filename(path)?, media::read_ics(path)?))
     }
 
-    fn import_file_drop(&self, ticket: &str, audio_only: bool) -> Result<Vec<Attachment>> {
-        let paths = self
-            .dropped_files
+    fn take_file_drop(&self, ticket: &str) -> Result<Vec<PathBuf>> {
+        self.dropped_files
             .lock()
             .map_err(|_| Error::Database)?
             .remove(ticket)
-            .ok_or(Error::Missing)?;
-        let store = self.store()?;
-        if audio_only {
-            let path = paths.first().ok_or(Error::Invalid)?;
-            return Ok(vec![store.import_audio_file(path)?]);
-        }
-        store.import_files(&paths)
+            .ok_or(Error::Missing)
     }
+
+    fn take_audio_drop(&self, ticket: &str) -> Result<PathBuf> {
+        let paths = self.take_file_drop(ticket)?;
+        let [path] = paths.as_slice() else {
+            return Err(Error::Invalid);
+        };
+        Ok(path.clone())
+    }
+
+    #[cfg(test)]
+    fn import_file_drop(&self, ticket: &str, audio_only: bool) -> Result<Vec<Attachment>> {
+        if audio_only {
+            let path = self.take_audio_drop(ticket)?;
+            let store = self.store()?;
+            let audio = Store::prepare_audio(&path, &store.root, || true)?;
+            return Ok(vec![store.publish_audio(audio, || true)?]);
+        }
+        let paths = self.take_file_drop(ticket)?;
+        self.store()?.import_files(&paths)
+    }
+}
+
+#[derive(Default)]
+struct AudioImports(Mutex<Option<(uuid::Uuid, std::sync::Arc<AtomicBool>)>>);
+
+struct AudioImport<'a> {
+    imports: &'a AudioImports,
+    stop: std::sync::Arc<AtomicBool>,
+}
+
+impl AudioImports {
+    fn begin(&self, id: Option<uuid::Uuid>) -> Result<AudioImport<'_>> {
+        let mut slot = self.0.lock().map_err(|_| Error::Database)?;
+        if slot.is_some() {
+            return Err(Error::Conflict);
+        }
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        *slot = Some((id.unwrap_or_else(uuid::Uuid::new_v4), stop.clone()));
+        Ok(AudioImport {
+            imports: self,
+            stop,
+        })
+    }
+
+    fn cancel(&self, id: Option<uuid::Uuid>) {
+        if let Ok(slot) = self.0.lock() {
+            if let Some((_, stop)) = slot
+                .as_ref()
+                .filter(|(current, _)| id.is_none_or(|id| id == *current))
+            {
+                stop.store(true, Ordering::SeqCst);
+            }
+        }
+    }
+}
+
+impl Drop for AudioImport<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut slot) = self.imports.0.lock() {
+            *slot = None;
+        }
+    }
+}
+
+#[tauri::command]
+fn cancel_audio_import(imports: State<'_, AudioImports>, operation: uuid::Uuid) {
+    imports.cancel(Some(operation));
+}
+
+async fn import_selected_audio(
+    app: tauri::AppHandle,
+    path: PathBuf,
+    operation: &AudioImport<'_>,
+) -> Result<Vec<Attachment>> {
+    let stop = operation.stop.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let root = state.store()?.root.clone();
+        let active = || !stop.load(Ordering::SeqCst);
+        let output = Store::prepare_audio(&path, &root, active)?;
+        Ok(vec![state.store()?.publish_audio(output, active)?])
+    })
+    .await
+    .map_err(|_| Error::File)?
 }
 
 #[tauri::command]
@@ -234,7 +312,11 @@ fn mutate(
 }
 
 #[tauri::command]
-async fn pick_attachments(app: tauri::AppHandle, kind: Option<String>) -> Result<Vec<Attachment>> {
+async fn pick_attachments(
+    app: tauri::AppHandle,
+    kind: Option<String>,
+    operation: Option<uuid::Uuid>,
+) -> Result<Vec<Attachment>> {
     let state = app.state::<AppState>();
     let russian: bool = state.store()?.db.query_row(
         "SELECT coalesce(language = 'ru', 0) FROM settings WHERE id=1",
@@ -251,12 +333,34 @@ async fn pick_attachments(app: tauri::AppHandle, kind: Option<String>) -> Result
             },
             &["png", "jpg", "jpeg", "gif", "webp", "bmp", "avif"],
         ),
-        Some("audio") => dialog.add_filter(
-            if russian { "Аудио" } else { "Audio" },
-            &["mp3", "m4a", "aac", "wav", "ogg", "opus", "webm", "flac"],
-        ),
         _ => dialog,
     };
+    if kind.as_deref() == Some("audio") {
+        let imports = app.state::<AudioImports>();
+        let lease = imports.begin(operation)?;
+        let picked = dialog
+            .add_filter(
+                if russian {
+                    "Аудио и видео"
+                } else {
+                    "Audio and video"
+                },
+                &[
+                    "mp3", "m4a", "aac", "wav", "ogg", "oga", "opus", "webm", "flac", "mp4", "mov",
+                    "mkv", "avi",
+                ],
+            )
+            .blocking_pick_file();
+        let Some(path) = picked else {
+            return Ok(Vec::new());
+        };
+        return import_selected_audio(
+            app.clone(),
+            path.into_path().map_err(|_| Error::Invalid)?,
+            &lease,
+        )
+        .await;
+    }
     let Some(paths) = dialog.blocking_pick_files() else {
         return Ok(Vec::new());
     };
@@ -273,9 +377,18 @@ async fn import_drop(
     app: tauri::AppHandle,
     ticket: String,
     audio_only: Option<bool>,
+    operation: Option<uuid::Uuid>,
 ) -> Result<Vec<Attachment>> {
-    app.state::<AppState>()
-        .import_file_drop(&ticket, audio_only == Some(true))
+    let state = app.state::<AppState>();
+    if audio_only == Some(true) {
+        let imports = app.state::<AudioImports>();
+        let lease = imports.begin(operation)?;
+        let path = state.take_audio_drop(&ticket)?;
+        return import_selected_audio(app.clone(), path, &lease).await;
+    }
+    let paths = state.take_file_drop(&ticket)?;
+    let store = state.store()?;
+    store.import_files(&paths)
 }
 
 fn calendar_filename(path: &std::path::Path) -> Result<String> {
@@ -602,7 +715,8 @@ pub fn run() {
         .setup(|app| {
             app.manage(ai::Service::new(&app.path().app_data_dir()?));
             app.manage(transfer::Pending::default());
-            app.manage(transfer::Sessions::default());
+            app.manage(transfer::Sessions::default())
+                .manage(AudioImports::default());
             app.manage(AppState {
                 store: OnceLock::new(),
                 audio: OnceLock::new(),
@@ -619,6 +733,7 @@ pub fn run() {
         })
         .on_window_event(|window, event| match event {
             tauri::WindowEvent::CloseRequested { api, .. } => {
+                window.state::<AudioImports>().cancel(None);
                 if window
                     .state::<AppState>()
                     .close_guard
@@ -660,6 +775,7 @@ pub fn run() {
             mutate,
             pick_attachments,
             import_drop,
+            cancel_audio_import,
             read_calendar,
             calendar_import,
             calendar_accounts,
@@ -690,6 +806,7 @@ pub fn run() {
         .expect("Plumb could not start")
         .run(|app, event| {
             if let tauri::RunEvent::ExitRequested { api, .. } = event {
+                app.state::<AudioImports>().cancel(None);
                 if app.state::<AppState>().close_guard.load(Ordering::SeqCst) {
                     if let Some(window) = app.get_webview_window("main") {
                         api.prevent_exit();

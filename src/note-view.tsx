@@ -22,6 +22,7 @@ import { NoteContentEditor } from "./components/note-content-editor";
 import { Button } from "./components/ui/button";
 import { Skeleton } from "./components/ui/skeleton";
 import {
+  dropIntoAudioBlock,
   KakDelaEditor,
   type KakDelaEditorExperience,
   type KakDelaEditorImageOptions,
@@ -929,19 +930,28 @@ export function NoteView(props: Props) {
     const current = editor.current;
     if (!current || readonly) return;
     const view = current.editor.action((ctx) => ctx.get(editorViewCtx));
-    const targets = captureNativeDrop(view, drop, !recordings.current.size);
+    const targets = captureNativeDrop(view, drop);
     if (!targets) return;
     if (importingDrop.current) {
       props.onError("busy_media");
+      return;
+    }
+    if (targets.audioOnly) {
+      if (recordings.current.size) {
+        latest.current.onError("busy_media");
+        return;
+      }
+      current.retireAI();
+      dropIntoAudioBlock(view, targets.position, drop.ticket);
       return;
     }
     current.retireAI();
     importingDrop.current = true;
     try {
       trackNativeDrop(view, targets);
-      const attachments = await local.importDrop(drop.ticket, targets.audioOnly);
+      const attachments = await local.importDrop(drop.ticket, false);
       if (!attachments.length || editor.current !== current || view.isDestroyed || !view.editable) return;
-      current.editor.action((ctx) => finishNativeDrop(view, attachments, ctx.get(parserCtx), !recordings.current.size));
+      current.editor.action((ctx) => finishNativeDrop(view, attachments, ctx.get(parserCtx)));
     } catch (error) {
       props.onError(error);
     } finally {

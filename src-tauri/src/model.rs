@@ -11,6 +11,11 @@ pub enum Error {
     File,
     Backup,
     TooLarge,
+    AudioInvalid,
+    AudioUnsupported,
+    AudioNoTrack,
+    AudioCancelled,
+    AudioTimeout,
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

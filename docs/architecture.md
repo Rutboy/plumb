@@ -191,6 +191,36 @@ On the first local call the model declares the change types requested by the use
 
 The isolated authorization check receives the composer scope from the admitted conversation revision. A single browse result under ALL_SPACES cannot impersonate CURRENT_SPACE. For new notes, an omitted folder means the root in the selected workspace. When only a proposal is displayed, the reviewer checks the exact batch without assessing an unused draft. The host supplies the neutral prepared status. Mixed proposals with sourced prose retain per-block proof checks. The separate intent verdict, complete evidence checks and native policy still gate execution. Ask is the default. Auto also needs an unchanged conversation policy epoch, successful review of the proposed changes against the user request, and an available Chat view. When the editor is mounted, the proposal requires manual review. This conservative desktop rule protects unsaved input, editor AI and summary insertions. Navigation waits during commits. Replacement proposals and manually edited destinations require confirmation. Applying, rejecting, checking or undoing never calls the provider.
 
+### Native audio import
+
+For replacement and new audio blocks, the main renderer calls
+`pick_attachments({ kind: "audio", operation })` or
+`import_drop({ ticket, audioOnly: true, operation })`. The picker accepts one
+file and returns an empty list on dismissal. Drop requires one file and consumes
+a native one-use ticket. Each succeeds with one existing `Attachment` record
+with `kind: "audio"`, a managed `.m4a` filename and the output byte count.
+The attachment commit precedes the renderer's existing Markdown save. Update the
+block only after success and retain the prior attachment reference on error.
+
+`operation` is an optional renderer-generated UUID. Use a fresh UUID per
+selection to enable `cancel_audio_import({ operation })`. Cancellation takes
+effect before publication, and a conflicting active operation returns
+`conflict`. Closing the window requests cancellation. Rejections include
+`audio_invalid` for invalid media or inconsistent bytes, `audio_unsupported`
+for unsupported media, `audio_no_track` for video without audio,
+`audio_cancelled`, `audio_timeout`, `too_large` and existing storage errors.
+
+The shared probe opens only native file handles and limits formats and streams.
+It selects the first supported default audio track or the first supported track
+in container order. The editor accepts MP4, MOV, WebM, MKV and AVI plus audio
+files. The original source is privately staged with a 1 GiB bound. The selected
+audio's actual decoded PCM determines the three-hour limit. The saved output is
+audio-only mono AAC-LC M4A, bounded at 120 MiB and checked by decoding before
+publication. Picture duration and incoming metadata do not lengthen the
+attachment. FFmpeg and ffprobe are built and packaged with Plumb. They receive
+inherited descriptors and bounded buffers, without a renderer-controlled path
+or network protocol.
+
 ### Chat attachments
 
 The paperclip and native drop tickets select up to ten files per message. Preparation is local. The main provider sees a catalog of at most 100 accepted files with names, versions, formats and message positions. After Send it can request extracts, speech recognition or a summary. For sensitive files consider both provider processing and optional public web research before sending. Draft files never enter history or model input.
@@ -203,7 +233,7 @@ The [document extractor](../src-tauri/extractor/src/lib.rs) uses an import-free 
 
 For a sum or sum of products the model selects a complete table citation, one or two distinct column names and up to four typed equality conditions joined by AND. Rust verifies unique headers, offsets, row and column coverage, formula cache availability and numeric cell types. It enumerates the matching rows itself, uses checked decimal arithmetic on extracted values with up to six fractional digits per operand, and shows the filter, source rows, operands and result. Partial windows, unsupported precision, ambiguous headers, no matching rows and overflow do not produce a total. A reviewed multiplication in prose can be reconstructed only for an unambiguous two-column product with operand proofs and a selection label. Whole-row proofs must match the selected rows exactly, including their types and multiplicities. Other analyses still depend on semantic interpretation. There is no expression interpreter or provider access to SQL.
 
-[Recording tools](../src-tauri/src/ai/chat/recordings.rs) accept MP3, M4A, WAV, OGG, WEBM, AAC, FLAC, MP4 and MOV with a supported audio codec. Up to three recordings of 64 MiB and three hours each share the ten-file limit. Video contributes sound only. The existing native Symphonia and Opus pipeline checks container and duration, records per-minute WAV hashes and produces bounded 16 kHz mono chunks again on demand. This native decoder runs in the app process, outside the document VM. No external decoder is installed.
+[Recording tools](../src-tauri/src/ai/chat/recordings.rs) accept MP3, M4A, WAV, OGG, WEBM, AAC, FLAC, MP4 and MOV with a supported audio codec. Up to three recordings of 64 MiB and three hours each share the ten-file limit. Video contributes sound only. The [native media pipeline](#native-audio-import) shared with the editor checks the container, picks the audio track and decodes bounded 16 kHz mono WAV chunks in both passes. Inspection stores the decoder version and per-minute WAV hashes. Existing manifests without a decoder version keep the original Symphonia and Opus path to preserve their checkpoint hashes. A decoder change must preserve the byte contract for recorded manifests or retain the versioned decoder.
 
 Chat reuses the editor STT transport, response reader, 18,000-unit splitting and five-level reduction with the current question. Each paid media stage uses a submitted receipt, a profile check and a guarded result. Up to 240 media calls per run, 180 seconds per STT part and 600 seconds per text step are further constrained by the run deadline. Confirmed parts survive a different question. The text stage also keys on the question and input. Only explicit retry may reuse a confirmed initial media tool choice with the same input, policy and connection. Startup never resubmits an interrupted operation. The original conversation still shows saved results and files.
 

@@ -19,3 +19,12 @@ FullCalendar React 7.2.0 is distributed with a local patch for resize scheduling
 - The [full dependency inventory](docs/dependency-inventory.txt) includes tooling, tests and other platforms from both lockfiles. The [license review](docs/dependency-licenses.md) records the release scope and upstream notice sources.
 
 When distributing installers, make the corresponding source for that build available alongside the packages and retain the source references in the notices.
+
+## FFmpeg media tools
+
+The installer includes FFmpeg and ffprobe 8.1.4. FFmpeg is copyright the FFmpeg
+developers and is distributed under LGPL-2.1-or-later. The installer includes
+the license text and the corresponding source reference in `licenses/ffmpeg/`.
+The unmodified source is
+[ffmpeg-8.1.4.tar.xz](https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz).
+The [build recipe](scripts/build-media.sh) records the source digest and options.

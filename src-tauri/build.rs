@@ -63,6 +63,7 @@ fn main() {
             "mutate",
             "pick_attachments",
             "import_drop",
+            "cancel_audio_import",
             "read_calendar",
             "calendar_import",
             "calendar_accounts",

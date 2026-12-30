@@ -2,7 +2,7 @@ export const MAX_RECORDING_SECONDS = 3 * 60 * 60;
 
 export type AudioBlockSnapshot = {
   src: string;
-  phase: "empty" | "requesting" | "recording" | "paused" | "uploading" | "ready" | "upload-error";
+  phase: "empty" | "requesting" | "recording" | "paused" | "uploading" | "importing" | "ready" | "upload-error";
   elapsed: number;
   error?: string;
 };
@@ -14,7 +14,8 @@ export interface AudioBlockSession {
   pause(): void;
   resume(): void;
   finish(): void;
-  upload(file: File): Promise<void>;
+  drop(ticket: string): Promise<void>;
+  cancelImport(): void;
   pick(): Promise<void>;
   retryUpload(): Promise<void>;
   downloadDraft?(): void;
@@ -52,5 +53,5 @@ export interface AudioFeatureConfig {
   jobs?: AudioHost;
   canCreate(): boolean;
   onEntitlementRequired(): void;
-  createSession(src: string, onPersisted: (src: string) => boolean): AudioBlockSession;
+  createSession(src: string, onPersisted: (src: string, label?: string) => boolean): AudioBlockSession;
 }

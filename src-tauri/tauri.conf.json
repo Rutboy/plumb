@@ -26,7 +26,9 @@
     "active": true,
     "license": "AGPL-3.0-only",
     "licenseFile": "../LICENSE",
+    "externalBin": [".tooling/media-bin/plumb-ffmpeg", ".tooling/media-bin/plumb-ffprobe"],
     "resources": {
+      ".tooling/media-notices/": "licenses/ffmpeg/",
       "../LICENSE": "licenses/AGPL-3.0-only.txt",
       "../THIRD_PARTY_NOTICES.md": "licenses/THIRD_PARTY_NOTICES.md",
       "../public/fonts/OFL.inter.txt": "licenses/OFL.inter.txt",

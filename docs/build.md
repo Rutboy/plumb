@@ -98,6 +98,33 @@ ditto -c -k --sequesterRsrc --keepParent "$bundle/macos/Plumb.app" Plumb-univers
 
 Verify the APP again after opening the DMG and extracting the ZIP. The verifier checks bundle integrity and the signed audio-input entitlement on both architectures. Gatekeeper may still reject an ad-hoc app without Developer ID and Apple notarization. See the [Tauri signing guide](https://v2.tauri.app/distribute/sign/macos/#ad-hoc-signing) and the [browser and Finder checklist](release-validation.md#macos-browser-and-finder-acceptance).
 
+## Build the native media executables
+
+Before Rust tests or Tauri builds, download the
+[FFmpeg 8.1.4 source archive](https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz)
+for the isolated build host and run the pinned recipe from the repository root.
+
+```sh
+bash scripts/build-media.sh <rust-target-triple> <path-to-ffmpeg-archive>
+```
+
+On Windows use a MinGW-w64 Bash environment with GNU Make, binutils, an xz-capable
+tar and Node.js 24 to build the x64 helpers, then run the ordinary MSVC Tauri
+build. On Apple Silicon and Intel macOS use the matching target, Xcode command
+line tools, GNU Make and Node.js 24. A Linux x64 build can exercise the native
+decoder with a C toolchain, binutils and GNU Make. The recipe prepares
+`src-tauri/.tooling/media-bin` and `src-tauri/.tooling/media-notices`. Tauri
+packages the executables as sidecars. The installed application resolves their
+fixed names beside its own executable. It requires no download or additional
+installation during audio processing.
+
+Run the fixture-driven Rust tests with `PLUMB_TEST_MEDIA_CORPUS` pointing to the
+generator's `fixtures` directory. Run `npm run rust:test -- --lib corpus_
+--ignored --test-threads=1` after generating `--limits`. For a test binary with
+sidecars located elsewhere, `PLUMB_TEST_MEDIA_BIN` points to a directory with
+`plumb-ffmpeg` and `plumb-ffprobe` (with the Windows executable suffix there).
+Use the same build recipe when checking the release configuration.
+
 ## Installed-product checks
 
 1. Use a disposable OS account or empty library. Install the release package and launch it with networking disabled. Verify that first launch opens a personal workspace.
@@ -321,6 +348,14 @@ Follow KakDela's [provider drill](https://github.com/Rutboy/kakdela/blob/3352679
 2. Create and edit timed, multi-day, DATE and recurring events. Verify DST, floating identities, drag and resize, instance move and cancellation, series edits, notes and audio using both clients.
 3. Force an ETag race, refresh explicitly and verify the retained draft. Interrupt a write, reopen offline, reconnect and check for a single remote resource. Restore snapshots before, during and after dispatch. Confirm there is no replay.
 4. Only with separate permission and test inboxes, check organizer and guest confirmation, cancellation and actual notification delivery. Delete only the synthetic resources identified by the run ID. Verify retained materials and unaffected calendars.
+
+### Synthetic media fixtures
+
+Run `node scripts/media-corpus.mjs .tooling/run-1` with FFmpeg and ffprobe on the test host PATH. Use a fresh output directory for each run. The generator needs the libvpx, libopus, libvorbis and libmp3lame encoders. These are fixture generation tools only. Keep the output outside Git.
+
+The generator independently decodes each source track and checks its tone. Compare the **application's decoded output** against `fixtures/cases.json` using the middle half-second of the one-second signal. Track indices are zero-based among audio streams. Expect 880 Hz in second.mp4, first.mov and fallback.mov. The latter two have unsupported default tracks. Distinguish silence (0 Hz) from missing and unsupported tracks (null). Video lasts three seconds. Only the audio should determine playback length. Also check false.mp4 (WAV), truncated.mp4, damaged.mp4 and short-metadata.mkv (100 ms declared duration).
+
+Add `--limits` on a disposable volume with 5 GiB free for MP4 inputs one byte below, at and above 1 GiB and WAV inputs one sample below, at and above three hours at 16 kHz. These sparse files test input boundaries. Measure recording resources separately over three hours of live system capture.
 
 ### Audio AI smoke
 

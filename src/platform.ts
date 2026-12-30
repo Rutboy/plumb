@@ -625,8 +625,13 @@ export const local = {
     invoke<HistoryPage>("history", { workspace, id, request: { kind: "page", before } }),
   historySnapshot: (workspace: string, id: string, revision: number) =>
     invoke<Version>("history", { workspace, id, request: { kind: "snapshot", revision } }),
-  pickAttachments: (kind?: Attachment["kind"]) => invoke<Attachment[]>("pick_attachments", { kind }),
-  importDrop: (ticket: string, audioOnly: boolean) => invoke<Attachment[]>("import_drop", { ticket, audioOnly }),
+  pickAttachments: (kind: "audio", operation: string) => invoke<Attachment[]>("pick_attachments", { kind, operation }),
+  importDrop: (
+    ...[ticket, audioOnly, operation]:
+      | [ticket: string, audioOnly: false]
+      | [ticket: string, audioOnly: true, operation: string]
+  ) => invoke<Attachment[]>("import_drop", { ticket, audioOnly, operation }),
+  cancelAudioImport: (operation: string) => invoke<void>("cancel_audio_import", { operation }),
   calendarAccounts: (workspace: string, request: import("./lib/calendar/types").CalendarAccountRequest) =>
     invoke<import("./lib/calendar/types").CalendarSettingsDTO | { problem: string }>("calendar_accounts", {
       workspace,

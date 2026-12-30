@@ -5,7 +5,12 @@ use crate::ai::{
     jobs::{self, digest},
     speech, transport, Operation as TextOperation,
 };
-use std::{cell::Cell, io::Cursor, time::Instant};
+use crate::{audio_media, model::Error as MediaError};
+use std::{
+    cell::Cell,
+    io::{Cursor, Write},
+    time::Instant,
+};
 
 const LIMIT: Error = Error::ContextLimit;
 const BAD: Error = Error::InvalidRequest;
@@ -19,10 +24,9 @@ pub(super) fn inspect(
     let mut hashes = vec![];
     let mut frames = 0;
     let deadline = Instant::now() + Duration::from_secs(720);
-    let audio = decode::decode_checked(
-        Box::new(Cursor::new(bytes)),
-        false,
-        Some(ext),
+    let audio = decode_local(
+        bytes,
+        ext,
         || {
             if !active() {
                 return Err(Error::Cancelled);
@@ -41,9 +45,46 @@ pub(super) fn inspect(
     .map_err(|error| match error {
         Error::Cancelled => "INTERRUPTED",
         Error::Timeout => "TIMEOUT",
+        Error::Storage => "STORAGE",
         _ => "MEDIA",
     })?;
-    Ok(json!({"schemaVersion":1,"container":ext,"hasAudio":audio,"samples":frames,"hashes":hashes}).to_string())
+    Ok(json!({"schemaVersion":1,"decoder":audio_media::DECODER,"container":ext,"hasAudio":audio,"samples":frames,"hashes":hashes}).to_string())
+}
+
+fn decode_local(
+    bytes: Vec<u8>,
+    ext: &str,
+    mut check: impl FnMut() -> Result<()>,
+    emit: impl FnMut(Vec<u8>) -> Result<()>,
+) -> Result<bool> {
+    check()?;
+    // The existing Chat admission cap bounds this immutable database original.
+    // Demuxing needs a seekable descriptor. It never uses a renderer path.
+    let mut input = tempfile::tempfile().map_err(|_| Error::Storage)?;
+    input.write_all(&bytes).map_err(|_| Error::Storage)?;
+    drop(bytes);
+    let mut interrupted = None;
+    let decoded = audio_media::chat_pcm(
+        &mut input,
+        ext,
+        || {
+            check().map_err(|error| {
+                interrupted = Some(error);
+                MediaError::AudioCancelled
+            })
+        },
+        emit,
+    );
+    match decoded {
+        Ok(audio) => Ok(audio),
+        Err(audio_media::ChatDecodeError::Consumer(error)) => Err(error),
+        Err(audio_media::ChatDecodeError::Media(error)) => {
+            Err(interrupted.unwrap_or(match error {
+                MediaError::File => Error::Storage,
+                _ => Error::Media,
+            }))
+        }
+    }
 }
 
 pub(super) fn is_read_command(text: &str) -> bool {
@@ -202,6 +243,7 @@ fn account_text(total: &mut usize, text: &str) -> Result<()> {
 // the bounded channel belongs to the request and run deadlines, not decoding.
 fn stream_parts(
     bytes: Vec<u8>,
+    ext: Option<&str>,
     closed: impl Fn() -> bool,
     mut send: impl FnMut(Vec<u8>) -> Result<()>,
     now: impl Fn() -> Instant,
@@ -216,13 +258,21 @@ fn stream_parts(
             Ok(())
         }
     };
-    decode::decode(Box::new(Cursor::new(bytes)), false, check, |wav| {
+    let emit = |wav| {
         check()?;
         let start = now();
         send(wav)?;
         deadline.set(deadline.get() + now().duration_since(start));
         Ok(())
-    })?;
+    };
+    if let Some(ext) = ext {
+        if !decode_local(bytes, ext, check, emit)? {
+            return Err(CLOSED);
+        }
+    } else {
+        // Existing receipts carry hashes made with the original resampler.
+        decode::decode(Box::new(Cursor::new(bytes)), false, check, emit)?;
+    }
     check()
 }
 
@@ -334,10 +384,18 @@ impl Recording<'_, '_> {
                 self.budget(db, missing as i64)?;
                 original(db, &self.file)
             })?;
+            let ext = match &meta["decoder"] {
+                Value::Null => None,
+                Value::String(decoder) if decoder == audio_media::DECODER => {
+                    Some(meta["container"].as_str().ok_or(CLOSED)?.to_owned())
+                }
+                _ => return Err(CLOSED),
+            };
             let (tx, mut rx) = tokio::sync::mpsc::channel(1);
             let worker = tokio::task::spawn_blocking(move || {
                 stream_parts(
                     bytes,
+                    ext.as_deref(),
                     || tx.is_closed(),
                     |wav| tx.blocking_send(wav).map_err(|_| Error::Cancelled),
                     Instant::now,
@@ -632,6 +690,7 @@ mod tests {
         let mut parts = 0;
         stream_parts(
             wav.clone(),
+            None,
             || false,
             |_| {
                 parts += 1;
@@ -645,6 +704,7 @@ mod tests {
         assert_eq!(
             stream_parts(
                 wav.clone(),
+                None,
                 || true,
                 |_| panic!("sent after stop"),
                 Instant::now
@@ -654,6 +714,7 @@ mod tests {
         let mut emitted = 0;
         let result = stream_parts(
             wav,
+            None,
             || false,
             |_| {
                 emitted += 1;
@@ -667,6 +728,39 @@ mod tests {
         );
         assert_eq!(result, Err(Error::Timeout));
         assert!(emitted < 2);
+    }
+
+    #[test]
+    #[ignore = "requires synthetic cases.json corpus"]
+    fn corpus_chat_manifest_matches_the_second_decode() {
+        let path = std::path::PathBuf::from(std::env::var_os("PLUMB_TEST_MEDIA_CORPUS").unwrap());
+        for name in [
+            "second.mp4",
+            "first.mov",
+            "fallback.mov",
+            "enhanced.mp4",
+            "surround.mp4",
+        ] {
+            let bytes = std::fs::read(path.join(name)).unwrap();
+            let ext = name.rsplit_once('.').unwrap().1;
+            let data: Value =
+                serde_json::from_str(&inspect(bytes.clone(), ext, || true).unwrap()).unwrap();
+            assert_eq!(data["decoder"], audio_media::DECODER);
+            assert_eq!(data["hasAudio"], true);
+            let mut hashes = Vec::new();
+            stream_parts(
+                bytes,
+                Some(ext),
+                || false,
+                |wav| {
+                    hashes.push(digest(wav));
+                    Ok(())
+                },
+                Instant::now,
+            )
+            .unwrap();
+            assert_eq!(data["hashes"], json!(hashes));
+        }
     }
 
     #[test]

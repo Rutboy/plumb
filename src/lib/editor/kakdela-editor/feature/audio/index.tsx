@@ -32,6 +32,17 @@ export function hasAudioDraftInRange(view: EditorView, from: number, to: number)
   return false;
 }
 
+export function dropIntoAudioBlock(view: EditorView, position: number, ticket: string) {
+  const node = view.state.doc.nodeAt(position);
+  if (!view.editable || view.composing || node?.type.name !== "audio-block" || node.attrs.src) return;
+  for (const entry of sessionsByView.get(view) ?? []) {
+    if (entry.node === node && entry.getPos() === position) {
+      void entry.session.drop(ticket);
+      return;
+    }
+  }
+}
+
 export const audioRemarkPlugin = $remark("kakdelaAudio", () => remarkAudio);
 export const audioSchema = $nodeSchema("audio-block", () => ({
   group: "block",
@@ -150,7 +161,10 @@ export const audio: DefineFeature<AudioFeatureConfig> = (editor, config) => {
             update(current) {
               if (editable === current.editable) return;
               editable = current.editable;
-              sessions.forEach((entry) => entry.refreshEditable());
+              sessions.forEach((entry) => {
+                if (!editable) entry.session.cancelImport();
+                entry.refreshEditable();
+              });
             },
           };
         },
@@ -188,19 +202,21 @@ export const audio: DefineFeature<AudioFeatureConfig> = (editor, config) => {
     dom.contentEditable = "false";
     dom.className = "kakdela-audio-node";
     const root = createRoot(dom);
-    const session = config.createSession(String(node.attrs.src), (src) => {
+    const session = config.createSession(String(node.attrs.src), (src, label) => {
       if (destroyed || !view.editable) return false;
       const pos = getPos();
       if (pos === undefined) return false;
       const current = view.state.doc.nodeAt(pos);
-      if (!current || current.type !== node.type || current.attrs.src !== node.attrs.src) return false;
-      view.dispatch(
-        view.state.tr.setNodeMarkup(pos, undefined, {
-          ...current.attrs,
-          src,
-          occurrenceId: (current.attrs.src === src && current.attrs.occurrenceId) || crypto.randomUUID(),
-        }),
-      );
+      if (current !== node) return false;
+      const tr = view.state.tr.setNodeMarkup(pos, undefined, {
+        ...current.attrs,
+        src,
+        label: label ?? current.attrs.label,
+        occurrenceId: (current.attrs.src === src && current.attrs.occurrenceId) || crypto.randomUUID(),
+      });
+      // Preserve the native drop's independent undo step.
+      view.dispatch(label === undefined ? tr : closeHistory(tr));
+      if (label !== undefined && !view.isDestroyed) view.dispatch(closeHistory(view.state.tr));
       const applied = getPos();
       return applied !== undefined && view.state.doc.nodeAt(applied)?.attrs.src === src;
     });
@@ -258,6 +274,7 @@ export const audio: DefineFeature<AudioFeatureConfig> = (editor, config) => {
       update(next: ProseMirrorNode) {
         if (next.type !== node.type) return false;
         if (next.attrs.src !== node.attrs.src && next.attrs.src !== session.getSnapshot().src) return false;
+        if (session.getSnapshot().phase === "importing" && !next.eq(node)) session.cancelImport();
         node = next;
         entry.node = next;
         render();
