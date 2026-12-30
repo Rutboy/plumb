@@ -127,3 +127,19 @@ it("offers the original without retrying a broken or stalled preview", async () 
     vi.useRealTimers();
   }
 });
+
+it("checks actual pixels after load and releases a successful probe", async () => {
+  const close = vi.fn();
+  const bitmap = vi.fn().mockResolvedValueOnce({ close }).mockRejectedValueOnce(new Error("invalid pixels"));
+  vi.stubGlobal("createImageBitmap", bitmap);
+  const { unmount } = await setup();
+  const image = document.querySelector("img")!;
+  await act(async () => fireEvent.load(image));
+  expect(bitmap).toHaveBeenCalledWith(image, 0, 0, 1, 1);
+  expect(close).toHaveBeenCalledOnce();
+  expect(image.isConnected).toBe(true);
+  await unmount();
+  await setup();
+  await act(async () => fireEvent.load(document.querySelector("img")!));
+  expect(screen.getByRole("status")).toHaveTextContent("Image preview unavailable.");
+});

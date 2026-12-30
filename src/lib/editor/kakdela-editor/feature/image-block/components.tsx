@@ -234,7 +234,24 @@ function usePreview(src?: string) {
   }, [src]);
   return {
     unavailable: failed || src === "",
-    onLoad: () => clearTimeout(timer.current),
+    async onLoad(event: SyntheticEvent<HTMLImageElement>) {
+      const current = timer.current;
+      const image = event.currentTarget;
+      try {
+        // Chromium can fire load and resolve decode() for a PNG whose IDAT
+        // cannot produce pixels. Probe the loaded surface, never fetch a copy.
+        if (typeof createImageBitmap === "function") {
+          const pixel = await createImageBitmap(image, 0, 0, 1, 1);
+          pixel.close();
+        } else {
+          await image.decode();
+        }
+      } catch {
+        if (timer.current === current && image.isConnected) setFailed(true);
+      } finally {
+        clearTimeout(current);
+      }
+    },
     onError: () => {
       clearTimeout(timer.current);
       setFailed(true);
