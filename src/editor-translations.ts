@@ -214,6 +214,7 @@ export const editorTranslations: Record<string, string> = {
   "Найти #": "Find #",
   Начало: "Start",
   "Начните писать или введите /, чтобы открыть меню": "Start writing or type / to open the menu",
+  "Предпросмотр изображения недоступен.": "Image preview unavailable.",
   "Не удалось загрузить изображение. Проверьте подключение и свободное место, затем повторите.":
     "Could not save the image. Check available disk space and try again.",
   "Не удалось загрузить файл": "Could not add the file",

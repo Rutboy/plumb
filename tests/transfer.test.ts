@@ -9,6 +9,7 @@ vi.mock("@tauri-apps/api/core", async (original) => ({
 import {
   appendImportedMarkdown,
   conflicts,
+  checkRestore,
   exportPackage,
   inspect,
   planImport,
@@ -173,6 +174,57 @@ describe("portable notes", () => {
     const read = (title: string) => chunks[payload.notes.find((n) => n.title === title)!.body!.offset];
     expect(read("")).toBe("before\n\n---\n\nnew");
     expect(read("Source")).toBe("[see](/notes/" + payload.notes.find((n) => n.title === "Target")!.id + ")");
+  });
+  it("checks clean restore metadata bytes and keeps bindings with compact paths", async () => {
+    const chunks: string[] = [];
+    const store = {
+      async read({ offset }: { offset: number }) {
+        return chunks[offset];
+      },
+      async write(text: string) {
+        return { offset: chunks.push(text) - 1, length: new TextEncoder().encode(text).length };
+      },
+    };
+    const folder = { id: uuid(), parentId: null, name: "Папка", filter: null, area: "notes" as const };
+    const dst = note("Target", "body", { folderId: folder.id });
+    const src = note("First", "[[Target]] [link](/notes/" + dst.id + ") [unknown](2.md)", {
+      wikiBindings: [{ kind: "WIKI", ordinal: 0, targetId: dst.id }],
+    });
+    const notes = [src, ...Array.from({ length: 260 }, (_, i) => note("n" + i)), dst];
+    const pkg = await exportPackage(
+      { spaces: [{ id: workspace, name: "Home", folders: [folder], notes }], assets: [] },
+      undefined,
+      store,
+      true,
+    );
+    const required = await checkRestore(pkg, [], store.read, 1_000_000);
+    await expect(checkRestore(pkg, [], store.read, required + 1)).resolves.toBe(required);
+    await expect(checkRestore(pkg, [], store.read, required)).resolves.toBe(required);
+    await expect(checkRestore(pkg, [], store.read, required - 1)).rejects.toBe("too_large");
+    const { payload } = await planImport(
+      exported(pkg.documents.map(([path], i) => ({ path, text: chunks[pkg.ranges[i].offset] }))),
+      mapping,
+      empty,
+    );
+    expect(payload.notes).toHaveLength(notes.length);
+    const restored = payload.notes.find((n) => n.title === "Target")!;
+    expect(restored.folder).toEqual(["Папка"]);
+    const first = payload.notes.find((n) => n.title === "First")!;
+    expect(first.wikiBindings[0].targetId).toBe(restored.id);
+    expect(first.markdown).toContain("/notes/" + restored.id);
+    expect(first.markdown).toContain("[unknown](2.md)");
+  });
+  it("checks the projected UTF-8 day and both dividers before writing", async () => {
+    const day = "2026-03-01";
+    const source = preview([
+      { path: "a/" + day + ".md", text: "б" },
+      { path: "b/" + day + ".md", text: "c" },
+    ]);
+    const old = { spaces: [{ id: workspace, name: "Home", folders: [], notes: [note("", "а", { day })] }], assets: [] };
+    const run = (limit: number) =>
+      planImport(source, mapping, old, undefined, local.transferBodies(uuid(), undefined, false, limit));
+    await expect(run(18)).rejects.toBe("too_large");
+    expect((await run(19)).payload.notes[0].markdown).toBe("а\n\n---\n\nб\n\n---\n\nc");
   });
   it("keeps Journal reference labels private to the incoming fragment", async () => {
     const existing = note("", "![prior][img]\n\n[img]: https://example.org/a.png", { day: "2026-03-01" });
@@ -492,6 +544,45 @@ describe("portable notes", () => {
     expect(result.payload.notes[0].markdown).toBe(body);
     expect(result.report.links).toBe(1);
   });
+  it("defers a large image after a bounded header read and preserves sealed originals on decoder failure", async () => {
+    const photo = asset("image", "original.png");
+    photo.size = 33 * 1024 * 1024;
+    const header = new DataView(new ArrayBuffer(32));
+    header.setUint32(0, 0x89504e47);
+    header.setUint32(16, 4096);
+    header.setUint32(20, 3072);
+    vi.mocked(invoke).mockResolvedValueOnce(header.buffer);
+    try {
+      expect(await local.validTransferImage(uuid(), photo.id, photo.size, () => false)).toBe("onDemand");
+      expect(invoke).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.mocked(invoke).mockReset();
+    }
+    const pkg = await exportPackage({
+      spaces: [
+        { id: workspace, name: "Home", folders: [], notes: [note("Photo", "![x](/api/images/" + photo.id + ")")] },
+      ],
+      assets: [photo],
+    });
+    const source = exported([
+      ...pkg.documents.map(([path, text]) => ({ path, text })),
+      { path: pkg.assets[0][0], asset: photo },
+    ]);
+    for (const result of [false, "limited", "onDemand"] as const) {
+      const plan = await verifiedImport(
+        source,
+        mapping,
+        empty,
+        async () => {},
+        async () => result,
+      );
+      expect(plan.payload.assets).toEqual([photo.id]);
+      expect(plan.payload.notes[0].markdown).toContain("/api/images/" + photo.id);
+      expect(plan.report.issues.at(-1)?.reason).toBe(
+        result === false ? "previewFailed" : result === "limited" ? "previewSize" : "onDemand",
+      );
+    }
+  });
   it("keeps a legacy original with restricted preview when another image fails", async () => {
     const large = asset("image", "wide.png"),
       bad = asset("image", "bad.png");
@@ -597,6 +688,15 @@ describe("portable notes", () => {
     const data = atob(doc.encode());
     expect(data).toContain("/ActualText <FEFF2192>");
     expect(data).toContain("/Subtype /Link");
+  });
+  it("positions invisible fallback text with UTF-16 mappings for PDFium", () => {
+    const doc = pdfDocument("漢😀");
+    expect(doc.supports("漢")).toBe(false);
+    doc.page(0, "1 1 1", (p) => p.image(1, 2, 24, 12, "x", 8, 8, "漢😀"));
+    const data = atob(doc.encode());
+    expect(data).toMatch(/<....> <6f22>/);
+    expect(data).toMatch(/<....> <d83dde00>/);
+    expect(data).toMatch(/3 Tr .* Tm <[0-9a-f]{8}> Tj/);
   });
   it("checks PDF offsets including binary streams", () => {
     const doc = pdfDocument();

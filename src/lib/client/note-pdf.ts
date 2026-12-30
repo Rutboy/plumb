@@ -256,7 +256,7 @@ export async function renderPdf(root: HTMLElement) {
     await document.fonts.ready;
     await Promise.all([...root.querySelectorAll("img")].map((image) => image.decode()));
     const { pdfDocument } = await import("./pdf-document");
-    const pdf = pdfDocument();
+    const pdf = pdfDocument(root.textContent);
     const rgb = palette();
     const background = rgb(getComputedStyle(root).backgroundColor);
     const runs = layout(root, rgb, pdf.supports);

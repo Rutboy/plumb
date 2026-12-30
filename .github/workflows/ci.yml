@@ -126,6 +126,39 @@ jobs:
         run: npm run rust:check
       - name: Run Rust tests
         run: npm run rust:test
+      - name: Check transfer rollback on a full NTFS image
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $id = [guid]::NewGuid().ToString()
+          $image = Join-Path $env:RUNNER_TEMP "$id.vhdx"
+          $script = Join-Path $env:RUNNER_TEMP "$id.txt"
+          try {
+            @(
+              "create vdisk file=""$image"" maximum=96 type=fixed"
+              "select vdisk file=""$image"""
+              'attach vdisk'
+              'create partition primary'
+              'format fs=ntfs quick label=PlumbTest'
+              'assign'
+            ) | Set-Content -LiteralPath $script -Encoding ascii
+            diskpart /s $script
+            if ($LASTEXITCODE) { throw 'NTFS setup failed' }
+            $disk = Get-DiskImage -ImagePath $image | Get-Disk
+            if (!$disk -or $disk.IsBoot -or $disk.IsSystem -or $disk.Size -ne 96MB) { throw 'Unexpected disk' }
+            $volume = $disk | Get-Partition | Get-Volume | Where-Object FileSystemLabel -eq PlumbTest
+            if (!$volume.DriveLetter -or $volume.FileSystem -ne 'NTFS' -or $volume.Size -gt 96MB) { throw 'Unexpected volume' }
+            $volume | Format-Table DriveLetter,FileSystem,Size,SizeRemaining
+            $env:PLUMB_TEST_SMALL_VOLUME = "$($volume.DriveLetter):\transfer"
+            New-Item -ItemType Directory -Path $env:PLUMB_TEST_SMALL_VOLUME
+            npm run rust:test -- --lib exhausted_volume_ -- --ignored --test-threads=1 --nocapture
+            if ($LASTEXITCODE) { throw 'NTFS volume tests failed' }
+          } finally {
+            if ((Get-DiskImage -ImagePath $image -ErrorAction SilentlyContinue).Attached) {
+              Dismount-DiskImage -ImagePath $image
+            }
+          }
       - name: Check transfer rollback on a full APFS image
         if: runner.os == 'macOS'
         run: |

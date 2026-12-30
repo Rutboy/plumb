@@ -9,6 +9,7 @@ export async function transferSmoke(run, ipc, scratch, fixture, downloads) {
   let workspace, other;
   const title = "Transfer " + fixture;
   const source = randomUUID();
+  const damaged = process.env.PLUMB_TEST_DAMAGED === "1";
   const large = process.env.PLUMB_TEST_LARGE === "1";
   const stress = process.env.PLUMB_TEST_STRESS === "1";
   const reimport = process.env.PLUMB_TEST_REIMPORT;
@@ -84,12 +85,13 @@ export async function transferSmoke(run, ipc, scratch, fixture, downloads) {
       await button("Import", dialog).click();
       await expect(dialog).toContainText("Notes created" + (stress ? 32002 : 1002), { timeout: 180000 });
       await expect(dialog).toContainText("Files2");
-      if (stress || process.env.PLUMB_TEST_IMAGE === "1") await expect(dialog).toContainText("Images1");
+      if (damaged) await expect(dialog).toContainText("Images2");
+      else if (stress || process.env.PLUMB_TEST_IMAGE === "1") await expect(dialog).toContainText("Images1");
       await expect(dialog).toContainText("Days created1");
       if (stress) await expect(button("Done", dialog)).toBeEnabled({ timeout: 120000 });
       console.log("Large import ms", Date.now() - start);
       await button("Done", dialog).click();
-      if (reimport && !stress && process.env.PLUMB_TEST_IMAGE === "1") {
+      if (reimport && !stress && (damaged || process.env.PLUMB_TEST_IMAGE === "1")) {
         await button("Close", settings).click();
         const { workspaces } = await ipc(page, "bootstrap", { language: "en" });
         let destination;
@@ -114,6 +116,16 @@ export async function transferSmoke(run, ipc, scratch, fixture, downloads) {
             { timeout: 15000 },
           )
           .toBe(true);
+        if (damaged) {
+          const unavailable = page
+            .locator(".ProseMirror [role=status]")
+            .filter({ hasText: "Image preview unavailable." });
+          await expect(unavailable).toBeVisible({ timeout: 35000 });
+          await expect(unavailable.getByRole("button")).toBeEnabled();
+          await expect(page.locator(".ProseMirror img")).toHaveCount(1);
+          await page.screenshot({ path: join(scratch, "transfer-damaged.png") });
+          console.log("Damaged large PNG unavailable, original downloadable and editor responsive");
+        }
         console.log("Verified full-resolution 4096x3072 shared image in editor");
       }
       if (!reimport) {

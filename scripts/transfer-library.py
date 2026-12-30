@@ -7,10 +7,12 @@ import sqlite3
 import struct
 import sys
 import zipfile
+import zlib
 
 root = Path(".tooling/desktop-smoke")
 stress = os.getenv("PLUMB_TEST_STRESS") == "1"
-image = stress or os.getenv("PLUMB_TEST_IMAGE") == "1"
+damaged = os.getenv("PLUMB_TEST_DAMAGED") == "1"
+image = damaged or stress or os.getenv("PLUMB_TEST_IMAGE") == "1"
 count = 32001 if stress else 1001
 seed = root / ("stress-seed.zip" if stress else "large-seed.zip")
 large = os.getenv("PLUMB_TEST_ZIP64") == "1"
@@ -26,6 +28,19 @@ def bitmap():
     yield struct.pack("<2sIHHIIIIHHIIIIII", b"BM", size+54, 0, 0, 54, 40, 4096, 3072, 1, 24, 0, size, 0, 0, 0, 0)
     for _ in range(36):
         yield bytes([119]) * 1048576
+
+
+def broken_png():
+    # Valid PNG signature, dimensions and chunk CRCs. The IDAT data is
+    # deliberately not a zlib stream. ZIP CRCs and the v2 seal remain valid.
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
+
+    yield b"\x89PNG\r\n\x1a\n"
+    yield chunk(b"IHDR", struct.pack(">IIBBBBB", 4096, 3072, 8, 2, 0, 0, 0))
+    for _ in range(33):
+        yield chunk(b"IDAT", bytes(1048576))
+    yield chunk(b"IEND", b"")
 
 
 def folder_name(path):
@@ -46,6 +61,8 @@ def bodies():
                                 for k, (name, _) in enumerate(files, 1))
             if image:
                 text += "\n\n![Photo](../../../../images/original.bmp)"
+            if damaged:
+                text += "\n\n![Broken](../../../../images/broken.png)"
         yield space + f"F{i%5}/{title}.md", text
     yield day, "Journal marker"
     yield target, "Cross workspace"
@@ -79,6 +96,9 @@ def fixture():
         if image:
             index["names"]["images/original.bmp"] = "Оригинал.bmp"
             write("images/original.bmp", bitmap())
+        if damaged:
+            index["names"]["images/broken.png"] = "broken.png"
+            write("images/broken.png", broken_png())
         write("plumb.json", [json.dumps(index).encode()])
         if image:
             archive.writestr("plumb.sha256", seal.hexdigest())
@@ -103,11 +123,14 @@ def compare(library):
         notes = {r[0]: r[1:] for r in records}
         assert len(notes) == len(records)
         assets = db.execute("SELECT id,name,filename,sha256 FROM attachments").fetchall()
-        assert len(assets) == 2 + int(image)
+        assert len(assets) == 2 + int(image) + int(damaged)
         for uid, name, filename, digest in assets:
             expected = hashlib.sha256()
             if name == "Оригинал.bmp":
                 for block in bitmap():
+                    expected.update(block)
+            elif name == "broken.png":
+                for block in broken_png():
                     expected.update(block)
             else:
                 k = [f[0] for f in files].index(name)
@@ -126,6 +149,9 @@ def compare(library):
             text = text.replace("../../../Beta/notes/Target.md", f"/spaces/{notes['Target'][1]}/notes/{notes['Target'][0]}")
             text = text.replace("../F2/N0002.md", "/notes/"+notes["N0002"][0])
             for asset, name, _, _ in assets:
+                if name == "broken.png":
+                    text = text.replace("../../../../images/broken.png", "/api/images/"+asset)
+                    continue
                 if name == "Оригинал.bmp":
                     text = text.replace("../../../../images/original.bmp", "/api/images/"+asset)
                     continue

@@ -20,6 +20,7 @@ import {
   inspect,
   verifiedImport,
   exportPackage,
+  checkRestore,
   conflicts,
   type Preview,
   type Mapping,
@@ -81,6 +82,7 @@ function TransferDialog({
   const [selected, select] = useState(spaces.map((s) => s.id));
   const [merge, confirm] = useState(false);
   const [busy, status] = useState("");
+  const [compact, setCompact] = useState(false);
   const [error, fail] = useState("");
   const [recovery, recover] = useState("");
   const [checking, check] = useState(importing);
@@ -129,6 +131,10 @@ function TransferDialog({
       "Оригинал сохранён. Просмотр будет проверен при открытии заметки.",
       "Original saved. Preview will be checked when you open the note.",
     ),
+    previewFailed: tr(
+      "Оригинал сохранён. Предпросмотр изображения недоступен.",
+      "Original saved. Image preview unavailable.",
+    ),
     previewSize: tr(
       "Оригинал сохранён. Разрешение слишком велико для просмотра.",
       "Original saved. Resolution too high to preview.",
@@ -151,7 +157,7 @@ function TransferDialog({
     map(next);
     confirm(false);
   }
-  async function run(task: (session: string) => Promise<void>) {
+  async function run(task: (session: string, limit: number) => Promise<void>) {
     if (active.current || complete || checking) return;
     active.current = true;
     cancelled.current = false;
@@ -171,9 +177,25 @@ function TransferDialog({
     }, 400);
     try {
       if (!(await flush())) throw new Error("save");
-      if (!cancelled.current) await local.beginTransfer(session);
-      if (!cancelled.current) await task(session);
+      if (cancelled.current) return;
+      const limit = await local.beginTransfer(session);
+      if (!cancelled.current) await task(session, limit);
     } catch (err) {
+      if (!cancelled.current && err === "too_large" && !importing) {
+        setCompact(true);
+        fail(
+          compact
+            ? tr(
+                "Освободите память или восстановите резервную копию на компьютере с большей памятью и экспортируйте оттуда.",
+                "Free memory or restore a backup on a computer with more memory and export there.",
+              )
+            : tr(
+                "Недостаточно памяти. При повторном экспорте пути в ZIP будут короче. Plumb восстановит названия и папки из индекса.",
+                "Not enough memory. Retry to use shorter ZIP paths. Plumb restores names and folders from the index.",
+              ),
+        );
+        return;
+      }
       if (!cancelled.current)
         fail(
           err === "too_large"
@@ -252,18 +274,25 @@ function TransferDialog({
     status(tr("Сохранение…", "Saving…"));
   }
   async function submit() {
-    await run(async (session) => {
+    await run(async (session, limit) => {
       if (!importing) {
         const snapshot = await local.transferSnapshot(session, selected);
-        const bodies = local.transferBodies(session);
-        const pkg = await exportPackage(snapshot, progress, bodies);
+        const bodies = local.transferBodies(session, undefined, false, limit);
+        const pkg = await exportPackage(snapshot, progress, bodies, compact);
         await bodies.flush();
+        await checkRestore(
+          pkg,
+          snapshot.assets,
+          local.transferBodies(session, undefined, true, limit).read,
+          limit,
+          progress,
+        );
         status(tr("Запись ZIP…", "Writing ZIP…"));
         saved(await local.exportNotes(session, pkg));
         return;
       }
       if (!preview || !library) return;
-      const bodies = local.transferBodies(session, preview.selection.operation);
+      const bodies = local.transferBodies(session, preview.selection.operation, false, limit);
       const { payload, report } = await verifiedImport(
         preview,
         mapping,

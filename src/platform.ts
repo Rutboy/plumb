@@ -1,3 +1,4 @@
+import { importRecords } from "./lib/transfer";
 import { safeImageDimensions, validDimensions } from "./lib/transfer-image";
 import { taskSummary } from "./lib/tasks/summary";
 import type { AIChange, AISettingsDTO } from "./lib/ai/types";
@@ -387,7 +388,7 @@ async function writeTransfer(session: string, parts: Iterable<string>) {
 
 // Raw bodies have their own cursors. Keep only a read-ahead chunk and a
 // bounded write buffer while the catalogue stays available for link resolution.
-function transferBodies(session: string, operation?: string) {
+function transferBodies(session: string, operation?: string, projected = false, limit = Infinity) {
   let bytes = new Uint8Array(0),
     start = 0,
     buffer = "",
@@ -402,14 +403,16 @@ function transferBodies(session: string, operation?: string) {
   }
   return {
     flush,
+    limit,
     async read({ offset, length }: import("./lib/transfer").BodyRange) {
+      if (length > limit) throw "too_large";
       const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
       const parts: string[] = [];
       while (length) {
         if (offset < start || offset >= start + bytes.length) {
           start = offset;
           bytes = new Uint8Array(
-            await invoke<ArrayBuffer>("read_transfer", { session, offset, body: true, operation }),
+            await invoke<ArrayBuffer>("read_transfer", { session, offset, body: true, operation, projected }),
           );
           if (!bytes.length) throw new Error("missing text");
         }
@@ -429,6 +432,7 @@ function transferBodies(session: string, operation?: string) {
         const segment = text.slice(pos, end);
         buffer += segment;
         total += encoder.encode(segment).length;
+        if (total - offset > limit) throw "too_large";
         if (buffer.length >= 128 * 1024) await flush();
         pos = end;
       }
@@ -439,7 +443,7 @@ function transferBodies(session: string, operation?: string) {
 
 export const local = {
   transferBodies,
-  beginTransfer: (session: string) => invoke<void>("begin_transfer", { session }),
+  beginTransfer: (session: string) => invoke<number>("begin_transfer", { session }),
   endTransfer: (session: string, accept?: string) => invoke<void>("end_transfer", { session, accept }),
   transferProgress: (session: string) => invoke<number>("transfer_progress", { session }),
   async validTransferImage(operation: string, id: string, size: number, cancelled: () => boolean) {
@@ -469,7 +473,12 @@ export const local = {
     try {
       const image = new Image();
       image.src = url;
-      await image.decode();
+      const timeout = setTimeout(() => image.removeAttribute("src"), 30_000);
+      try {
+        await image.decode();
+      } finally {
+        clearTimeout(timeout);
+      }
       return validDimensions(image.naturalWidth, image.naturalHeight);
     } catch {
       return false;
@@ -494,16 +503,7 @@ export const local = {
     session: string,
     payload: Awaited<ReturnType<typeof import("./lib/transfer").planImport>>["payload"],
   ) {
-    function* records() {
-      const { notes, ...header } = payload;
-      yield JSON.stringify(header).slice(0, -1) + ',"notes":[';
-      for (const [i, note] of notes.entries()) {
-        if (i) yield ",";
-        yield JSON.stringify(note);
-      }
-      yield "]}";
-    }
-    await writeTransfer(session, records());
+    await writeTransfer(session, importRecords(payload));
     return withReceiptTimeout(invoke<number>("commit_notes", { session })).finally(() => {
       writeGeneration++;
       reading.clear();

@@ -104,3 +104,26 @@ it("cancels the pending request on teardown without showing a stale error", asyn
   expect(signal.aborted).toBe(true);
   expect(toast.error).not.toHaveBeenCalled();
 });
+
+it("offers the original without retrying a broken or stalled preview", async () => {
+  const documentSrc = "/api/images/11111111-1111-4111-8111-111111111111";
+  const { props, unmount } = await setup({ documentSrc, src: "http://asset.localhost/broken.png" });
+  await act(async () => fireEvent.error(document.querySelector("img")!));
+  expect(screen.getByRole("status")).toHaveTextContent("Image preview unavailable.");
+  expect(document.querySelector("img")).toBeNull();
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Download" })));
+  expect(downloadImage).toHaveBeenCalledWith(documentSrc, expect.any(AbortSignal));
+  expect(props.setAttr).not.toHaveBeenCalled();
+  await unmount();
+  vi.useFakeTimers();
+  try {
+    await setup({ documentSrc, src: "http://asset.localhost/stalled.png" });
+    await act(async () => {
+      vi.advanceTimersByTime(30_001);
+    });
+    expect(screen.getByRole("status")).toBeVisible();
+    expect(document.querySelector("img")).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});

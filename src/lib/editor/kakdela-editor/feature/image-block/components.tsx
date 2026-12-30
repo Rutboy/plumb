@@ -222,27 +222,80 @@ export type ImageBlockProps = {
   backgroundUpload?: boolean;
 };
 
+// Block and inline views share one terminal failure state per URL. Stop a
+// stalled load by unmounting the img. Never edit the Markdown reference.
+function usePreview(src?: string) {
+  const [failed, setFailed] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useLayoutEffect(() => {
+    setFailed(false);
+    if (src !== "") timer.current = setTimeout(() => setFailed(true), 30_000);
+    return () => clearTimeout(timer.current);
+  }, [src]);
+  return {
+    unavailable: failed || src === "",
+    onLoad: () => clearTimeout(timer.current),
+    onError: () => {
+      clearTimeout(timer.current);
+      setFailed(true);
+    },
+  };
+}
+
+function Unavailable({ src }: { src?: string }) {
+  const [saving, setSaving] = useState(false);
+  async function save() {
+    if (!src || saving) return;
+    setSaving(true);
+    try {
+      await downloadImage(src, AbortSignal.timeout(60_000));
+    } catch {
+      toast.error(editorText("Не удалось скачать изображение."));
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <span className="image-block-feedback text-muted-foreground" role="status">
+      {editorText("Предпросмотр изображения недоступен.")}
+      {src?.startsWith("/api/images/") && (
+        <>
+          {" "}
+          <button className="text-primary underline" type="button" disabled={saving} onClick={save}>
+            {editorText("Скачать")}
+          </button>
+        </>
+      )}
+    </span>
+  );
+}
+
 export function ImageBlock(props: ImageBlockProps) {
-  if (!props.src)
-    return (
-      <ImageInput
-        src={props.src}
-        readonly={props.readonly}
-        setLink={(link) => props.setAttr("src", link)}
-        imageIcon={props.config.imageIcon}
-        uploadButton={props.config.uploadButton}
-        confirmButton={props.config.confirmButton}
-        uploadPlaceholderText={props.config.uploadPlaceholderText}
-        onUpload={props.config.onUpload}
-        onFilesUpload={props.uploadFiles}
-        backgroundUpload={props.backgroundUpload}
-        onImageLoadError={props.config.onImageLoadError}
-      />
-    );
-  return <ImageViewer key={props.readonly ? "readonly" : "editable"} {...props} src={props.src} />;
+  const preview = usePreview(props.src);
+  if (props.documentSrc || props.src) {
+    if (preview.unavailable) return <Unavailable src={props.documentSrc} />;
+    if (!props.src) return null;
+    return <ImageViewer key={props.readonly ? "readonly" : "editable"} {...props} src={props.src} preview={preview} />;
+  }
+  return (
+    <ImageInput
+      src={props.src}
+      readonly={props.readonly}
+      setLink={(link) => props.setAttr("src", link)}
+      imageIcon={props.config.imageIcon}
+      uploadButton={props.config.uploadButton}
+      confirmButton={props.config.confirmButton}
+      uploadPlaceholderText={props.config.uploadPlaceholderText}
+      onUpload={props.config.onUpload}
+      onFilesUpload={props.uploadFiles}
+      backgroundUpload={props.backgroundUpload}
+      onImageLoadError={props.config.onImageLoadError}
+    />
+  );
 }
 
 function ImageViewer({
+  preview,
   src,
   documentSrc = src,
   caption = "",
@@ -255,7 +308,7 @@ function ImageViewer({
   select,
   columnWidth,
   beginOperation,
-}: ImageBlockProps & { src: string }) {
+}: ImageBlockProps & { src: string; preview: ReturnType<typeof usePreview> }) {
   const imageRef = useRef<HTMLImageElement>(null);
   const captionInput = useRef<HTMLInputElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -412,7 +465,9 @@ function ImageViewer({
               activate();
             }
           }}
+          onLoad={preview.onLoad}
           onError={(event) => {
+            preview.onError();
             void Promise.resolve(config.onImageLoadError?.(event.nativeEvent)).catch(() => {});
           }}
         />
@@ -514,6 +569,7 @@ function ImageViewer({
 }
 
 type InlineImageProps = {
+  documentSrc?: string;
   backgroundUpload?: boolean;
   src?: string;
   alt?: string;
@@ -523,7 +579,19 @@ type InlineImageProps = {
   setAttr: (attr: "src", value: string) => void;
 };
 
-export function InlineImage({ src, alt, title, readonly, config, setAttr, backgroundUpload }: InlineImageProps) {
+export function InlineImage({
+  documentSrc,
+  src,
+  alt,
+  title,
+  readonly,
+  config,
+  setAttr,
+  backgroundUpload,
+}: InlineImageProps) {
+  const preview = usePreview(src);
+  if ((documentSrc || src) && preview.unavailable) return <Unavailable src={documentSrc} />;
+  if (documentSrc && !src) return null;
   if (!src) {
     return (
       <ImageInput
@@ -541,5 +609,7 @@ export function InlineImage({ src, alt, title, readonly, config, setAttr, backgr
       />
     );
   }
-  return <img className="image-inline" src={src} alt={alt} title={title} />;
+  return (
+    <img onLoad={preview.onLoad} onError={preview.onError} className="image-inline" src={src} alt={alt} title={title} />
+  );
 }

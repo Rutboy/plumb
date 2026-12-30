@@ -32,6 +32,7 @@ for kind, marker, audio in [("gallery", "Gallery marker ", "Audio recording"),
         streams = b"".join(page.read_contents() for page in doc).lower()
         assert b"/actualtext <feff6f22>" in streams and b"/actualtext <feffd83dde00>" in streams
         for symbol in ("漢", "😀"):
+            assert text.count(symbol) == 1 and any(p.search_for(symbol) for p in doc), (symbol, text.count(symbol))
             print(kind, symbol, "extracted", symbol in text, "searchable", any(p.search_for(symbol) for p in doc))
         assert sum(len(page.get_images()) for page in doc) >= 6
         for page in doc:

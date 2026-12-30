@@ -9,6 +9,7 @@ import { projectMarkdown, relativePath, resolvePath } from "./transfer-markdown"
 
 export type BodyRange = { offset: number; length: number };
 export type BodyStore = {
+  limit?: number;
   read: (range: BodyRange) => Promise<string>;
   write: (text: string) => Promise<BodyRange>;
 };
@@ -36,6 +37,7 @@ type Issue = {
   path: string;
   reason:
     | "onDemand"
+    | "previewFailed"
     | "previewSize"
     | "assetSize"
     | "encoding"
@@ -216,9 +218,10 @@ type RecordInput = {
   wikiBindings: WikiBinding[];
 };
 // KakDela lib/note-import.ts. Existing whitespace is part of the note.
+const divider = "\n\n---\n\n";
 export function appendImportedMarkdown(current: string, incoming: string) {
   if (!incoming.trim()) return current;
-  return current + (current.trim() ? "\n\n---\n\n" : "") + incoming;
+  return current + (current.trim() ? divider : "") + incoming;
 }
 export type Progress = (done: number, total: number) => Promise<void>;
 const noop = async () => {};
@@ -290,10 +293,12 @@ export async function planImport(
   // preserving path order within each Journal merge.
   const ordered = [...groups];
   if (preview.selection.paged) ordered.sort((a, b) => (a[1][0].body?.offset ?? 0) - (b[1][0].body?.offset ?? 0));
+  const encoder = new TextEncoder();
   for (const [target, sources] of ordered) {
     const prior = target.day ? existingDays.get(target.workspace + target.day) : undefined;
     const original = prior ? await content(prior, bodies) : "";
     target.markdown = original;
+    let dayBytes = target.day ? encoder.encode(original).length : 0;
     for (const source of sources) {
       await progress(done++, selected);
       const incoming = await content(source, bodies);
@@ -378,6 +383,13 @@ export async function planImport(
         }
       }
       target.wikiBindings.sort((a, b) => a.ordinal - b.ordinal);
+      if (target.day && bodies?.limit !== undefined) {
+        const append = target.revision !== null || target.markdown.length > 0;
+        if (!append || markdown.trim()) {
+          dayBytes += encoder.encode(markdown).length + (append && target.markdown.trim() ? divider.length : 0);
+          if (dayBytes > bodies.limit) throw "too_large";
+        }
+      }
       target.markdown =
         target.day && (target.revision !== null || target.markdown.length > 0)
           ? appendImportedMarkdown(target.markdown, markdown)
@@ -434,10 +446,10 @@ export async function verifiedImport(
     const valid = await verify(asset);
     if (valid === "limited") warnings.push({ path, reason: "previewSize" });
     else if (valid === "onDemand") warnings.push({ path, reason: "onDemand" });
+    else if (!valid && preview.selection.paged) warnings.push({ path, reason: "previewFailed" });
     else if (!valid) invalid.add(asset.id);
   }
   if (invalid.size) {
-    if (preview.selection.paged) throw new Error("damaged image");
     const entries = preview.selection.entries.map((entry) =>
       entry.asset && invalid.has(entry.asset.id) ? { path: entry.path, issue: "damaged" as const } : entry,
     );
@@ -467,7 +479,7 @@ function fileBasename(name: string) {
   const ext = name.match(/\.[a-z0-9]{1,12}$/i)?.[0];
   return ext ? basename(name.slice(0, -ext.length)) + ext : basename(name);
 }
-export async function exportPackage(library: Library, progress: Progress = noop, bodies?: BodyStore) {
+export async function exportPackage(library: Library, progress: Progress = noop, bodies?: BodyStore, compact = false) {
   const paths = new Map<string, string>(),
     days = new Map<string, string>(),
     occupied = new Set<string>();
@@ -492,6 +504,7 @@ export async function exportPackage(library: Library, progress: Progress = noop,
     if (count === 256) flush();
     count++;
   }
+  const shortPrefix = compact ? crypto.randomUUID().slice(0, 8) + "-" : "";
   const metadataById = new Map<string, z.input<typeof metadata>>();
   const documents: [string, string][] = [];
   const ranges: BodyRange[] = [];
@@ -522,14 +535,14 @@ export async function exportPackage(library: Library, progress: Progress = noop,
       if (note.deletedAt) continue;
       let root = prefix + note.area + "/";
       const folder = note.folderId ? targets.folderPath(note.folderId) : [];
-      for (const segment of folder) {
+      for (const segment of compact ? [] : folder) {
         const id = root + "\0" + segment;
         if (!folders.has(id)) folders.set(id, allocate(root, segment) + "/");
         root = folders.get(id)!;
       }
       let path = note.day
         ? prefix + "journal/" + note.day.slice(0, 4) + "/" + note.day.slice(5, 7) + "/" + note.day + ".md"
-        : allocate(root, note.title, ".md");
+        : allocate(root, compact ? shortPrefix + (paths.size + 1) : note.title, ".md");
       // Preserve the logical tree in the manifest even when a physical
       // ZIP path would exceed the reader's traversal or UTF-8 limits.
       if (path.split("/").length > 65 || new TextEncoder().encode(path).length > 1024)
@@ -603,4 +616,71 @@ export async function exportPackage(library: Library, progress: Progress = noop,
       assets.get(id)?.sha256 ?? null,
     ]),
   };
+}
+
+// Keep the clean-restore preflight and the real IPC packet byte-identical.
+export function* importRecords(payload: Awaited<ReturnType<typeof planImport>>["payload"]) {
+  const { notes, ...header } = payload;
+  yield JSON.stringify(header).slice(0, -1) + ',"notes":[';
+  for (const [i, note] of notes.entries()) {
+    if (i) yield ",";
+    yield JSON.stringify(note);
+  }
+  yield "]}";
+}
+
+// A relative link can expand to two UUIDs. Count the actual restored projections,
+// including tags and bindings, without retaining or writing a second set of bodies.
+export async function checkRestore(
+  pkg: Awaited<ReturnType<typeof exportPackage>>,
+  assets: Library["assets"],
+  read: BodyStore["read"],
+  limit: number,
+  progress: Progress = noop,
+) {
+  const entries: Entry[] = [];
+  const originals = new Map(assets.map((asset) => [asset.id, asset]));
+  let source = 0,
+    pages = 0,
+    largest = 0;
+  for (const [i, [path]] of pkg.documents.entries()) {
+    const body = pkg.ranges[i];
+    if (path.endsWith(".md")) {
+      largest = Math.max(largest, body.length);
+      source += body.length;
+      entries.push({ path, text: "", body });
+    } else {
+      pages += body.length;
+      if (pages > limit) throw "too_large";
+      entries.push({ path, text: await read(body) });
+    }
+  }
+  if (pages + largest > limit) throw "too_large";
+  for (const [path, id] of pkg.assets) entries.push({ path, asset: originals.get(id) });
+  const preview = inspect({ operation: crypto.randomUUID(), archive: true, paged: true, entries });
+  const mapping: Mapping = new Map();
+  for (const [key, name] of preview.spaces) mapping.set(key, { id: crypto.randomUUID(), name });
+  const encoder = new TextEncoder();
+  let total = 0;
+  const { payload } = await planImport(preview, mapping, { spaces: [], assets: [] }, progress, {
+    read,
+    limit,
+    async write(text) {
+      const offset = total;
+      const length = encoder.encode(text).length;
+      total += length;
+      if (length > limit || total > source * 64 + limit) throw "too_large";
+      return { offset, length };
+    },
+  });
+  for (const { folder } of payload.notes) {
+    // Mirrors the native 64-bit ancestor allocation for deep logical paths.
+    if (folder.length > 64 && folder.length ** 2 * 24 > limit) throw "too_large";
+  }
+  let bytes = 0;
+  for (const record of importRecords(payload)) {
+    bytes += encoder.encode(record).length;
+    if (bytes > limit) throw "too_large";
+  }
+  return bytes;
 }

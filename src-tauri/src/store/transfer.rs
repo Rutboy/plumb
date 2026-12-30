@@ -131,6 +131,116 @@ struct Budget {
     text: u64,
 }
 impl Budget {
+    // Use the physical ZIP32/ZIP64 footer for both the untrusted input and
+    // the closed private output, before allocation or publication respectively.
+    fn directory(&mut self, file: &mut File) -> Result<(u64, u64)> {
+        let size = file.metadata()?.len();
+
+        // Bound the central directory before the library allocates its index.
+        file.seek(SeekFrom::Start(size.saturating_sub(65557)))?;
+        let mut tail = Vec::new();
+        Read::by_ref(file).take(65558).read_to_end(&mut tail)?;
+        let offset = tail
+            .windows(4)
+            .rposition(|b| b == b"PK\x05\x06")
+            .ok_or(Error::Invalid)?;
+        let end = tail.get(offset..offset + 22).ok_or(Error::Invalid)?;
+        let count = u16::from_le_bytes([end[10], end[11]]);
+        let comment = u16::from_le_bytes([end[20], end[21]]) as usize;
+        if offset + 22 + comment != tail.len() || end[4..8] != [0; 4] || end[8..10] != end[10..12] {
+            return Err(Error::Invalid);
+        }
+        let paged = tail[offset + 22..] == *PAGED.as_bytes();
+        let stored = paged || tail[offset + 22..] == *PROFILE.as_bytes();
+        self.paged = paged;
+        let mut actual = u64::from(count);
+        self.stored = stored;
+        let length = u32::from_le_bytes(end[12..16].try_into().map_err(invalid)?);
+        if (!stored && (size > TOTAL || count > 1000 || u64::from(length) > 4 * MIB))
+            || (!paged && (size > STORED_TOTAL || usize::from(count) > COUNT))
+        {
+            return Err(Error::TooLarge);
+        }
+        // Accept just the fixed single-disk ZIP64 footer our writer produces.
+        // Validate the real central-directory size before ZipArchive allocates.
+        let locator = offset >= 20 && &tail[offset - 20..offset - 16] == b"PK\x06\x07";
+        let mut directory_size = u64::from(length);
+        let mut start = u64::from(u32::from_le_bytes(end[16..20].try_into().map_err(invalid)?));
+        if locator {
+            if !stored || offset < 76 || length != u32::MAX {
+                return Err(Error::Invalid);
+            }
+            let footer = &tail[offset - 76..offset];
+            let field = |i: usize| u64::from_le_bytes(footer[i..i + 8].try_into().unwrap());
+            let position = size - tail.len() as u64 + offset as u64 - 76;
+            directory_size = field(40);
+            if paged {
+                actual = field(32);
+                if actual.min(u16::MAX as u64) != u64::from(count)
+                    || start != field(48).min(u32::MAX as u64)
+                {
+                    return Err(Error::Invalid);
+                }
+                start = field(48);
+            }
+            if &footer[..4] != b"PK\x06\x06"
+                || field(4) != 44
+                || field(16) != 0
+                || field(24) != actual
+                || field(32) != actual
+                || (!paged && field(40) > 40 * MIB)
+                || field(48).checked_add(field(40)) != Some(position)
+                || &footer[56..64] != b"PK\x06\x07\0\0\0\0"
+                || field(64) != position
+                || footer[72..] != [1, 0, 0, 0]
+            {
+                return Err(Error::Invalid);
+            }
+        } else if !paged && u64::from(length) > 40 * MIB {
+            return Err(Error::TooLarge);
+        }
+        if paged {
+            // Validate physical bounds before permitting the ZIP reader to allocate.
+            let position = size - tail.len() as u64 + offset as u64 - if locator { 76 } else { 0 };
+            if actual < 2
+                || actual > directory_size / 46
+                || directory_size > actual.saturating_mul(1152)
+                || start.checked_add(directory_size) != Some(position)
+                || start < actual.saturating_mul(30)
+            {
+                return Err(Error::Invalid);
+            }
+            self.remaining = self
+                .remaining
+                .checked_sub(directory_size)
+                .and_then(|n| n.checked_sub(actual.saturating_mul(1024)))
+                .ok_or(Error::TooLarge)?;
+        }
+        self.check_peak()?;
+        Ok((actual, start))
+    }
+
+    fn check_peak(&self) -> Result<()> {
+        if self.text > self.remaining {
+            return Err(Error::TooLarge);
+        }
+        Ok(())
+    }
+
+    // Pages stay resident, bodies do not. Charge the largest Markdown even
+    // when it precedes the final index page.
+    fn document(&mut self, size: u64, manifest: bool) -> Result<()> {
+        if !self.paged || manifest {
+            self.note(size)?;
+        } else {
+            self.text = self.text.max(size);
+        }
+        if self.paged {
+            self.check_peak()?;
+        }
+        Ok(())
+    }
+
     fn admit(&mut self, path: &str, size: u64) -> Result<()> {
         let parts = path.split('/').collect::<Vec<_>>();
         if path.len() > 1024
@@ -196,8 +306,19 @@ impl Budget {
     }
 }
 
-#[derive(Default, Clone)]
-pub(crate) struct Progress(std::sync::Arc<ProgressState>);
+#[derive(Clone)]
+pub(crate) struct Progress {
+    state: std::sync::Arc<ProgressState>,
+    pub limit: u64,
+}
+impl Default for Progress {
+    fn default() -> Self {
+        Self {
+            state: Default::default(),
+            limit: memory_budget(),
+        }
+    }
+}
 #[derive(Default)]
 struct ProgressState {
     cancelled: std::sync::atomic::AtomicBool,
@@ -205,15 +326,19 @@ struct ProgressState {
 }
 impl Progress {
     pub fn cancel(&self) {
-        self.0
+        self.state
             .cancelled
             .store(true, std::sync::atomic::Ordering::Relaxed)
     }
     pub fn bytes(&self) -> u64 {
-        self.0.bytes.load(std::sync::atomic::Ordering::Relaxed)
+        self.state.bytes.load(std::sync::atomic::Ordering::Relaxed)
     }
     pub fn check(&self) -> Result<()> {
-        if self.0.cancelled.load(std::sync::atomic::Ordering::Relaxed) {
+        if self
+            .state
+            .cancelled
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
             Err(Error::Conflict)
         } else {
             Ok(())
@@ -232,7 +357,7 @@ impl Progress {
             hash.update(&buffer[..n]);
             out.write_all(&buffer[..n])?;
             total += n as u64;
-            self.0
+            self.state
                 .bytes
                 .fetch_add(n as u64, std::sync::atomic::Ordering::Relaxed);
         }
@@ -298,11 +423,14 @@ impl Stage {
         let mut stage = Self {
             bodies: tempfile::tempfile_in(root)?,
             folder,
+            budget: Budget {
+                remaining: progress.limit,
+                ..Budget::default()
+            },
             progress,
             assets: HashMap::new(),
             operation,
             entries: vec![],
-            budget: Budget::default(),
             archive: false,
             seal: Sha256::new(),
         };
@@ -392,87 +520,8 @@ impl Stage {
         self.read(relative, file.metadata()?.len(), file)
     }
     fn zip(&mut self, mut file: File) -> Result<()> {
-        let size = file.metadata()?.len();
-
-        // Bound the central directory before the library allocates its index.
-        file.seek(SeekFrom::Start(size.saturating_sub(65557)))?;
-        let mut tail = Vec::new();
-        Read::by_ref(&mut file).take(65558).read_to_end(&mut tail)?;
-        let offset = tail
-            .windows(4)
-            .rposition(|b| b == b"PK\x05\x06")
-            .ok_or(Error::Invalid)?;
-        let end = tail.get(offset..offset + 22).ok_or(Error::Invalid)?;
-        let count = u16::from_le_bytes([end[10], end[11]]);
-        let comment = u16::from_le_bytes([end[20], end[21]]) as usize;
-        if offset + 22 + comment != tail.len() || end[4..8] != [0; 4] || end[8..10] != end[10..12] {
-            return Err(Error::Invalid);
-        }
-        let paged = tail[offset + 22..] == *PAGED.as_bytes();
-        let stored = paged || tail[offset + 22..] == *PROFILE.as_bytes();
-        self.budget.paged = paged;
-        let mut actual = u64::from(count);
-        self.budget.stored = stored;
-        let length = u32::from_le_bytes(end[12..16].try_into().map_err(invalid)?);
-        if (!stored && (size > TOTAL || count > 1000 || u64::from(length) > 4 * MIB))
-            || (!paged && (size > STORED_TOTAL || usize::from(count) > COUNT))
-        {
-            return Err(Error::TooLarge);
-        }
-        // Accept just the fixed single-disk ZIP64 footer our writer produces.
-        // Validate the real central-directory size before ZipArchive allocates.
-        let locator = offset >= 20 && &tail[offset - 20..offset - 16] == b"PK\x06\x07";
-        let mut directory_size = u64::from(length);
-        let mut start = u64::from(u32::from_le_bytes(end[16..20].try_into().map_err(invalid)?));
-        if locator {
-            if !stored || offset < 76 || length != u32::MAX {
-                return Err(Error::Invalid);
-            }
-            let footer = &tail[offset - 76..offset];
-            let field = |i: usize| u64::from_le_bytes(footer[i..i + 8].try_into().unwrap());
-            let position = size - tail.len() as u64 + offset as u64 - 76;
-            directory_size = field(40);
-            if paged {
-                actual = field(32);
-                if actual.min(u16::MAX as u64) != u64::from(count)
-                    || start != field(48).min(u32::MAX as u64)
-                {
-                    return Err(Error::Invalid);
-                }
-                start = field(48);
-            }
-            if &footer[..4] != b"PK\x06\x06"
-                || field(4) != 44
-                || field(16) != 0
-                || field(24) != actual
-                || field(32) != actual
-                || (!paged && field(40) > 40 * MIB)
-                || field(48).checked_add(field(40)) != Some(position)
-                || &footer[56..64] != b"PK\x06\x07\0\0\0\0"
-                || field(64) != position
-                || footer[72..] != [1, 0, 0, 0]
-            {
-                return Err(Error::Invalid);
-            }
-        } else if !paged && u64::from(length) > 40 * MIB {
-            return Err(Error::TooLarge);
-        }
-        if paged {
-            // Validate physical bounds before permitting the ZIP reader to allocate.
-            let position = size - tail.len() as u64 + offset as u64 - if locator { 76 } else { 0 };
-            if actual < 2
-                || actual > directory_size / 46
-                || directory_size > actual.saturating_mul(1152)
-                || start.checked_add(directory_size) != Some(position)
-                || start < actual.saturating_mul(30)
-            {
-                return Err(Error::Invalid);
-            }
-            self.budget.remaining = memory_budget()
-                .checked_sub(directory_size)
-                .and_then(|n| n.checked_sub(actual.saturating_mul(1024)))
-                .ok_or(Error::TooLarge)?;
-        }
+        let (actual, start) = self.budget.directory(&mut file)?;
+        let (stored, paged) = (self.budget.stored, self.budget.paged);
         file.rewind()?;
         let mut zip = ZipArchive::new(file).map_err(invalid)?;
         if zip.len() as u64 != actual
@@ -576,9 +625,6 @@ impl Stage {
             "m4a" | "mp3" | "mp4" | "wav" | "flac" | "aac" | "ogg" | "webm" | "opus" | "oga"
         );
         let limit = if paged {
-            if manifest {
-                self.budget.note(size)?;
-            }
             size
         } else if self.budget.stored {
             if manifest {
@@ -610,16 +656,8 @@ impl Stage {
             }
             json!({"path":path,"issue":"size","note":text})
         } else if text || manifest {
-            if text {
-                if paged {
-                    // Only one note is decoded at a time. Metadata still has
-                    // its aggregate budget and stored bytes must fit the file.
-                    if size > self.budget.remaining {
-                        return Err(Error::TooLarge);
-                    }
-                } else {
-                    self.budget.note(size)?
-                }
+            if text || paged {
+                self.budget.document(size, manifest)?;
             }
             let mut bytes = Vec::new();
             input.read_to_end(&mut bytes)?;
@@ -930,7 +968,7 @@ impl Store {
         }
         let mut created = HashMap::new();
         let mut planned = HashSet::new();
-        let tree_budget = memory_budget() as usize;
+        let tree_budget = stage.progress.limit as usize;
         let load = |n: &ImportNote, file: &mut Option<File>| -> Result<Option<String>> {
             match (n.body, file.as_mut()) {
                 (Some(range), Some(file)) => Ok(Some(range.load(file, tree_budget as u64)?)),
@@ -1223,7 +1261,7 @@ impl Store {
         let mut budget = Budget {
             stored: true,
             paged: true,
-            remaining: u64::MAX,
+            remaining: progress.limit,
             ..Budget::default()
         };
         let mut seal = Sha256::new();
@@ -1238,6 +1276,7 @@ impl Store {
             progress.check()?;
             let size = text.len() as u64;
             budget.admit(&path, size)?;
+            budget.document(size, index_page(&path))?;
             if !index_page(&path) && !path.ends_with(".md") {
                 return Err(Error::Invalid);
             }
@@ -1277,7 +1316,9 @@ impl Store {
         }
         zip.start_file(SEAL, opts).map_err(invalid)?;
         zip.write_all(media::digest_hex(seal)?.as_bytes())?;
-        zip.finish().map_err(invalid)?.sync_all()?;
+        let output = zip.finish().map_err(invalid)?;
+        budget.directory(output)?;
+        output.sync_all()?;
         progress.check()?;
         publish(file, downloads, "Plumb", "zip")
     }
@@ -1842,6 +1883,64 @@ mod tests {
             }
             writer.finish().unwrap();
             assert!(Stage::prepare(&store.root, vec![path]).is_err());
+        }
+    }
+
+    #[test]
+    fn v2_exact_budget_is_symmetric_in_both_page_orders() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::open(tmp.path().join("store")).unwrap();
+        let mut docs = [
+            ("notes/A.md".to_string(), "[B](B.md)".repeat(200)),
+            ("notes/B.md".into(), "other".into()),
+            (MANIFEST.into(), r#"{"version":2,"spaces":{"":"Home"},"notes":{"notes/A.md":{"title":"A","day":null,"area":"notes","folder":[],"wiki":[]}}}"#.into()),
+            ("plumb/1.json".into(), r#"{"version":2,"spaces":{},"notes":{"notes/B.md":{"title":"B","day":null,"area":"notes","folder":[],"wiki":[]}}}"#.into()),
+        ];
+        let progress = |limit| Progress {
+            state: Default::default(),
+            limit,
+        };
+        for _ in 0..2 {
+            let export = |limit| {
+                store.write_package(
+                    tmp.path(),
+                    docs.iter().cloned().map(Ok),
+                    vec![],
+                    &progress(limit),
+                )
+            };
+            let original = tmp.path().join(export(TEXT_BYTES).unwrap());
+            let bytes = fs::read(&original).unwrap();
+            let end = bytes.len() - 22 - PAGED.len();
+            assert_eq!(&bytes[end..end + 4], b"PK\x05\x06");
+            let directory = u32::from_le_bytes(bytes[end + 12..end + 16].try_into().unwrap());
+            let required = u64::from(directory)
+                + 5 * 1024
+                + docs
+                    .iter()
+                    .filter(|(p, _)| index_page(p))
+                    .map(|(_, t)| t.len() as u64)
+                    .sum::<u64>()
+                + 1800;
+            let read = |file, limit| Stage::prepare_with(&store.root, vec![file], progress(limit));
+            assert!(matches!(read(original, required - 1), Err(Error::TooLarge)));
+            let before = tmp.path().read_dir().unwrap().count();
+            assert!(matches!(export(required - 1), Err(Error::TooLarge)));
+            assert_eq!(tmp.path().read_dir().unwrap().count(), before);
+            for limit in [required, required + 1] {
+                let mut stage = read(tmp.path().join(export(limit).unwrap()), limit).unwrap();
+                assert_eq!(stage.entries.len(), docs.len());
+                for ((path, text), entry) in docs.iter().zip(&stage.entries) {
+                    assert_eq!(&entry["path"], path);
+                    if index_page(path) {
+                        assert_eq!(&entry["text"], text);
+                    } else {
+                        let range: Body = serde_json::from_value(entry["body"].clone()).unwrap();
+                        assert_eq!(&range.load(&mut stage.bodies, limit).unwrap(), text);
+                    }
+                }
+            }
+            docs.rotate_left(2);
         }
     }
 

@@ -1,5 +1,5 @@
 use super::*;
-use crate::store::transfer::{memory_budget, publish, Body, Progress, Stage};
+use crate::store::transfer::{publish, Body, Progress, Stage};
 use std::{
     fs::File,
     io::{BufRead, BufReader, BufWriter, Read, Seek, SeekFrom, Write},
@@ -68,26 +68,28 @@ impl Sessions {
     }
 }
 #[tauri::command]
-pub fn begin_transfer(sessions: State<'_, Sessions>, session: String) -> Result<()> {
+pub fn begin_transfer(sessions: State<'_, Sessions>, session: String) -> Result<u64> {
     valid_id(&session)?;
     let mut slot = sessions.0.lock().map_err(|_| Error::Database)?;
     if let Some(old) = slot.take() {
         old.progress.cancel();
     }
+    let progress = Progress::default();
+    let limit = progress.limit;
     *slot = Some(Session {
         id: session,
-        progress: Progress::default(),
+        progress,
         packet: None,
         source: None,
         projected: None,
         projected_size: 0,
         projected_limit: 0,
         uploaded: 0,
-        upload_limit: memory_budget() as usize,
+        upload_limit: limit as usize,
         exporting: false,
         preview: None,
     });
-    Ok(())
+    Ok(limit)
 }
 #[tauri::command]
 pub fn end_transfer(
@@ -132,6 +134,7 @@ pub fn read_transfer(
     session: String,
     offset: usize,
     body: Option<bool>,
+    projected: Option<bool>,
     operation: Option<String>,
 ) -> Result<tauri::ipc::Response> {
     if body == Some(true) {
@@ -145,6 +148,12 @@ pub fn read_transfer(
             return body_chunk(&mut stage.bodies, offset);
         }
         return sessions.access(&session, |s| {
+            if projected == Some(true) && s.exporting {
+                let file = s.projected.as_mut().ok_or(Error::Missing)?;
+                let response = body_chunk(file, offset)?;
+                file.seek(SeekFrom::End(0))?;
+                return Ok(response);
+            }
             body_chunk(s.source.as_mut().ok_or(Error::Missing)?, offset)
         });
     }
@@ -386,7 +395,7 @@ pub async fn export_notes(app: tauri::AppHandle, session: String) -> Result<Stri
     let body_bytes = bodies.metadata()?.len();
     let mut cursor = 0;
     let mut input = BufReader::new(packet);
-    let limit = memory_budget();
+    let limit = progress.limit;
     let mut record = || -> Result<Option<String>> {
         let mut line = String::new();
         let size = Read::by_ref(&mut input).take(limit).read_line(&mut line)?;

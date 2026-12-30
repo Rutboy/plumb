@@ -3,6 +3,11 @@
 import fonts from "./inter-pdf.json";
 
 const hex = (value: number) => value.toString(16).padStart(4, "0");
+const utf16 = (text: string) =>
+  text
+    .split("")
+    .map((c) => hex(c.charCodeAt(0)))
+    .join("");
 const number = (value: number) => {
   if (!Number.isFinite(value)) throw new Error("PDF layout");
   return String(Math.round(value * 1000) / 1000);
@@ -20,7 +25,7 @@ type Font = {
 };
 type Insert = (body: string) => string;
 
-function embed(face: Font, insert: Insert) {
+function embed(face: Font, insert: Insert, extra = "") {
   const bytes = atob(face.font);
   const file = insert(stream(bytes, "/Length1 " + bytes.length));
   const descriptor = insert(
@@ -39,6 +44,13 @@ function embed(face: Font, insert: Insert) {
       " >>",
   );
   const entries = Object.entries(face.chars).slice(1);
+  // Reserve CIDs for invisible search text under system-rendered glyphs.
+  // Their visible form stays in the image. No system font is redistributed.
+  const native = entries.length;
+  for (const c of new Set(extra)) {
+    const code = String(c.codePointAt(0));
+    if (!face.chars[code] && entries.length < 65535) entries.push([code, face.chars["63"]]);
+  }
   const widths: number[] = [];
   let map = "\0\0",
     cmap =
@@ -51,7 +63,7 @@ function embed(face: Font, insert: Insert) {
     widths.push(width);
     map += String.fromCharCode(gid >> 8, gid & 255);
     if (i % 100 === 0) cmap += Math.min(100, entries.length - i) + " beginbfchar\n";
-    cmap += "<" + cid + "> <" + hex(Number(code)) + ">\n";
+    cmap += "<" + cid + "> <" + utf16(String.fromCodePoint(Number(code))) + ">\n";
     if (i % 100 === 99 || i === entries.length - 1) cmap += "endbfchar\n";
   }
   const unicode = insert(stream(cmap + "endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend"));
@@ -75,7 +87,7 @@ function embed(face: Font, insert: Insert) {
       unicode +
       " >>",
   );
-  return { ref, glyphs };
+  return { ref, glyphs, native };
 }
 
 export function externalUri(value: string) {
@@ -146,14 +158,21 @@ function newPage(
             ),
           ),
       );
-      if (actual)
-        ops +=
-          "/Span << /ActualText <FEFF" +
-          actual
-            .split("")
-            .map((c) => hex(c.charCodeAt(0)))
-            .join("") +
-          "> >> BDC\n";
+      if (actual) {
+        ops += "/Span << /ActualText <FEFF" + utf16(actual) + "> >> BDC\n";
+        // PDFium skips image-only ActualText. Give each scalar a text position
+        // and a ToUnicode mapping, including UTF-16 surrogate pairs.
+        const chars = Array.from(actual, (c) => faces[0].glyphs.get(c));
+        const advance = chars.reduce((sum, c) => sum + (c?.width ?? 0), 0);
+        if (advance && chars.every(Boolean)) {
+          ops +=
+            "q BT /F0 1 Tf 3 Tr " +
+            [(w * 750) / advance, 0, 0, h * 0.6, left(x), y(top + h * 0.78)].map(number).join(" ") +
+            " Tm <" +
+            chars.map((c) => c!.cid).join("") +
+            "> Tj ET Q\n";
+        }
+      }
       ops += "q " + [w * 0.75, 0, 0, h * 0.75, left(x), y(top + h)].map(number).join(" ") + " cm " + key + " Do Q\n";
       if (actual) ops += "EMC\n";
     },
@@ -208,7 +227,7 @@ function newPage(
   };
 }
 
-export function pdfDocument() {
+export function pdfDocument(text = "") {
   const objects = ["<< /Type /Catalog /Pages 2 0 R >>", ""];
   let bytes = 0;
   const insert: Insert = (body) => {
@@ -224,10 +243,10 @@ export function pdfDocument() {
     }
     return actions.get(href);
   }
-  const faces = fonts.map((f) => embed(f, insert));
+  const faces = fonts.map((f, i) => embed(f, insert, i === 0 ? text : ""));
   const pages: string[] = [];
   return {
-    supports: (c: string) => faces[0].glyphs.has(c),
+    supports: (c: string) => Number.parseInt(faces[0].glyphs.get(c)?.cid ?? "", 16) <= faces[0].native,
     page(start: number, background: string, draw: (page: PdfPage) => void) {
       const page = newPage(insert, action, faces, start, background);
       draw(page);
