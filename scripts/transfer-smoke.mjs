@@ -2,6 +2,51 @@ import { expect } from "@playwright/test";
 import { join, resolve } from "node:path";
 import { readFileSync, copyFileSync, mkdirSync, writeFileSync, readdirSync } from "node:fs";
 import { randomUUID } from "node:crypto";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+
+async function explorerDrops(page, pid, scratch, area, settings, dialog, button) {
+  for (const kind of ["txt", "md", "folder", "zip"]) {
+    const folder = join(scratch, "test-" + randomUUID());
+    const item = join(folder, "PlumbProbe-" + kind);
+    mkdirSync(folder);
+    if (kind === "folder") {
+      mkdirSync(join(item, "A", "B"), { recursive: true });
+      writeFileSync(join(item, "A", "B", "Plan.markdown"), "Plan via Explorer");
+      writeFileSync(join(item, "2026-03-01.md"), "Journal via Explorer");
+    } else if (kind === "zip") copyFileSync("tests/fixtures/transfer-media.zip", item + ".zip");
+    else writeFileSync(item + "." + kind, "Explorer " + kind);
+    if (kind !== "txt") await button("Import notes", settings).click();
+    await area.waitFor();
+    const [x, y] = await area.evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      return [rect.x + rect.width / 2, rect.y + rect.height / 2].map((n) => Math.round(n * devicePixelRatio));
+    });
+    const { stdout } = await promisify(execFile)(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-File",
+        resolve("scripts/desktop-pointer.ps1"),
+        String(pid),
+        folder,
+        String(x),
+        String(y),
+      ],
+      { windowsHide: true },
+    );
+    console.log(kind, stdout.trim());
+    await expect(dialog).toContainText("Notes found · " + (kind === "folder" ? 2 : kind === "zip" ? 3 : 1));
+    if (kind === "zip") await expect(dialog).toContainText("Days to append · 1");
+    await button("Import", dialog).click();
+    await expect(dialog).toContainText("Notes created1");
+    if (kind === "folder") await expect(dialog).toContainText("Folders created2");
+    if (kind === "zip") await expect(dialog).toContainText("Files2");
+    await page.screenshot({ path: join(scratch, "explorer-" + kind + ".png") });
+    await button("Done", dialog).click();
+  }
+}
 
 export async function transferSmoke(run, ipc, scratch, fixture, downloads, vmLibrary) {
   expect(downloads).toBeTruthy();
@@ -13,12 +58,14 @@ export async function transferSmoke(run, ipc, scratch, fixture, downloads, vmLib
   const large = process.env.PLUMB_TEST_LARGE === "1";
   const stress = process.env.PLUMB_TEST_STRESS === "1";
   const reimport = process.env.PLUMB_TEST_REIMPORT;
+  const explorer = process.argv.includes("--explorer");
+  if (explorer) expect(!!(reimport || large || vmLibrary)).toBe(false);
   const read = async (page, ws) => ipc(page, "snapshot", { workspace: ws });
-  await run(async (page) => {
+  await run(async (page, pid) => {
     workspace = (await ipc(page, "bootstrap", { language: "en" })).systemWorkspaceId;
     const mutate = (mutation) => ipc(page, "mutate", { workspace, mutation });
     await mutate({ kind: "settings", language: "en", theme: "light" });
-    if (!reimport && !large && !vmLibrary) {
+    if (!reimport && !large && !vmLibrary && !explorer) {
       await mutate({ kind: "createNote", id: source, title, day: null, folderId: null });
       await mutate({
         kind: "saveNote",
@@ -66,6 +113,7 @@ export async function transferSmoke(run, ipc, scratch, fixture, downloads, vmLib
       await session.detach();
     }
     const dialog = page.getByRole("dialog").last();
+    if (explorer) return explorerDrops(page, pid, scratch, area, settings, dialog, button);
     if (vmLibrary) {
       const { checkVolume } = await import("./transfer-volume.mjs");
       await checkVolume({
@@ -387,6 +435,17 @@ export async function transferSmoke(run, ipc, scratch, fixture, downloads, vmLib
     console.log("Verified", zip, title, fixture);
   }, profile);
   await run(async (page) => {
+    if (explorer) {
+      const { notes } = await read(page, workspace);
+      expect(notes).toHaveLength(5);
+      for (const kind of ["txt", "md"])
+        expect(notes.find((n) => n.title === "PlumbProbe-" + kind).markdown).toBe("Explorer " + kind);
+      expect(notes.find((n) => n.title === "Plan" && n.folderId).markdown).toBe("Plan via Explorer");
+      expect(notes.find((n) => n.day === "2026-03-01").markdown).toBe("Journal via Explorer\n\n---\n\nAppended");
+      expect(notes.find((n) => n.title === "Gallery").markdown).toContain("End of gallery");
+      console.log("Four Explorer drops, five records, single Journal append after restart");
+      return;
+    }
     if (vmLibrary) {
       const { verifyVolume } = await import("./transfer-volume.mjs");
       verifyVolume(vmLibrary, (await read(page, workspace)).notes, reimport);

@@ -92,6 +92,8 @@ WebView2 printing would need an isolated printable document and Windows callback
 
 ## Manual acceptance
 
+The [automated transfer record](build.md#automated-transfer-acceptance) covers Windows stage acceptance. Keep these cases for regression tests and the remaining macOS release checks. For disk pressure, release space, close a failed preview to discard its staged files and select the source again after confirming that the import did not commit. The warning mentions free space together with paths and pending saves. The native volume tests distinguish storage exhaustion from other I/O failures.
+
 1. On Windows and macOS use disposable profiles with networking off. Repeat in Russian and English, light and dark, at 1180×780 and 680×520. Record OS, WebView version, application SHA, filenames and screenshots. Test keyboard navigation, Escape, focus return and system picker cancellation.
 2. Open Settings → Storage → Import notes. Use the native file chooser for tests/fixtures/kakdela.zip, created by calling KakDela writeNotesArchive on synthetic spaces with an in-memory storage adapter and image/audio resolvers. Map both sources separately. Check six regular notes, two days, four folders and one shared WebP and M4A. Play the silent recording and check that time advances. Check the startup preference.
 3. Drop tests/fixtures/transfer-media.zip in the same workspace. Expect one new regular note, one extended day, five images, two different same.txt files, one invalid date and warnings for damaged and missing pictures. Download each file and compare bytes. Repeat in a folder with decomposed Unicode, repeated titles, a reference image and an Obsidian embed. Drop a file in the editor separately and check the usual attachment behavior.

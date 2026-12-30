@@ -26,8 +26,10 @@ if (!(Test-Path $runtime)) {
     $proc = Start-Process $setup -ArgumentList '/silent','/install' -WindowStyle Hidden -PassThru -Wait
     if ($proc.ExitCode) {throw 'Runtime setup failed'}
 }
-Get-Item $runtime | ForEach-Object { "WebView2 $($_.VersionInfo.ProductVersion)" }
-python -m pip install --disable-pip-version-check --only-binary=:all: pymupdf
+$webviews = @(Get-Item $runtime)
+if (!$webviews.Count) {throw 'Expected WebView2'}
+$webviews | ForEach-Object { "WebView2 $($_.VersionInfo.ProductVersion)" }
+python -m pip install --disable-pip-version-check --only-binary=:all: pymupdf==2.3
 if ($LASTEXITCODE) {throw 'PDF reader setup failed'}
 New-Item -ItemType Directory -Path "$root\output" | Out-Null
 # Make the stored ZIP larger than the text spools used before publication.
@@ -35,6 +37,7 @@ python -c "import zipfile; src=zipfile.ZipFile('tests/fixtures/transfer-media.zi
 if ($LASTEXITCODE) {throw 'Fixture setup failed'}
 $previous = "$downloads-$(New-Guid)"
 $gate = 'Plumb-test-' + (New-Guid)
+$rules = @()
 function Test-ConnectionProbe {
     curl.exe --noproxy '*' --silent --fail --max-time 4 --head https://github.com/ --output NUL
     return ($LASTEXITCODE -eq 0)
@@ -46,6 +49,11 @@ try {
         Rename-Item -LiteralPath $downloads -NewName (Split-Path $previous -Leaf)
     }
     New-Item -ItemType Junction -Path $downloads -Target "$root\output" | Out-Null
+    foreach ($exe in @($env:PLUMB_TEST_INSTALL) + $webviews.FullName) {
+        $id = 'Plumb-transfer-' + (New-Guid)
+        $rules += New-NetFirewallRule -Name $id -DisplayName $id -Program $exe -Action Block -Direction Outbound -Profile Any -RemoteAddress Any
+        "Blocked outbound connections for $([IO.Path]::GetFileName($exe))"
+    }
     New-NetFirewallRule -Name $gate -DisplayName $gate -Action Block -Direction Outbound -Profile Any -RemoteAddress Internet | Out-Null
     if (Test-ConnectionProbe) {throw 'Internet available'}
     'Internet blocked on VM before launch'
@@ -64,10 +72,9 @@ try {
     'Internet still blocked after restart and PDF render'
 } finally {
     if (Get-NetFirewallRule -Name $gate -ErrorAction SilentlyContinue) {Remove-NetFirewallRule -Name $gate}
-    foreach ($path in @($downloads)) {
-        $item = Get-Item -LiteralPath $path -ErrorAction SilentlyContinue
-        if ($item.LinkType -eq 'Junction' -and $item.LinkTarget.StartsWith("$root\")) { [IO.Directory]::Delete($path) }
-    }
+    foreach ($rule in $rules) {Remove-NetFirewallRule -Name $rule.Name}
+    $item = Get-Item -LiteralPath $downloads -ErrorAction SilentlyContinue
+    if ($item.LinkType -eq 'Junction' -and $item.LinkTarget -eq "$root\output") { [IO.Directory]::Delete($downloads) }
     if (Test-Path -LiteralPath $previous) {Rename-Item -LiteralPath $previous -NewName 'Downloads'}
     foreach ($i in 1..10) {
         if (Test-ConnectionProbe) {break}
