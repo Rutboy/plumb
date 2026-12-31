@@ -8,6 +8,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   rmSync,
   statSync,
   unlinkSync,
@@ -312,6 +313,25 @@ const mediaDialog = (pid, token, action) =>
     { windowsHide: true, timeout: 18000 },
   );
 
+async function saveAudioDialog(page, pid, token, path, verify) {
+  await mediaDialog(pid, token, "Save");
+  console.log("Native Save dialog closed after synthetic path verification");
+  try {
+    await verify();
+  } catch (error) {
+    // Report only synthetic counts, never paths, user content or dialog text.
+    const files = readdirSync(scratch, { withFileTypes: true }).filter(
+      (entry) => entry.isFile() && entry.name.includes(token),
+    );
+    console.error("Missing audio export", {
+      doubleExtension: existsSync(path + ".m4a"),
+      matchingFiles: files.length,
+      exportError: await page.getByText("The file could not be saved", { exact: true }).isVisible(),
+    });
+    throw error;
+  }
+}
+
 async function decodeFixture(path) {
   const decoder = process.env.PLUMB_TEST_RECORDING_ENCODER;
   assert(decoder && existsSync(decoder));
@@ -409,9 +429,10 @@ async function recordAndRetry(page, rich, pid) {
       await expect(failed.getByRole("alert")).toContainText("Could not read or write the file", { timeout: 15000 });
       await expect(rich.locator("audio")).toHaveCount(0);
       await failed.getByRole("button", { name: "Save recording as…" }).click();
-      await mediaDialog(pid, token, "Save");
-      await expect(retry).toBeEnabled({ timeout: 15000 });
-      await expect.poll(() => existsSync(path)).toBe(true);
+      await saveAudioDialog(page, pid, token, path, async () => {
+        await expect(retry).toBeEnabled({ timeout: 15000 });
+        await expect.poll(() => existsSync(path)).toBe(true);
+      });
       recovered = await recordingPcm(path);
       console.log("Recovered recording on independent volume, M4A bytes", statSync(path).size);
       unlinkSync(path);
@@ -516,10 +537,12 @@ if (process.argv.includes("--video")) {
       const current = await ipc(page, "attachment_src", { id: asset });
       assert.match(current.filename, /\.m4a$/);
       assert(current.size > 0 && current.size < 1024 * 1024);
+      await verifyTone(join(media, current.filename), 880);
       await playAudio(audio);
       await menu("Save audio as…");
-      await mediaDialog(pid, token, "Save");
-      await expect.poll(() => existsSync(download) && statSync(download).size).toBe(current.size);
+      await saveAudioDialog(page, pid, token, download, async () => {
+        await expect.poll(() => existsSync(download) && statSync(download).size).toBe(current.size);
+      });
       assert(readFileSync(download).equals(readFileSync(join(media, current.filename))));
       await verifyTone(download, 880);
     }, profile);

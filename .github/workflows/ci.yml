@@ -7,6 +7,10 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      windows_audio_probe:
+        description: Test a signed virtual audio device in a separate disposable Windows VM
+        type: boolean
+        default: false
       installers:
         description: Build unsigned Windows and ad-hoc-signed universal macOS installers
         type: boolean
@@ -25,6 +29,21 @@ concurrency:
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
+  windows-audio-probe:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'Rutboy/plumb' && inputs.windows_audio_probe && !inputs.installers
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the virtual microphone over WASAPI
+        shell: pwsh
+        env:
+          ACCEPTANCE_HOST: ${{ runner.environment }}
+          WINDOWS_AUDIO_PROBE: ${{ inputs.windows_audio_probe }}
+        run: ./scripts/windows-audio-probe.ps1
+
   frontend:
     name: Frontend and TypeScript
     runs-on: ubuntu-latest

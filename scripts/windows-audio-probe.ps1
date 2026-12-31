@@ -1,0 +1,122 @@
+# Only for a fresh, disposable GitHub-hosted Windows job. No application or user profile.
+$ErrorActionPreference = 'Stop'
+if (!$IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or
+    $env:ACCEPTANCE_HOST -ne 'github-hosted' -or $env:GITHUB_REPOSITORY -ne 'Rutboy/plumb' -or
+    $env:GITHUB_EVENT_NAME -ne 'workflow_dispatch' -or $env:WINDOWS_AUDIO_PROBE -ne 'true' -or
+    $env:GITHUB_WORKFLOW_REF -ne "Rutboy/plumb/.github/workflows/ci.yml@$env:GITHUB_REF") {
+    throw 'Only the dedicated Windows audio probe on a disposable CI runner is allowed'
+}
+foreach ($key in @('HKLM:\SOFTWARE\ASIO\SAR Test Clock', 'HKLM:\SOFTWARE\ASIO\Synchronous Audio Router',
+    'HKLM:\SYSTEM\CurrentControlSet\Services\SynchronousAudioRouter', "$env:APPDATA\SynchronousAudioRouter")) {
+    if (Test-Path -LiteralPath $key) { throw 'Expected a clean audio test profile' }
+}
+function Assert-NoAudioInput {
+    if (Get-CimInstance Win32_PnPEntity -Filter "PNPClass='AudioEndpoint'" |
+        Where-Object { $_.Present -and $_.PNPDeviceID -like 'SWD\MMDEVAPI\{0.0.1.*' }) {
+        throw 'Unexpected existing capture device'
+    }
+}
+Assert-NoAudioInput
+
+function Invoke-RouterInstaller([string]$options) {
+    $process = Start-Process msiexec.exe -ArgumentList "$options /qn /norestart" -PassThru -Wait
+    if ($process.ExitCode) { throw "Installer exit $($process.ExitCode)" }
+}
+
+function Assert-Publisher([string]$file, [string]$expected) {
+    $sig = Get-AuthenticodeSignature -LiteralPath $file
+    if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.GetNameInfo('SimpleName', $false) -ne $expected) {
+        throw "Expected a valid signature from $expected"
+    }
+}
+
+function Test-CaptureReport($report) {
+    if ($report.command -ne 'run' -or $report.passed -ne $true -or
+        $report.endpointPairs -ne 1 -or $report.iterations.Count -ne 2) {
+        throw 'Missing endpoint cycle'
+    }
+    foreach ($cycle in $report.iterations) {
+        $capture = @($cycle.wasapi.streams | Where-Object direction -eq 'capture')
+        if ($cycle.wasapi.passed -ne $true -or $capture.Count -ne 1 -or
+            $capture[0].passed -ne $true -or $capture[0].validFrames -le 0 -or
+            $capture[0].corruptRuns -ne 0 -or $capture[0].wrongChannelFrames -ne 0) {
+            throw 'Invalid WASAPI capture'
+        }
+        $capture[0] | Select-Object sampleRate, validFrames, discontinuities, midStreamSilentFrames, reopens
+    }
+}
+
+$work = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'plumb-audio-probe')
+Push-Location $work.FullName
+try {
+    $repo = 'https://github.com/eiz/SynchronousAudioRouter'
+    $msi = Join-Path $work.FullName 'router.msi'
+    Invoke-WebRequest "$repo/releases/download/v0.14.0/SynchronousAudioRouter-0.14.0.433-x64.msi" -OutFile $msi
+    if ((Get-FileHash $msi).Hash -ne 'cc3a22c972927ce7c0773118d79ef2e0369b700d12607aebc77959c552255de6') {
+        throw 'Unexpected MSI digest'
+    }
+    Assert-Publisher $msi 'Itty Bitty Binaries, Inc.'
+    $stage = Join-Path $work.FullName 'stage'
+    Invoke-RouterInstaller "/a ""$msi"" TARGETDIR=""$stage"""
+    foreach ($name in 'SynchronousAudioRouter.cat','SynchronousAudioRouter.sys') {
+        $driver = @(Get-ChildItem $stage -Recurse -File -Filter $name)
+        if ($driver.Count -ne 1) { throw "Expected one $name" }
+        Assert-Publisher $driver[0].FullName 'Microsoft Windows Hardware Compatibility Publisher'
+    }
+
+    git clone --quiet --depth 1 --branch v0.14.0 "$repo.git" source
+    if ($LASTEXITCODE -or (git -C source rev-parse HEAD) -ne '2a837756de12af87b48f1dfd38a5c8710b5d372e') {
+        throw 'Unexpected test harness source'
+    }
+    $vswhere = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft Visual Studio\Installer\vswhere.exe'
+    $msbuild = & $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -find 'MSBuild\Current\Bin\MSBuild.exe' |
+        Select-Object -First 1
+    if (!$msbuild) { throw 'Missing MSBuild' }
+    & $msbuild source\SynchronousAudioRouter.sln '/t:SarTest;SarTestClock' /p:Configuration=Release /p:Platform=x64 /p:WindowsTargetPlatformVersion=10.0 /m /verbosity:minimal /nologo
+    if ($LASTEXITCODE) { throw 'Test harness build failed' }
+    foreach ($name in 'SarTest.exe','SarTestClock.dll') {
+        $files = @(Get-ChildItem source -File -Recurse -Filter $name | Where-Object FullName -like '*\Release\*')
+        if ($files.Count -ne 1) { throw "Expected one $name" }
+        Copy-Item $files[0].FullName $work.FullName
+    }
+
+    $started = @()
+    $disabled = @()
+    try {
+        foreach ($name in 'AudioEndpointBuilder','Audiosrv') {
+            $service = Get-Service $name
+            if ($service.Status -eq 'Stopped') {
+                if ($service.StartType -eq 'Disabled') {
+                    Set-Service $name -StartupType Manual
+                    $disabled += $name
+                }
+                Start-Service $name
+                $started = @($name) + $started
+            }
+        }
+        Assert-NoAudioInput
+        Invoke-RouterInstaller "/i ""$msi"" REQUIREADMINUSER=Admin"
+        try {
+            .\SarTest.exe install --endpoints 1
+            if ($LASTEXITCODE) { throw 'Clock registration failed' }
+            .\SarTest.exe run --registered --endpoints 1 --duration 10 --iterations 2 --priority normal --results loop.json
+            if ($LASTEXITCODE) { throw 'Synthetic WASAPI loop failed' }
+            Test-CaptureReport (Get-Content -Raw loop.json | ConvertFrom-Json)
+        } finally {
+            try {
+                .\SarTest.exe uninstall
+                if ($LASTEXITCODE) { throw 'Clock cleanup failed' }
+            } finally {
+                Invoke-RouterInstaller "/x ""$msi"""
+            }
+        }
+    } finally {
+        try {
+            foreach ($name in $started) { Stop-Service $name }
+        } finally {
+            foreach ($name in $disabled) { Set-Service $name -StartupType Disabled }
+        }
+    }
+} finally {
+    Pop-Location
+}

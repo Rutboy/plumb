@@ -64,15 +64,22 @@ try {
     })
     "Windows Audio service $((Get-Service Audiosrv).Status), healthy capture endpoints $($captures.Count)"
     $env:PLUMB_TEST_RECORD = '1'
+    $failures = @()
     foreach ($scenario in @('--video', '--recording', '--ai', '--audio-ai', '--chat')) {
         $options = @($scenario)
         if ($scenario -eq '--recording') { $options += '--consent' }
         node scripts/smoke-desktop.mjs @options
-        if ($LASTEXITCODE) {throw "WebView2 $scenario failed"}
+        $passed = $LASTEXITCODE -eq 0
+        if (!$passed) {
+            Write-Warning "WebView2 $scenario failed"
+            $failures += $scenario
+        }
+        # Continue independent scenarios only after the previous profile is released.
+        if (Get-Process plumb -ErrorAction SilentlyContinue) {throw 'Isolated app still running'}
         if (!(Test-Path "$library\.plumb-smoke-profile")) {throw 'Missing smoke marker'}
-        if ($scenario -eq '--recording') {
+        if ($passed -and $scenario -eq '--recording') {
             npm run rust:test -- --lib synthetic_webview_capture -- --ignored
-            if ($LASTEXITCODE) {throw 'WebView2 prefix decode failed'}
+            if ($LASTEXITCODE) { $failures += 'synthetic_webview_capture' }
         }
         Move-Item -LiteralPath $library -Destination (Join-Path $env:RUNNER_TEMP "plumb-smoke-$(New-Guid)")
     }
@@ -90,6 +97,7 @@ try {
     if ($LASTEXITCODE) {throw 'PDF check failed'}
     if (Test-ConnectionProbe) {throw 'Internet returned early'}
     'Internet still blocked after restart and PDF render'
+    if ($failures.Count) {throw "Failed WebView2 checks: $($failures -join ', ')"}
 } finally {
     if (Get-NetFirewallRule -Name $gate -ErrorAction SilentlyContinue) {Remove-NetFirewallRule -Name $gate}
     foreach ($rule in $rules) {Remove-NetFirewallRule -Name $rule.Name}

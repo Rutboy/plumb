@@ -384,6 +384,12 @@ The generator independently decodes each source track and checks its tone. Compa
 
 Add `--limits` on a disposable volume with 5 GiB free for MP4 inputs one byte below, at and above 1 GiB and WAV inputs one sample below, at and above three hours at 16 kHz. These sparse files test input boundaries. Measure recording resources separately over three hours of live system capture.
 
+### Windows audio test environment
+
+For a standalone check of the virtual microphone, manually dispatch CI with `windows_audio_probe=true` and installers off. A dedicated GitHub-hosted Windows VM with no capture devices runs [the probe](../scripts/windows-audio-probe.ps1). Never run it on a user machine. It uses [Synchronous Audio Router 0.14.0](https://github.com/eiz/SynchronousAudioRouter/releases/tag/v0.14.0) exclusively on the disposable VM. Its MIT kernel driver and GPL user tools are outside the Plumb distribution. The probe checks the MSI digest and publisher, requires a valid Microsoft driver catalog and builds the test host and clock at a pinned revision. Keep system driver signing and privacy protections enabled.
+
+Require two cycles of endpoint creation, synthetic playback and verified WASAPI capture. Inspect the valid frame counts and discontinuities for each cycle. Cleanup unregisters the test clock, uninstalls the driver and stops services started by the probe. The VM is discarded afterwards. This only qualifies the audio source. Verify Plumb consent, device changes, WebView2 capture and three hours of recording separately.
+
 ### Audio AI smoke
 
 Use a fresh disposable library per scenario. Run `npm run test:desktop -- --ai` with `PLUMB_TEST_RECORD=1` for the microphone, dictation and disconnected retry controls. Run `npm run test:desktop -- --audio-ai` for a synthetic transcript and ready summary across process restarts. The latter seeds SQLite only between processes in the guarded smoke library. It checks insertion, reopen, duplicate avoidance, English/light and Russian/compact dark controls and transcript replacement. Neither smoke sends paid requests.
