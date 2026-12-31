@@ -404,6 +404,8 @@ On the disposable Windows CI transfer VM, `--recording --consent` keeps the synt
 
 Run `npm run test:desktop -- --chat-video` with a fresh disposable library and the same small corpus as `--video`. It drops three videos into Chat, removes the external test copies, restarts Plumb and compares the originals and extract versions with the persisted draft. Check that the MOV with an unsupported default track yields audio, silent AAC has samples, and the video without an audio track has none. No Chat run should start. The native corpus tests independently check the selected signal and the second decode.
 
+Use separate empty libraries for the [note media regressions](../scripts/media-notes.mjs) on the same offline Windows VM. Run `npm run test:desktop -- --media-notes` with `PLUMB_TEST_RECORD=1` and the small corpus. Check WAV playback and removal, E-AC-3 video in a regular note, stopping a synthetic WebView2 recording while paused in a meeting, replacing it with MOV audio and reopening the library. Run `npm run test:desktop -- --media-files` for PNG editing, pixel and download checks and a text attachment saved across restart. Neither scenario measures OS microphone access.
+
 After `npm run test:desktop -- --recording` with `PLUMB_TEST_RECORD=1` and a dedicated fresh library override, use the same test library for `cargo test --locked --manifest-path src-tauri/Cargo.toml ai::decode -- --ignored`. It checks actual WebView2 WebM input and streams a three-hour synthetic WAV. Allow about 346 MB of temporary storage. Also check real OS permission grant, denial and microphone removal on both desktop systems before claiming hardware coverage.
 
 ## Storage regression

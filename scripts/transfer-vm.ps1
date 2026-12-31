@@ -82,7 +82,7 @@ try {
     "Windows Audio service $((Get-Service Audiosrv).Status), healthy capture endpoints $($captures.Count)"
     $env:PLUMB_TEST_RECORD = '1'
     $failures = @()
-    foreach ($scenario in @('--video', '--recording', '--ai', '--audio-ai', '--chat-video', '--chat')) {
+    foreach ($scenario in @('--video', '--recording', '--ai', '--audio-ai', '--media-notes', '--media-files', '--chat-video', '--chat')) {
         $options = @($scenario)
         if ($scenario -eq '--recording') { $options += '--consent' }
         Start-OfflineCheck

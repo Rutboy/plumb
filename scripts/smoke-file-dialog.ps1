@@ -4,7 +4,7 @@ param(
   [Parameter(Mandatory)][int]$AppId,
   [Parameter(Mandatory)][guid]$Token,
   [Parameter(Mandatory)][ValidateSet("Cancel","Open","Save")][string]$Action,
-  [ValidateSet("Calendar","Video","Audio")][string]$FixtureType = "Calendar"
+  [ValidateSet("Calendar","Video","Audio","Image")][string]$FixtureType = "Calendar"
 )
 $ErrorActionPreference = 'Stop'
 # Limit this test to the exact synthetic file and app started by smoke-desktop.
@@ -16,9 +16,10 @@ if (!$env:PLUMB_TEST_LIBRARY -or !(Test-Path -LiteralPath (Join-Path $env:PLUMB_
   throw 'Disposable smoke profile required'
 }
 $scratch = Join-Path (Split-Path -Parent $PSScriptRoot) '.tooling\desktop-smoke'
-if ($FixtureType -eq 'Audio') {
-  $fixture = Join-Path $scratch "Audio $Token.m4a"
-  if ($Action -ne 'Save' -or (Test-Path -LiteralPath $fixture)) { throw 'Expected a fresh audio destination' }
+if ($FixtureType -in 'Audio','Image') {
+  $name = if ($FixtureType -eq 'Audio') { "Audio $Token.m4a" } else { "Image $Token.png" }
+  $fixture = Join-Path $scratch $name
+  if ($Action -ne 'Save' -or (Test-Path -LiteralPath $fixture)) { throw 'Expected a fresh media destination' }
 } else {
   $name = if ($FixtureType -eq 'Calendar') { "Calendar $Token.ics" } else { "Video $Token.mov" }
   $fixture = Join-Path $scratch $name
@@ -76,7 +77,7 @@ do {
     $value = [System.Text.StringBuilder]::new($literal.Length + 2)
     $length = [SmokeFixtureDialog]::ReadText($edit, 13, [IntPtr]$value.Capacity, $value)
     if ($length.ToInt32() -ne $literal.Length -or $value.ToString() -cne $literal) { throw 'Save dialog did not retain the exact synthetic path' }
-    if (Test-Path -LiteralPath $fixture) { throw 'Audio destination already exists' }
+    if (Test-Path -LiteralPath $fixture) { throw 'Media destination already exists' }
   } elseif ($Action -ne 'Cancel') {
     if (!$field.Current.NativeWindowHandle) { continue }
     $written = [SmokeFixtureDialog]::SendMessage([IntPtr]$field.Current.NativeWindowHandle, 12, [IntPtr]::Zero, $fixture)

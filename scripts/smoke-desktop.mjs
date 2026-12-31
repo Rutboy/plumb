@@ -40,6 +40,8 @@ if (
   process.argv.includes("--storage") ||
   process.argv.includes("--storage-window") ||
   process.argv.includes("--ai") ||
+  process.argv.includes("--media-notes") ||
+  process.argv.includes("--media-files") ||
   process.argv.includes("--chat-video") ||
   process.argv.includes("--chat") ||
   process.argv.includes("--audio-ai") ||
@@ -98,8 +100,8 @@ if (existsSync(join(library, "plumb.sqlite3")))
 if (process.argv.includes("--calendar-access")) {
   assert(!existsSync(library), "Use a fresh disposable calendar access library");
 }
-if (process.argv.includes("--chat-video")) {
-  assert(!existsSync(library), "Chat video requires a fresh disposable library");
+if (["--media-notes", "--media-files", "--chat-video"].some((option) => process.argv.includes(option))) {
+  assert(!existsSync(library), "Media scenarios require a fresh disposable library");
 }
 if (process.argv.includes("--workspace-preference")) {
   assert(!existsSync(join(library, "plumb.sqlite3")), "Workspace preference checks require an empty library");
@@ -309,13 +311,31 @@ function silentWav() {
   return wav;
 }
 
+async function dropMedia(page, target, file) {
+  await target.scrollIntoViewIfNeeded();
+  const box = await target.boundingBox();
+  const session = await page.context().newCDPSession(page);
+  try {
+    for (const type of ["dragEnter", "dragOver", "drop"]) {
+      await session.send("Input.dispatchDragEvent", {
+        type,
+        x: box.x + 25,
+        y: box.y + 10,
+        data: { items: [], files: [file], dragOperationsMask: 1 },
+      });
+    }
+  } finally {
+    await session.detach();
+  }
+}
+
 async function playAudio(audio) {
   await expect.poll(() => audio.evaluate((node) => node.readyState)).toBeGreaterThan(0);
   await audio.evaluate((node) => node.play());
   await expect.poll(() => audio.evaluate((node) => node.currentTime)).toBeGreaterThan(0);
 }
 
-const mediaDialog = (pid, token, action) =>
+const mediaDialog = (pid, token, action, fixtureType = action === "Save" ? "Audio" : "Video") =>
   runFile(
     "powershell.exe",
     [
@@ -330,7 +350,7 @@ const mediaDialog = (pid, token, action) =>
       "-Action",
       action,
       "-FixtureType",
-      action === "Save" ? "Audio" : "Video",
+      fixtureType,
     ],
     { windowsHide: true, timeout: 18000 },
   );
@@ -550,6 +570,14 @@ if (systemAudio) {
   }
   assert.deepEqual(network, []);
   assert.deepEqual(failures, []);
+} else if (process.argv.includes("--media-notes") || process.argv.includes("--media-files")) {
+  const { mediaNotes, mediaFiles } = await import("./media-notes.mjs");
+  const check = process.argv.includes("--media-notes") ? mediaNotes : mediaFiles;
+  if (check === mediaNotes) assert(testRecording, "Meeting recording requires the synthetic WebView2 device");
+  await check({ run, ipc, scratch, fixture, playAudio, mediaDialog, dropMedia, checkFileDrop });
+  assert.deepEqual(network, []);
+  assert.deepEqual(failures, []);
+  console.log("WebView2", check.name, "passed");
 } else if (process.argv.includes("--video")) {
   const token = randomUUID();
   const profile = join(scratch, "video-" + token);
@@ -561,6 +589,7 @@ if (systemAudio) {
   let workspace, asset;
   async function references(page) {
     const note = (await ipc(page, "snapshot", { workspace })).notes.find((n) => n.markdown.includes(marker));
+    if (note) assert(note.day, "Expected the Journal entry");
     return [...(note?.markdown ?? "").matchAll(/\/api\/audio\/([a-f0-9-]{36})/g)].map((match) => match[1]);
   }
   async function verifyTone(path, hz) {
@@ -592,22 +621,7 @@ if (systemAudio) {
       await rich.press("Enter");
       await page.keyboard.type("/audio");
       await page.getByRole("menuitem", { name: "Audio", exact: true }).click();
-      const target = rich.locator(".kakdela-audio-empty");
-      await target.scrollIntoViewIfNeeded();
-      const box = await target.boundingBox();
-      const session = await page.context().newCDPSession(page);
-      try {
-        for (const type of ["dragEnter", "dragOver", "drop"]) {
-          await session.send("Input.dispatchDragEvent", {
-            type,
-            x: box.x + 25,
-            y: box.y + 10,
-            data: { items: [], files: [join(fixtures, "tail.mp4")], dragOperationsMask: 1 },
-          });
-        }
-      } finally {
-        await session.detach();
-      }
+      await dropMedia(page, rich.locator(".kakdela-audio-empty"), join(fixtures, "tail.mp4"));
       await expect.poll(() => references(page), { timeout: 20000 }).toHaveLength(1);
       const [old] = await references(page);
       const original = await ipc(page, "attachment_src", { id: old });
