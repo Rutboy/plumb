@@ -40,6 +40,7 @@ if (
   process.argv.includes("--storage") ||
   process.argv.includes("--storage-window") ||
   process.argv.includes("--ai") ||
+  process.argv.includes("--chat-video") ||
   process.argv.includes("--chat") ||
   process.argv.includes("--audio-ai") ||
   process.argv.includes("--recording") ||
@@ -96,6 +97,9 @@ if (existsSync(join(library, "plumb.sqlite3")))
   assert(existsSync(marker), "Use a disposable Windows account or a fresh Plumb library");
 if (process.argv.includes("--calendar-access")) {
   assert(!existsSync(library), "Use a fresh disposable calendar access library");
+}
+if (process.argv.includes("--chat-video")) {
+  assert(!existsSync(library), "Chat video requires a fresh disposable library");
 }
 if (process.argv.includes("--workspace-preference")) {
   assert(!existsSync(join(library, "plumb.sqlite3")), "Workspace preference checks require an empty library");
@@ -710,6 +714,12 @@ if (systemAudio) {
   assert.deepEqual(network, []);
   assert.deepEqual(failures, []);
   console.log("Windows parity smoke passed");
+} else if (process.argv.includes("--chat-video")) {
+  const { chatVideoSmoke } = await import("./chat-smoke.mjs");
+  await chatVideoSmoke(run, ipc, scratch, fixture, library);
+  assert.deepEqual(network, []);
+  assert.deepEqual(failures, []);
+  console.log("Windows Chat video smoke passed");
 } else if (process.argv.includes("--chat") || process.argv.includes("--ci-chat")) {
   const { chatSmoke } = await import("./chat-smoke.mjs");
   await chatSmoke(run, ipc, scratch, fixture, library);
