@@ -140,6 +140,7 @@ async function create(
   experience: "desktop" | "mobile" = "desktop",
   extensions?: KakDelaEditorConfig["extensions"],
   useNativeSession = false,
+  ai?: KakDelaEditorConfig["ai"],
 ) {
   const root = document.createElement("div");
   root.className = "kakdela-editor";
@@ -152,6 +153,7 @@ async function create(
     initialValue: markdown,
     experience,
     extensions,
+    ai,
     audio: {
       canCreate: () => canCreate,
       onEntitlementRequired: required,
@@ -178,6 +180,101 @@ async function create(
     markdown: () => editor.editor.action((ctx) => ctx.get(serializerCtx)(view.state.doc)),
   };
 }
+
+it("keeps the floating AI action clear of audio controls through scrolling, menu dismissal, and phase changes", async () => {
+  const provider = vi.fn(async function* () {
+    yield "Результат";
+  });
+  const app = await create(`Текст рядом\n\n${markdown}\n\n${markdown}`, true, "desktop", undefined, false, {
+    provider,
+  });
+  const original = app.markdown();
+  const trigger = document.querySelector<HTMLButtonElement>(".kakdela-ai-floating-trigger")!;
+  await waitFor(() => expect(app.root.querySelectorAll(".kakdela-audio")).toHaveLength(2));
+  const cards = [...app.root.querySelectorAll<HTMLElement>(".kakdela-audio")];
+  let scroll = 0;
+  const baseTop = 424;
+  const more = cards.map((card) => within(card).getByRole("button", { name: "Действия с аудио" }));
+  vi.spyOn(trigger, "getBoundingClientRect").mockImplementation(() => {
+    const translated = Number.parseFloat(trigger.style.translate.split(" ")[1] ?? "0");
+    return new DOMRect(596, baseTop + translated, 44, 44);
+  });
+  const nativeBounds = HTMLElement.prototype.getBoundingClientRect;
+  const bounds = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    // Install geometry before the phase change so its first animation frame
+    // sees the new controls even if React commits before the role query.
+    const index = cards.findIndex((card) => card.contains(this));
+    if (
+      index >= 0 &&
+      this.matches(
+        ".kakdela-audio-more, .kakdela-audio-recorder-controls > button:last-child, .kakdela-audio-status > button",
+      )
+    ) {
+      return new DOMRect(578, 362 + index * 57 - scroll, 44, 44);
+    }
+    return nativeBounds.call(this);
+  });
+  const hit = vi.fn((x: number, y: number) => {
+    if (document.body.style.pointerEvents === "none") return [];
+    return cards.filter((_, index) => {
+      const top = 346 + index * 57 - scroll;
+      return x >= 24 && x < 640 && y >= top && y < top + 72;
+    });
+  });
+  const originalHit = Object.getOwnPropertyDescriptor(document, "elementsFromPoint");
+  Object.defineProperty(document, "elementsFromPoint", { configurable: true, value: hit });
+  try {
+    fireEvent.scroll(window);
+    await waitFor(() => expect(trigger.style.translate).toBe("0px -110px"));
+    // A second positioning frame reads a translated rectangle but must still
+    // calculate from the unshifted trigger, even without any geometry changes.
+    hit.mockClear();
+    fireEvent.scroll(window);
+    await waitFor(() => expect(hit).toHaveBeenCalled());
+    expect(trigger.style.translate).toBe("0px -110px");
+
+    await openAudioMenu(cards[1]!);
+    await waitFor(() => expect(document.body.style.pointerEvents).toBe("none"));
+    scroll = 30;
+    fireEvent.scroll(window);
+    await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+    expect(trigger.style.translate).toBe("0px -110px");
+    fireEvent.keyDown(document.querySelector('[role="menu"]')!, { key: "Escape" });
+    await waitFor(() => expect(more[1]).toHaveFocus());
+    await waitFor(() => expect(trigger.style.translate).toBe("0px -140px"));
+    await openAudioMenu(cards[1]!);
+    fireEvent.keyDown(document.querySelector('[role="menu"]')!, { key: "Escape" });
+    await waitFor(() => expect(more[1]).toHaveFocus());
+
+    scroll = 160;
+    fireEvent.scroll(window);
+    await waitFor(() => expect(trigger.style.translate).toBe(""));
+    scroll = 0;
+    app.sessions[1]!.update({ phase: "recording" });
+    const stop = await within(cards[1]!).findByRole("button", { name: "Завершить запись" });
+    await waitFor(() => expect(trigger.style.translate).toBe("0px -110px"));
+
+    stop.focus();
+    expect(stop).toHaveFocus();
+    hit.mockClear();
+    app.sessions[1]!.update({ phase: "importing" });
+    await within(cards[1]!).findByRole("button", { name: "Отменить импорт" });
+    await waitFor(() => {
+      expect(hit).toHaveBeenCalled();
+      expect(trigger.style.translate).toBe("0px -110px");
+    });
+    trigger.click();
+    expect(document.querySelector(".kakdela-ai-prompt-input")).toHaveFocus();
+    expect(app.markdown()).toBe(original);
+    expect(provider).not.toHaveBeenCalled();
+  } finally {
+    bounds.mockRestore();
+    if (originalHit) Object.defineProperty(document, "elementsFromPoint", originalHit);
+    else Reflect.deleteProperty(document, "elementsFromPoint");
+  }
+});
 
 it("marks async recording completion dirty, emits the portable link, and reopens it after remount", async () => {
   const persistence = createMarkdownPersistenceController("");
