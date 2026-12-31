@@ -1,5 +1,46 @@
 # Plumb · release validation
 
+## External integrations in 0.19.0
+
+**Decision on 31 December 2026: NO-GO for stage 6.** The five external
+checks in the [parity audit](product-parity-audit.md) remain NOT VERIFIED.
+This is an acceptance record, with no release or database migration.
+
+The [merged baseline](https://github.com/Rutboy/plumb/commit/479c975b61708e9102b699c0656c0470144c627a)
+and [the tested PR head](https://github.com/Rutboy/plumb/commit/7e3f2cc84411de89abb7012219eb1018c913bdb2)
+share Git tree `089eb3f48de629a95175ca039ac6500e0dab7aff`. The reference was
+KakDela 3.1.1 at `3352679a0c42151764ebebb6d788dff994d4bc78`. Local checks
+used Windows x64 10.0.26300, WebView2 159.0.4402.78 and Plumb schema 28.
+The [protocol](build.md#external-integration-acceptance) separates desktop,
+native transport, provider and reference results.
+
+| Case | Observation | Remaining evidence |
+|---|---|---|
+| I07, OpenAI | The model list included `gpt-6-luna` and `gpt-transcribe`. One real streaming editor request through the Rust service corrected “The lantern shines bightly.” to “The lantern shines brightly.” The response reported 3,165 input and 67 output tokens, including 30 reasoning tokens. | Native profile lifecycle, tools, errors, request accounting and both desktop environments. |
+| I07, OpenRouter | No live request authorized. | All external cases for that profile. |
+| R09 | [24 bilingual cases](external-memory-cases.md) fixed before inference. The local Rust memory group passed 40 tests. | Live fact and receipt checks, negative cases and independent repeats on both profiles. |
+| M43 | Both parsers returned five occurrences for each revision of feed A and one for control B. The moved occurrence kept its original key. Both rejected a malformed document. | Two controllable HTTPS feeds, automatic refresh, failure recovery and credential replacement on both platforms. |
+| M44–M45 | Seven local parser and serializer comparisons in total, including the four ICS cases above. The other three covered exclusive all-day ends, a DST transition and preservation of seconds, UID, CLASS, TRANSP, VALARM, duration and extension fields. | Independent server reads, rights, ETag conflicts and lost acknowledgements on the authorized providers. |
+
+The Windows builds used a fresh application ID and library per smoke.
+`--chat`, `--meetings` and `--calendar-access` passed. The six native Chat
+calendar access tests passed, including withdrawal during generation.
+Recheck the same boundaries with a real profile and controlled external events.
+
+**ENV-WIN-01.** The settings smoke failed before key entry. The subscription
+smoke and wire snapshot failed while staging a link. In serial tests the OS
+store rejected the AI selection, the ICS secret and a 2,048-byte CalDAV test
+write. The last returned Windows error 8. The control DAV test with credentials
+in memory passed. A separate fault injection test covers failure to write the
+audio version, selection or replacement key while a previous connection exists.
+Live Rust probes use an isolated in-memory credential in a test process.
+They cannot establish success in Credential Manager, the renderer or Keychain.
+
+The baseline had 1,413 passing Vitest tests and four skips, 279 passing Rust
+tests, 13 failures and 21 ignored tests. Five additional media cases passed
+separately. The reference ran 826 unit tests and 168 integration tests with
+isolated PostgreSQL databases. No provider credentials are needed in PR CI.
+
 ## Media checks pending for the next desktop candidate
 
 On an isolated Mac profile, exercise WKWebView with a synthetic signal through
