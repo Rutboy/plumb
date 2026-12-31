@@ -22,6 +22,17 @@ native transport, provider and reference results.
 | M43 | Both parsers returned five occurrences for each revision of feed A and one for control B. The moved occurrence kept its original key. Both rejected a malformed document. | Two controllable HTTPS feeds, automatic refresh, failure recovery and credential replacement on both platforms. |
 | M44–M45 | Seven local parser and serializer comparisons in total, including the four ICS cases above. The other three covered exclusive all-day ends, a DST transition and preservation of seconds, UID, CLASS, TRANSP, VALARM, duration and extension fields. | Independent server reads, rights, ETag conflicts and lost acknowledgements on the authorized providers. |
 
+**OA-01, Windows, native service.** One model-list GET preceded the single
+editor POST (HTTP 200). The local test executable built from the merged
+baseline with request counters had SHA-256
+`7cb26921097460a82bf7ab866d25efbf6e7318daa1385f2b855a99ccfb62d676`.
+The run then failed with `MEDIA` before any speech request. The fixture
+supplied a WAV file to the capture decoder, which accepts WebM, Ogg and M4A.
+Encoding the same synthetic speech as WebM passed local decoding
+(270,764 bytes of PCM WAV). The [standard token rates](https://developers.openai.com/api/docs/models/gpt-6-luna)
+give an estimated USD 0.00035 for the editor response. The actual invoice
+amount is unknown. Reasoning tokens are already part of the output count.
+
 The Windows builds used a fresh application ID and library per smoke.
 `--chat`, `--meetings` and `--calendar-access` passed. The six native Chat
 calendar access tests passed, including withdrawal during generation.
@@ -39,7 +50,9 @@ They cannot establish success in Credential Manager, the renderer or Keychain.
 The baseline had 1,413 passing Vitest tests and four skips, 279 passing Rust
 tests, 13 failures and 21 ignored tests. Five additional media cases passed
 separately. The reference ran 826 unit tests and 168 integration tests with
-isolated PostgreSQL databases. No provider credentials are needed in PR CI.
+isolated PostgreSQL databases. The stage 5 Rust suite passed 280 tests,
+with the same 13 failing test names and 21 ignored tests. The new credential
+regression passed. No provider credentials are needed in PR CI.
 
 ## Media checks pending for the next desktop candidate
 
