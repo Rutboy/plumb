@@ -106,7 +106,10 @@ try {
                 throw 'Expected the x64 ASIO library from the verified MSI'
             }
             .\SarTest.exe run --sarasio $asio --endpoints 1 --duration 10 --iterations 2 --priority normal --results loop.json
-            if ($LASTEXITCODE) { throw 'Synthetic WASAPI loop failed' }
+            if ($LASTEXITCODE) {
+                powershell.exe -NoProfile -NonInteractive -File (Join-Path $PSScriptRoot 'windows-audio-access.ps1')
+                throw 'Synthetic WASAPI loop failed'
+            }
             Test-CaptureReport (Get-Content -Raw loop.json | ConvertFrom-Json)
         } finally {
             try {
