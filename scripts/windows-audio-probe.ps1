@@ -99,7 +99,13 @@ try {
         try {
             .\SarTest.exe install --endpoints 1
             if ($LASTEXITCODE) { throw 'Clock registration failed' }
-            .\SarTest.exe run --registered --endpoints 1 --duration 10 --iterations 2 --priority normal --results loop.json
+            # SarTest uses an MTA. Load the ASIO class factory directly as in the upstream harness.
+            $asio = Join-Path $env:ProgramFiles 'Synchronous Audio Router\SarAsio_x64.dll'
+            $staged = @(Get-ChildItem $stage -Recurse -File -Filter 'SarAsio_x64.dll')
+            if ($staged.Count -ne 1 -or (Get-FileHash $asio).Hash -ne (Get-FileHash $staged[0].FullName).Hash) {
+                throw 'Expected the x64 ASIO library from the verified MSI'
+            }
+            .\SarTest.exe run --sarasio $asio --endpoints 1 --duration 10 --iterations 2 --priority normal --results loop.json
             if ($LASTEXITCODE) { throw 'Synthetic WASAPI loop failed' }
             Test-CaptureReport (Get-Content -Raw loop.json | ConvertFrom-Json)
         } finally {
