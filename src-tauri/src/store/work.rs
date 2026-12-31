@@ -376,7 +376,11 @@ impl Query {
                 "folderId" => kind != "meeting" && kind != "journal",
                 "columnId" => matches!(kind.as_str(), "card" | "note" | "document" | "task"),
                 "noteId" => !matches!(kind.as_str(), "folder" | "board"),
-                "day" | "tag" => !matches!(kind.as_str(), "folder" | "board" | "meeting"),
+                "day" => matches!(
+                    kind.as_str(),
+                    "document" | "journal" | "task" | "connections"
+                ),
+                "tag" => !matches!(kind.as_str(), "folder" | "board" | "meeting"),
                 _ => true,
             };
             if !ok {
@@ -910,7 +914,12 @@ impl Query {
         } else {
             "NULL,NULL"
         };
-        let order = match string(a, "sort") {
+        let sort = match (self.name.as_str(), self.kind.as_str(), string(a, "sort")) {
+            ("find_entities", "note", "") => "updated_desc",
+            ("find_entities", "journal", "") => "date_desc",
+            (_, _, sort) => sort,
+        };
+        let order = match sort {
             "created_desc" => "n.created_at DESC,",
             "updated_desc" => "n.modified_at DESC,",
             "date_desc" => "n.day DESC,",
@@ -1071,8 +1080,8 @@ impl Query {
                         continue;
                     }
                     let local = selection::local_date(modified.as_deref(), zone.as_ref())?;
-                    out.unknown_dates |= a["sort"] == "created_desc" && created.is_none()
-                        || a["sort"] == "updated_desc" && modified.is_none()
+                    out.unknown_dates |= sort == "created_desc" && created.is_none()
+                        || sort == "updated_desc" && modified.is_none()
                         || a["groupBy"] == "period" && local.is_none();
                     item["createdAt"] = json!(created);
                     item["updatedAt"] = json!(modified);

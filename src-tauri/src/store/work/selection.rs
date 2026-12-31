@@ -316,7 +316,7 @@ impl Selection {
         let exact = coverage.is_none();
         let accuracy = if exact { "EXACT" } else { "PARTIAL" };
         self.hash.update([u8::from(unknown_dates), u8::from(exact)]);
-        let stamp = format!("{:x}", self.hash.finalize());
+        let stamp = crate::media::digest_hex(self.hash)?;
         let binding = q.selection.as_deref().ok_or(Error::Invalid)?;
         if q.skip != 0 && q.args["cursor"] != cursor(binding, &stamp, q.skip) {
             return Err(Error::Conflict);
@@ -330,10 +330,15 @@ impl Selection {
             self.page.push(total, len);
             for (key, count) in self.groups {
                 let label = key.as_ref().and_then(|id| columns.get(id));
-                let item = json!({
+                let mut item = json!({
                     "kind":"aggregate", "group":key, "label":label, "count":exact.then_some(count),
                     "accuracy":accuracy, "selection":q.args
                 });
+                // A missing date can change the total. Preserve the observed
+                // subtotal only for an actual day after a complete scan.
+                if coverage == Some("UNKNOWN_DATES") && self.group_by == "period" && key.is_some() {
+                    item["knownCount"] = json!(count);
+                }
                 let len = item.to_string().len();
                 self.page.push(item, len);
             }

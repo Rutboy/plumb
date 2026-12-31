@@ -284,7 +284,7 @@ impl Evidence {
             .ok_or(Error::InvalidResponse)?
         {
             if record["kind"] == "aggregate" {
-                if record["count"].is_null() {
+                if record["count"].is_null() && !record["knownCount"].is_number() {
                     // There is no numeric fact to cite when coverage is insufficient.
                     continue;
                 }

@@ -78,7 +78,9 @@ fn note_date_filters_intersect_on_local_dst_days_and_never_fill_missing_dates() 
         ids(&run(&store, &scope, "find_entities", args.clone()).unwrap()),
         [id(1), id(2)]
     );
-    args["sort"] = Value::Null;
+    // The strict aggregate schema does not declare a sort field.
+    assert!(run(&store, &scope, "aggregate_entities", args.clone()).is_err());
+    args.as_object_mut().unwrap().remove("sort");
     let incomplete = run(&store, &scope, "aggregate_entities", args).unwrap();
     assert!(incomplete["items"][0]["count"].is_null());
 
@@ -119,6 +121,21 @@ fn note_date_filters_intersect_on_local_dst_days_and_never_fill_missing_dates() 
     .unwrap();
     assert_eq!(periods["coverageLimit"], "UNKNOWN_DATES");
     assert!(periods["items"][1]["group"].is_null());
+    assert!(periods["items"][0]["count"].is_null());
+    assert!(periods["items"][1]["knownCount"].is_null());
+    assert_eq!(periods["items"][2]["group"], "2024-03-10");
+    assert_eq!(periods["items"][2]["knownCount"], 6);
+    assert!(periods["items"][2]["count"].is_null());
+    assert_eq!(
+        ids(&run(
+            &store,
+            &scope,
+            "find_entities",
+            json!({"entity":"note","query":"road","limit":1})
+        )
+        .unwrap()),
+        [id(6)]
+    );
 
     let fallback_open = "2024-11-03T04:00:00.000Z";
     let fallback_last = "2024-11-04T04:59:59.999Z";
@@ -143,6 +160,8 @@ fn note_date_filters_intersect_on_local_dst_days_and_never_fill_missing_dates() 
         json!({"modifiedFrom":"2024-03-10","modifiedBefore":"2024-03-10"}),
         json!({"sort":"date_desc","createdFrom":"2024-03-10"}),
         json!({"boardOnly":"true"}),
+        json!({"entity":"note","day":"2024-03-10","createdFrom":"2024-03-10"}),
+        json!({"entity":"card","day":"2024-03-10"}),
     ] {
         assert!(run(&store, &scope, "find_entities", args).is_err());
     }
@@ -162,6 +181,16 @@ fn journal_ranges_are_civil_and_cursors_bind_scope_zone_filters_and_full_result(
         store.db.execute("INSERT INTO notes(id,workspace_id,day,markdown) VALUES(?1,?2,?3,'Synthetic journal')", params![id(n), space, day]).unwrap();
     }
     note(&store.db, 6, "Ordinary note", None, None);
+    assert_eq!(
+        ids(&run(
+            &store,
+            &scope,
+            "find_entities",
+            json!({"journalFrom":"2023-12-31","limit":1})
+        )
+        .unwrap()),
+        [id(5)]
+    );
     let args = json!({
         "entity":"journal","journalFrom":"2023-12-31","journalBefore":"2024-03-01",
         "sort":"date_desc","limit":2

@@ -824,6 +824,32 @@ async fn edited_search_evidence_stops_publication_including_a_match_beyond_the_p
 }
 
 #[tokio::test]
+async fn mixed_coverage_can_cite_the_dated_subset_without_a_total() {
+    let (dir, store) = library();
+    let fixture = Fixture::seed(&store.db);
+    let provider = Provider::OpenAI;
+    let service = service(dir.path(), provider).await;
+    let store = Mutex::new(store);
+    let result = search(
+        &store,&service,provider,
+        Scenario {
+            prompt: "How many notes with known dates changed on March 8?",
+            scope: &fixture.space,
+            reads: vec![("aggregate_entities", json!({"entity":"note","groupBy":"period","modifiedFrom":"2026-03-08","modifiedBefore":TODAY}))],
+            summary: "Among notes with known dates, two changed on March 8.",
+            support: vec![(0,json!({"group":"2026-03-08","knownCount":2,"accuracy":"PARTIAL"}))],
+        },
+    ).await;
+    assert!(result.results[0]["items"][0]["count"].is_null());
+    assert_eq!(result.results[0]["items"][1]["knownCount"], 2);
+    assert_eq!(result.row["sources"][0]["kind"], "aggregate");
+    assert!(result.row["answer"]
+        .as_str()
+        .unwrap()
+        .contains("Some notes have unknown dates."));
+}
+
+#[tokio::test]
 async fn unknown_dates_have_no_numeric_citation_and_the_host_explains_coverage() {
     let (dir, store) = library();
     let fixture = Fixture::seed(&store.db);
@@ -1022,6 +1048,7 @@ fn retry_after_restart_freezes_the_original_civil_time() {
         text,
         scope,
         revision,
+        epoch,
         zone,
         today,
         ..
@@ -1033,6 +1060,7 @@ fn retry_after_restart_freezes_the_original_civil_time() {
         *text = prompt.into();
         *scope = space;
         *revision = 1;
+        *epoch = 1;
         *zone = "Pacific/Auckland".into();
         *today = "2026-03-10".into();
     }
