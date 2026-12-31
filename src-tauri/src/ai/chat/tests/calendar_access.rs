@@ -579,7 +579,12 @@ fn filtered_sources_intervals_and_virtual_series_are_scoped() {
     q.interval = Some(
         json!({"seriesStamp":q.series_stamp(&s.db).unwrap(),"batches":[[{"seriesId":series,"revision":1,"slot":"2026-03-19","start":"2026-03-19","end":"2026-03-20"}]]}),
     );
-    let virtual_row = q.run(&s.db).unwrap()["items"][0].clone();
+    // A computed source has no physical event to fall back to. Its old
+    // proof must still match when the entire reply fits on one page.
+    let response = q.run(&s.db).unwrap();
+    assert!(response.get("selectionDigest").is_none());
+    assert!(response["nextCursor"].is_null());
+    let virtual_row = response["items"][0].clone();
     assert_eq!(virtual_row["computed"], true);
     assert_eq!(virtual_row["rule"], definition["rule"]);
     assert_eq!(virtual_row["recurring"], true);

@@ -1461,8 +1461,13 @@ impl Rows {
             "accuracy":accuracy, "items":page,
             "nextCursor":(next<total).then(|| selection::cursor(&q.binding, &stamp, next)),
             "complete":accuracy=="EXACT" && q.skip==0 && next==total,
-            "ambiguousTitles":ambiguous, "selectionDigest":stamp
+            "ambiguousTitles":ambiguous
         });
+        // The existing proof already covers every row of a single-page read.
+        // Keep that envelope stable for historical computed meeting sources.
+        if agg || q.skip != 0 || next < total {
+            result["selectionDigest"] = json!(stamp);
+        }
         if q.kind == "meeting"
             && !self.partial
             && !self.unavailable
