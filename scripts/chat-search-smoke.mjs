@@ -125,7 +125,25 @@ export async function chatSearchSmoke(run, ipc, scratch, fixture, library, seed)
   assert.match(stdout, /1 passed; 0 failed/);
   console.log(stdout);
   assert.deepEqual(dates(), saved);
-  const [first] = JSON.parse(readFileSync(join(library, ".chat-search-report.json"), "utf8"));
+  const report = JSON.parse(readFileSync(join(library, ".chat-search-report.json"), "utf8"));
+  const [first] = report;
+  const list = report.find((row) => row.scenario === "list-task-without-active-column");
+  const board = report.find((row) => row.scenario === "restored-board-task");
+  const task = list.observed[0].items[0];
+  const restored = board.observed[0].items[0];
+  assert.equal(task.columnId, null);
+  assert.equal(restored.id, task.id);
+  assert.equal(restored.noteId, task.noteId);
+  assert(restored.columnId);
+  const history = read(
+    `SELECT c.title, CAST(s.key AS INTEGER)+1 AS citation
+    FROM chat_conversations c JOIN chat_turns t ON t.conversation=c.id JOIN chat_runs r ON r.turn=t.id
+    JOIN json_each(r.sources) s
+    WHERE r.id=? AND s.value->>'kind'='task' AND s.value->>'id'=?`,
+    list.run,
+    task.id,
+  );
+  assert(history);
   assert.equal(first.scenario, "latest-created-with-reopen");
   const hit = read(
     `SELECT c.title, n.markdown, r.id, CAST(s.key AS INTEGER)+1 AS citation
@@ -139,6 +157,8 @@ export async function chatSearchSmoke(run, ipc, scratch, fixture, library, seed)
   for (const [language, theme] of [
     ["en", "light"],
     ["ru", "dark"],
+    ["en", "dark"],
+    ["ru", "light"],
   ]) {
     await run(async (page) => {
       assert.deepEqual(dates(), saved);
@@ -154,6 +174,18 @@ export async function chatSearchSmoke(run, ipc, scratch, fixture, library, seed)
       await citation.click();
       await expect(page.locator(".ProseMirror").first()).toContainText("Fixture canonical paragraph.");
       console.log("Reopened verified citation after restart", language, theme, hit.id);
+      await button(page, language === "en" ? "Return to conversation" : "Вернуться в диалог").click();
+      await page.setViewportSize({ width: 1180, height: 780 });
+      await page.getByText(history.title, { exact: true }).first().click();
+      await page
+        .locator('[data-chat-citation="c' + history.citation + '"]')
+        .first()
+        .click();
+      await expect.poll(() => page.evaluate(() => getSelection()?.anchorNode?.textContent)).toContain(task.text);
+      const position = read("SELECT folder_id, column_id FROM card_positions WHERE note_id=?", task.noteId);
+      assert.equal(position.folder_id, task.folderId);
+      assert.equal(position.column_id, restored.columnId);
+      console.log("Reopened LIST task after BOARD restoration", language, theme, task.id);
     }, profile);
   }
 }

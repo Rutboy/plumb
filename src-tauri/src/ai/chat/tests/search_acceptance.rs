@@ -18,6 +18,7 @@ struct Fixture {
     next_day: String,
     journal: String,
     prior_journal: String,
+    card: String,
     task: String,
     other_task: String,
     board: String,
@@ -40,6 +41,7 @@ impl Fixture {
             next_day: id(),
             journal: id(),
             prior_journal: id(),
+            card: id(),
             task: id(),
             other_task: id(),
             board: id(),
@@ -134,10 +136,9 @@ impl Fixture {
             )
             .unwrap();
         }
-        let card = id();
         for (note, space, folder, title, task, body) in [
             (
-                card.clone(),
+                f.card.clone(),
                 &f.space,
                 &f.board,
                 "Fixture assigned card",
@@ -179,7 +180,7 @@ impl Fixture {
         }
         tx.execute(
             "INSERT INTO card_positions VALUES(?,?,?,0)",
-            params![card, f.board, f.column],
+            params![f.card, f.board, f.column],
         )
         .unwrap();
         tx.execute(
@@ -684,14 +685,112 @@ pub(crate) async fn stage4_search_acceptance(mut store: Store, profile: &Path) -
         .unwrap()
         .contains("lookup did not run"));
     report.push(reported("scope-cannot-expand", &result));
+
+    // Exercise the product mutation, including preservation of the card's position.
+    let set_mode = |mode: &str| {
+        store
+            .lock()
+            .unwrap()
+            .mutate(
+                &f.space,
+                serde_json::from_value(json!({"kind":"folderView","id":f.board,"viewMode":mode}))
+                    .unwrap(),
+            )
+            .unwrap();
+    };
+    set_mode("LIST");
+    let list = search(
+        &store,
+        &service,
+        provider,
+        Scenario {
+            prompt: "Which open tasks in Fixture first board have no active column, and how many?",
+            scope: &f.space,
+            reads: vec![
+                ("find_tasks", json!({"folderId":f.board,"status":"OPEN"})),
+                (
+                    "aggregate_entities",
+                    json!({"entity":"task","folderId":f.board,"status":"OPEN","groupBy":"column"}),
+                ),
+            ],
+            summary: "One open task has no active column: Verify first board.",
+            support: vec![
+                (
+                    0,
+                    json!({"text":"Verify first board","columnId":null,"status":"OPEN"}),
+                ),
+                (2, json!({"group":null,"count":1,"accuracy":"EXACT"})),
+            ],
+        },
+    )
+    .await;
+    for read in &list.results {
+        assert_eq!(read["accuracy"], "EXACT");
+        assert_eq!(read["complete"], true);
+        assert!(!read.to_string().contains(&f.column));
+    }
+    assert_eq!(ids(&list.results[0]), [&f.task]);
+    let task = &list.results[0]["items"][0];
+    assert_eq!(task["noteId"], f.card);
+    assert_eq!(task.get("columnId"), Some(&Value::Null));
+    let groups = list.results[1]["items"].as_array().unwrap();
+    assert_eq!(groups.len(), 2);
+    assert_eq!(groups[0]["count"], 1);
+    assert_eq!(groups[1].get("group"), Some(&Value::Null));
+    assert_eq!(groups[1]["count"], 1);
+    assert_eq!(list.row["sources"][0]["id"], f.task);
+    assert_eq!(list.row["sources"][1]["kind"], "aggregate");
+    opens(&store, &list, &f.card, &f.space);
+    report.push(reported("list-task-without-active-column", &list));
+
+    set_mode("BOARD");
+    let board = search(
+        &store, &service, provider,
+        Scenario {
+            prompt: "Which open task is in Fixture column 0 on Fixture first board?",
+            scope: &f.space,
+            reads: vec![
+                ("query_work_context", json!({"operation":"BOARD_TASKS","folderId":f.board,"columnId":f.column,"status":"OPEN"})),
+                ("aggregate_entities", json!({"entity":"task","boardOnly":false,"folderId":f.board,"status":"OPEN","groupBy":"column"})),
+            ],
+            summary: "Fixture column 0 contains one open task, Verify first board.",
+            support: vec![
+                (0, json!({"text":"Verify first board","columnId":f.column,"status":"OPEN"})),
+                (2, json!({"group":f.column,"label":"Fixture column 0","count":1,"accuracy":"EXACT"})),
+            ],
+        },
+    ).await;
+    assert_eq!(ids(&board.results[0]), [&f.task]);
+    assert_eq!(board.results[0]["items"][0]["columnId"], f.column);
+    let groups = board.results[1]["items"].as_array().unwrap();
+    assert_eq!(groups.len(), 2);
+    assert_eq!(groups[0]["count"], 1);
+    assert_eq!(groups[1]["group"], f.column);
+    assert_eq!(groups[1]["count"], 1);
+    assert_eq!(board.row["sources"][0]["id"], f.task);
+    opens(&store, &board, &f.card, &f.space);
+    // Previous facts are stale, but the original task remains navigable.
+    let previous = list.run.to_string();
+    assert_eq!(
+        context::prove(
+            &store.lock().unwrap().db,
+            &previous,
+            &previous,
+            &Default::default(),
+            true
+        ),
+        Err(Error::Changed)
+    );
+    opens(&store, &list, &f.card, &f.space);
+    report.push(reported("restored-board-task", &board));
     report
 }
 
 #[tokio::test]
-async fn ten_stage4_searches_pass_through_native_provider_and_sources() {
+async fn stage4_searches_pass_through_native_provider_and_sources() {
     let (dir, store) = library();
     let report = crate::ai::chat::stage4_search_acceptance(store, dir.path()).await;
-    assert_eq!(report.len(), 10);
+    assert_eq!(report.len(), 12);
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -702,6 +801,8 @@ enum Mutation {
     Move,
     Link,
     ViewMode,
+    TaskMode,
+    GroupMode,
     Column,
     Scope,
 }
@@ -728,7 +829,7 @@ impl Mutation {
                 "UPDATE notes SET wiki_bindings='[]',revision=revision+1 WHERE id=?",
                 [&f.source],
             ),
-            Self::ViewMode => db.execute(
+            Self::ViewMode | Self::TaskMode | Self::GroupMode => db.execute(
                 "UPDATE folder_preferences SET view_mode='LIST' WHERE folder_id=?",
                 [&f.board],
             ),
@@ -756,13 +857,15 @@ async fn edited_search_evidence_stops_publication_including_a_match_beyond_the_p
         Mutation::Move,
         Mutation::Link,
         Mutation::ViewMode,
+        Mutation::TaskMode,
+        Mutation::GroupMode,
         Mutation::Column,
         Mutation::Scope,
     ] {
         let (dir, store) = library();
         let fixture = Arc::new(Fixture::seed(&store.db));
         let store = Arc::new(Mutex::new(store));
-        // The OpenAI path is covered by the ten-scenario matrix.
+        // The OpenAI path is covered by the search matrix.
         let provider = Provider::OpenRouter;
         let service = service(dir.path(), provider).await;
         let run = start(
@@ -776,6 +879,16 @@ async fn edited_search_evidence_stops_publication_including_a_match_beyond_the_p
                 "get_entity_connections",
                 json!({"noteId":fixture.target,"direction":"incoming","limit":1}),
                 json!({"connection":{"source":{"id":fixture.source},"target":{"id":fixture.target}}}),
+            ),
+            Mutation::TaskMode => (
+                "find_tasks",
+                json!({"query":"Verify first board"}),
+                json!({"text":"Verify first board","columnId":fixture.column}),
+            ),
+            Mutation::GroupMode => (
+                "aggregate_entities",
+                json!({"entity":"task","groupBy":"column","limit":1}),
+                json!({"count":2,"accuracy":"EXACT"}),
             ),
             Mutation::Column | Mutation::ViewMode => (
                 "find_entities",
@@ -811,6 +924,14 @@ async fn edited_search_evidence_stops_publication_including_a_match_beyond_the_p
         assert!(output(&requests[1], 0)["items"]
             .as_array()
             .is_some_and(|v| !v.is_empty()));
+        let initial = output(&requests[1], 0);
+        if matches!(mutation, Mutation::GroupMode) {
+            // The total on page one survives. Only the groups behind it change.
+            assert_eq!(initial["hasMore"], true);
+            assert_eq!(initial["items"][0]["count"], 2);
+        } else if matches!(mutation, Mutation::TaskMode) {
+            assert_eq!(initial["items"][0]["columnId"], fixture.column);
+        }
         let db = &store.lock().unwrap().db;
         let row = rows(db, &run.to_string(), i64::MAX).unwrap().remove(0);
         assert_eq!(row["error"], "CHANGED", "{mutation:?}: {row}");

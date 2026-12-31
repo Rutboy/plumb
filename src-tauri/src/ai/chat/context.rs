@@ -356,6 +356,47 @@ pub fn prove(
     prior: &std::collections::HashSet<String>,
     reads: bool,
 ) -> Result<()> {
+    prove_run(db, id, run, prior, Replay::Current { reads })
+}
+
+enum Replay {
+    Current { reads: bool },
+    MeetingNavigation,
+}
+
+// Only historical meeting navigation may compare the old wire shape. Never
+// authorize model history, a new answer or an action with a legacy digest.
+fn legacy_navigation_match(q: &Query, mut live: Value, expected: &Value) -> bool {
+    if !q.args["cursor"].is_null() || !live["nextCursor"].is_null() {
+        return false;
+    }
+    let plain_tasks = q.kind == "task"
+        && matches!(q.name.as_str(), "find_tasks" | "find_entities")
+        && q.args["boardOnly"] != true
+        && q.args["unassigned"] != true
+        && live["complete"] == true;
+    let meeting_count = q.kind == "meeting" && q.name == "aggregate_entities";
+    if !plain_tasks && !meeting_count {
+        return false;
+    }
+    let Some(fields) = live.as_object_mut() else {
+        return false;
+    };
+    fields.remove("selectionDigest");
+    if plain_tasks {
+        fields.remove("hasMore");
+    }
+    crate::ai::jobs::digest(live.to_string()) == *expected
+}
+
+fn prove_run(
+    db: &Connection,
+    id: &str,
+    run: &str,
+    prior: &std::collections::HashSet<String>,
+    replay: Replay,
+) -> Result<()> {
+    let reads = !matches!(replay, Replay::Current { reads: false });
     let raw:String=db.query_row("SELECT proof FROM chat_proofs p JOIN chat_runs r ON r.id=p.run JOIN chat_turns t ON t.id=r.turn JOIN chat_scope s ON s.conversation=t.conversation JOIN chat_context c ON c.run=p.run WHERE p.run=? AND t.conversation=? AND r.status='completed' AND s.revision=c.revision AND c.spaces=(SELECT json_group_array(id ORDER BY id) FROM workspaces WHERE s.scope='ALL_SPACES' OR id=s.scope)",params![run,id],|r|r.get(0)).optional()?.ok_or(Error::Changed)?;
     let proof: Value = serde_json::from_str(&raw).map_err(|_| Error::Changed)?;
     if let Some(refs) = proof.get("memory") {
@@ -399,8 +440,10 @@ pub fn prove(
             if !d["interval"].is_null() {
                 q.interval = Some(d["interval"].clone())
             }
-            if crate::ai::jobs::digest(q.run(db).map_err(|_| Error::Changed)?.to_string())
-                != d["hash"]
+            let live = q.run(db).map_err(|_| Error::Changed)?;
+            if crate::ai::jobs::digest(live.to_string()) != d["hash"]
+                && !(matches!(replay, Replay::MeetingNavigation)
+                    && legacy_navigation_match(&q, live, &d["hash"]))
             {
                 return Err(Error::Changed);
             }
@@ -476,7 +519,7 @@ pub fn meeting_source(db: &Connection, run: &str, source: &Value) -> Result<Valu
     let mut stmt=db.prepare("SELECT r.id FROM chat_turns t JOIN chat_runs r ON r.turn=t.id WHERE t.conversation=? AND status='completed' ORDER BY seq")?;
     for r in stmt.query_map([&id], |r| r.get::<_, String>(0))? {
         let r = r?;
-        if prove(db, &id, &r, &valid, true).is_ok() {
+        if prove_run(db, &id, &r, &valid, Replay::MeetingNavigation).is_ok() {
             valid.insert(r.clone());
         }
         if r == run {

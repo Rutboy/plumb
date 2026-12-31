@@ -59,7 +59,7 @@ async fn desktop_chat_search() {
     );
     println!("Restored schema 28: two regular notes, incomplete historical creation range");
     let report = crate::ai::chat::stage4_search_acceptance(store, temp.path()).await;
-    assert_eq!(report.len(), 10);
+    assert_eq!(report.len(), 12);
     for row in &report {
         println!("Verified {}", row["scenario"]);
     }

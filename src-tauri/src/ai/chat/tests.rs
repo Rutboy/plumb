@@ -577,10 +577,27 @@ fn scoped_reads_real_fts_checklists_boards_meetings_and_stale_sources() {
         query("search_notes", json!({"query":"launch"}))["items"][0]["kind"],
         "journal"
     );
-    assert_eq!(
-        query("find_tasks", json!({"status":"OVERDUE","limit":1}))["nextCursor"],
-        1
+    let first = query("find_tasks", json!({"status":"OVERDUE","limit":1}));
+    let cursor = first["nextCursor"].as_str().unwrap();
+    let second = query(
+        "find_tasks",
+        json!({"status":"OVERDUE","limit":1,"cursor":cursor}),
     );
+    assert!(second["nextCursor"].is_null());
+    let sources = [
+        first["items"][0]["noteId"].as_str(),
+        second["items"][0]["noteId"].as_str(),
+    ];
+    assert!(sources.contains(&Some(regular.as_str())));
+    assert!(sources.contains(&Some(journal.as_str())));
+    assert!(Query::parse(
+        db,
+        &scope,
+        "find_tasks",
+        json!({"status":"ALL","limit":1,"cursor":cursor})
+    )
+    .and_then(|q| q.run(db))
+    .is_err());
     assert_eq!(
         query(
             "aggregate_entities",

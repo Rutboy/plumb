@@ -298,7 +298,7 @@ fn live_board_filters_intersect_and_keep_empty_columns_and_unassigned_cards() {
         )
         .unwrap();
     }
-    for (n, folder) in [(201, 101), (202, 101), (203, 102)] {
+    for (n, folder) in [(201, 101), (202, 101), (203, 102), (204, 103)] {
         db.execute(
             "INSERT INTO kanban_columns VALUES(?1,?2,?3,0)",
             params![id(n), id(folder), format!("Column {n}")],
@@ -323,7 +323,8 @@ fn live_board_filters_intersect_and_keep_empty_columns_and_unassigned_cards() {
         )
         .unwrap();
     }
-    for (note, folder, column) in [(1, 101, 201), (3, 102, 203)] {
+    // The second position belongs to a different folder and must be ignored.
+    for (note, folder, column) in [(1, 101, 201), (2, 102, 203), (3, 102, 203), (4, 103, 204)] {
         db.execute(
             "INSERT INTO card_positions VALUES(?1,?2,?3,1)",
             params![id(note), id(folder), id(column)],
@@ -336,24 +337,29 @@ fn live_board_filters_intersect_and_keep_empty_columns_and_unassigned_cards() {
         (8, "notes", true),
     ] {
         db.execute(
-            "INSERT INTO notes(id,workspace_id,area,deleted_at,title) VALUES(?1,?2,?3,?4,'Card')",
+            "INSERT INTO notes(id,workspace_id,folder_id,area,deleted_at,title,markdown,checklist)
+             VALUES(?1,?2,?3,?4,?5,'Card','- [ ] Ship now',?6)",
             params![
                 id(n),
                 HOME,
+                id(101),
                 area,
-                trashed.then_some("2024-03-11T00:00:00.000Z")
+                trashed.then_some("2024-03-11T00:00:00.000Z"),
+                json!([{"id":id(300+n),"plannedDate":"2024-03-11"}]).to_string()
             ],
         )
         .unwrap();
     }
     db.execute(
-        "INSERT INTO notes(id,workspace_id,day,title) VALUES(?1,?2,'2024-03-11','Card')",
-        params![id(9), HOME],
+        "INSERT INTO notes(id,workspace_id,day,title,markdown,checklist)
+         VALUES(?1,?2,'2024-03-11','Card','- [ ] Ship now',?3)",
+        params![id(9), HOME, json!([{"id":id(309)}]).to_string()],
     )
     .unwrap();
     let board_filter = json!({"entity":"note","boardOnly":true});
     let cards = run(&store, &scope, "find_entities", board_filter.clone()).unwrap();
     assert_eq!(ids(&cards), [id(1), id(2)]);
+    assert_eq!(cards["items"][0]["columnId"], id(201));
     let unassigned = run(
         &store,
         &scope,
@@ -363,6 +369,76 @@ fn live_board_filters_intersect_and_keep_empty_columns_and_unassigned_cards() {
     .unwrap();
     assert_eq!(ids(&unassigned), [id(2)]);
     assert!(unassigned["items"][0]["columnId"].is_null());
+    let task_filter = json!({"query":"Ship"});
+    let read = |name, args| run(&store, &scope, name, args).unwrap();
+    let ordinary = read("find_tasks", task_filter.clone());
+    assert_eq!(ordinary["accuracy"], "EXACT");
+    assert_eq!(ids(&ordinary), [id(301), id(302), id(303), id(309)]);
+    assert_eq!(ordinary["items"][0]["columnId"], id(201));
+    for i in [1, 2, 3] {
+        assert!(ordinary["items"][i]["columnId"].is_null());
+    }
+    let board_tasks = json!({"operation":"BOARD_TASKS","folderId":id(101)});
+    let active = read("query_work_context", board_tasks.clone());
+    assert_eq!(ids(&active), [id(301), id(302)]);
+    assert_eq!(active["items"][0]["columnId"], id(201));
+    assert!(active["items"][1]["columnId"].is_null());
+    assert_eq!(
+        ids(&read("find_tasks", json!({"unassigned":true}))),
+        [id(302)]
+    );
+    // An incompatible location is not proof of an empty Journal.
+    for mut args in [
+        json!({"columnId":id(201),"source":"JOURNAL"}),
+        json!({"folderId":id(101),"source":"JOURNAL","boardOnly":false}),
+        json!({"columnId":id(201),"day":"2024-03-11"}),
+        json!({"folderId":id(101),"day":"2024-03-11"}),
+    ] {
+        assert!(matches!(
+            run(&store, &scope, "find_tasks", args.clone()),
+            Err(Error::Invalid)
+        ));
+        args["entity"] = json!("task");
+        assert!(matches!(
+            run(&store, &scope, "aggregate_entities", args),
+            Err(Error::Invalid)
+        ));
+    }
+    let journal = read("find_tasks", json!({"source":"JOURNAL","boardOnly":false}));
+    assert_eq!(ids(&journal), [id(309)]);
+    let group_args = json!({"entity":"task","query":"Ship","groupBy":"column"});
+    let groups = |result: &Value| {
+        result["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .skip(1)
+            .map(|row| (row["group"].clone(), row["count"].clone()))
+            .collect::<Vec<_>>()
+    };
+    let active_groups = read("aggregate_entities", group_args.clone());
+    assert_eq!(active_groups["items"][0]["count"], 4);
+    assert_eq!(
+        groups(&active_groups),
+        [(Value::Null, json!(3)), (json!(id(201)), json!(1))]
+    );
+    assert_eq!(active_groups["items"][2]["label"], "Column 201");
+    assert_eq!(
+        groups(&read(
+            "aggregate_entities",
+            json!({"entity":"task","boardOnly":true,"groupBy":"column"}),
+        )),
+        [(Value::Null, json!(1)), (json!(id(201)), json!(1))]
+    );
+    let note_groups = json!({"entity":"note","groupBy":"column"});
+    assert_eq!(
+        groups(&read("aggregate_entities", note_groups.clone())),
+        [
+            (Value::Null, json!(1)),
+            (json!(id(201)), json!(1)),
+            (json!(id(202)), json!(0))
+        ]
+    );
     let columns = run(
         &store,
         &scope,
@@ -370,26 +446,22 @@ fn live_board_filters_intersect_and_keep_empty_columns_and_unassigned_cards() {
         json!({"entity":"note","boardOnly":true,"groupBy":"column"}),
     )
     .unwrap();
-    let groups = columns["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .skip(1)
-        .map(|row| (row["group"].clone(), row["count"].clone()))
-        .collect::<Vec<_>>();
     assert_eq!(columns["items"][0]["count"], 2);
     assert_eq!(
-        groups,
+        groups(&columns),
         [
             (Value::Null, json!(1)),
             (json!(id(201)), json!(1)),
             (json!(id(202)), json!(0))
         ]
     );
-    let filters = json!({"boardOnly":true,"columnId":id(201),"status":"OVERDUE","from":"2024-03-11","to":"2024-03-11","query":"SHIP"});
+    let filters = json!({"folderId":id(101),"columnId":id(201),"status":"OVERDUE","from":"2024-03-11","to":"2024-03-11","query":"SHIP"});
     let tasks = run(&store, &scope, "find_tasks", filters.clone()).unwrap();
     assert_eq!(ids(&tasks), [id(301)]);
-    let mut task_totals = filters;
+    let mut scoped_filters = filters.clone();
+    scoped_filters["boardOnly"] = json!(true);
+    assert_eq!(read("find_tasks", scoped_filters), tasks);
+    let mut task_totals = filters.clone();
     task_totals["entity"] = json!("task");
     assert_eq!(
         run(&store, &scope, "aggregate_entities", task_totals).unwrap()["items"][0]["count"],
@@ -409,15 +481,197 @@ fn live_board_filters_intersect_and_keep_empty_columns_and_unassigned_cards() {
     let empty = run(&store, &scope, "find_entities", board_filter.clone()).unwrap();
     assert!(ids(&empty).is_empty());
     assert_ne!(empty["selectionDigest"], prior_stamp);
+    let tasks = read("find_tasks", task_filter);
+    let task_columns = read("aggregate_entities", group_args);
+    assert_eq!(tasks["accuracy"], "EXACT");
+    assert_eq!(task_columns["accuracy"], "EXACT");
+    assert_eq!(ids(&tasks), ids(&ordinary));
+    assert_ne!(tasks["selectionDigest"], ordinary["selectionDigest"]);
+    assert_eq!(task_columns["items"][0]["count"], 4);
+    assert_eq!(
+        (
+            tasks["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|item| item["columnId"].clone())
+                .collect::<Vec<_>>(),
+            groups(&task_columns),
+        ),
+        (vec![Value::Null; 4], vec![(Value::Null, json!(4))])
+    );
+    let explicit = read("find_tasks", json!({"query":"Ship","boardOnly":false}));
+    assert_eq!(explicit, tasks);
+    let entities = read("find_entities", json!({"entity":"task","query":"Ship"}));
+    assert_eq!(entities, tasks);
+    assert!(ids(&read("find_tasks", json!({"boardOnly":true}))).is_empty());
+    assert!(ids(&read("find_tasks", json!({"unassigned":true}))).is_empty());
+    assert!(matches!(
+        run(&store, &scope, "find_tasks", filters.clone()),
+        Err(Error::Missing)
+    ));
+    assert!(matches!(
+        run(&store, &scope, "query_work_context", board_tasks.clone()),
+        Err(Error::Missing)
+    ));
+    assert!(matches!(
+        run(&store, &scope, "find_tasks", json!({"columnId":id(204)})),
+        Err(Error::Missing)
+    ));
+    let no_boards = read("aggregate_entities", note_groups);
+    assert_eq!(no_boards["accuracy"], "EXACT");
+    assert_eq!(no_boards["items"][0]["count"], 0);
+    assert!(groups(&no_boards).is_empty());
+    for (tool, args) in [
+        ("find_entities", json!({"entity":"note","noteId":id(1)})),
+        ("get_entity_context", json!({"entityId":id(1)})),
+        ("read_note_content", json!({"noteId":id(1)})),
+        ("get_task_context", json!({"taskId":id(301)})),
+        (
+            "query_work_context",
+            json!({"operation":"SOURCES_TASKS","noteId":id(1)}),
+        ),
+    ] {
+        let result = read(tool, args);
+        assert_eq!(result["accuracy"], "EXACT");
+        assert_eq!(
+            result["items"][0]["id"],
+            if result["items"][0]["kind"] == "task" {
+                id(301)
+            } else {
+                id(1)
+            }
+        );
+        assert!(result["items"][0]["columnId"].is_null(), "{tool}: {result}");
+    }
+    for (tool, args) in [
+        ("browse_structure", json!({"folderId":id(101)})),
+        ("get_entity_context", json!({"entityId":id(101)})),
+    ] {
+        let result = read(tool, args);
+        assert_eq!(ids(&result), [id(101)]);
+        assert_eq!(result["items"][0]["kind"], "folder");
+        assert_eq!(result["items"][0]["columns"], json!([]));
+    }
     db.execute(
         "UPDATE folder_preferences SET view_mode='BOARD' WHERE folder_id=?1",
         [id(102)],
     )
     .unwrap();
+    assert_eq!(ids(&read("find_entities", board_filter.clone())), [id(3)]);
+    let first = read("find_tasks", json!({"limit":1}));
+    let cursor = first["nextCursor"].as_str().unwrap();
+    assert_eq!(ids(&first), [id(301)]);
+    let second = read("find_tasks", json!({"limit":1,"cursor":cursor}));
+    assert_eq!(ids(&second), [id(302)]);
+    assert_eq!(second["selectionDigest"], first["selectionDigest"]);
+    db.execute(
+        "UPDATE folder_preferences SET view_mode='LIST' WHERE folder_id=?1",
+        [id(102)],
+    )
+    .unwrap();
+    let changed = read("find_tasks", json!({"limit":1}));
+    assert_eq!(changed["items"], first["items"]);
+    assert_ne!(changed["selectionDigest"], first["selectionDigest"]);
+    assert!(matches!(
+        run(
+            &store,
+            &scope,
+            "find_tasks",
+            json!({"limit":1,"cursor":cursor})
+        ),
+        Err(Error::Conflict)
+    ));
+    db.execute(
+        "UPDATE folder_preferences SET view_mode='BOARD' WHERE folder_id=?1",
+        [id(101)],
+    )
+    .unwrap();
+    assert_eq!(read("query_work_context", board_tasks), active);
     assert_eq!(
-        ids(&run(&store, &scope, "find_entities", board_filter).unwrap()),
-        [id(3)]
+        read("find_tasks", filters)["items"],
+        json!([active["items"][0]])
     );
+    assert_eq!(read("find_entities", board_filter), cards);
+}
+
+#[test]
+fn task_pages_follow_effective_date_then_task_id_with_undated_last() {
+    let (_temp, store, scope) = library();
+    for (n, tasks) in [
+        (
+            1,
+            json!([{"id":id(11)},{"id":id(14),"plannedDate":"2024-03-10"}]),
+        ),
+        (
+            2,
+            json!([{"id":id(13),"plannedDate":"2024-03-09"},{"id":id(12),"plannedDate":"2024-03-10"}]),
+        ),
+    ] {
+        store
+            .db
+            .execute(
+                "INSERT INTO notes(id,workspace_id,title,markdown,checklist)
+            VALUES(?,?,'Order','- [ ] First\n- [ ] Second',?)",
+                params![id(n), HOME, tasks.to_string()],
+            )
+            .unwrap();
+    }
+    for (tool, mut args) in [
+        ("find_tasks", json!({})),
+        ("find_entities", json!({"entity":"task"})),
+        (
+            "query_work_context",
+            json!({"operation":"SOURCES_TASKS","noteIds":[id(1),id(2)]}),
+        ),
+    ] {
+        args["limit"] = json!(1);
+        for expected in [13, 12, 14, 11] {
+            let page = run(&store, &scope, tool, args.clone()).unwrap();
+            assert_eq!(ids(&page), [id(expected)], "{tool}");
+            args["cursor"] = page["nextCursor"].clone();
+            assert_eq!(args["cursor"].is_null(), expected == 11);
+        }
+    }
+}
+
+#[test]
+fn original_and_work_context_continuations_require_the_same_evidence() {
+    let (_temp, store, scope) = library();
+    let db = &store.db;
+    note(db, 1, "Original", None, None);
+    let text = format!("{}\n\n- [ ] First\n- [ ] Second", "Paragraph. ".repeat(300));
+    db.execute(
+        "UPDATE notes SET markdown=?1,checklist=?2 WHERE id=?3",
+        params![
+            text,
+            json!([{"id":id(11)},{"id":id(12)}]).to_string(),
+            id(1)
+        ],
+    )
+    .unwrap();
+    for (name, mut args) in [
+        ("read_note_content", json!({"noteId":id(1),"limit":1})),
+        (
+            "query_work_context",
+            json!({"operation":"SOURCES_TASKS","noteId":id(1),"limit":1}),
+        ),
+    ] {
+        let first = run(&store, &scope, name, args.clone()).unwrap();
+        args["cursor"] = first["nextCursor"].clone();
+        assert!(!args["cursor"].is_null());
+        let next = run(&store, &scope, name, args.clone()).unwrap();
+        assert_ne!(first["items"], next["items"]);
+        db.execute(
+            "UPDATE notes SET revision=revision+1,markdown=markdown||' changed' WHERE id=?1",
+            [id(1)],
+        )
+        .unwrap();
+        assert!(
+            matches!(run(&store, &scope, name, args), Err(Error::Conflict)),
+            "{name}"
+        );
+    }
 }
 
 #[test]
@@ -487,4 +741,44 @@ fn structured_queries_cross_legacy_candidate_and_result_limits() {
     )
     .unwrap();
     assert_eq!(board_count["items"][0]["count"], 3);
+    // A plain task search must reach the same tail without boardOnly,
+    // and an aggregate must count even beyond the legacy result ceiling.
+    let start = Instant::now();
+    let plain_tasks = run(&store, &scope, "find_tasks", json!({"query":"Ship"})).unwrap();
+    println!(
+        "Three overdue task titles across all notes in {:?}",
+        start.elapsed()
+    );
+    assert_eq!(plain_tasks["accuracy"], "EXACT");
+    assert!(plain_tasks["complete"].as_bool().unwrap());
+    assert_eq!(ids(&plain_tasks), ids(&tasks));
+    let start = Instant::now();
+    let task_total = run(
+        &store,
+        &scope,
+        "aggregate_entities",
+        json!({"entity":"task","groupBy":"column","limit":1}),
+    )
+    .unwrap();
+    println!(
+        "32,050 task rows grouped without boardOnly in {:?}",
+        start.elapsed()
+    );
+    assert_eq!(task_total["accuracy"], "EXACT");
+    assert_eq!(task_total["items"][0]["count"], 32_050);
+    let task_groups = run(
+        &store,
+        &scope,
+        "aggregate_entities",
+        json!({
+            "entity":"task","groupBy":"column","limit":1,"cursor":task_total["nextCursor"]
+        }),
+    )
+    .unwrap();
+    assert!(task_groups["items"][0]["group"].is_null());
+    assert_eq!(task_groups["items"][0]["count"], 32_050);
+    assert_eq!(
+        task_groups["selectionDigest"],
+        task_total["selectionDigest"]
+    );
 }

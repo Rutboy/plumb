@@ -10,13 +10,6 @@ const PAGE_BYTES: usize = 22_000;
 const MAX_GROUPS: usize = 30_000;
 const MAX_DISTINCT_TITLES: usize = 30_000;
 
-pub(super) fn cursor_tool(name: &str) -> bool {
-    matches!(
-        name,
-        "find_entities" | "aggregate_entities" | "find_tasks" | "get_entity_connections"
-    )
-}
-
 pub(super) fn directed(args: &Value) -> bool {
     args["direction"].is_string() || args["day"].is_string()
 }
@@ -133,23 +126,22 @@ pub(super) fn binding(
     )
 }
 
-pub(super) fn cursor_offset(cursor: &Value, bound: bool) -> Result<usize> {
-    if cursor.is_null() {
-        return Ok(0);
+pub(super) fn position(cursor: &Value, tasks: bool) -> Result<(usize, Option<String>)> {
+    if cursor.is_null() || cursor == 0 {
+        return Ok((0, None));
     }
-    if !bound || cursor == 0 {
-        return cursor
-            .as_u64()
-            .filter(|n| *n <= 100_000)
-            .map(|n| n as usize)
-            .ok_or(Error::Invalid);
-    }
-    let (offset, stamp) = cursor
+    let (position, stamp) = cursor
         .as_str()
-        .filter(|raw| raw.len() <= 90)
+        .filter(|raw| raw.len() <= 140)
         .and_then(|raw| raw.strip_prefix("1:"))
-        .and_then(|raw| raw.split_once(':'))
+        .and_then(|raw| raw.rsplit_once(':'))
         .ok_or(Error::Invalid)?;
+    let (offset, after) = if tasks {
+        let (offset, key) = position.split_once(':').ok_or(Error::Invalid)?;
+        (offset, Some(key.to_owned()))
+    } else {
+        (position, None)
+    };
     let position: usize = offset.parse().map_err(|_| Error::Invalid)?;
     if position == 0
         || position.to_string() != offset
@@ -160,12 +152,46 @@ pub(super) fn cursor_offset(cursor: &Value, bound: bool) -> Result<usize> {
     {
         return Err(Error::Invalid);
     }
-    Ok(position)
+    Ok((position, after))
 }
 
-fn cursor(binding: &str, stamp: &str, offset: usize) -> String {
-    let digest = crate::ai::jobs::digest(format!("{binding}:{stamp}:{offset}"));
-    format!("1:{offset}:{digest}")
+fn hash_item(hash: &mut Sha256, item: &Value) -> usize {
+    let raw = item.to_string();
+    hash.update((raw.len() as u64).to_le_bytes());
+    hash.update(raw.as_bytes());
+    raw.len()
+}
+
+pub(super) fn rows_digest(items: &[Value], accuracy: &str) -> Result<String> {
+    let mut hash = Sha256::new();
+    for item in items {
+        hash_item(&mut hash, item);
+    }
+    hash.update(accuracy.as_bytes());
+    crate::media::digest_hex(hash)
+}
+
+pub(super) fn verify_cursor(q: &Query, stamp: &str) -> Result<()> {
+    if q.skip != 0 && q.args["cursor"] != cursor(&q.binding, stamp, q.skip, q.after_task.as_deref())
+    {
+        return Err(Error::Conflict);
+    }
+    Ok(())
+}
+
+pub(super) fn cursor(binding: &str, stamp: &str, offset: usize, after: Option<&str>) -> String {
+    let position = after.map_or_else(|| offset.to_string(), |key| format!("{offset}:{key}"));
+    let digest = crate::ai::jobs::digest(format!("{binding}:{stamp}:{position}"));
+    format!("1:{position}:{digest}")
+}
+
+// ISO civil dates sort lexically. Undated tasks follow all dated tasks.
+pub(super) fn task_key(item: &Value) -> String {
+    format!(
+        "{}/{}",
+        item["effectiveDate"].as_str().unwrap_or("~"),
+        string(item, "id")
+    )
 }
 
 struct Page {
@@ -206,6 +232,9 @@ impl Page {
 
 pub(super) struct Selection {
     page: Page,
+    after_task: Option<String>,
+    tasks: BTreeMap<String, (Value, usize)>,
+    preceding_tasks: usize,
     aggregate: bool,
     group_by: String,
     groups: BTreeMap<Option<String>, usize>,
@@ -220,6 +249,9 @@ impl Selection {
     pub fn new(q: &Query) -> Self {
         Self {
             page: Page::new(q),
+            after_task: q.after_task.clone(),
+            tasks: BTreeMap::new(),
+            preceding_tasks: 0,
             aggregate: q.name == "aggregate_entities",
             group_by: string(&q.args, "groupBy").to_owned(),
             groups: BTreeMap::new(),
@@ -232,9 +264,7 @@ impl Selection {
     }
 
     pub fn add(&mut self, item: Value) {
-        let raw = item.to_string();
-        self.hash.update((raw.len() as u64).to_le_bytes());
-        self.hash.update(raw.as_bytes());
+        let len = hash_item(&mut self.hash, &item);
         self.count += 1;
         if !self.aggregate {
             if !self.ambiguous {
@@ -259,7 +289,21 @@ impl Selection {
                     }
                 }
             }
-            self.page.push(item, raw.len());
+            if item["kind"] == "task" {
+                // Source order is unrelated to due dates. Keep at most one
+                // page after the last issued key, still hashing every match.
+                let key = task_key(&item);
+                if self.after_task.as_ref().is_some_and(|after| key <= *after) {
+                    self.preceding_tasks += 1;
+                } else {
+                    self.tasks.insert(key, (item, len));
+                    if self.tasks.len() > self.page.limit {
+                        self.tasks.pop_last();
+                    }
+                }
+            } else {
+                self.page.push(item, len);
+            }
         } else if !self.group_by.is_empty() {
             let key = match self.group_by.as_str() {
                 "space" => item["spaceId"].as_str(),
@@ -298,9 +342,11 @@ impl Selection {
         partial: bool,
         unknown_dates: bool,
     ) -> Result<Value> {
-        if self.group_by == "column" && q.args["unassigned"] != true {
-            for id in columns.keys() {
-                if q.args["columnId"].is_null() || q.args["columnId"] == id.as_str() {
+        if self.group_by == "column" {
+            // Note/card aggregates describe the board layout. Task aggregates
+            // describe only tasks that satisfy the requested filters.
+            if q.kind != "task" && q.args["unassigned"] != true {
+                for id in columns.keys() {
                     self.groups.entry(Some(id.clone())).or_insert(0);
                 }
             }
@@ -317,10 +363,7 @@ impl Selection {
         let accuracy = if exact { "EXACT" } else { "PARTIAL" };
         self.hash.update([u8::from(unknown_dates), u8::from(exact)]);
         let stamp = crate::media::digest_hex(self.hash)?;
-        let binding = q.selection.as_deref().ok_or(Error::Invalid)?;
-        if q.skip != 0 && q.args["cursor"] != cursor(binding, &stamp, q.skip) {
-            return Err(Error::Conflict);
-        }
+        verify_cursor(q, &stamp)?;
         if self.aggregate {
             let total = json!({
                 "kind":"aggregate", "count":exact.then_some(self.count),
@@ -343,6 +386,17 @@ impl Selection {
                 self.page.push(item, len);
             }
         }
+        let task_page = q.kind == "task" && !self.aggregate;
+        if task_page {
+            if self.preceding_tasks != q.skip {
+                return Err(Error::Conflict);
+            }
+            self.page.position = q.skip;
+            for (item, len) in self.tasks.into_values() {
+                self.page.push(item, len);
+            }
+            self.page.position = self.count;
+        }
         if self.page.overflow && self.page.items.is_empty() {
             return Err(Error::TooLarge);
         }
@@ -351,9 +405,15 @@ impl Selection {
         }
         let next = q.skip + self.page.items.len();
         let more = next < self.page.position;
+        let after = self
+            .page
+            .items
+            .last()
+            .filter(|_| task_page && more)
+            .map(task_key);
         let mut result = json!({
             "accuracy":accuracy, "items":self.page.items,
-            "nextCursor":more.then(|| cursor(binding, &stamp, next)),
+            "nextCursor":more.then(|| cursor(&q.binding, &stamp, next, after.as_deref())),
             "hasMore":more, "complete":exact && q.skip == 0 && !more,
             "ambiguousTitles":self.ambiguous, "selectionDigest":stamp
         });
