@@ -2,7 +2,7 @@ use crate::{
     model::{Error, Mutation},
     store::{Store, MIGRATIONS},
 };
-use rusqlite::Connection;
+use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 use std::{
     fs,
@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 mod caldav;
 mod calendar_import;
+mod chat_search;
 mod parity;
 mod performance;
 mod reliability;
@@ -105,6 +106,171 @@ fn upgrades_first_schema_and_preserves_a_journal_note() {
     assert_eq!(snapshot["notes"][0]["markdown"], "Legacy");
     assert_eq!(snapshot["notes"][0]["area"], "notes");
     assert_eq!(store.search(&workspace, "Leg").unwrap(), json!([note]));
+}
+
+#[test]
+fn note_dates_follow_content_and_survive_lifecycle_and_backup() {
+    let dir = tempdir().unwrap();
+    let live = dir.path().join("live");
+    let mut store = Store::open(live.clone()).unwrap();
+    let ws = workspace(&mut store);
+    let note = id();
+    let now = |store: &Store| -> String {
+        store
+            .db
+            .query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |row| {
+                row.get(0)
+            })
+            .unwrap()
+    };
+    let dates = |store: &Store, note: &str| -> (Option<String>, Option<String>) {
+        store
+            .db
+            .query_row(
+                "SELECT created_at,modified_at FROM notes WHERE id=?",
+                [note],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap()
+    };
+    let before = now(&store);
+    mutation(
+        &mut store,
+        &ws,
+        json!({"kind":"createNote","id":note,"title":"First"}),
+    )
+    .unwrap();
+    let (created, modified) = dates(&store, &note);
+    assert_eq!(created, modified);
+    assert!((before..=now(&store)).contains(&created.unwrap()));
+
+    // Use fixed historical timestamps to verify changes without sleeping.
+    let first = "2024-02-29T23:59:59.001Z";
+    store
+        .db
+        .execute(
+            "UPDATE notes SET created_at=?1,modified_at=?1 WHERE id=?2",
+            params![first, note],
+        )
+        .unwrap();
+    let edit = |title: &str, body: &str, revision: i64| {
+        json!({"kind":"saveNote","id":note,
+        "revision":revision,"title":title,"markdown":body,"tags":[],"links":[]})
+    };
+    mutation(&mut store, &ws, edit("First", "", 0)).unwrap();
+    assert_eq!(
+        dates(&store, &note),
+        (Some(first.into()), Some(first.into()))
+    );
+    mutation(&mut store, &ws, edit("First", "Edited\r\n", 0)).unwrap();
+    let (created, modified) = dates(&store, &note);
+    assert_eq!(created.as_deref(), Some(first));
+    assert!(modified.as_deref().unwrap() > first);
+    mutation(&mut store, &ws, edit("First", "Edited\r\n", 0)).unwrap();
+    assert_eq!(dates(&store, &note), (created.clone(), modified));
+
+    store
+        .db
+        .execute(
+            "UPDATE notes SET modified_at=?1 WHERE id=?2",
+            params![first, note],
+        )
+        .unwrap();
+    mutation(&mut store, &ws, edit("Renamed", "Edited\r\n", 1)).unwrap();
+    let expected = dates(&store, &note);
+    assert_eq!(expected.0, created);
+    assert!(expected.1.as_deref().unwrap() > first);
+    let folder = id();
+    let other = id();
+    mutation(
+        &mut store,
+        &ws,
+        json!({"kind":"folder","id":folder,"name":"Folder"}),
+    )
+    .unwrap();
+    mutation(
+        &mut store,
+        &ws,
+        json!({"kind":"workspace","id":other,"name":"Other"}),
+    )
+    .unwrap();
+    for (space, change) in [
+        (&ws, json!({"kind":"moveNote","id":note,"folderId":folder})),
+        (
+            &ws,
+            json!({"kind":"moveNote","id":note,"destination":other}),
+        ),
+        (
+            &other,
+            json!({"kind":"moveNote","id":note,"area":"archive"}),
+        ),
+        (&other, json!({"kind":"trashNote","id":note})),
+        (&other, json!({"kind":"restoreNote","id":note})),
+        (&other, json!({"kind":"moveNote","id":note,"area":"notes"})),
+        (
+            &other,
+            json!({"kind":"repairReferences","id":note,"revision":2,"tags":[],"links":[]}),
+        ),
+    ] {
+        mutation(&mut store, space, change).unwrap();
+        assert_eq!(dates(&store, &note), expected);
+    }
+
+    let template = id();
+    mutation(
+        &mut store,
+        &ws,
+        json!({"kind":"createNote","id":template,"area":"templates","title":"Template"}),
+    )
+    .unwrap();
+    store
+        .db
+        .execute(
+            "UPDATE notes SET created_at=?1,modified_at=?1 WHERE id=?2",
+            params![first, template],
+        )
+        .unwrap();
+    // The template flow creates an independent note before copying the body.
+    let copy = id();
+    mutation(
+        &mut store,
+        &ws,
+        json!({"kind":"createNote","id":copy,"title":"Template"}),
+    )
+    .unwrap();
+    assert!(dates(&store, &copy).0.as_deref().unwrap() > first);
+    assert_eq!(dates(&store, &template).0.as_deref(), Some(first));
+    let recovery = id();
+    let recover = json!({"kind":"recoverDraft","id":recovery,"title":"Recovery","markdown":"Draft","tags":[],"links":[]});
+    mutation(&mut store, &ws, recover.clone()).unwrap();
+    let recovery_dates = dates(&store, &recovery);
+    assert!(recovery_dates.0.as_deref().unwrap() > first);
+    mutation(&mut store, &ws, recover).unwrap();
+    assert_eq!(dates(&store, &recovery), recovery_dates);
+    let day = id();
+    mutation(
+        &mut store,
+        &ws,
+        json!({"kind":"createNote","id":day,"day":"2024-02-29"}),
+    )
+    .unwrap();
+    assert_eq!(dates(&store, &day), (None, None));
+
+    let backup = store.backup(dir.path()).unwrap();
+    drop(store);
+    let reopened = Store::open(live).unwrap();
+    assert_eq!(dates(&reopened, &note), expected);
+    let mut restored = Store::open(dir.path().join("restored")).unwrap();
+    restored.restore(&backup).unwrap();
+    assert_eq!(dates(&restored, &note), expected);
+    assert_eq!(
+        restored.note_export(&other, &note).unwrap(),
+        ("Renamed".into(), "Edited\r\n".into(), false)
+    );
+    assert_eq!(
+        restored.history_snapshot(&other, &note, 1).unwrap()["title"],
+        "First"
+    );
 }
 
 #[test]

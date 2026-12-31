@@ -816,6 +816,8 @@ struct ImportNote {
     title: String,
     folder: Vec<String>,
     area: String,
+    created_at: Option<Value>,
+    modified_at: Option<Value>,
     revision: Option<i64>,
     markdown: String,
     body: Option<Body>,
@@ -1059,8 +1061,20 @@ impl Store {
                     if exists(&tx,"SELECT EXISTS(SELECT 1 FROM notes WHERE workspace_id=? AND day=? AND deleted_at IS NULL)",params![n.workspace,day])? {return Err(Error::Conflict);}
                 }
                 let saved = !n.title.is_empty() || !markdown.is_empty();
-                tx.prepare_cached("INSERT INTO notes(id,workspace_id,day,folder_id,area,title,markdown,revision) VALUES(?,?,?,?,?,?,?,?)")?
-                    .execute(params![n.id,n.workspace,n.day,folder,n.area,n.title,markdown,saved])?;
+                // Optional source dates from the portable manifest are untrusted.
+                // Keep canonical UTC instants and treat malformed values as unknown.
+                tx.prepare_cached(
+                    "INSERT INTO notes(id,workspace_id,day,folder_id,area,title,markdown,revision,created_at,modified_at)
+                     VALUES(?1,?2,?3,?4,?5,?6,?7,?8,
+                        CASE WHEN ?3 IS NULL AND ?9 NOT LIKE '0000%'
+                             AND ?9=strftime('%Y-%m-%dT%H:%M:%fZ',?9,'+0 seconds') THEN ?9 END,
+                        CASE WHEN ?3 IS NULL AND ?10 NOT LIKE '0000%'
+                             AND ?10=strftime('%Y-%m-%dT%H:%M:%fZ',?10,'+0 seconds') THEN ?10 END)",
+                )?.execute(params![
+                    n.id,n.workspace,n.day,folder,n.area,n.title,markdown,saved,
+                    n.created_at.as_ref().and_then(Value::as_str),
+                    n.modified_at.as_ref().and_then(Value::as_str),
+                ])?;
                 if saved {
                     tx.prepare_cached("INSERT INTO note_versions(note_id,revision,title,markdown,updated_at) SELECT id,0,'','',updated_at FROM notes WHERE id=?")?.execute([&n.id])?;
                 }
@@ -1215,7 +1229,9 @@ impl Store {
             };
             let header = json!({"id":ws,"name":name,"folders":folders}).to_string();
             writeln!(out, "{header}")?;
-            let mut query=tx.prepare_cached("SELECT json_object('id',id,'title',title,'markdown','','folderId',folder_id,'day',day,'revision',revision,'area',area,'wikiBindings',json(wiki_bindings)),markdown FROM notes WHERE workspace_id=?1 AND deleted_at IS NULL AND (?2 IS NULL OR day IN (SELECT value FROM json_each(?2))) ORDER BY id")?;
+            let mut query=tx.prepare_cached("SELECT json_object('id',id,'title',title,'markdown','','folderId',folder_id,'day',day,
+              'revision',revision,'area',area,'wikiBindings',json(wiki_bindings),'createdAt',created_at,'modifiedAt',modified_at),
+              markdown FROM notes WHERE workspace_id=?1 AND deleted_at IS NULL AND (?2 IS NULL OR day IN (SELECT value FROM json_each(?2))) ORDER BY id")?;
             let mut rows = query.query(params![ws, filter])?;
             while let Some(row) = rows.next()? {
                 progress.check()?;
@@ -1810,6 +1826,93 @@ mod tests {
         budget.admit("large.bin", STORED_TOTAL).unwrap();
         assert!(budget.admit("extra", 1).is_err());
         assert!(budget.note(NOTE_BYTES + 1).is_err());
+    }
+
+    #[test]
+    fn note_dates_import_preserves_known_instants_and_ignores_invalid_metadata() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("library");
+        let mut store = Store::open(root.clone()).unwrap();
+        let workspace = store.bootstrap("en").unwrap()["systemWorkspaceId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let files = ["known.md", "unknown.md", "journal.md", "legacy.md"].map(|name| {
+            let path = dir.path().join(name);
+            fs::write(&path, "source\r\n").unwrap();
+            path
+        });
+        let stage = Stage::prepare(&root, files.into()).unwrap();
+        let ids: [String; 4] = std::array::from_fn(|_| Uuid::new_v4().to_string());
+        let [known, invalid, journal, legacy] = &ids;
+        let first = "2024-02-29T23:59:59.001Z";
+        let last = "2026-03-03T08:01:02.003Z";
+        let mut payload = json!({"operation":stage.operation,"spaces":{},"assets":[],"notes":ids.iter().map(|id| {
+            json!({"id":id,"workspace":workspace,"area":"notes","folder":[],"title":"Source",
+                   "markdown":"source\r\n","wikiBindings":[],"links":[],"tags":[]})
+        }).collect::<Vec<_>>()});
+        for i in [0, 2] {
+            payload["notes"][i]["createdAt"] = json!(first);
+            payload["notes"][i]["modifiedAt"] = json!(last);
+        }
+        payload["notes"][1]["createdAt"] = json!("2025-02-29T23:59:59.001Z");
+        payload["notes"][1]["modifiedAt"] = json!({"invalid": true});
+        payload["notes"][2]["day"] = json!("2024-02-29");
+        assert_eq!(
+            store
+                .commit_transfer(Some(&stage), payload.clone())
+                .unwrap(),
+            0
+        );
+        assert_eq!(store.commit_transfer(None, payload).unwrap(), 0);
+        let read = |s: &Store, id: &str| -> (Option<String>, Option<String>, String) {
+            s.db.query_row(
+                "SELECT created_at,modified_at,markdown FROM notes WHERE id=?",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap()
+        };
+        assert_eq!(
+            read(&store, known),
+            (Some(first.into()), Some(last.into()), "source\r\n".into())
+        );
+        for id in [invalid, journal, legacy] {
+            assert_eq!(read(&store, id), (None, None, "source\r\n".into()));
+        }
+        let mut out = Vec::new();
+        let mut bodies = tempfile::tempfile_in(&store.root).unwrap();
+        store
+            .transfer_snapshot(
+                vec![workspace.clone()],
+                None,
+                &Progress::default(),
+                &mut out,
+                &mut bodies,
+            )
+            .unwrap();
+        let rows = String::from_utf8(out).unwrap();
+        let catalog: Vec<Value> = rows
+            .lines()
+            .skip(1)
+            .map(|row| serde_json::from_str(row).unwrap())
+            .collect();
+        assert_eq!(catalog.len(), 4);
+        let export = catalog.iter().find(|row| row["id"] == *known).unwrap();
+        assert_eq!(export["createdAt"], first);
+        assert_eq!(export["modifiedAt"], last);
+
+        let save = |markdown: &str| {
+            serde_json::from_value(json!({"kind":"saveNote","id":legacy,
+            "revision":1,"title":"Source","markdown":markdown,"wikiBindings":[],"links":[],"tags":[]})).unwrap()
+        };
+        store.mutate(&workspace, save("source\r\n")).unwrap();
+        assert_eq!(read(&store, legacy), (None, None, "source\r\n".into()));
+        store.mutate(&workspace, save("Edited")).unwrap();
+        let (created, modified, text) = read(&store, legacy);
+        assert!(created.is_none());
+        assert!(modified.is_some());
+        assert_eq!(text, "Edited");
     }
 
     #[test]

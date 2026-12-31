@@ -45,6 +45,8 @@ if (
   process.argv.includes("--media-notes") ||
   process.argv.includes("--media-files") ||
   process.argv.includes("--chat-video") ||
+  process.argv.includes("--chat-search-seed") ||
+  process.argv.includes("--chat-search") ||
   process.argv.includes("--chat") ||
   process.argv.includes("--audio-ai") ||
   process.argv.includes("--recording-memory") ||
@@ -97,6 +99,11 @@ const profiling = process.argv.includes("--performance");
 if (profiling) {
   assert([resolve(".tooling/perf/library"), resolve(".tooling/perf/candidate/library")].includes(library));
   assert(!existsSync(library), "Performance runs require a fresh directory");
+}
+if (process.argv.includes("--chat-search-seed")) assert(!existsSync(library), "Use a fresh upgrade fixture");
+if (process.argv.includes("--chat-search")) {
+  assert.equal(readFileSync(marker, "utf8"), "Created for the local Plumb installed-app test.\n");
+  assert(existsSync(join(library, ".chat-search-seed")));
 }
 if (existsSync(join(library, "plumb.sqlite3")))
   assert(existsSync(marker), "Use a disposable Windows account or a fresh Plumb library");
@@ -769,6 +776,12 @@ if (systemAudio) {
   assert.deepEqual(network, []);
   assert.deepEqual(failures, []);
   console.log("Windows parity smoke passed");
+} else if (process.argv.includes("--chat-search-seed") || process.argv.includes("--chat-search")) {
+  const { chatSearchSmoke } = await import("./chat-search-smoke.mjs");
+  await chatSearchSmoke(run, ipc, scratch, fixture, library, process.argv.includes("--chat-search-seed"));
+  assert.deepEqual(network, []);
+  assert.deepEqual(failures, []);
+  console.log("Windows Chat search smoke passed");
 } else if (process.argv.includes("--chat-video")) {
   const { chatVideoSmoke } = await import("./chat-smoke.mjs");
   await chatVideoSmoke(run, ipc, scratch, fixture, library);

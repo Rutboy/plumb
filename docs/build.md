@@ -428,6 +428,14 @@ With a fresh test library, the small corpus and `PLUMB_TEST_RECORD=1`, run `npm 
 
 After `npm run test:desktop -- --recording` with `PLUMB_TEST_RECORD=1` and a dedicated fresh library override, use the same test library for `cargo test --locked --manifest-path src-tauri/Cargo.toml ai::decode -- --ignored`. It checks actual WebView2 WebM input and streams a three-hour synthetic WAV. Allow about 346 MB of temporary storage. Also check real OS permission grant, denial and microphone removal on both desktop systems before claiming hardware coverage.
 
+## Chat search upgrade on Windows
+
+Use the isolated release build procedure above with a unique identifier and an absolute `PLUMB_TEST_LIBRARY` **under this checkout's .tooling directory**. Use an empty, non-linked path. Build 0.18.0 (6963ba9) and the candidate with the same override and keep both executables separately. Run these commands from the candidate checkout with Cargo and the Windows SDK on PATH.
+
+1. Point `PLUMB_TEST_INSTALL` to the 0.18.0 executable and run `npm run test:desktop -- --chat-search-seed`. The old app creates a schema 27 note and history. The harness adds a synthetic completed conversation when the process has exited.
+2. Switch `PLUMB_TEST_INSTALL` to the candidate and run `npm run test:desktop -- --chat-search`. WebView2 verifies the upgrade, opens the old source, creates, edits and moves a new note. Between launches the [ignored native test](../src-tauri/src/tests/chat_search.rs) backs up and restores the verified disposable library, then runs the ten [loopback scenarios](../src-tauri/src/ai/chat/tests/search_acceptance.rs) on it. The test binary alone has the provider fixture. The app reopens a resulting citation in both languages and themes at compact size.
+3. Keep the report `.chat-search-report.json` in the fixture. Use separate fresh libraries for the existing `--chat` and `--transfer` suites. Never run this protocol on a personal library.
+
 ## Storage regression
 
 Run `npm run rust:test` for historical schemas, media, failure injection and child-process termination. The barriers exist only in the Rust test binary. On Windows the junction test uses Windows PowerShell. Use separate disposable libraries with the Windows smoke setup above for each of the following commands.

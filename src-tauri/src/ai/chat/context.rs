@@ -47,6 +47,7 @@ pub fn freeze(
         || !zone
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"/_+-.".contains(&b))
+        || jiff::tz::TimeZone::get(zone).is_err()
     {
         return Err(Error::InvalidRequest);
     }
@@ -117,6 +118,9 @@ pub struct Evidence {
     pub local_meetings_only: bool,
     pub meeting_unavailable: bool,
     pub empty_meeting_selection: bool,
+    pub unavailable_workspace_read: bool,
+    pub unknown_note_dates: bool,
+    pub workspace_source_limit: bool,
     pub reads: Vec<(Query, String)>,
     pub records: Vec<Value>,
     pub sources: Vec<Value>,
@@ -257,13 +261,17 @@ impl Evidence {
         self.external |= result["scope"] == "AUTHORIZED_LOCAL_MEETINGS";
         self.reads
             .push((q, crate::ai::jobs::digest(result.to_string())));
+        self.unknown_note_dates |= result["coverageLimit"] == "UNKNOWN_DATES";
         let remaining = 48usize.saturating_sub(self.sources.len());
         let items = result["items"]
             .as_array_mut()
             .ok_or(Error::InvalidResponse)?;
         if items.len() > remaining {
             items.truncate(remaining);
+            self.workspace_source_limit = true;
             result["complete"] = json!(false);
+            result["accuracy"] = json!("PARTIAL");
+            result["hasMore"] = json!(false);
             result["nextCursor"] = Value::Null;
             if result["coverageLimit"].is_null() {
                 result["coverageLimit"] = json!("source_limit");
@@ -276,6 +284,10 @@ impl Evidence {
             .ok_or(Error::InvalidResponse)?
         {
             if record["kind"] == "aggregate" {
+                if record["count"].is_null() && !record["knownCount"].is_number() {
+                    // There is no numeric fact to cite when coverage is insufficient.
+                    continue;
+                }
                 record["id"] = json!(crate::ai::jobs::digest(record.to_string()));
             }
             let title = record["text"]
@@ -430,6 +442,29 @@ pub fn check_action(db: &Connection, run: &str, plan: &Value) -> Result<()> {
         }
     }
     Err(Error::Changed)
+}
+
+// A historical citation remains a navigation aid for a live identity in its
+// original workspace, even if its old query digest no longer verifies. It
+// cannot open a workspace excluded by either the run or the current composer.
+pub fn check_workspace_source(db: &Connection, run: &str, source: &Value) -> Result<()> {
+    let space = source["spaceId"].as_str().ok_or(Error::Changed)?;
+    let allowed: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM chat_runs r
+          JOIN chat_turns t ON t.id=r.turn
+          LEFT JOIN chat_context c ON c.run=r.id
+          LEFT JOIN chat_scope s ON s.conversation=t.conversation
+          WHERE r.id=?1
+          AND (c.run IS NULL OR ?2 IN (SELECT value FROM json_each(c.spaces)))
+          AND (s.scope IS NULL OR s.scope='ALL_SPACES' OR s.scope=?2))",
+        params![run, space],
+        |r| r.get(0),
+    )?;
+    if allowed {
+        Ok(())
+    } else {
+        Err(Error::Changed)
+    }
 }
 
 pub fn meeting_source(db: &Connection, run: &str, source: &Value) -> Result<Value> {

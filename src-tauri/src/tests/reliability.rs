@@ -105,8 +105,8 @@ fn historical(root: &Path, version: usize) -> (String, String, String) {
                     UPDATE settings SET language='ru',theme='dark';
                     INSERT INTO workspaces VALUES('{ws}','Fixture');
                     INSERT INTO folders VALUES('{folder}','{ws}',NULL,'Root',NULL);
-                    INSERT INTO notes(id,workspace_id,folder_id,title,markdown,revision)
-                      VALUES('{note}','{ws}','{folder}','Saved','- [ ] Plan\r\n#work [file](/api/note-files/{file})',7);
+                    INSERT INTO notes(id,workspace_id,folder_id,title,markdown,revision,updated_at)
+                      VALUES('{note}','{ws}','{folder}','Saved','- [ ] Plan\r\n#work [file](/api/note-files/{file})',7,'2026-03-03T00:00:00.000Z');
                     INSERT INTO notes(id,workspace_id,day,markdown) VALUES('{}','{ws}','2026-01-02','Journal');
                     INSERT INTO note_versions VALUES('{note}',6,'Old','History /api/note-files/{file}','2026-01-01');
                     INSERT INTO references_index VALUES('{note}','tag','work');
@@ -128,6 +128,8 @@ fn historical(root: &Path, version: usize) -> (String, String, String) {
                 INSERT INTO meeting_slots VALUES('{task}','2026-01-03','{event}',0);"#)).unwrap(),
             9=>db.execute_batch("UPDATE folder_preferences SET meeting_notes=1").unwrap(),
             10=>db.execute_batch(&format!("INSERT INTO workspaces VALUES('{board}','Other'); INSERT INTO calendar_links VALUES('{cal}','{board}');")).unwrap(),
+            28=>db.execute("UPDATE notes SET created_at='2024-02-29T23:59:59.001Z',
+                modified_at='2026-03-03T00:00:00.000Z' WHERE id=?1",[&note]).map(|_|()).unwrap(),
             _=>{}
         }
     }
@@ -228,6 +230,21 @@ fn upgrade_and_restore_every_real_schema() {
         let dir = tempdir().unwrap();
         let root = dir.path().join("old");
         let (ws, note, file) = historical(&root, version);
+        let note_dates = |store: &Store| -> (Option<String>, Option<String>, String) {
+            store
+                .db
+                .query_row(
+                    "SELECT created_at,modified_at,updated_at FROM notes WHERE id=?",
+                    [&note],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .unwrap()
+        };
+        let expected = (
+            (version >= 28).then(|| "2024-02-29T23:59:59.001Z".to_owned()),
+            (version >= 28).then(|| "2026-03-03T00:00:00.000Z".to_owned()),
+            "2026-03-03T00:00:00.000Z".to_owned(),
+        );
         let mut next = Store::open(dir.path().join("next")).unwrap();
         if version >= 2 {
             next.restore(&root)
@@ -241,6 +258,7 @@ fn upgrade_and_restore_every_real_schema() {
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
         assert_eq!(current, MIGRATIONS.len() as i64);
+        assert_eq!(note_dates(&upgraded), expected);
         if version >= 17 {
             verify_historical_chat(&upgraded);
         }
@@ -273,6 +291,7 @@ fn upgrade_and_restore_every_real_schema() {
                 continue;
             }
             assert_eq!(next.snapshot(&ws).unwrap(), before, "schema {version}");
+            assert_eq!(note_dates(&next), expected, "schema {version}");
             assert_eq!(next.bootstrap("en").unwrap(), settings);
             if version >= 17 {
                 verify_historical_chat(&next);
@@ -373,6 +392,7 @@ fn kill_and_reopen_real_wal_and_files() {
         "save-before",
         "save-after",
         "migration",
+        "note-dates-migration",
         "initial",
         "notes-before",
         "notes-after",
@@ -390,10 +410,17 @@ fn kill_and_reopen_real_wal_and_files() {
         let (ws, note, file) = if stage == "initial" {
             (id(), id(), id())
         } else {
-            historical(&live, 10)
+            historical(
+                &live,
+                if stage == "note-dates-migration" {
+                    27
+                } else {
+                    10
+                },
+            )
         };
         let (new_ws, _, new_file) = historical(&root.join("backup"), 9);
-        if !matches!(stage, "migration" | "initial") {
+        if !matches!(stage, "migration" | "note-dates-migration" | "initial") {
             drop(Store::open(live.clone()).unwrap());
         }
         fs::write(root.join("synthetic"), stage).unwrap();
@@ -402,7 +429,7 @@ fn kill_and_reopen_real_wal_and_files() {
             .current_dir(root)
             .env(
                 "PLUMB_TEST_STOP",
-                if stage == "initial" {
+                if matches!(stage, "initial" | "note-dates-migration") {
                     "migration"
                 } else {
                     stage
@@ -440,6 +467,15 @@ fn kill_and_reopen_real_wal_and_files() {
                 10
             );
             assert!(db.prepare("SELECT sha256 FROM attachments").is_err());
+        }
+        if stage == "note-dates-migration" {
+            let db = Connection::open(live.join("plumb.sqlite3")).unwrap();
+            let version: i64 = db
+                .pragma_query_value(None, "user_version", |r| r.get(0))
+                .unwrap();
+            assert_eq!(version, 27);
+            assert!(db.prepare("SELECT created_at FROM notes").is_err());
+            assert!(db.prepare("SELECT modified_at FROM notes").is_err());
         }
         let mut store = Store::open(live).unwrap();
         verify(&store);

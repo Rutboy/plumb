@@ -4,6 +4,12 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashSet};
 
+mod connections;
+mod selection;
+#[cfg(test)]
+mod tests;
+use selection::{DateBounds, Selection};
+
 pub struct Scope {
     pub spaces: Vec<String>,
     pub today: String,
@@ -12,16 +18,16 @@ pub struct Scope {
 
 pub const READS: &[(&str,&str,&str)] = &[
  ("search_notes","Find ranked Markdown excerpts, not a census. Use short distinctive RU/EN stems. Follow with read_note_content.","query spaceId folderId meetingId"),
- ("find_entities","Discover by title or structure. Ask which one for ambiguous matches.","entity query spaceId folderId columnId noteId day tag"),
+ ("find_entities","Discover by title or structure. Note date bounds use local civil dates, From inclusive and Before exclusive. Journal dates use the stored civil day. boardOnly selects active boards. Ask which one for ambiguous matches.","entity query spaceId folderId columnId noteId day tag createdFrom createdBefore modifiedFrom modifiedBefore journalFrom journalBefore sort boardOnly unassigned"),
  ("read_note_content","Canonical Markdown by noteId or spaceId + day. limit 1..3 chunks. Exact UTF16 offsets.","noteId spaceId day heading"),
  ("browse_structure","Spaces, folders and boards with their columns. For cards use find_entities by folderId.","spaceId folderId query"),
  ("get_entity_context","Resolve a note or folder by entityId.","entityId spaceId"),
- ("get_entity_connections","Wiki targets, backlinks and linked meetings of a note.","noteId spaceId"),
- ("find_tasks","Verified checkboxes. OPEN includes scheduled. Filter by source for project work.","query spaceId folderId columnId noteId day status planning from to source recurrence meetingId meetingIds noteIds"),
+ ("get_entity_connections","Use direction to list individual wiki and Journal links. Select by noteId or spaceId plus day. Omit direction and day for the legacy related notes and meetings view.","noteId spaceId day direction"),
+ ("find_tasks","Verified checkboxes. OPEN includes scheduled. boardOnly selects tasks on active boards. Filter by source for project work.","query spaceId folderId columnId noteId day status planning from to source recurrence meetingId meetingIds noteIds boardOnly unassigned"),
  ("get_task_context","One bound checkbox by taskId, including source and occurrence.","taskId spaceId"),
  ("find_meetings","Calendar occurrences. Use inclusive local dates from/to (up to 62 days), a relative period, or start/end ISO instants with offsets (exclusive end). hasNote yes/no. Filter source by NATIVE, EXTERNAL, YANDEX or CALDAV. PARTIAL AUTHORIZED_LOCAL_MEETINGS covers only locally imported meetings. Never infer absence or a complete external total.","query spaceId meetingId calendarId from to noteId recurrence hasNote source period start end"),
  ("get_meeting_context","Meeting, details and linked note IDs. Supply meetingId or seriesId and original slot YYYY-MM-DD for a computed native occurrence.","meetingId spaceId seriesId slot"),
- ("aggregate_entities","Use for totals. entity required. Count all filtered records BEFORE pagination. Group cards by column with folderId.","entity groupBy spaceId folderId columnId noteId day status planning source recurrence hasNote calendarId from to meetingId meetingIds noteIds query period start end"),
+ ("aggregate_entities","Use for totals before pagination. entity required. Note period groups use the local day of last modification. Date bounds are half-open. boardOnly selects active boards. A null count means the exact total is unavailable.","entity groupBy spaceId folderId columnId noteId day status planning source recurrence hasNote calendarId from to meetingId meetingIds noteIds query period start end tag createdFrom createdBefore modifiedFrom modifiedBefore journalFrom journalBefore boardOnly unassigned"),
  ("query_work_context","Join via meetingId, folderId or noteId. For a union use meetingIds or noteIds (up to 12) instead of a single ID. MEETING_CONTENT reads linked notes. Other operations return bound tasks.","operation query spaceId meetingId meetingIds folderId columnId noteId noteIds status from to"),
 ];
 fn choices(field: &str) -> &'static [&'static str] {
@@ -45,6 +51,8 @@ fn choices(field: &str) -> &'static [&'static str] {
             "ANY", "NOTE", "JOURNAL", "NATIVE", "EXTERNAL", "YANDEX", "CALDAV",
         ],
         "period" => &["TODAY", "TOMORROW", "UPCOMING_WEEK", "PAST_WEEK"],
+        "sort" => &["created_desc", "updated_desc", "date_desc"],
+        "direction" => &["incoming", "outgoing", "both"],
         "recurrence" => &["ANY", "RECURRING", "NON_RECURRING"],
         "groupBy" => &[
             "space",
@@ -68,11 +76,19 @@ pub fn schemas() -> Vec<Value> {
             "limit":{"type":["integer","null"],"minimum":1,"maximum":limit},
             "cursor":{"type":["integer","null"],"minimum":0}
         });
+        if selection::cursor_tool(name) {
+            properties["cursor"] = json!({"anyOf":[
+                {"type":"string","maxLength":90},
+                {"type":"integer","minimum":0},
+                {"type":"null"}
+            ],"description":"Pass the previous nextCursor unchanged with the same filters and limit."});
+        }
         for key in fields.split_whitespace() {
             let mut field = match key {
                 "meetingIds" | "noteIds" => {
                     json!({"type":["array","null"],"items":{"type":"string"},"minItems":1,"maxItems":12})
                 }
+                "boardOnly" | "unassigned" => json!({"type":["boolean","null"]}),
                 _ => json!({"type":["string","null"]}),
             };
             if !choices(key).is_empty() {
@@ -111,6 +127,8 @@ pub struct Query {
     pub window: Option<(String, String)>,
     limit: usize,
     skip: usize,
+    selection: Option<String>,
+    dates: DateBounds,
 }
 fn string<'a>(v: &'a Value, k: &str) -> &'a str {
     v[k].as_str().unwrap_or("")
@@ -176,7 +194,10 @@ impl Query {
     pub fn parse(db: &Connection, s: &Scope, name: &str, a: Value) -> Result<Self> {
         let fields = READS.iter().find(|t| t.0 == name).ok_or(Error::Invalid)?.2;
         for (k, v) in a.as_object().ok_or(Error::Invalid)? {
-            if matches!(k.as_str(), "cursor" | "limit") {
+            if k == "cursor" {
+                continue;
+            }
+            if k == "limit" {
                 if !v.is_null() && v.as_u64().is_none_or(|n| n > 100000) {
                     return Err(Error::Invalid);
                 }
@@ -186,6 +207,12 @@ impl Query {
                 return Err(Error::Invalid);
             }
             if v.is_null() {
+                continue;
+            }
+            if matches!(k.as_str(), "boardOnly" | "unassigned") {
+                if !v.is_boolean() {
+                    return Err(Error::Invalid);
+                }
                 continue;
             }
             if matches!(k.as_str(), "meetingIds" | "noteIds") {
@@ -208,7 +235,7 @@ impl Query {
             if k.ends_with("Id") {
                 valid_id(t)?
             }
-            if matches!(k.as_str(), "day" | "from" | "to" | "slot") {
+            if matches!(k.as_str(), "day" | "from" | "to" | "slot") || selection::date_key(k) {
                 valid_day(db, t)?
             }
             if !choices(k).is_empty() && !choices(k).contains(&t) {
@@ -239,6 +266,12 @@ impl Query {
             "get_meeting_context" => "meetingId",
             "aggregate_entities" => "entity",
             "read_note_content" if !a["day"].is_null() && !id.is_empty() => "day",
+            "get_entity_connections" if a["day"].is_string() => {
+                if !a["noteId"].is_null() || id.is_empty() {
+                    return Err(Error::Invalid);
+                }
+                "day"
+            }
             "read_note_content" | "get_entity_connections" => "noteId",
             "query_work_context" => match op {
                 "MEETINGS_TASKS" | "MEETING_CONTENT" if a["meetingIds"].is_array() => "meetingIds",
@@ -260,7 +293,17 @@ impl Query {
             "browse_structure" => "structure",
             "get_entity_connections" => "connections",
             "get_entity_context" => "context",
-            _ => a["entity"].as_str().unwrap_or("document"),
+            _ => a["entity"].as_str().unwrap_or_else(|| {
+                if selection::journal_dates(&a) || a["sort"] == "date_desc" {
+                    "journal"
+                } else if selection::note_dates(&a)
+                    || matches!(string(&a, "sort"), "created_desc" | "updated_desc")
+                {
+                    "note"
+                } else {
+                    "document"
+                }
+            }),
         }
         .to_owned();
         if (a["noteIds"].is_array() || a["meetingIds"].is_array())
@@ -289,7 +332,7 @@ impl Query {
         let allowed = match kind.as_str() {
             "task" => "status plannedDate sourceType recurring folder column",
             "meeting" => "hasNote period recurring",
-            "note" | "card" => "folder column",
+            "note" | "card" => "folder column period",
             "journal" => "period",
             _ => "",
         };
@@ -333,7 +376,11 @@ impl Query {
                 "folderId" => kind != "meeting" && kind != "journal",
                 "columnId" => matches!(kind.as_str(), "card" | "note" | "document" | "task"),
                 "noteId" => !matches!(kind.as_str(), "folder" | "board"),
-                "day" | "tag" => !matches!(kind.as_str(), "folder" | "board" | "meeting"),
+                "day" => matches!(
+                    kind.as_str(),
+                    "document" | "journal" | "task" | "connections"
+                ),
+                "tag" => !matches!(kind.as_str(), "folder" | "board" | "meeting"),
                 _ => true,
             };
             if !ok {
@@ -359,12 +406,31 @@ impl Query {
         if a["planning"] == "ON" && a["from"].is_null() {
             return Err(Error::Invalid);
         }
+        let dates = DateBounds::parse(&kind, &s.zone, &a)?;
+        let board_only = a["boardOnly"] == true || a["unassigned"] == true;
+        if (!a["boardOnly"].is_null() || !a["unassigned"].is_null())
+            && !matches!(kind.as_str(), "note" | "card" | "task" | "document")
+        {
+            return Err(Error::Invalid);
+        }
+        if board_only && (a["source"] == "JOURNAL" || !a["day"].is_null())
+            || a["unassigned"] == true && !a["columnId"].is_null()
+        {
+            return Err(Error::Invalid);
+        }
         let max = if name == "read_note_content" { 3 } else { 20 };
         let limit = a["limit"].as_u64().unwrap_or(max.min(10)) as usize;
-        let skip = a["cursor"].as_u64().unwrap_or(0) as usize;
         if limit == 0 || limit > max as usize {
             return Err(Error::Invalid);
         }
+        let selection = (matches!(name, "find_entities" | "aggregate_entities")
+            && matches!(kind.as_str(), "document" | "note" | "card" | "journal")
+            || matches!(name, "find_tasks" | "aggregate_entities" | "find_entities")
+                && kind == "task"
+                && board_only
+            || name == "get_entity_connections" && selection::directed(&a))
+        .then(|| selection::binding(s, name, &spaces, &a, limit));
+        let skip = selection::cursor_offset(&a["cursor"], selection.is_some())?;
         Ok(Self {
             name: name.into(),
             window: if kind == "meeting" {
@@ -382,6 +448,8 @@ impl Query {
             calendar_proof: None,
             limit,
             skip,
+            selection,
+            dates,
         })
     }
 
@@ -421,7 +489,10 @@ impl Query {
         if self.live_proof(db)? != self.calendar_proof {
             return Err(Error::Conflict);
         }
-        let mut out = Rows::default();
+        let mut out = Rows {
+            selection: self.selection.as_ref().map(|_| Selection::new(self)),
+            ..Rows::default()
+        };
         let spaces = json!(self.spaces).to_string();
         let a = &self.args;
         // A missing narrow filter is unavailable, never evidence of a zero count.
@@ -432,6 +503,15 @@ impl Query {
         )? != self.spaces.len() as i64
         {
             return Err(Error::Missing);
+        }
+        if self.selection.is_some() {
+            if self.kind == "connections" {
+                self.connections(db, &mut out)?;
+                return out.page(self, BTreeMap::new());
+            }
+            let columns = self.selection_columns(db, &spaces)?;
+            self.notes(db, &spaces, &[], &mut out)?;
+            return out.page(self, columns);
         }
         let folders=array(db,"SELECT json_object('kind',iif(p.view_mode='BOARD','board','folder'),'id',f.id,'spaceId',f.workspace_id,'title',f.name,'parentId',f.parent_id,
  'columns',json((SELECT json_group_array(json_object('id',id,'name',name) ORDER BY position,id) FROM kanban_columns WHERE folder_id=f.id)))
@@ -496,6 +576,53 @@ impl Query {
             return Err(Error::Missing);
         }
         out.page(self, cols)
+    }
+
+    fn board_only(&self) -> bool {
+        self.kind == "card"
+            || self.args["boardOnly"] == true
+            || self.args["unassigned"] == true
+            || self.args["columnId"].is_string()
+            || self.args["groupBy"] == "column"
+    }
+
+    fn selection_columns(&self, db: &Connection, spaces: &str) -> Result<BTreeMap<String, Value>> {
+        let folder = self.args["folderId"].as_str();
+        let column = self.args["columnId"].as_str();
+        if let Some(id) = folder {
+            if !db
+                .prepare_cached(
+                    "SELECT 1 FROM folders WHERE id=?1 AND area='notes'
+                    AND workspace_id IN (SELECT value FROM json_each(?2))",
+                )?
+                .exists(params![id, spaces])?
+            {
+                return Err(Error::Missing);
+            }
+        }
+        if column.is_none() && self.args["groupBy"] != "column" {
+            return Ok(BTreeMap::new());
+        }
+        let mut stmt = db.prepare_cached(
+            "SELECT c.id, c.name FROM kanban_columns c
+            JOIN folder_preferences p ON p.folder_id=c.folder_id AND p.view_mode='BOARD'
+            JOIN folders f ON f.id=c.folder_id AND f.area='notes'
+            WHERE f.workspace_id IN (SELECT value FROM json_each(?1))
+            AND (?2 IS NULL OR f.id=?2) AND (?3 IS NULL OR c.id=?3)
+            ORDER BY c.id LIMIT 30001",
+        )?;
+        let mut rows = stmt.query(params![spaces, folder, column])?;
+        let mut columns = BTreeMap::new();
+        while let Some(row) = rows.next()? {
+            if columns.len() >= 30_000 {
+                return Err(Error::TooLarge);
+            }
+            columns.insert(row.get(0)?, json!(row.get::<_, String>(1)?));
+        }
+        if column.is_some() && columns.is_empty() {
+            return Err(Error::Missing);
+        }
+        Ok(columns)
     }
 
     fn matches(&self, label: &str) -> bool {
@@ -780,9 +907,58 @@ impl Query {
         } else {
             ""
         };
-        let sql=format!("SELECT n.id,n.workspace_id,n.title,n.day,n.folder_id,n.revision,n.task_epoch,p.column_id,
+        let selected = self.selection.is_some();
+        let board_only = selected && self.board_only();
+        let date_fields = if selected && !task {
+            "n.created_at,n.modified_at"
+        } else {
+            "NULL,NULL"
+        };
+        let sort = match (self.name.as_str(), self.kind.as_str(), string(a, "sort")) {
+            ("find_entities", "note", "") => "updated_desc",
+            ("find_entities", "journal", "") => "date_desc",
+            (_, _, sort) => sort,
+        };
+        let order = match sort {
+            "created_desc" => "n.created_at DESC,",
+            "updated_desc" => "n.modified_at DESC,",
+            "date_desc" => "n.day DESC,",
+            _ => "",
+        };
+        let metadata_filters = if selected {
+            // Retain NULL timestamps here so coverage can be checked after all
+            // remaining filters. Known out-of-range values are removed in SQL.
+            "AND (NOT ?13 OR n.day IS NULL AND EXISTS(
+                SELECT 1 FROM folders f JOIN folder_preferences pref ON pref.folder_id=f.id
+                WHERE f.id=n.folder_id AND f.workspace_id=n.workspace_id
+                AND f.area='notes' AND pref.view_mode='BOARD'
+            ))
+            AND (NOT ?14 OR p.column_id IS NULL)
+            AND (?15!='note' OR n.day IS NULL)
+            AND (?15!='journal' OR n.day IS NOT NULL)
+            AND (?16 IS NULL OR n.day>=?16) AND (?17 IS NULL OR n.day<?17)"
+        } else {
+            ""
+        };
+        let timestamp_filters = if selected && !task {
+            "AND (?18 IS NULL OR n.created_at IS NULL OR n.created_at>=?18)
+            AND (?19 IS NULL OR n.created_at IS NULL OR n.created_at<?19)
+            AND (?20 IS NULL OR n.modified_at IS NULL OR n.modified_at>=?20)
+            AND (?21 IS NULL OR n.modified_at IS NULL OR n.modified_at<?21)"
+        } else {
+            ""
+        };
+        let column = if selected && !board_only {
+            "CASE WHEN EXISTS(
+                SELECT 1 FROM folder_preferences pref WHERE pref.folder_id=n.folder_id
+                AND pref.view_mode='BOARD'
+            ) THEN p.column_id END"
+        } else {
+            "p.column_id"
+        };
+        let sql=format!("SELECT n.id,n.workspace_id,n.title,n.day,n.folder_id,n.revision,n.task_epoch,{column},
  (SELECT json_group_array(m.event_id ORDER BY m.event_id) FROM meeting_notes m JOIN chat_events e ON e.id=m.event_id JOIN chat_calendar_spaces cs ON cs.calendar_id=e.calendar_id AND cs.workspace_id=n.workspace_id WHERE m.note_id=n.id),
- CASE WHEN ?9 THEN n.markdown END, CASE WHEN ?10 THEN n.checklist END
+ CASE WHEN ?9 THEN n.markdown END, CASE WHEN ?10 THEN n.checklist END, {date_fields}
  FROM notes n {join} LEFT JOIN card_positions p ON p.note_id=n.id AND p.folder_id=n.folder_id
  WHERE n.workspace_id IN (SELECT value FROM json_each(?1)) AND n.deleted_at IS NULL AND n.area='notes'
  AND (?3 IS NULL OR n.folder_id=?3) AND (?4 IS NULL OR n.day=?4)
@@ -793,23 +969,57 @@ impl Query {
  AND (?8 IS NULL OR EXISTS(SELECT 1 FROM references_index WHERE note_id=n.id AND kind='tag' AND value=?8))
  AND (?12 IS NULL OR n.id IN (SELECT value FROM json_each(?12)))
  AND (NOT ?10 OR n.checklist!='[]' OR instr(n.markdown,'[')>0)
- ORDER BY {rank} n.id LIMIT ?11");
+ {metadata_filters} {timestamp_filters}
+ ORDER BY {rank}{order} n.id,n.workspace_id LIMIT ?11");
         let mut stmt = db.prepare(&self.authorized(&sql))?;
-        let cap = if search { 128 } else { 20000 };
-        let mut rows = stmt.query(params![
-            spaces,
-            fts,
-            a["folderId"].as_str(),
-            a["day"].as_str(),
-            note,
-            linked,
-            a["columnId"].as_str(),
-            a["tag"].as_str(),
-            search || read || task,
-            task,
-            cap + 1,
-            note_ids.map(|v| json!(v).to_string())
-        ])?;
+        let cap = if search { 128_i64 } else { 20_000 };
+        let limit = if selected { -1 } else { cap + 1 };
+        let note_ids = note_ids.map(|v| json!(v).to_string());
+        let folder = a["folderId"].as_str();
+        let day_filter = a["day"].as_str();
+        let column_filter = a["columnId"].as_str();
+        let tag = a["tag"].as_str();
+        let with_md = search || read || task;
+        let mut parameters: Vec<&dyn rusqlite::ToSql> = vec![
+            &spaces,
+            &fts,
+            &folder,
+            &day_filter,
+            &note,
+            &linked,
+            &column_filter,
+            &tag,
+            &with_md,
+            &task,
+            &limit,
+            &note_ids,
+        ];
+        let unassigned = a["unassigned"] == true;
+        let journal_from = a["journalFrom"].as_str();
+        let journal_before = a["journalBefore"].as_str();
+        if selected {
+            parameters.extend(params![
+                board_only,
+                unassigned,
+                self.kind,
+                journal_from,
+                journal_before
+            ]);
+        }
+        if selected && !task {
+            parameters.extend(params![
+                self.dates.created.0,
+                self.dates.created.1,
+                self.dates.modified.0,
+                self.dates.modified.1
+            ]);
+        }
+        let mut rows = stmt.query(parameters.as_slice())?;
+        let zone = if selected && !task && self.kind != "journal" {
+            Some(jiff::tz::TimeZone::get(&self.zone).map_err(|_| Error::Invalid)?)
+        } else {
+            None
+        };
         let mut scanned = 0;
         let mut bytes = 0;
         let boards = folders
@@ -820,9 +1030,10 @@ impl Query {
         let mut ranked = Vec::new();
         let mut seen = HashSet::new();
         let mut duplicates = HashSet::new();
+        let text_filter = string(a, "query").trim().to_lowercase();
         while let Some(row) = rows.next()? {
             scanned += 1;
-            if scanned > cap {
+            if !selected && scanned > cap {
                 out.partial = true;
                 break;
             }
@@ -831,7 +1042,18 @@ impl Query {
             let board = folder.as_deref().is_some_and(|id| boards.contains(id));
             if (self.kind == "note" && day.is_some())
                 || (self.kind == "journal" && day.is_none())
-                || ((self.kind == "card" || a["operation"] == "BOARD_TASKS") && !board)
+                || (!selected && (self.kind == "card" || a["operation"] == "BOARD_TASKS") && !board)
+            {
+                continue;
+            }
+            let title: String = row.get(2)?;
+            if !task
+                && !search
+                && !day
+                    .as_deref()
+                    .unwrap_or(&title)
+                    .to_lowercase()
+                    .contains(&text_filter)
             {
                 continue;
             }
@@ -845,12 +1067,26 @@ impl Query {
                 continue;
             }
             let id: String = row.get(0)?;
-            let title: String = row.get(2)?;
             let mut item = json!({"id":id,"kind":if day.is_some(){"journal"}else{"note"},"title":day.as_ref().unwrap_or(&title),"spaceId":row.get::<_,String>(1)?,"day":day,"folderId":folder,"columnId":row.get::<_,Option<String>>(7)?,"meetingIds":meetings,"revision":row.get::<_,i64>(5)?,"epoch":row.get::<_,i64>(6)?});
-            if !task && !search && !self.matches(string(&item, "title")) {
-                continue;
-            }
             if !search && !read && !task {
+                if selected && day.is_none() {
+                    let created: Option<String> = row.get(11)?;
+                    let modified: Option<String> = row.get(12)?;
+                    if self
+                        .dates
+                        .missing_filter_date(created.as_deref(), modified.as_deref())
+                    {
+                        out.unknown_dates = true;
+                        continue;
+                    }
+                    let local = selection::local_date(modified.as_deref(), zone.as_ref())?;
+                    out.unknown_dates |= sort == "created_desc" && created.is_none()
+                        || sort == "updated_desc" && modified.is_none()
+                        || a["groupBy"] == "period" && local.is_none();
+                    item["createdAt"] = json!(created);
+                    item["updatedAt"] = json!(modified);
+                    item["localDate"] = json!(local);
+                }
                 out.add(item);
                 continue;
             }
@@ -878,7 +1114,9 @@ impl Query {
                         out.partial = true;
                         continue;
                     }
-                    if !self.matches(t.text) || !matches_filter(a, "taskId", &b["id"]) {
+                    if !t.text.to_lowercase().contains(&text_filter)
+                        || !matches_filter(a, "taskId", &b["id"])
+                    {
                         continue;
                     }
                     let date = day.as_deref().or(b["plannedDate"].as_str());
@@ -939,6 +1177,10 @@ impl Query {
                     break;
                 }
             }
+        }
+        if selected && !duplicates.is_empty() {
+            // A duplicate task identity cannot be cited or paginated safely.
+            return Err(Error::Conflict);
         }
         if !duplicates.is_empty() {
             out.items.retain(|v| !duplicates.contains(&v["id"]))
@@ -1118,6 +1360,8 @@ struct Rows {
     external: bool,
     local_only: bool,
     unavailable: bool,
+    unknown_dates: bool,
+    selection: Option<Selection>,
 }
 impl Rows {
     // Never distinguish an inaccessible identity from a guessed or deleted one.
@@ -1132,13 +1376,18 @@ impl Rows {
         Ok(())
     }
     fn add(&mut self, v: Value) {
-        if self.items.len() < 30000 {
+        if let Some(selection) = &mut self.selection {
+            selection.add(v);
+        } else if self.items.len() < 30000 {
             self.items.push(v)
         } else {
             self.partial = true
         }
     }
     fn page(self, q: &Query, cols: BTreeMap<String, Value>) -> Result<Value> {
+        if let Some(selection) = self.selection {
+            return selection.finish(q, cols, self.partial, self.unknown_dates);
+        }
         let agg = q.name == "aggregate_entities";
         let search = q.name == "search_notes";
         let mut items = self.items;

@@ -49,6 +49,7 @@ pub const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/025_calendar_writes.sql"),
     include_str!("../migrations/026_calendar_chat.sql"),
     include_str!("../migrations/027_note_imports.sql"),
+    include_str!("../migrations/028_note_dates.sql"),
 ];
 const HISTORY_PAGE_SIZE: usize = 50;
 
@@ -718,7 +719,8 @@ fn apply_wiki_rename(
         }
         capture_note_revision(tx, &source.id)?;
         tx.execute(
-            "UPDATE notes SET markdown=?2,revision=revision+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?1",
+            "UPDATE notes SET markdown=?2,revision=revision+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+                modified_at=CASE WHEN day IS NULL THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') END WHERE id=?1",
             params![source.id, next],
         )?;
         tx.execute(
@@ -1096,7 +1098,10 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
                 return Err(Error::Invalid);
             }
             tx.execute(
-                "INSERT INTO notes(id,workspace_id,folder_id,day,area,title) VALUES (?1,?2,?3,?4,?5,?6)",
+                "INSERT INTO notes(id,workspace_id,folder_id,day,area,title,created_at,modified_at)
+                 VALUES (?1,?2,?3,?4,?5,?6,
+                   CASE WHEN ?4 IS NULL THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') END,
+                   CASE WHEN ?4 IS NULL THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') END)",
                 params![id, workspace, folder_id, day, area, title],
             )?;
             return Ok(json!(id));
@@ -1145,7 +1150,8 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
                 return Ok(json!(id));
             }
             tx.execute(
-                "INSERT INTO notes(id,workspace_id,title,markdown) VALUES(?1,?2,?3,?4)",
+                "INSERT INTO notes(id,workspace_id,title,markdown,created_at,modified_at)
+                 VALUES(?1,?2,?3,?4,strftime('%Y-%m-%dT%H:%M:%fZ','now'),strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
                 params![id, workspace, title, markdown],
             )?;
             write_references(tx, &id, tags, links)?;
@@ -1313,7 +1319,14 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
                 apply_wiki_rename(tx, workspace, &HashSet::from([id.clone()]),Some(&id), &plan.sources)?;
             }
             capture_note_revision(tx, &id)?;
-            tx.execute("UPDATE notes SET title=?2,markdown=?3,revision=revision+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),wiki_bindings=?4 WHERE id=?1", params![id,title,markdown,bindings])?;
+            tx.execute(
+                "UPDATE notes SET title=?2,markdown=?3,revision=revision+1,
+                    updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),wiki_bindings=?4,
+                    modified_at=CASE WHEN day IS NULL AND (title<>?2 OR markdown<>?3)
+                                     THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE modified_at END
+                 WHERE id=?1",
+                params![id,title,markdown,bindings],
+            )?;
             write_references(tx, &id, tags, links)?;
             return Ok(json!(revision + 1));
         }

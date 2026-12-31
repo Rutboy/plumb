@@ -13,7 +13,8 @@ export type BodyStore = {
   read: (range: BodyRange) => Promise<string>;
   write: (text: string) => Promise<BodyRange>;
 };
-type CatalogNote = Note & { body?: BodyRange };
+type SourceDates = { createdAt?: string | null; modifiedAt?: string | null };
+type CatalogNote = Note & SourceDates & { body?: BodyRange };
 async function content(record: { markdown: string; body?: BodyRange }, store?: BodyStore) {
   if (!record.body) return record.markdown;
   if (!store) throw new Error("missing text session");
@@ -60,12 +61,20 @@ const segment = z
   .min(1)
   .max(200)
   .refine((s) => !!s.trim() && !/[/\\\p{Cc}]/u.test(s) && s !== "." && s !== "..");
+function sourceInstant(value: unknown): string | undefined {
+  if (typeof value !== "string" || value.length !== 24 || value.startsWith("0000")) return;
+  const date = new Date(value);
+  if (Number.isFinite(date.getTime()) && date.toISOString() === value) return value;
+}
+const sourceDate = z.unknown().transform(sourceInstant).optional();
 const metadata = z.object({
   title: z.string().max(200),
   day: dateKeySchema.nullable(),
   area: z.enum(["notes", "archive", "templates"]),
   folder: z.array(segment),
   wiki: z.array(z.tuple([z.number().int().nonnegative(), z.string().max(1024).nullable(), z.string()])),
+  createdAt: sourceDate,
+  modifiedAt: sourceDate,
 });
 const manifest = z.object({
   version: z.union([z.literal(1), z.literal(2)]),
@@ -206,7 +215,7 @@ export function conflicts(preview: Preview, mapping: Mapping, library: Library) 
   }
   return append.size;
 }
-type RecordInput = {
+type RecordInput = SourceDates & {
   workspace: string;
   id: string;
   revision: number | null;
@@ -271,6 +280,8 @@ export async function planImport(
       day,
       area,
       folder,
+      createdAt: day ? undefined : source.createdAt,
+      modifiedAt: day ? undefined : source.modifiedAt,
     };
     if (day) days.set(workspace + day, target);
     targets.set(source.path.normalize("NFC"), target);
@@ -550,7 +561,15 @@ export async function exportPackage(library: Library, progress: Progress = noop,
       paths.set(note.id, path);
       if (note.day) days.set(space.id + note.day, path);
       else regular.set(space.id + note.id, path);
-      metadataById.set(note.id, { title: note.title, folder, area: note.area, day: note.day, wiki: [] });
+      metadataById.set(note.id, {
+        title: note.title,
+        folder,
+        area: note.area,
+        day: note.day,
+        wiki: [],
+        createdAt: note.day ? undefined : sourceInstant(note.createdAt),
+        modifiedAt: note.day ? undefined : sourceInstant(note.modifiedAt),
+      });
     }
   }
   let done = 0;

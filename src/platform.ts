@@ -515,11 +515,9 @@ export const local = {
   async transferSnapshot(session: string, spaces: string[], days?: string[]) {
     const length = await invoke<number>("transfer_snapshot", { session, spaces, days });
     const library: import("./lib/transfer").Library = { spaces: [], assets: [] };
+    type TransferSpace = (typeof library.spaces)[number];
     await readTransfer(session, length, (row) => {
-      const item = row as
-        | import("./lib/transfer").Library["spaces"][number]
-        | import("./model").Attachment
-        | import("./model").Note;
+      const item = row as TransferSpace | (typeof library.assets)[number] | TransferSpace["notes"][number];
       if ("folders" in item) library.spaces.push({ ...item, notes: [] });
       else if ("filename" in item) library.assets.push(item);
       else library.spaces.at(-1)!.notes.push(item);
