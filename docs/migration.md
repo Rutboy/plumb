@@ -47,6 +47,12 @@ Plumb 0.18.0 at [6963ba9](https://github.com/Rutboy/plumb/commit/6963ba98e7659aa
 | C18, C21 | `lib/tools/tasks-queries.ts`, `tasks.integration.test.ts`, `work-context-contracts.ts`, `work-aggregate{,.integration.test}.ts` | [Board and period fixtures](../src-tauri/src/store/work/tests.rs). Local folder preferences and active notes replace membership joins. Counts use the filtered stream before pagination. |
 | Routing, replay and sources | `lib/ai/chat/orchestrator.ts` | [Native routing](../src-tauri/src/ai/chat/routing.txt), [loopback checks](../src-tauri/src/ai/chat/tests/search_acceptance.rs) and [Windows upgrade protocol](build.md#chat-search-upgrade-on-windows). Scripted model outputs verify orchestration. Live model selection remains outside this protocol. |
 
+### Stage 4.1 · Live columns
+
+At [7b5f85d](https://github.com/Rutboy/plumb/commit/7b5f85d58f9a2179d8527ee2c75a41494ab3342b), ordinary task reads could project a saved position directly. Only structured reads checked the current mode. The older grouping path also converted a missing column to an empty string. The shared [native query](../src-tauri/src/store/work.rs) now resolves the current board before joining positions. This is a read-only correction within 0.19.0. No migration or backfill is required. The stale continuation check in `lib/tools/work-context.integration.test.ts` also applies to Plumb's original document and work context pages. A numeric offset alone did not bind those pages to a revision. The bounded path now reuses the structured cursor checks.
+
+At the same KakDela revision, `lib/tools/tasks-{contracts,queries}.ts` and `work-context.ts` distinguish ordinary tasks from `BOARD_TASKS`. Only `work-aggregate.ts` adds zero-weight columns for notes. [Selection](../src-tauri/src/store/work/selection.rs) implements both contracts using the local checklist and folder preferences. Plumb keeps the existing unavailable response for a stale or inaccessible column filter to avoid disclosing its identity or claiming a verified zero. [Routing](../src-tauri/src/ai/chat/routing.txt) and [review](../src-tauri/src/ai/chat/review.txt) distinguish missing placement from board membership.
+
 ## Design system parity
 
 The design-system review used the source revision above and Plumb 0.2.9 at
