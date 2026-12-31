@@ -11,6 +11,8 @@ mod sandbox;
 mod structured_proof;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(crate) use tests::search_acceptance::stage4_search_acceptance;
 mod web;
 
 use super::{jobs::Profile, main_window, Error, Provider, Result, Service};
@@ -282,6 +284,7 @@ fn change(db: &Connection, cmd: Command) -> Result<Value> {
                 return Ok(json!({"file":key.id}));
             }
             let source = sources.get(index).ok_or(Error::Changed)?;
+            context::check_workspace_source(db, &run.to_string(), source)?;
             if source["kind"] == "meeting" {
                 return context::meeting_source(db, &run.to_string(), source);
             }
@@ -531,6 +534,19 @@ fn admit(db: &Connection, cmd: Command, provider: Provider) -> Result<String> {
     let rev = context::select(&tx, &conversation, &scope, revision, false)?;
     actions::set(&tx, &conversation, mode, epoch, Some(&run))?;
     memory::admit(&tx, &run, retry)?;
+    // An explicit retry is a new attempt on the same user turn. Preserve the
+    // calendar meaning of that turn when the original attempt had a context.
+    let (zone, today) = if retry {
+        tx.query_row(
+            "SELECT zone,today FROM chat_context WHERE run=?",
+            [last["run"].as_str().ok_or(Error::Changed)?],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?
+        .unwrap_or((zone, today))
+    } else {
+        (zone, today)
+    };
     context::freeze(&tx, &run, &scope, rev, &zone, &today)?;
     tx.commit()?;
     Ok(conversation)

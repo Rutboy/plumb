@@ -752,7 +752,23 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
             let clarification = evidence.prepared.plans.is_empty()
                 && evidence.files.is_empty()
                 && run.guarded(|db| memory::pending_change(db, &evidence))?;
-            let route = super::answer::route(&evidence, text, ru, web, clarification);
+            let unavailable_only = evidence.unavailable_workspace_read
+                && !evidence.private()
+                && evidence.media.is_empty()
+                && evidence.prepared.plans.is_empty()
+                && fresh.is_empty();
+            let route = if unavailable_only {
+                super::answer::Route::Local(
+                    if ru {
+                        "Запрос к рабочим данным не выполнен. Уточните фильтры или проверьте выбранную область поиска."
+                    } else {
+                        "The workspace lookup did not run. Check the filters and selected search scope."
+                    }
+                    .into(),
+                )
+            } else {
+                super::answer::route(&evidence, text, ru, web, clarification)
+            };
             let mut answer = String::new();
             if let super::answer::Route::Local(rendered) = route {
                 answer = rendered;
@@ -962,6 +978,20 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
                 }) {
                     answer.push_str(if ru {" При фильтрации по повторению внешние встречи исключены, поскольку их расписание не подтверждено."} else {" Recurrence filters exclude external meetings because their recurrence is unknown."});
                 }
+            }
+            if evidence.unknown_note_dates {
+                answer.push_str(if ru {
+                    "\n\nУ части заметок дата неизвестна. Список и количество за период могут быть неполными."
+                } else {
+                    "\n\nSome notes have unknown dates. Results and counts for the period may be incomplete."
+                });
+            }
+            if evidence.workspace_source_limit {
+                answer.push_str(if ru {
+                    "\n\nДостигнут предел источников Чата. Отображается неполная выдача."
+                } else {
+                    "\n\nChat reached its source limit. The displayed results are incomplete."
+                });
             }
             return run.guarded(|db| publish(db, &run.id, answer.trim(), &fresh, &evidence));
         };
@@ -1187,6 +1217,12 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
                 Ok(output) => output,
                 Err(Error::InvalidRequest) => {
                     invalid += 1;
+                    if crate::store::work::READS
+                        .iter()
+                        .any(|entry| entry.0 == name)
+                    {
+                        evidence.unavailable_workspace_read = true;
+                    }
                     json!({"status":"invalid_arguments_or_unavailable","complete":false})
                 }
                 Err(e) => return Err(e),
