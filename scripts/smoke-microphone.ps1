@@ -10,7 +10,9 @@ $app = Get-Process -Id $AppId
 $transfer = $env:CHECK_TRANSFER -eq 'true' -and $env:PLUMB_TEST_RECORD -eq '1' -and
     $env:PLUMB_TEST_LIBRARY -match '^[A-Z]:\\transfer\\library$'
 $systemAudio = $env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and $env:WINDOWS_AUDIO_PROBE -eq 'true' -and
-    $env:WINDOWS_AUDIO_CAPTURE -eq 'true' -and !$env:PLUMB_TEST_RECORD -and $env:RUNNER_TEMP -and
+    (($env:WINDOWS_AUDIO_CAPTURE -eq 'true' -and $env:PLUMB_AUDIO_STAGE -eq 'long') -or
+    ($env:WINDOWS_AUDIO_DEVICES -eq 'true' -and $env:PLUMB_AUDIO_STAGE -in 'blocked','devices')) -and
+    !$env:PLUMB_TEST_RECORD -and $env:RUNNER_TEMP -and
     $env:PLUMB_TEST_LIBRARY -eq (Join-Path $env:RUNNER_TEMP 'plumb-audio-probe\library') -and
     (Get-Process -Id ([int]$env:PLUMB_TEST_ROUTER)).Path -eq (Join-Path $env:RUNNER_TEMP 'plumb-audio-probe\SarTest.exe')
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:ACCEPTANCE_HOST -ne 'github-hosted' -or

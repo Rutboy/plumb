@@ -15,6 +15,10 @@ on:
         description: Also record three hours in Plumb (requires Windows audio probe)
         type: boolean
         default: false
+      windows_audio_devices:
+        description: Check microphone removal and switching (requires Windows audio probe)
+        type: boolean
+        default: false
       installers:
         description: Build unsigned Windows and ad-hoc-signed universal macOS installers
         type: boolean
@@ -29,24 +33,24 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && inputs.windows_audio_probe && !inputs.installers && '-audio-probe' || '' }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && inputs.windows_audio_probe && !inputs.installers && (inputs.windows_audio_devices && '-audio-devices' || '-audio-probe') || '' }}
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
   windows-audio-probe:
     if: github.event_name == 'workflow_dispatch' && github.repository == 'Rutboy/plumb' && inputs.windows_audio_probe && !inputs.installers
     runs-on: windows-2022
-    timeout-minutes: ${{ inputs.windows_audio_capture && 300 || 15 }}
+    timeout-minutes: ${{ inputs.windows_audio_capture && 300 || inputs.windows_audio_devices && 90 || 15 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        if: inputs.windows_audio_capture
+        if: inputs.windows_audio_capture || inputs.windows_audio_devices
         with:
           node-version: '24'
       - name: Prepare the isolated Windows application build
-        if: inputs.windows_audio_capture
+        if: inputs.windows_audio_capture || inputs.windows_audio_devices
         shell: bash
         run: |
           npm ci
@@ -57,7 +61,7 @@ jobs:
           curl --fail --silent --show-error --location --retry 3 \
             -o ffmpeg-8.1.4.tar.xz https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz
       - name: Build offline media executables with MinGW-w64
-        if: inputs.windows_audio_capture
+        if: inputs.windows_audio_capture || inputs.windows_audio_devices
         shell: pwsh
         env: &mingw-env
           MSYSTEM: MINGW64
@@ -67,7 +71,7 @@ jobs:
         run: &mingw-build |
           C:\msys64\usr\bin\bash.exe -lc 'set -e; pacman -Sy --needed --noconfirm make mingw-w64-x86_64-gcc diffutils tar xz; CC=gcc bash scripts/build-media.sh x86_64-pc-windows-msvc ffmpeg-8.1.4.tar.xz'
       - name: Prepare test-only recording encoder outside the application
-        if: inputs.windows_audio_capture
+        if: inputs.windows_audio_capture || inputs.windows_audio_devices
         shell: bash
         run: &test-encoder |
           python=python3
@@ -82,7 +86,7 @@ jobs:
           print(f"PLUMB_TEST_RECORDING_ENCODER={encoder}")
           PY
       - name: Build Plumb with a fresh test library
-        if: inputs.windows_audio_capture
+        if: inputs.windows_audio_capture || inputs.windows_audio_devices
         shell: pwsh
         run: |
           $config = Join-Path $env:RUNNER_TEMP 'system-audio.json'
@@ -95,6 +99,7 @@ jobs:
         shell: pwsh
         env:
           ACCEPTANCE_HOST: ${{ runner.environment }}
+          WINDOWS_AUDIO_DEVICES: ${{ inputs.windows_audio_devices }}
           WINDOWS_AUDIO_CAPTURE: ${{ inputs.windows_audio_capture }}
           WINDOWS_AUDIO_PROBE: ${{ inputs.windows_audio_probe }}
         run: ./scripts/windows-audio-probe.ps1

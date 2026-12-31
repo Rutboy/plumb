@@ -59,18 +59,9 @@ function Test-CaptureReport($report) {
     }
 }
 
-function Invoke-PlumbCapture {
-    $env:PLUMB_TEST_LIBRARY = Join-Path $work.FullName 'library'
-    $env:PLUMB_TEST_INSTALL = (Resolve-Path "$PSScriptRoot\..\src-tauri\target\x86_64-pc-windows-msvc\release\plumb.exe").Path
-    if ((Test-Path -LiteralPath $env:PLUMB_TEST_LIBRARY) -or (Get-Process plumb -ErrorAction SilentlyContinue) -or
-        $env:PLUMB_TEST_RECORD -or $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS) { throw 'Expected a fresh capture VM' }
-    $webview = Get-Item 'C:\Program Files (x86)\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe'
-    "WebView2 $($webview.VersionInfo.ProductVersion)"
-    $tone = Join-Path $work.FullName 'tone.wav'
-    & $env:PLUMB_TEST_RECORDING_ENCODER -nostdin -loglevel error -f lavfi -i 'sine=frequency=440:sample_rate=48000:duration=10' -ac 2 -c:a pcm_s16le -bitexact $tone
-    if ($LASTEXITCODE) { throw 'Test tone generation failed' }
+function Invoke-WithRouter([string]$Prefix, [scriptblock]$Action) {
     Assert-NoAudioInput
-    $router = Start-Process .\SarTest.exe -ArgumentList "host --sarasio ""$asio"" --endpoints 1 --iterations 1 --duration 14500 --priority normal --no-sarasio-log" -PassThru -NoNewWindow
+    $router = Start-Process .\SarTest.exe -ArgumentList "host --prefix $Prefix --sarasio ""$asio"" --endpoints 1 --iterations 1 --duration 14500 --priority normal --no-sarasio-log" -PassThru -NoNewWindow
     try {
         $deadline = [DateTime]::UtcNow.AddSeconds(30)
         do {
@@ -80,30 +71,86 @@ function Invoke-PlumbCapture {
                 Where-Object { $_.Present -and $_.Status -eq 'OK' })
             $inputs = @($devices | Where-Object PNPDeviceID -like 'SWD\MMDEVAPI\{0.0.1.*')
             $outputs = @($devices | Where-Object PNPDeviceID -like 'SWD\MMDEVAPI\{0.0.0.*')
-            if ($inputs.Count -eq 1 -and $inputs[0].Name -like '*SarTest In 1*' -and
-                $outputs.Count -eq 1 -and $outputs[0].Name -like '*SarTest Out 1*') { break }
+            if ($inputs.Count -eq 1 -and $inputs[0].Name -like "*$Prefix In 1*" -and
+                $outputs.Count -eq 1 -and $outputs[0].Name -like "*$Prefix Out 1*") { break }
             if ([DateTime]::UtcNow -gt $deadline) {
                 throw "Expected only the test endpoint pair, found $($inputs.Count) inputs and $($outputs.Count) outputs"
             }
         } while ($true)
-        Add-Type -AssemblyName System.Windows.Extensions
-        $player = [System.Media.SoundPlayer]::new($tone)
-        Push-Location "$PSScriptRoot\.."
-        try {
-            $player.Load()
-            $player.PlayLooping()
-            $env:PLUMB_TEST_ROUTER = $router.Id
-            node scripts/smoke-desktop.mjs --system-audio
-            if ($LASTEXITCODE -or $router.HasExited) { throw 'Plumb system recording failed' }
-        } finally {
-            Pop-Location
-            $player.Stop()
-            $player.Dispose()
-        }
+        & $Action
     } finally {
         if (!$router.HasExited) { $router.Kill(); $router.WaitForExit() }
         Start-Sleep -Seconds 12
         Assert-NoAudioInput
+    }
+}
+
+function Wait-DeviceRequest([string]$Name) {
+    $deadline = [DateTime]::UtcNow.AddSeconds(90)
+    while (!(Test-Path -LiteralPath (Join-Path $work.FullName $Name))) {
+        if ($client.HasExited -or [DateTime]::UtcNow -gt $deadline) { throw "Missing device request $Name" }
+        Start-Sleep -Milliseconds 200
+    }
+}
+
+function Invoke-PlumbCapture([ValidateSet('blocked','devices','long')][string]$Stage) {
+    $env:PLUMB_TEST_LIBRARY = Join-Path $work.FullName 'library'
+    $env:PLUMB_TEST_INSTALL = (Resolve-Path "$PSScriptRoot\..\src-tauri\target\x86_64-pc-windows-msvc\release\plumb.exe").Path
+    if ((Test-Path -LiteralPath $env:PLUMB_TEST_LIBRARY) -or (Get-Process plumb -ErrorAction SilentlyContinue) -or
+        $env:PLUMB_TEST_RECORD -or $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS) { throw 'Expected a fresh capture VM' }
+    $webview = Get-Item 'C:\Program Files (x86)\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe'
+    "WebView2 $($webview.VersionInfo.ProductVersion)"
+    $tone = Join-Path $work.FullName "tone-$Stage.wav"
+    & $env:PLUMB_TEST_RECORDING_ENCODER -nostdin -loglevel error -f lavfi -i 'sine=frequency=440:sample_rate=48000:duration=10' -ac 2 -c:a pcm_s16le -bitexact $tone
+    if ($LASTEXITCODE) { throw 'Test tone generation failed' }
+    $env:PLUMB_AUDIO_STAGE = $Stage
+    $state = @{client=$null}
+    try {
+        Invoke-WithRouter SarTest {
+            Add-Type -AssemblyName System.Windows.Extensions
+            $player = [System.Media.SoundPlayer]::new($tone)
+            try {
+                $player.Load()
+                $player.PlayLooping()
+                $env:PLUMB_TEST_ROUTER = $router.Id
+                $client = Start-Process node -WorkingDirectory "$PSScriptRoot\.." -ArgumentList 'scripts/smoke-desktop.mjs --system-audio' -PassThru -NoNewWindow
+                $state.client = $client
+                if ($Stage -eq 'devices') {
+                    Wait-DeviceRequest unplug
+                } else {
+                    $client.WaitForExit()
+                    if ($client.ExitCode -or $router.HasExited) { throw "Plumb $Stage check failed" }
+                }
+            } finally {
+                $player.Stop()
+                $player.Dispose()
+            }
+        }
+        if ($Stage -eq 'devices') {
+            $client = $state.client
+            Wait-DeviceRequest change
+            # Only one endpoint is present at a time. Windows chooses the new default.
+            Invoke-WithRouter SarOther {
+                Wait-DeviceRequest reconnect
+            }
+            Invoke-WithRouter SarTest {
+                if (!$client.WaitForExit(90000) -or $client.ExitCode -or $router.HasExited) {
+                    throw 'Plumb device recovery failed'
+                }
+            }
+        }
+    } finally {
+        if ($state.client -and !$state.client.HasExited) {
+            $state.client.Kill($true)
+            $state.client.WaitForExit()
+        }
+        if ($Stage -ne 'long') {
+            if ((Get-Process plumb -ErrorAction SilentlyContinue) -or
+                !(Test-Path -LiteralPath (Join-Path $env:PLUMB_TEST_LIBRARY '.plumb-smoke-profile'))) {
+                throw 'Expected a released disposable profile'
+            }
+            Move-Item -LiteralPath $env:PLUMB_TEST_LIBRARY -Destination (Join-Path $work.FullName "library-$Stage")
+        }
     }
 }
 
@@ -175,16 +222,16 @@ try {
             $settings = Join-Path $PSScriptRoot 'windows-audio-access.ps1'
             $consent = 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone'
             if ((Get-ItemPropertyValue $consent Value) -ne 'Deny') { throw 'Expected an isolated default-denied account' }
+            if ($env:WINDOWS_AUDIO_DEVICES -eq 'true') { Invoke-PlumbCapture blocked }
             try {
                 powershell.exe -NoProfile -NonInteractive -File $settings -State On
                 if ($LASTEXITCODE) { throw 'Windows microphone access was not enabled' }
                 .\SarTest.exe run --sarasio $asio --endpoints 1 --duration 10 --iterations 2 --priority normal --results loop.json
                 if ($LASTEXITCODE) { throw 'Synthetic WASAPI loop failed' }
                 Test-CaptureReport (Get-Content -Raw loop.json | ConvertFrom-Json)
-                if ($env:WINDOWS_AUDIO_CAPTURE -eq 'true') {
-                    Start-Sleep -Seconds 2
-                    Invoke-PlumbCapture
-                }
+                Start-Sleep -Seconds 2
+                if ($env:WINDOWS_AUDIO_DEVICES -eq 'true') { Invoke-PlumbCapture devices }
+                if ($env:WINDOWS_AUDIO_CAPTURE -eq 'true') { Invoke-PlumbCapture long }
             } finally {
                 powershell.exe -NoProfile -NonInteractive -File $settings -State Off
                 if ($LASTEXITCODE -or (Get-ItemPropertyValue $consent Value) -ne 'Deny') {

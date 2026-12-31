@@ -65,7 +65,11 @@ if (systemAudio) {
   assert.equal(process.env.GITHUB_EVENT_NAME, "workflow_dispatch");
   assert.equal(process.env.GITHUB_REPOSITORY, "Rutboy/plumb");
   assert.equal(process.env.WINDOWS_AUDIO_PROBE, "true");
-  assert.equal(process.env.WINDOWS_AUDIO_CAPTURE, "true");
+  if (process.env.PLUMB_AUDIO_STAGE === "long") assert.equal(process.env.WINDOWS_AUDIO_CAPTURE, "true");
+  else {
+    assert.equal(process.env.WINDOWS_AUDIO_DEVICES, "true");
+    assert(["blocked", "devices"].includes(process.env.PLUMB_AUDIO_STAGE));
+  }
   assert.match(process.env.PLUMB_TEST_ROUTER ?? "", /^[1-9]\d*$/);
   assert(!process.env.PLUMB_TEST_RECORD && !process.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS);
   assert.equal(library, join(process.env.RUNNER_TEMP, "plumb-audio-probe", "library"));
@@ -470,8 +474,14 @@ async function checkGrip(page, pid) {
 }
 
 if (systemAudio) {
-  const { systemAudioSmoke } = await import("./system-audio.mjs");
-  await systemAudioSmoke({ run, ipc, scratch, library, playAudio, chooseMicrophone });
+  const hooks = { run, ipc, scratch, library, playAudio, chooseMicrophone };
+  if (process.env.PLUMB_AUDIO_STAGE === "long") {
+    const { systemAudioSmoke } = await import("./system-audio.mjs");
+    await systemAudioSmoke(hooks);
+  } else {
+    const { deviceSmoke } = await import("./audio-devices.mjs");
+    await deviceSmoke(hooks);
+  }
   assert.deepEqual(network, []);
   assert.deepEqual(failures, []);
 } else if (process.argv.includes("--video")) {

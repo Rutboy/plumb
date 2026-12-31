@@ -88,7 +88,7 @@ async function sample(pid) {
 }
 
 // Decode just one second per sample, independently of the bundled helpers.
-async function checkTone(path, offset) {
+export async function checkTone(path, offset) {
   const { stdout } = await execute(
     process.env.PLUMB_TEST_RECORDING_ENCODER,
     [
