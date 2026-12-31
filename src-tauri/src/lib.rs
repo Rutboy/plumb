@@ -1,10 +1,12 @@
 mod ai;
+mod audio_media;
 #[cfg(windows)]
 mod file_drop;
 mod media;
 #[cfg(windows)]
 mod microphone;
 mod model;
+mod recording;
 mod store;
 mod subscriptions;
 #[cfg(test)]
@@ -108,20 +110,143 @@ impl AppState {
         Ok((calendar_filename(path)?, media::read_ics(path)?))
     }
 
-    fn import_file_drop(&self, ticket: &str, audio_only: bool) -> Result<Vec<Attachment>> {
-        let paths = self
-            .dropped_files
+    fn take_file_drop(&self, ticket: &str) -> Result<Vec<PathBuf>> {
+        self.dropped_files
             .lock()
             .map_err(|_| Error::Database)?
             .remove(ticket)
-            .ok_or(Error::Missing)?;
-        let store = self.store()?;
-        if audio_only {
-            let path = paths.first().ok_or(Error::Invalid)?;
-            return Ok(vec![store.import_audio_file(path)?]);
-        }
-        store.import_files(&paths)
+            .ok_or(Error::Missing)
     }
+
+    fn take_audio_drop(&self, ticket: &str) -> Result<PathBuf> {
+        let paths = self.take_file_drop(ticket)?;
+        let [path] = paths.as_slice() else {
+            return Err(Error::Invalid);
+        };
+        Ok(path.clone())
+    }
+
+    #[cfg(test)]
+    fn import_file_drop(&self, ticket: &str, audio_only: bool) -> Result<Vec<Attachment>> {
+        if audio_only {
+            let path = self.take_audio_drop(ticket)?;
+            let store = self.store()?;
+            let audio = Store::prepare_audio(&path, &store.root, || true)?;
+            return Ok(vec![store.publish_audio(audio, || true)?]);
+        }
+        let paths = self.take_file_drop(ticket)?;
+        self.store()?.import_files(&paths)
+    }
+}
+
+#[derive(Default)]
+struct AudioImports(Mutex<AudioImportSlots>, tokio::sync::Notify);
+
+type AudioImportSlot = (uuid::Uuid, std::sync::Arc<AtomicBool>);
+
+#[derive(Default)]
+struct AudioImportSlots {
+    active: Option<AudioImportSlot>,
+    waiting: Option<AudioImportSlot>,
+}
+
+struct AudioImport<'a> {
+    imports: &'a AudioImports,
+    stop: std::sync::Arc<AtomicBool>,
+}
+
+impl AudioImports {
+    async fn begin(&self, id: Option<uuid::Uuid>) -> Result<AudioImport<'_>> {
+        let id = id.unwrap_or_else(uuid::Uuid::new_v4);
+        let lease = AudioImport {
+            imports: self,
+            stop: std::sync::Arc::new(AtomicBool::new(false)),
+        };
+        {
+            let mut slots = self.0.lock().map_err(|_| Error::Database)?;
+            if slots.waiting.is_some() {
+                return Err(Error::Conflict);
+            }
+            if let Some((current, stop)) = &slots.active {
+                if *current == id || !stop.load(Ordering::SeqCst) {
+                    return Err(Error::Conflict);
+                }
+            } else {
+                slots.active = Some((id, lease.stop.clone()));
+                return Ok(lease);
+            }
+            slots.waiting = Some((id, lease.stop.clone()));
+        }
+        // A cancelled import may still hold its lease while terminating native
+        // processing and removing the staging file. Admit one retry after it
+        // releases the lease, and make the queued retry cancellable by its ID.
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(2);
+        loop {
+            {
+                let mut slots = self.0.lock().map_err(|_| Error::Database)?;
+                if lease.stop.load(Ordering::SeqCst) {
+                    return Err(Error::AudioCancelled);
+                }
+                if slots.active.is_none() {
+                    slots.active = slots.waiting.take();
+                    return Ok(lease);
+                }
+            }
+            tokio::time::timeout_at(deadline, self.1.notified())
+                .await
+                .map_err(|_| Error::Conflict)?;
+        }
+    }
+
+    fn cancel(&self, id: Option<uuid::Uuid>) {
+        if let Ok(slots) = self.0.lock() {
+            for (current, stop) in slots.active.iter().chain(&slots.waiting) {
+                if id.is_none_or(|id| id == *current) {
+                    stop.store(true, Ordering::SeqCst);
+                }
+            }
+            self.1.notify_one();
+        }
+    }
+}
+
+impl Drop for AudioImport<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut slots) = self.imports.0.lock() {
+            let belongs_to_lease =
+                |(_, stop): &AudioImportSlot| std::sync::Arc::ptr_eq(stop, &self.stop);
+            if slots.active.as_ref().is_some_and(belongs_to_lease) {
+                slots.active = None;
+                self.imports.1.notify_one();
+            }
+            if slots.waiting.as_ref().is_some_and(belongs_to_lease) {
+                slots.waiting = None;
+            }
+        }
+    }
+}
+
+#[tauri::command]
+fn cancel_audio_import(imports: State<'_, AudioImports>, operation: uuid::Uuid) {
+    imports.cancel(Some(operation));
+}
+
+async fn import_selected_audio(
+    app: tauri::AppHandle,
+    path: PathBuf,
+    operation: &AudioImport<'_>,
+) -> Result<Vec<Attachment>> {
+    let stop = operation.stop.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let root = state.store()?.root.clone();
+        let active = || !stop.load(Ordering::SeqCst);
+        let output = Store::prepare_audio(&path, &root, active)?;
+        let attachment = state.store()?.publish_audio(output, active)?;
+        Ok(vec![attachment])
+    })
+    .await
+    .map_err(|_| Error::File)?
 }
 
 #[tauri::command]
@@ -234,7 +359,11 @@ fn mutate(
 }
 
 #[tauri::command]
-async fn pick_attachments(app: tauri::AppHandle, kind: Option<String>) -> Result<Vec<Attachment>> {
+async fn pick_attachments(
+    app: tauri::AppHandle,
+    kind: Option<String>,
+    operation: Option<uuid::Uuid>,
+) -> Result<Vec<Attachment>> {
     let state = app.state::<AppState>();
     let russian: bool = state.store()?.db.query_row(
         "SELECT coalesce(language = 'ru', 0) FROM settings WHERE id=1",
@@ -251,12 +380,34 @@ async fn pick_attachments(app: tauri::AppHandle, kind: Option<String>) -> Result
             },
             &["png", "jpg", "jpeg", "gif", "webp", "bmp", "avif"],
         ),
-        Some("audio") => dialog.add_filter(
-            if russian { "Аудио" } else { "Audio" },
-            &["mp3", "m4a", "aac", "wav", "ogg", "opus", "webm", "flac"],
-        ),
         _ => dialog,
     };
+    if kind.as_deref() == Some("audio") {
+        let imports = app.state::<AudioImports>();
+        let lease = imports.begin(operation).await?;
+        let picked = dialog
+            .add_filter(
+                if russian {
+                    "Аудио и видео"
+                } else {
+                    "Audio and video"
+                },
+                &[
+                    "mp3", "m4a", "aac", "wav", "ogg", "oga", "opus", "webm", "flac", "mp4", "mov",
+                    "mkv", "avi",
+                ],
+            )
+            .blocking_pick_file();
+        let Some(path) = picked else {
+            return Ok(Vec::new());
+        };
+        return import_selected_audio(
+            app.clone(),
+            path.into_path().map_err(|_| Error::Invalid)?,
+            &lease,
+        )
+        .await;
+    }
     let Some(paths) = dialog.blocking_pick_files() else {
         return Ok(Vec::new());
     };
@@ -273,9 +424,18 @@ async fn import_drop(
     app: tauri::AppHandle,
     ticket: String,
     audio_only: Option<bool>,
+    operation: Option<uuid::Uuid>,
 ) -> Result<Vec<Attachment>> {
-    app.state::<AppState>()
-        .import_file_drop(&ticket, audio_only == Some(true))
+    let state = app.state::<AppState>();
+    if audio_only == Some(true) {
+        let imports = app.state::<AudioImports>();
+        let lease = imports.begin(operation).await?;
+        let path = state.take_audio_drop(&ticket)?;
+        return import_selected_audio(app.clone(), path, &lease).await;
+    }
+    let paths = state.take_file_drop(&ticket)?;
+    let store = state.store()?;
+    store.import_files(&paths)
 }
 
 fn calendar_filename(path: &std::path::Path) -> Result<String> {
@@ -417,6 +577,70 @@ fn paste_attachment(
     }
     let name = std::str::from_utf8(&bytes[4..4 + length]).map_err(|_| Error::Invalid)?;
     state.store()?.import_bytes(name, &bytes[4 + length..])
+}
+
+#[tauri::command]
+fn begin_recording(
+    state: State<'_, AppState>,
+    recordings: State<'_, recording::Recordings>,
+    extension: String,
+) -> Result<String> {
+    let root = state.store()?.root.clone();
+    Ok(recordings.begin(&root, extension)?.to_string())
+}
+
+#[tauri::command(async)]
+fn append_recording(
+    recordings: State<'_, recording::Recordings>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<()> {
+    let tauri::ipc::InvokeBody::Raw(frame) = request.body() else {
+        return Err(Error::Invalid);
+    };
+    recordings.append(frame)
+}
+
+#[tauri::command]
+async fn save_recording(app: tauri::AppHandle, id: uuid::Uuid) -> Result<Attachment> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let recordings = app.state::<recording::Recordings>();
+        let mut slot = recordings.slot()?;
+        let root = state.store()?.root.clone();
+        recording::current(&mut slot, id)?.save(&root, |prepared| {
+            state.store()?.publish_audio(prepared, || true)
+        })
+    })
+    .await
+    .map_err(|_| Error::File)?
+}
+
+#[tauri::command]
+async fn download_recording(app: tauri::AppHandle, id: uuid::Uuid) -> Result<bool> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let recordings = app.state::<recording::Recordings>();
+        let mut slot = recordings.slot()?;
+        let draft = recording::current(&mut slot, id)?;
+        let Some(path) = app
+            .dialog()
+            .file()
+            .set_file_name(recording::DOWNLOAD_NAME)
+            .blocking_save_file()
+        else {
+            return Ok(false);
+        };
+        let path = path.into_path().map_err(|_| Error::Invalid)?;
+        let target = app.state::<AppState>().store()?.export_target(&path)?;
+        draft.download(&target)?;
+        Ok(true)
+    })
+    .await
+    .map_err(|_| Error::File)?
+}
+
+#[tauri::command]
+fn discard_recording(recordings: State<'_, recording::Recordings>, id: uuid::Uuid) -> Result<()> {
+    recordings.discard(id)
 }
 
 #[tauri::command]
@@ -603,6 +827,8 @@ pub fn run() {
             app.manage(ai::Service::new(&app.path().app_data_dir()?));
             app.manage(transfer::Pending::default());
             app.manage(transfer::Sessions::default());
+            app.manage(AudioImports::default());
+            app.manage(recording::Recordings::default());
             app.manage(AppState {
                 store: OnceLock::new(),
                 audio: OnceLock::new(),
@@ -619,6 +845,7 @@ pub fn run() {
         })
         .on_window_event(|window, event| match event {
             tauri::WindowEvent::CloseRequested { api, .. } => {
+                window.state::<AudioImports>().cancel(None);
                 if window
                     .state::<AppState>()
                     .close_guard
@@ -660,10 +887,16 @@ pub fn run() {
             mutate,
             pick_attachments,
             import_drop,
+            cancel_audio_import,
             read_calendar,
             calendar_import,
             calendar_accounts,
             paste_attachment,
+            begin_recording,
+            append_recording,
+            save_recording,
+            download_recording,
+            discard_recording,
             save_attachment,
             save_note_markdown,
             transfer::begin_transfer,
@@ -690,6 +923,7 @@ pub fn run() {
         .expect("Plumb could not start")
         .run(|app, event| {
             if let tauri::RunEvent::ExitRequested { api, .. } = event {
+                app.state::<AudioImports>().cancel(None);
                 if app.state::<AppState>().close_guard.load(Ordering::SeqCst) {
                     if let Some(window) = app.get_webview_window("main") {
                         api.prevent_exit();

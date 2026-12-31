@@ -4,7 +4,11 @@ use crate::{
 };
 use rusqlite::Connection;
 use serde_json::{json, Value};
-use std::fs;
+use std::{
+    fs,
+    future::{poll_fn, Future},
+    task::Poll,
+};
 use tempfile::tempdir;
 use uuid::Uuid;
 
@@ -16,6 +20,49 @@ mod reliability;
 mod subscriptions;
 mod workspace_preferences;
 pub(crate) use reliability::checkpoint;
+
+#[tokio::test]
+async fn audio_import_retry_waits_for_cancelled_lease_to_release() {
+    let imports = crate::AudioImports::default();
+    let original_id = Uuid::new_v4();
+    let original = imports.begin(Some(original_id)).await.unwrap();
+    assert!(matches!(imports.begin(None).await, Err(Error::Conflict)));
+    imports.cancel(Some(original_id));
+    let mut retry = std::pin::pin!(imports.begin(None));
+    poll_fn(|cx| {
+        assert!(retry.as_mut().poll(cx).is_pending());
+        Poll::Ready(())
+    })
+    .await;
+    assert!(matches!(imports.begin(None).await, Err(Error::Conflict)));
+    drop(original);
+    let replacement = retry.await.unwrap();
+    imports.cancel(Some(original_id));
+    assert!(!replacement.stop.load(std::sync::atomic::Ordering::SeqCst));
+    assert!(matches!(imports.begin(None).await, Err(Error::Conflict)));
+    drop(replacement);
+    assert!(imports.begin(None).await.is_ok());
+}
+
+#[tokio::test]
+async fn cancelling_waiting_audio_import_keeps_original_lease_until_release() {
+    let imports = crate::AudioImports::default();
+    let original = imports.begin(None).await.unwrap();
+    imports.cancel(None);
+    let retry_id = Uuid::new_v4();
+    let mut retry = std::pin::pin!(imports.begin(Some(retry_id)));
+    poll_fn(|cx| {
+        assert!(retry.as_mut().poll(cx).is_pending());
+        Poll::Ready(())
+    })
+    .await;
+    imports.cancel(Some(retry_id));
+    assert!(matches!(retry.await, Err(Error::AudioCancelled)));
+    assert!(imports.0.lock().unwrap().active.is_some());
+    assert!(imports.0.lock().unwrap().waiting.is_none());
+    drop(original);
+    assert!(imports.begin(None).await.is_ok());
+}
 
 fn id() -> String {
     Uuid::new_v4().to_string()
@@ -542,26 +589,90 @@ fn native_file_drop_routes_main_window_coordinates_and_consumes_an_opaque_ticket
     ));
 }
 
+fn silence_wav() -> Vec<u8> {
+    let samples = 16000u32;
+    let mut wav = b"RIFF".to_vec();
+    wav.extend((36 + samples * 2).to_le_bytes());
+    wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0\x80\x3e\0\0\0\x7d\0\0\x02\0\x10\0data");
+    wav.extend((samples * 2).to_le_bytes());
+    wav.resize(44 + samples as usize * 2, 0);
+    wav
+}
+
 #[test]
-fn audio_drop_rejects_other_content_before_importing() {
+fn audio_import_validates_bytes_and_rolls_back_failed_publication() {
     let dir = tempdir().unwrap();
     let root = dir.path().join("live");
     let store = Store::open(root.clone()).unwrap();
     let path = dir.path().join("fixture.wav");
-    fs::write(&path, b"synthetic plain text").unwrap();
-    assert!(matches!(
-        store.import_audio_file(&path),
-        Err(Error::Invalid)
-    ));
-    assert_eq!(fs::read_dir(root.join("media")).unwrap().count(), 0);
+    let prepare = || Store::prepare_audio(&path, &root, || true);
+    for bytes in [
+        b"synthetic plain text".as_slice(),
+        b"RIFF\x04\x00\x00\x00WAVEdata".as_slice(),
+    ] {
+        fs::write(&path, bytes).unwrap();
+        assert!(matches!(prepare(), Err(Error::AudioInvalid)));
+        assert_eq!(fs::read_dir(root.join("media")).unwrap().count(), 0);
+    }
 
-    fs::write(&path, b"RIFF\x04\x00\x00\x00WAVEdata").unwrap();
-    let imported = store.import_audio_file(&path).unwrap();
+    fs::write(&path, silence_wav()).unwrap();
+
+    let imported = store.publish_audio(prepare().unwrap(), || true).unwrap();
     assert_eq!(imported.kind, "audio");
+    assert_eq!(imported.name, "fixture.m4a");
+    assert!(matches!(
+        store.publish_audio(prepare().unwrap(), || false),
+        Err(Error::AudioCancelled)
+    ));
+    store.db.execute_batch(
+        "CREATE TRIGGER broken_save BEFORE INSERT ON attachments BEGIN SELECT RAISE(FAIL,'fixture'); END;",
+    ).unwrap();
+    assert!(store.publish_audio(prepare().unwrap(), || true).is_err());
+    assert_eq!(fs::read_dir(root.join("media")).unwrap().count(), 1);
+    drop(store);
     assert_eq!(
-        store.attachment(&imported.id).unwrap().filename,
+        Store::open(root)
+            .unwrap()
+            .attachment(&imported.id)
+            .unwrap()
+            .filename,
         imported.filename
     );
+}
+
+#[test]
+#[ignore = "requires synthetic cases.json corpus"]
+fn video_is_opaque_in_ordinary_import_and_audio_via_drop_ticket() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("live");
+    let corpus = std::path::PathBuf::from(std::env::var_os("PLUMB_TEST_MEDIA_CORPUS").unwrap());
+    let path = corpus.join("second.mp4");
+    let store = Store::open(root.clone()).unwrap();
+    let ordinary = store
+        .import_files(std::slice::from_ref(&path))
+        .unwrap()
+        .remove(0);
+    assert_eq!(ordinary.kind, "file");
+    assert_eq!(
+        fs::read(root.join("media").join(ordinary.filename)).unwrap(),
+        fs::read(&path).unwrap()
+    );
+    let state = super::AppState {
+        audio: Default::default(),
+        store: std::sync::Mutex::new(store).into(),
+        close_guard: false.into(),
+        calendar_routes: Default::default(),
+        dropped_files: Default::default(),
+    };
+    let ticket = state.issue_drop("main", vec![path], 0., 0.).unwrap().ticket;
+    let items = state.import_file_drop(&ticket, true).unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].kind, "audio");
+    assert!(items[0].filename.ends_with(".m4a"));
+    assert!(matches!(
+        state.import_file_drop(&ticket, true),
+        Err(Error::Missing)
+    ));
 }
 
 #[test]

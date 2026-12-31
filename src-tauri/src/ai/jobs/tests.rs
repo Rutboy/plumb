@@ -110,6 +110,30 @@ fn next_from(db: &Connection, status: &str) -> i64 {
 }
 
 #[test]
+fn past_audio_checkpoint_with_another_manifest_blocks_all_dispatches() {
+    let (_directory, store, _, _) = fixture(1, false);
+    let runner = worker(&store);
+    let old_manifest = digest(b"older decoder manifest");
+    store
+        .lock()
+        .unwrap()
+        .db
+        .execute(
+            "INSERT INTO audio_stages VALUES(?,0,0,?,'saved transcription')",
+            params![runner.job.id, old_manifest],
+        )
+        .unwrap();
+    assert_eq!(
+        runner.process(|_| panic!("the changed manifest must stop before provider dispatch")),
+        Err(Error::Changed)
+    );
+    assert_eq!(
+        runner.cached(0, 0, &old_manifest).unwrap().as_deref(),
+        Some("saved transcription")
+    );
+}
+
+#[test]
 fn cancellation_and_restore_fence_every_late_response() {
     let (dir, store, mut cmd, _) = fixture(1, false);
     let runner = worker(&store);

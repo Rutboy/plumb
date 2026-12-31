@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { SPEECH_MAX_SECONDS } from "@/lib/ai/speech";
+import { CAPTURE_MIME_TYPES, reserveMicrophone } from "@/lib/client/microphone";
 
 export type SpeechDestination = "text" | "send";
 export type SpeechTranscriber = (audio: Blob, signal: AbortSignal) => Promise<string>;
@@ -17,15 +18,6 @@ type State =
   | { phase: "transcribing"; destination: SpeechDestination; message?: string }
   | { phase: "error"; message: string; audio?: Blob; destination: SpeechDestination };
 
-// Ask the browser, never infer a codec from its user agent. MP4/AAC covers older
-// Safari; modern Safari, Chromium and Firefox can use WebM/Opus.
-export const SPEECH_MIME_TYPES = [
-  "audio/webm;codecs=opus",
-  "audio/mp4;codecs=mp4a.40.2",
-  "audio/mp4",
-  "audio/webm",
-  "audio/ogg;codecs=opus",
-];
 export const RECORDING_LIMIT_MESSAGE = "Достигнут лимит записи — 10 минут";
 
 function microphoneError(error: unknown): string {
@@ -50,7 +42,7 @@ export function useSpeechRecorder(
     callbacks.current = { transcribe, onTranscript, options };
   }, [transcribe, onTranscript, options]);
   const resources = useRef<{
-    stream?: MediaStream;
+    microphone?: ReturnType<typeof reserveMicrophone>;
     context?: AudioContext;
     recorder?: MediaRecorder;
     timer?: ReturnType<typeof setTimeout>;
@@ -73,11 +65,8 @@ export function useSpeechRecorder(
     resource.watcher = undefined;
     if (resource.visibility) document.removeEventListener("visibilitychange", resource.visibility);
     resource.visibility = undefined;
-    resource.stream?.getTracks().forEach((track) => {
-      track.onended = null;
-      track.stop();
-    });
-    resource.stream = undefined;
+    resource.microphone?.release();
+    resource.microphone = undefined;
     if (resource.context) void resource.context.close().catch(() => undefined);
     resource.context = undefined;
   };
@@ -102,9 +91,9 @@ export function useSpeechRecorder(
     resources.current.abort = undefined;
     releaseMicrophone();
   };
-  useEffect(
+  useLayoutEffect(
     () => () => {
-      // This closure only reads stable resource refs; no setState on unmount.
+      // Retire capture synchronously when the composer leaves the DOM.
       dispose();
       current.current = { phase: "idle" };
       // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -155,18 +144,39 @@ export function useSpeechRecorder(
   };
 
   const start = async () => {
-    if (current.current.phase !== "idle" && !(current.current.phase === "error" && !current.current.audio)) return;
+    if (
+      document.hidden ||
+      (current.current.phase !== "idle" && !(current.current.phase === "error" && !current.current.audio))
+    )
+      return;
     if (!transcribe || typeof MediaRecorder === "undefined" || !navigator.mediaDevices?.getUserMedia) {
       captureError("Голосовой ввод недоступен на этом устройстве. Используйте текстовый ввод.");
       return;
     }
-    const mimeType = SPEECH_MIME_TYPES.find((type) => MediaRecorder.isTypeSupported(type));
+    const mimeType = CAPTURE_MIME_TYPES.find((type) => MediaRecorder.isTypeSupported(type));
     if (!mimeType) {
       captureError("Браузер не поддерживает формат записи. Используйте текстовый ввод.");
       return;
     }
     dispose();
+    const microphone = reserveMicrophone();
+    if (!microphone) {
+      captureError("Микрофон уже используется для другой записи.");
+      return;
+    }
+    resources.current.microphone = microphone;
     const id = generation.current;
+    resources.current.visibility = () => {
+      if (!document.hidden || generation.current !== id) return;
+      if (current.current.phase === "permission") cancel();
+      else
+        resources.current.stop?.(
+          "text",
+          "Запись остановлена при скрытии страницы. Можно расшифровать записанную часть.",
+          true,
+        );
+    };
+    document.addEventListener("visibilitychange", resources.current.visibility);
     transition({ phase: "permission" });
     // Resume in the initiating gesture, including Safari/iOS. Visualization is
     // optional: microphone recording still works if Web Audio is unavailable.
@@ -177,15 +187,16 @@ export function useSpeechRecorder(
       /* Keep recording without an analyser. */
     }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
+      const stream = await microphone.request({
         audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
         video: false,
       });
-      if (generation.current !== id) {
-        stream.getTracks().forEach((track) => track.stop());
+      if (generation.current !== id) return;
+      if (document.hidden) {
+        cancel();
         return;
       }
-      resources.current.stream = stream;
+      if (stream.getTracks().some((track) => track.readyState === "ended")) throw new Error();
       const recorder = new MediaRecorder(stream, { mimeType, audioBitsPerSecond: 64_000 });
       resources.current.recorder = recorder;
       let analyser: AnalyserNode | undefined;
@@ -203,27 +214,33 @@ export function useSpeechRecorder(
       let finish: { destination: SpeechDestination; message?: string; interrupted?: boolean } | undefined;
       let interruptionNotified = false;
       const stop = (destination: SpeechDestination, message?: string, interrupted = false) => {
-        if (generation.current !== id) return;
+        if (generation.current !== id || resources.current.recorder !== recorder) return;
         // Capture can fail while explicit Stop is flushing its final chunk.
+        if (interrupted && finish) {
+          finish.destination = "text";
+          finish.interrupted = true;
+          finish.message = message;
+        }
         if (interrupted && options.interruption === "transcribe") {
-          if (finish) {
-            finish.destination = "text";
-            finish.interrupted = true;
-            finish.message = undefined;
-          }
           if (!interruptionNotified) {
             interruptionNotified = true;
             callbacks.current.options.onInterrupted?.();
           }
         }
-        if (finish) return;
+        if (finish || generation.current !== id) return;
         finish = { destination, message, interrupted };
         transition({ phase: "transcribing", destination, message });
         clearTimeout(resources.current.timer);
         clearInterval(resources.current.watcher);
         // Safari finishes its MP4 container asynchronously. Keep capture alive
         // until the final dataavailable + stop events have flushed the encoder.
-        if (recorder.state !== "inactive") recorder.stop();
+        try {
+          if (recorder.state !== "inactive") recorder.stop();
+        } catch {
+          finish.destination = "text";
+          finish.interrupted = true;
+          handleStop();
+        }
       };
       resources.current.stop = stop;
       recorder.ondataavailable = (event) => {
@@ -237,8 +254,8 @@ export function useSpeechRecorder(
         }
         chunks.push(event.data);
       };
-      recorder.onstop = () => {
-        if (generation.current !== id) return;
+      function handleStop() {
+        if (generation.current !== id || resources.current.recorder !== recorder) return;
         releaseMicrophone();
         resources.current.recorder = undefined;
         resources.current.stop = undefined;
@@ -247,11 +264,12 @@ export function useSpeechRecorder(
         recorder.onerror = null;
         const audio = new Blob(chunks, { type: recorder.mimeType || mimeType });
         chunks = [];
-        const interrupted = !finish || finish.interrupted;
+        const interrupted = !finish || finish.interrupted || document.hidden;
         if (interrupted && options.interruption === "transcribe" && !interruptionNotified) {
           interruptionNotified = true;
           callbacks.current.options.onInterrupted?.();
         }
+        if (generation.current !== id) return;
         if (!audio.size) {
           captureError("Запись пуста. Попробуйте ещё раз.");
           return;
@@ -260,7 +278,7 @@ export function useSpeechRecorder(
           void convert(audio, "text");
           return;
         }
-        if (!finish || finish.interrupted) {
+        if (!finish || interrupted) {
           transition({
             phase: "error",
             audio,
@@ -270,7 +288,8 @@ export function useSpeechRecorder(
           return;
         }
         void convert(audio, finish.destination, finish.message);
-      };
+      }
+      recorder.onstop = handleStop;
       recorder.onerror = () => stop("text", "Запись прервалась. Попробуйте расшифровать записанную часть.", true);
       stream.getTracks().forEach((track) => {
         track.onended = () => stop("text", undefined, true);
@@ -283,13 +302,6 @@ export function useSpeechRecorder(
       };
       resources.current.timer = setTimeout(checkLimit, SPEECH_MAX_SECONDS * 1000);
       resources.current.watcher = setInterval(checkLimit, 250);
-      // Mobile browsers can suspend timers and capture when the tab is hidden.
-      // Stop before suspension and offer the captured part for explicit retry.
-      resources.current.visibility = () => {
-        if (document.hidden)
-          stop("text", "Запись остановлена при скрытии страницы. Можно расшифровать записанную часть.", true);
-      };
-      document.addEventListener("visibilitychange", resources.current.visibility);
     } catch (error) {
       if (generation.current !== id) return;
       dispose();

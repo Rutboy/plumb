@@ -1,6 +1,6 @@
 # Build and test
 
-Use Node.js 24, npm and stable Rust with `rustfmt` and `clippy`. Install the build-only Rust target with `rustup target add wasm32-unknown-unknown` before compiling Plumb. The application embeds the extractor. Commit and use both lockfiles. The first dependency and packaging tool download requires access to the package registries and vendor download hosts.
+Use Node.js 24, npm and stable Rust with `rustfmt` and `clippy`. Install the build-only Rust target with `rustup target add wasm32-unknown-unknown` before compiling Plumb. The application embeds the extractor. Commit and use both lockfiles. The first dependency and packaging tool download requires access to the package registries and vendor download hosts. Before running the native app, Rust checks or desktop packaging, [build the media executables](#build-the-native-media-executables) for the corresponding target.
 
 ```sh
 npm ci
@@ -46,9 +46,9 @@ file and test data outside source control. When a regular Plumb instance is open
 
 ## GitHub Actions
 
-CI checks agent instructions, TypeScript, lint, formatting, tests and the frontend build on Linux. It reuses that frontend output for Windows x64 and Intel macOS (`macos-15-intel`, `x86_64-apple-darwin`). Both desktop jobs run native Clippy and Rust tests before compilation. The Windows job also checks Rust formatting. Separate Linux jobs check [dependency licenses](dependency-licenses.md) and scan for secrets.
+CI checks agent instructions, TypeScript, lint, formatting, tests and the frontend build on Linux. It reuses that frontend output for Windows x64 and Intel macOS (`macos-15-intel`, `x86_64-apple-darwin`). Both desktop jobs run native Clippy and Rust tests before compilation. Both jobs build the pinned offline media tools, generate large boundary inputs locally from the small Linux corpus and run the ignored media and Chat tests. Windows also checks Rust formatting. On macOS, ordinary CI verifies the executable protocols, linked libraries and notices inside the APP. Separate Linux jobs check [dependency licenses](dependency-licenses.md) and scan for secrets.
 
-To create installers for a commit on `main`, select **Run workflow** and enable **Build unsigned Windows and ad-hoc-signed universal macOS installers**. CI checks the Windows EXE for the offline WebView2 payload and verifies the macOS APP in the build output, mounted DMG and extracted ZIP. It checks the bundled licenses and executable markers before hashing. Download the EXE, universal DMG or zipped APP and the matching source archive from the run's artifacts. [CI workflow](https://github.com/Rutboy/plumb/actions/workflows/ci.yml) · [Release validation](release-validation.md)
+To create installers for a commit on `main`, select **Run workflow** and enable **Build unsigned Windows and ad-hoc-signed universal macOS installers**. CI checks the Windows EXE for the offline WebView2 payload and verifies the macOS APP in the build output, mounted DMG and extracted ZIP. It checks the bundled licenses and executable markers before hashing. Download the EXE, universal DMG or zipped APP and both matching source archives (Plumb and FFmpeg) from the run's artifacts. [CI workflow](https://github.com/Rutboy/plumb/actions/workflows/ci.yml) · [Release validation](release-validation.md)
 
 The installer dispatch defaults to `macos-15-intel`, which completed the [0.2.9 universal build on retry](https://github.com/Rutboy/plumb/actions/runs/51527132135/job/159253391135). CI logs Xcode and SDK versions, checks the Rust host against the machine, then adds both Rust targets for universal packaging. The Cargo cache shares only registry indexes and downloads, never compiled output. Installed tests still run separately on `macos-15` (Apple Silicon) and `macos-15-intel`.
 
@@ -97,6 +97,60 @@ ditto -c -k --sequesterRsrc --keepParent "$bundle/macos/Plumb.app" Plumb-univers
 ```
 
 Verify the APP again after opening the DMG and extracting the ZIP. The verifier checks bundle integrity and the signed audio-input entitlement on both architectures. Gatekeeper may still reject an ad-hoc app without Developer ID and Apple notarization. See the [Tauri signing guide](https://v2.tauri.app/distribute/sign/macos/#ad-hoc-signing) and the [browser and Finder checklist](release-validation.md#macos-browser-and-finder-acceptance).
+
+## Build the native media executables
+
+Before Rust tests or Tauri builds, download the
+[FFmpeg 8.1.4 source archive](https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz)
+for the isolated build host and run the pinned recipe from the repository root.
+
+```sh
+bash scripts/build-media.sh <rust-target-triple> <path-to-ffmpeg-archive>
+```
+
+On Windows use a MinGW-w64 Bash environment with GNU Make, binutils, an xz-capable
+tar and Node.js 24 to build the x64 helpers, then run the ordinary MSVC Tauri
+build. On Apple Silicon and Intel macOS use the matching target, Xcode command
+line tools, GNU Make and Node.js 24. Use `MAKE=gmake` for Homebrew GNU Make. For a universal package, pass `universal-apple-darwin` on a clean build host to build both architectures and combine the helpers with `lipo`. A Linux x64 build can exercise the native
+decoder with a C toolchain, binutils and GNU Make. The recipe prepares
+`src-tauri/.tooling/media-bin` and `src-tauri/.tooling/media-notices`. Tauri
+packages the executables as sidecars. The installed application resolves their
+fixed names beside its own executable. It requires no download or additional
+installation during audio processing.
+
+Run the fixture-driven Rust tests with `PLUMB_TEST_MEDIA_CORPUS` pointing to the
+[generator's](#synthetic-media-fixtures) absolute `fixtures` directory. Point
+`PLUMB_SYNTHETIC_CLIPS` at the same directory for the Chat container tests.
+After generating `--limits`, run
+
+```sh
+npm run rust:test -- --lib -- --ignored --test-threads=1 corpus_ video_is_opaque_in_ordinary_import_and_audio_via_drop_ticket recordings::tests::containers three_hours_without_buffering_the_file
+```
+
+The `corpus_` tests also take audio extracted from E-AC-3 through ZIP export,
+import, backup and restore, checking the remapped Markdown reference and file
+bytes after reopen. Rust tests load the bundled helpers from the Cargo profile
+selected by tauri-build even when the test executable runs in a nested build
+directory. For sidecars located elsewhere, `PLUMB_TEST_MEDIA_BIN` points to a directory with
+`plumb-ffmpeg` and `plumb-ffprobe` (with the Windows executable suffix there).
+Use the same build recipe when checking the release configuration.
+
+For recording recovery, set `PLUMB_TEST_RECORDING_ENCODER` to an absolute path
+to a test-only FFmpeg with lavfi, libopus and AAC. CI uses a hash-checked
+imageio-ffmpeg 0.6.0 wheel outside the bundle. Only fixture generation uses
+this encoder. The app and its tests decode through the packaged media tools.
+
+```sh
+npm run rust:test -- --lib -- --ignored --test-threads=1 recording_recovers_playable_ recording_retries_publication_
+npm run rust:test -- --lib -- --ignored --test-threads=1 recording_recovers_at_and_beyond_three_hours recording_save_enforces_one_second_tail_and_download_recovers
+```
+
+The existing `exhausted_volume_` suite includes recording recovery. Set
+`PLUMB_TEST_RECORDING_OUTPUT_VOLUME` to a writable test directory on a separate
+volume with free space. Use only a verified disposable, empty 8–128 MiB
+NTFS or APFS test volume for `PLUMB_TEST_SMALL_VOLUME`. The test fills that
+volume, decodes a download on the other volume and retries after space returns.
+See the guarded [CI setup](../.github/workflows/ci.yml).
 
 ## Installed-product checks
 
@@ -175,7 +229,7 @@ To reproduce the gesture run, use [the smoke setup](#stage-2-transfer) with a fr
 
 Before a Mac release, run the interactive rows below on macOS, including Finder, picker cancellation, workspace mapping, large and damaged media, audio playback, Preview text and URI actions, adapter-down transfer, interrupted operations, storage errors in the UI, backup and clipboard. The automated results cover neither these interactions nor a packaged installer. This stage does not require the product owner to perform them.
 
-The final CI harness also applies temporary outbound blocks for Plumb and each installed WebView2 executable on all profiles, covering remote addresses beyond the VM Internet rule. It removes those rules in the same cleanup path.
+The final CI harness also applies temporary outbound blocks for Plumb and each installed WebView2 executable on all profiles, covering remote addresses beyond the VM Internet rule. It removes those rules in the same cleanup path. Each independent media scenario runs with the VM Internet block and a connectivity probe before launch and after exit. Only between scenarios, once Plumb has exited, the VM reconnects for the Actions runner. The transfer export, reimport and PDF checks share one continuous offline interval.
 
 #### Final platform checklist
 
@@ -322,11 +376,57 @@ Follow KakDela's [provider drill](https://github.com/Rutboy/kakdela/blob/3352679
 3. Force an ETag race, refresh explicitly and verify the retained draft. Interrupt a write, reopen offline, reconnect and check for a single remote resource. Restore snapshots before, during and after dispatch. Confirm there is no replay.
 4. Only with separate permission and test inboxes, check organizer and guest confirmation, cancellation and actual notification delivery. Delete only the synthetic resources identified by the run ID. Verify retained materials and unaffected calendars.
 
+### Synthetic media fixtures
+
+Run `node scripts/media-corpus.mjs .tooling/run-1` with FFmpeg and ffprobe on the test host PATH. Use a fresh output directory for each run. The generator needs the libvpx, libopus, libvorbis and libmp3lame encoders. These are fixture generation tools only. Keep the output outside Git.
+
+The generator independently decodes each source track and checks its tone. Compare the **application's decoded output** against `fixtures/cases.json` using the middle half-second of the one-second signal. Track indices are zero-based among audio streams. Expect 880 Hz in second.mp4, first.mov and fallback.mov. The latter two have unsupported default tracks. Distinguish silence (0 Hz) from missing and unsupported tracks (null). Video lasts three seconds. Only the audio should determine playback length. Also check false.mp4 (WAV), truncated.mp4, damaged.mp4 and short-metadata.mkv (100 ms declared duration).
+
+Add `--limits` on a disposable volume with 5 GiB free for MP4 inputs one byte below, at and above 1 GiB and WAV inputs one sample below, at and above three hours at 16 kHz. These sparse files test input boundaries. Measure recording resources separately over three hours of live system capture.
+
+### Windows audio test environment
+
+For a standalone check of the virtual microphone, manually dispatch CI with `windows_audio_probe=true` and installers off. This mode runs the probe in place of desktop builds. Run normal PR checks separately. A dedicated GitHub-hosted Windows VM with no capture devices runs [the probe](../scripts/windows-audio-probe.ps1). Never run it on a user machine. It uses [Synchronous Audio Router 0.14.0](https://github.com/eiz/SynchronousAudioRouter/releases/tag/v0.14.0) exclusively on the disposable VM. Its MIT kernel driver and GPL user tools are outside the Plumb distribution. The probe checks the MSI digest and publisher, requires a valid Microsoft driver catalog and builds the test host and clock at a pinned revision. The host loads the installed x64 ASIO library directly after comparing it with the verified installer contents. Keep system driver signing and privacy protections enabled.
+
+The probe requires a fresh test account with microphone access off, machine access on and no managed microphone policy. First verify that playback works while WASAPI capture returns access denied with zero valid frames. The probe then uses [Windows Settings](../scripts/windows-audio-access.ps1) to switch access on for the test account, checks the WinRT decision and restores the original denial in a finally block. It never writes privacy registry values. Require two cycles of endpoint creation, synthetic playback and verified WASAPI capture. Inspect the valid frame counts and discontinuities for each cycle. Cleanup unregisters the test clock, uninstalls the driver and stops services started by the probe. The VM is discarded afterwards. This only qualifies the audio source. Verify Plumb consent, device changes, WebView2 capture and three hours of recording separately.
+
+To run the [Plumb capture check](../scripts/system-audio.mjs), set both `windows_audio_probe=true` and `windows_audio_capture=true`, with installers off. Allow five hours for the build, the three-hour recording and finalization. Use the same disposable VM constraints as above. The job builds the Windows executable with a separate library, starts a single SAR endpoint pair and plays a synthetic 440 Hz tone through Windows. It requires the real WebView2 capture path, with no fake-device or automatic permission flags. It uses UI Automation for the Plumb microphone dialog, checks denial, retry, pause, resume, stop, playback and restart, then waits for automatic stop without advancing the clock.
+
+Inspect the log for RSS (working set) and private bytes summed over the process tree, renderer private bytes, temporary file counts and sizes, acknowledged bytes, peak pending payload and final M4A size. Working sets can count shared pages more than once. Directory entries on NTFS can lag an open file. The acknowledged size counts bytes after disk sync. The queue estimate counts compressed bytes from MediaRecorder delivery to a successful IPC response, excluding framing. Require every byte acknowledged, a peak of at most 8 MiB, at most 128 MiB recorded and at most 120 MiB saved. Compare samples throughout recording and during save, and investigate sustained memory growth. Check the duration and independent signal measurements near both ends, replay after restart and confirm restoration of the Windows setting. Run the [device check](../scripts/audio-devices.mjs) separately with `windows_audio_probe=true`, `windows_audio_devices=true` and installers off. Check that the OS blocks capture in Plumb before enabling the test account. With access enabled, require a single active recorder during a competing start, loss of the virtual input while recording, an explicit error with a recoverable draft, and a failed start while no device exists. The test retries the save, checks the tone, uses editor dictation on a different Windows default input, then Chat after reconnecting the first device. The VM host removes and recreates its own synthetic endpoints. For editor dictation the VM creates two simultaneous synthetic inputs. The [Settings driver](../scripts/windows-audio-input.ps1) reads the Windows default via WinRT, selects the other input in Sound settings and verifies the change. Check the default reported by WebView2 and the actual MediaRecorder track against that choice. Restore the initial choice before removing the pair. Then reconnect the original single input for Chat. Require the device history to show three nonempty recordings and release of all three tracks.
+
+#### Recording IPC memory control
+
+Run `npm run test:desktop -- --recording-memory` on Windows with the isolated
+release executable and an absent test library as above. Allow at least 128 MiB
+of scratch space. The [control](../scripts/system-audio.mjs) submits two equal
+batches of 10,588 synthetic payloads of 8,313 bytes through the binary recording
+command. These approximate the chunk count and mean payload in the first
+three-hour WASAPI run. Each batch awaits every acknowledgement and discards
+its own draft. Neither batch accesses the microphone or publishes audio.
+
+The first batch runs with Playwright and request interception attached. The
+second starts after disconnecting CDP. External CPU and memory sampling uses
+the same process tree. Verify the same document time origin after reconnecting,
+88,018,044 committed bytes in each batch and zero remaining temporary files.
+Compare renderer private bytes before, during and after the detached run.
+This isolates the observer's effect on IPC. Use the real-time Windows capture
+above for device behaviour, timing, actual chunk sizes and final media.
+
 ### Audio AI smoke
 
 Use a fresh disposable library per scenario. Run `npm run test:desktop -- --ai` with `PLUMB_TEST_RECORD=1` for the microphone, dictation and disconnected retry controls. Run `npm run test:desktop -- --audio-ai` for a synthetic transcript and ready summary across process restarts. The latter seeds SQLite only between processes in the guarded smoke library. It checks insertion, reopen, duplicate avoidance, English/light and Russian/compact dark controls and transcript replacement. Neither smoke sends paid requests.
 
-After the general desktop smoke with synthetic recording enabled, use the same test library for `cargo test --locked --manifest-path src-tauri/Cargo.toml ai::decode -- --ignored`. It checks actual WebView2 WebM input and streams a three-hour synthetic WAV. Allow about 346 MB of temporary storage. Also check real OS permission grant, denial and microphone removal on both desktop systems before claiming hardware coverage.
+On an isolated Windows profile with a fresh library override, run `npm run test:desktop -- --video` with the small corpus in `.tooling/corpus/fixtures` and the independent test FFmpeg in `PLUMB_TEST_RECORDING_ENCODER`. The test drops an MP4 into the journal, cancels and then confirms a MOV replacement through the native file dialog, saves a copy, checks the bytes, duration and selected signal, removes the MOV and checks playback after restart. The downloaded synthetic M4A stays in `.tooling/desktop-smoke`.
+
+On the disposable Windows CI transfer VM, `--recording --consent` keeps the synthetic WebView2 device and disables automatic approval. The desktop pointer clicks Record in the foreground window. The test checks the trusted click, finds the native Plumb dialog by process, verifies the microphone question with UI Automation and clicks Cancel via the Windows TaskDialog message. The [dialog driver](../scripts/smoke-microphone.ps1) uses the custom button IDs of the locked rfd version and waits for the dialog to close. It checks denial and allows a second request from a fresh click. This exercises the application permission callback. After an interrupted recording, the same test fills only the dedicated 96 MiB NTFS image, checks the failed save, and downloads the retained audio through the native dialog to a separate volume. It frees the space, retries in the editor and compares both decoded signals with the independent fixture decoder. Windows privacy controls and device removal still require a test endpoint on the Windows audio stack. The separate `--chat` run checks voice cancellation and a mixed file and audio drop.
+
+Run `npm run test:desktop -- --chat-video` with a fresh disposable library and the same small corpus as `--video`. It drops three videos into Chat, removes the external test copies, restarts Plumb and compares the originals and extract versions with the persisted draft. Check that the MOV with an unsupported default track yields audio, silent AAC has samples, and the video without an audio track has none. No Chat run should start. The native corpus tests independently check the selected signal and the second decode.
+
+Use separate empty libraries for the [note media regressions](../scripts/media-notes.mjs) on the same offline Windows VM. Run `npm run test:desktop -- --media-notes` with `PLUMB_TEST_RECORD=1` and the small corpus. Check WAV playback and removal, E-AC-3 video in a regular note, stopping a synthetic WebView2 recording while paused in a meeting, replacing it with MOV audio and reopening the library. Run `npm run test:desktop -- --media-files` for PNG editing, pixel and download checks and a text attachment saved across restart. Neither scenario measures OS microphone access.
+
+With a fresh test library, the small corpus and `PLUMB_TEST_RECORD=1`, run `npm run test:desktop -- --media-cancel`. Cancel deletion, try navigating away and close the window while recording. The take must remain available to finish. This test tries replacing it with an unsupported MOV and cancels a longer import first through the UI and then by closing the application. It verifies the original bytes, playback and absence of partial files after restart. On the disposable CI transfer VM only, `--media-guards` runs the same sequence with a supported MOV on a full NTFS test image. Only the VM scenario verifies disk exhaustion.
+
+After `npm run test:desktop -- --recording` with `PLUMB_TEST_RECORD=1` and a dedicated fresh library override, use the same test library for `cargo test --locked --manifest-path src-tauri/Cargo.toml ai::decode -- --ignored`. It checks actual WebView2 WebM input and streams a three-hour synthetic WAV. Allow about 346 MB of temporary storage. Also check real OS permission grant, denial and microphone removal on both desktop systems before claiming hardware coverage.
 
 ## Storage regression
 

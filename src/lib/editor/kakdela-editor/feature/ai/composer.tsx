@@ -63,6 +63,7 @@ class AIComposerProvider implements PluginView {
   readonly #initialScrollPadding: string;
   readonly #unsubscribeViewport: () => void;
   readonly #resizeObserver: ResizeObserver;
+  readonly #placementObserver: MutationObserver;
   readonly #onComposerChange: AIFeatureConfig["onComposerChange"];
   readonly #scopeId = `kakdela-ai-scope-${Math.random().toString(36).slice(2, 9)}`;
   #frame: number | null = null;
@@ -71,6 +72,7 @@ class AIComposerProvider implements PluginView {
   #destroyed = false;
   #scrollInset = 240;
   #revealScope = false;
+  #triggerLift = 0;
 
   constructor(
     readonly ctx: Ctx,
@@ -135,6 +137,14 @@ class AIComposerProvider implements PluginView {
     this.#resizeObserver = new ResizeObserver(this.#schedulePosition);
     this.#resizeObserver.observe(view.dom);
     this.#resizeObserver.observe(this.#surface);
+    this.#placementObserver = new MutationObserver(this.#schedulePosition);
+    if (ctx.get(aiConfigCtx.key).showFloatingTrigger) {
+      // Recording controls can change without resizing the editor's scroll area.
+      this.#placementObserver.observe(view.dom, { subtree: true, attributeFilter: ["data-phase"] });
+      // Radix restores body pointer events on close, which changes hit testing
+      // without necessarily moving or resizing the editor.
+      this.#placementObserver.observe(doc.body, { attributeFilter: ["style"] });
+    }
     this.#unsubscribeViewport = subscribeEditorViewport(this.#window, this.#schedulePosition);
     this.#window.addEventListener("scroll", this.#schedulePosition, true);
     doc.addEventListener("keydown", this.#keyDown, true);
@@ -222,6 +232,47 @@ class AIComposerProvider implements PluginView {
     });
   };
 
+  #avoidAudioControls(viewportTop: number) {
+    const doc = this.view.dom.ownerDocument;
+    if (this.#trigger.hidden || !doc.elementsFromPoint) return 0;
+    if (doc.body.style.pointerEvents === "none") return this.#triggerLift;
+    const { left, right, top, height } = this.#trigger.getBoundingClientRect();
+    if (!height) return 0;
+    const preferredTop = top + this.#triggerLift;
+    const gap = 4;
+    const seen = new Set<Element>();
+    const controls: DOMRect[] = [];
+    let candidate = preferredTop;
+    // Sample just the narrow column behind the trigger. Read each nearby audio
+    // block once and apply the final translation only after testing candidates.
+    for (let attempt = 0; attempt < 8 && candidate >= viewportTop + gap; attempt++) {
+      for (const x of [left + 1, right - 1]) {
+        for (const y of [candidate - gap + 1, candidate + height / 2, candidate + height + gap - 1]) {
+          for (const hit of doc.elementsFromPoint(x, y)) {
+            const audio = hit.closest(".kakdela-audio");
+            if (!audio || !this.view.dom.contains(audio) || seen.has(audio)) continue;
+            seen.add(audio);
+            for (const control of audio.querySelectorAll('button:not(:disabled), [data-slot="slider"], a[href]')) {
+              const bounds = control.getBoundingClientRect();
+              if (bounds.width && bounds.height && bounds.right + gap > left && bounds.left - gap < right) {
+                controls.push(bounds);
+              }
+            }
+          }
+        }
+      }
+      let next = candidate;
+      for (const bounds of controls) {
+        if (bounds.bottom + gap > candidate && bounds.top - gap < candidate + height) {
+          next = Math.min(next, bounds.top - gap - height);
+        }
+      }
+      if (next === candidate) return preferredTop - candidate;
+      candidate = next;
+    }
+    return 0;
+  }
+
   #position = () => {
     const viewport = getEditorViewportSnapshot(this.#window);
     const rect = this.view.dom.getBoundingClientRect();
@@ -243,6 +294,11 @@ class AIComposerProvider implements PluginView {
     const current = this.#state();
     const height =
       current.phase === "closed" || !this.view.editable ? 0 : this.#surface.getBoundingClientRect().height + 12;
+    const lift = this.#avoidAudioControls(viewport.offsetTop);
+    if (lift !== this.#triggerLift) {
+      this.#triggerLift = lift;
+      this.#trigger.style.translate = lift ? `0px ${-lift}px` : "";
+    }
     setEditorBottomOverlay(this.view, {
       height,
       exclusive: current.phase === "generating" || current.phase === "review",
@@ -345,6 +401,7 @@ class AIComposerProvider implements PluginView {
     if (this.#frame !== null) this.#window.cancelAnimationFrame(this.#frame);
     this.#unsubscribeViewport();
     this.#resizeObserver.disconnect();
+    this.#placementObserver.disconnect();
     this.#window.removeEventListener("scroll", this.#schedulePosition, true);
     const doc = this.view.dom.ownerDocument;
     doc.removeEventListener("keydown", this.#keyDown, true);

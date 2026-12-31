@@ -146,6 +146,73 @@ Transfer IPC uses separate temporary files for metadata, source text and rewritt
 
 Schema 11 adds `attachments.sha256`. Imports flush a private temporary file, rename it and verify the published bytes before recording the attachment. A multi-file selection or drop publishes its rows in one transaction. Intentional independent imports have distinct IDs. Reading or exporting an attachment checks the managed name, file type, length and available digest. Existing pre-11 rows have no original digest. Backing them up records a baseline in the snapshot. Restoring legacy media establishes a baseline from the supplied bytes. Earlier same-length damage cannot be identified without a trusted comparison file.
 
+Normalized audio uses the same durable staging and recovery as portable imports.
+The staging file remains beside the library until its verified media hard link
+and attachment row are committed. Startup removes a matching orphan link from
+an interrupted publication when no attachment row exists. A failed replacement
+keeps the previous immutable attachment and Markdown reference.
+
+### Editor audio recording
+
+Rust owns one active draft. `begin_recording` accepts `webm`, `m4a` or `ogg`
+as `extension` and returns a UUID. The renderer sends `append_recording` a raw
+binary frame with the 36-byte ASCII UUID, a 4-byte little-endian sequence number
+starting at zero, and 1 byte to 8 MiB of compressed audio. The renderer waits
+for each append before sending the next one and limits the pending queue,
+including its current chunk, to 8 MiB. The recorder targets about 64 kbit/s,
+one timeslice per second, and three hours of captured audio excluding pauses.
+
+The disk spool is an OS-managed temporary file in the library volume. Rust
+acknowledges a chunk after writing and syncing it. It records the confirmed
+length under the same lock as the sequence number. A gap, rejected chunk or
+write failure for the active draft seals the sequence. A partial write cannot
+extend the confirmed prefix, even if truncation fails. The disk spool holds up
+to 128 MiB. If it cannot be opened, the draft uses up to 16 MiB of Rust memory.
+These drafts belong to the running application and are excluded from backups.
+A forced process exit releases the spool without automatically reopening the draft.
+
+`save_recording`, `download_recording` and `discard_recording` take the draft
+`id`. Save uses the bounded, offline audio pipeline to recover complete audio
+packets from the confirmed prefix. Save counts decoded samples and accepts
+at most 10,801 seconds of source audio. For AAC-LC in MP4 it uses the selected
+track duration when the decoded count differs by at most 1,024 samples plus
+1 ms of final packet padding. Save returns `too_large` above the allowed
+duration and keeps the draft available for explicit download. Download
+recovers a playable prefix even for overlong audio. The encoding pass uses
+decoded sample time and stops at 10,799.950 seconds to leave room for AAC
+padding within the three-hour limit. The pipeline verifies a seekable AAC-LC
+M4A before publishing it through the ordinary attachment stage. If the prefix
+contains no playable samples, the command returns `audio_invalid`. A successful
+repeat save returns the existing attachment. The draft stays available after
+save, including after a publication error. The download dialog returns
+`false` on cancellation. Recovery writes its output on the selected volume,
+so downloads can succeed on a different volume when the library volume is
+full. If a surviving partial write left extra bytes, or the draft is in RAM,
+download also stages its input on the selected volume. Downloads use a
+temporary output and replace the selected file only after validation and sync.
+Discard drops the temporary input and leaves published attachments intact.
+
+The native tests use synthetic tones. Set `PLUMB_TEST_RECORDING_ENCODER` to an
+absolute path to a full FFmpeg executable with lavfi and libopus. Set
+`PLUMB_TEST_MEDIA_BIN` to the directory containing the bundled Plumb decoder
+sidecars for the target OS. Run
+`npm run rust:test -- --lib recording_recovers_playable_webm_mp4_and_ogg_prefixes -- --ignored --test-threads=1`
+and
+`npm run rust:test -- --lib recording_retries_publication_and_discard_preserves_attachments -- --ignored --test-threads=1`.
+To verify the three-hour boundary with exact-length and late-packet Opus
+inputs, run
+`npm run rust:test -- --lib recording_recovers_at_and_beyond_three_hours -- --ignored --test-threads=1 --nocapture`.
+To check acceptance at 10,801 seconds, rejection above that limit and
+download after rejection, run
+`npm run rust:test -- --lib recording_save_enforces_one_second_tail_and_download_recovers -- --ignored --test-threads=1 --nocapture`.
+For NTFS and APFS, set `PLUMB_TEST_SMALL_VOLUME` to an absolute, empty
+mount directory on a dedicated local 8–128 MiB test volume, and set
+`PLUMB_TEST_RECORDING_OUTPUT_VOLUME` to an absolute writable directory on a
+different disposable volume. Use
+`npm run rust:test -- --lib recording_exhausted_volume_downloads_and_retries -- --ignored --test-threads=1 --nocapture`.
+The probe must encounter real `StorageFull` and the test checks the downloaded
+signal before releasing the pressure and retrying library publication.
+
 Version history lists up to 50 revision summaries at a time in descending revision order. Selecting a version reads its saved title, canonical Markdown and local wiki bindings. Restoring a different snapshot creates a new revision and keeps the previous version available. A wiki binding stores the target note ID for an occurrence of `[[...]]`. Renaming a target updates those occurrences in active notes and journal entries in its workspace. SQLite commits the title, link edits, affected history checkpoints and index updates together. Tree changes use the same snapshot token, source revision checks and UTF-8 byte patches. The store scopes permitted target UUIDs to the affected subtree or note. Multiple edits to a source share one checkpoint. A stale plan is rebuilt from current library data. An invalid patch or destination rolls back the transaction. An unambiguous title can replace an old path. Duplicate titles use the folder path where possible. Date-shaped filenames use a folder path or a root .md suffix. A root duplicate or two files with the same path can still require the private binding. The original source Markdown stays in history. Occurrences bound to other notes and bytes outside the edited links are preserved.
 
 **Create backup** waits for the current editor and writes a private partial folder under the selected folder. Plumb verifies the SQLite snapshot, copies every registered file from its inventory, checks the bytes and publishes the folder by rename. Keep `plumb.sqlite3`, `plumb.sha256` and `media/` together inside `Plumb-<id>`. Checksums detect accidental changes. They provide no authentication against an attacker who can replace the backup.

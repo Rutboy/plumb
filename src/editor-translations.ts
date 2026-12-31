@@ -11,6 +11,7 @@ export const editorTranslations: Record<string, string> = {
     "Microphone access denied. Allow access in system settings.",
   "Микрофон не найден. Подключите микрофон или введите промпт текстом.":
     "No microphone found. Connect a microphone or type your instruction.",
+  "Микрофон уже используется для другой записи.": "Another recording is using the microphone.",
   "Микрофон недоступен. Возможно, его использует другое приложение.":
     "Microphone unavailable. Another app may be using it.",
   "Не удалось начать запись. Попробуйте ещё раз или введите промпт текстом.":
@@ -112,7 +113,9 @@ export const editorTranslations: Record<string, string> = {
   "Позиция воспроизведения": "Playback position",
   "Скорость воспроизведения: {rate}. Изменить скорость": "Playback speed: {rate}. Change speed",
   "Не удалось воспроизвести аудио. Попробуйте скачать запись.": "Could not play audio. Try saving a copy.",
-  "Запись до 3 часов · аудиофайл": "Record up to 3 hours or choose an audio file",
+  "Запись до 3 часов · аудио или видео": "Record up to 3 hours or choose audio or video",
+  "Импортируем аудио…": "Importing audio…",
+  "Отменить импорт": "Cancel import",
   "Аудио не добавлено": "No audio added",
   "Подключаем микрофон…": "Connecting to microphone…",
   "Сохраняем аудио…": "Saving audio…",

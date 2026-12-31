@@ -1,14 +1,17 @@
 import { expect } from "@playwright/test";
 import { createHash } from "node:crypto";
 import {
+  closeSync,
   existsSync,
   mkdirSync,
+  openSync,
   readFileSync,
   readdirSync,
   realpathSync,
   statfsSync,
   unlinkSync,
   writeFileSync,
+  writeSync,
 } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -36,6 +39,61 @@ export function verifyVolume(library, notes, reimport) {
   expect(temporary(library)).toEqual([]);
   expect(receipts(library)).toBe(reimport ? 1 : 2);
   console.log("Verified four notes, exact Markdown and TXT, receipts", receipts(library));
+}
+
+function fillRecordingVolume(fd, cluster) {
+  const block = Buffer.alloc(mib, 42);
+  let written = 0;
+  // Finish the last partial MiB one allocation unit at a time.
+  for (const size of [mib, cluster]) {
+    try {
+      while (written <= 96 * mib) {
+        const n = writeSync(fd, block, 0, size);
+        expect(n).toBeGreaterThan(0);
+        written += n;
+      }
+      throw new Error("Expected a full test volume");
+    } catch (error) {
+      if (error.code !== "ENOSPC") throw error;
+    }
+  }
+}
+
+// Only on the disposable NTFS image mounted and verified by transfer-vm.ps1.
+// Keep the independent Save As destination writable through the failed retry.
+export async function withFullRecordingVolume(library, scratch, check) {
+  const root = process.env.PLUMB_TEST_SMALL_VOLUME;
+  expect(process.platform).toBe("win32");
+  expect(process.env.GITHUB_ACTIONS).toBe("true");
+  expect(process.env.GITHUB_REPOSITORY).toBe("Rutboy/plumb");
+  expect(process.env.ACCEPTANCE_HOST).toBe("github-hosted");
+  expect(process.env.CHECK_TRANSFER).toBe("true");
+  expect(process.env.GITHUB_WORKFLOW_REF).toBe("Rutboy/plumb/.github/workflows/ci.yml@" + process.env.GITHUB_REF);
+  expect(root).toMatch(/^[a-z]:\\transfer$/i);
+  expect(root[0].toLowerCase()).not.toBe(process.env.SystemDrive[0].toLowerCase());
+  expect(realpathSync(root).toLowerCase()).toBe(root.toLowerCase());
+  expect(realpathSync(library).toLowerCase()).toBe(join(root, "library").toLowerCase());
+  expect(realpathSync(scratch)[0].toLowerCase()).not.toBe(root[0].toLowerCase());
+  const stats = statfsSync(root);
+  expect(stats.blocks * stats.bsize).toBeLessThanOrEqual(96 * mib);
+  expect(stats.bavail * stats.bsize).toBeGreaterThan(4 * mib);
+  const file = join(root, "recording-pressure.bin");
+  const fd = openSync(file, "wx");
+  try {
+    try {
+      fillRecordingVolume(fd, stats.bsize);
+    } finally {
+      closeSync(fd);
+    }
+    const full = statfsSync(root);
+    console.log("Recording retry after ENOSPC, free bytes", full.bavail * full.bsize);
+    expect(full.bavail).toBe(0);
+    await check();
+    expect(temporary(library)).toEqual([]);
+  } finally {
+    unlinkSync(file);
+  }
+  expect(statfsSync(root).bavail * stats.bsize).toBeGreaterThan(4 * mib);
 }
 
 export async function checkVolume({

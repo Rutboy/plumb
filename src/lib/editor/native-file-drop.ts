@@ -65,41 +65,36 @@ export const nativeDropTracking = $prose(
     }),
 );
 
-export function captureNativeDrop(view: EditorView, { ticket, x, y }: NativeFileDrop, audioAvailable: boolean) {
+export function captureNativeDrop(view: EditorView, { ticket, x, y }: NativeFileDrop) {
   const target = view.dom.ownerDocument.elementFromPoint(x, y);
   if (!view.editable || view.composing || !target || !view.dom.contains(target)) return null;
+  const widgetElement = target.closest(".editor-note-file-host, .kakdela-audio-node");
+  const widgetPos = widgetElement ? view.posAtDOM(widgetElement, 0) : undefined;
+  const { doc } = view.state;
+  const widgetNode = widgetPos === undefined ? null : doc.nodeAt(widgetPos);
+  if (widgetPos !== undefined && widgetNode && !widgetNode.attrs.src) {
+    if (hasMediaTransferInRange(view, widgetPos, widgetPos + widgetNode.nodeSize)) return null;
+    if (widgetNode.type.name === "audio-block") return { audioOnly: true, position: widgetPos } as const;
+  }
   const hit = view.posAtCoords({ left: x, top: y });
   if (!hit) return null;
-  const { doc } = view.state;
   const blockHit = doc.resolve(hit.inside >= 0 ? hit.inside : hit.pos);
   const blockNode = doc.nodeAt(blockHit.pos);
   const afterBlock = blockHit.depth
     ? blockHit.after(1)
     : blockHit.pos + (hit.inside >= 0 ? (blockNode?.nodeSize ?? 0) : 0);
 
-  const widgetElement = target.closest(".editor-note-file-host, .kakdela-audio-node");
-  const widgetPos = widgetElement ? view.posAtDOM(widgetElement, 0) : undefined;
-  const widgetNode = widgetPos === undefined ? null : doc.nodeAt(widgetPos);
   const widget =
-    widgetPos !== undefined &&
-    widgetNode &&
-    !widgetNode.attrs.src &&
-    (widgetNode.type.name === "note-file" || widgetNode.type.name === "audio-block")
+    widgetPos !== undefined && widgetNode?.type.name === "note-file" && !widgetNode.attrs.src
       ? { pos: widgetPos, node: widgetNode }
       : undefined;
-  const audioOnly = widget?.node.type.name === "audio-block";
-  if (
-    widget &&
-    ((!audioAvailable && audioOnly) || hasMediaTransferInRange(view, widget.pos, widget.pos + widget.node.nodeSize))
-  )
-    return null;
 
   return {
     image: { id: ticket, kind: "images", from: hit.pos, to: hit.pos },
     block: { id: ticket, kind: "file", from: afterBlock, to: afterBlock },
     widget,
-    audioOnly,
-  } satisfies DropTargets & { audioOnly: boolean };
+    audioOnly: false,
+  } satisfies DropTargets & { audioOnly: false };
 }
 
 export function trackNativeDrop(view: EditorView, targets: DropTargets | null) {
@@ -111,7 +106,6 @@ export function finishNativeDrop(
   view: EditorView,
   attachments: Attachment[],
   parse: (markdown: string) => Node | null | undefined,
-  audioAvailable: boolean,
 ) {
   const targets = anchor.getState(view.state);
   if (!view.editable || !targets) return;
@@ -125,12 +119,9 @@ export function finishNativeDrop(
   });
   const tr = closeHistory(view.state.tr);
   const widget = targets.widget;
-  if (widget?.node.type.name === "audio-block" && (!audioAvailable || incoming[0]?.node.type !== widget.node.type))
-    return;
   if (
     widget &&
     incoming.length === 1 &&
-    (widget.node.type.name !== "audio-block" || audioAvailable) &&
     !hasMediaTransferInRange(view, widget.pos, widget.pos + widget.node.nodeSize)
   ) {
     const matched = incoming.findIndex(({ node }) => node.type === widget.node.type && node.attrs.src);

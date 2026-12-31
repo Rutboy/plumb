@@ -1,7 +1,7 @@
 use super::{decode, main_window, response, transport, Error, Provider, Result, Service};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::json;
-use std::{io::Cursor, time::Duration};
+use std::time::Duration;
 use tauri::{
     ipc::{InvokeBody, Request},
     State, WebviewWindow,
@@ -86,9 +86,8 @@ pub async fn ai_speech(
         let guard = service.inner().clone();
         let parts = tokio::task::spawn_blocking(move || {
             let mut parts = vec![];
-            decode::decode(
-                Box::new(Cursor::new(bytes)),
-                true,
+            decode::dictation(
+                &bytes,
                 || {
                     if guard
                         .0

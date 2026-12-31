@@ -206,6 +206,31 @@ pub(crate) fn classification(name: &str, header: &[u8]) -> (&'static str, &'stat
     }
 }
 
+pub(crate) fn audio_container_only(
+    path: &Path,
+    ext: &str,
+    active: impl Fn() -> bool,
+) -> Result<bool> {
+    let started = std::time::Instant::now();
+    let mut file = regular_file(path)?;
+    Ok(crate::audio_media::probe(&mut file, ext, &mut || {
+        if !active() {
+            return Err(Error::AudioCancelled);
+        }
+        if started.elapsed().as_secs() >= 15 {
+            return Err(Error::AudioTimeout);
+        }
+        Ok(())
+    })
+    .is_ok_and(|media| !media.has_video && media.track.is_some()))
+}
+
+pub(crate) struct PreparedAudio {
+    folder: tempfile::TempDir,
+    item: Attachment,
+    checksum: String,
+}
+
 pub(crate) fn safe_name(value: &str) -> String {
     let clean: String = value
         .chars()
@@ -323,7 +348,7 @@ impl Store {
         let tx = self.db.unchecked_transaction()?;
         let mut batch: Vec<Attachment> = Vec::with_capacity(paths.len());
         for path in paths {
-            match self.import_path(path, false) {
+            match self.import_path(path) {
                 Ok(item) => batch.push(item),
                 Err(error) => {
                     tx.rollback()?;
@@ -339,78 +364,174 @@ impl Store {
         Ok(batch)
     }
 
-    pub fn import_audio_file(&self, path: &Path) -> Result<Attachment> {
-        self.import_path(path, true)
+    pub(crate) fn prepare_audio(
+        path: &Path,
+        root: &Path,
+        active: impl Fn() -> bool,
+    ) -> Result<PreparedAudio> {
+        let ext = path
+            .extension()
+            .and_then(|s| s.to_str())
+            .ok_or(Error::AudioUnsupported)?;
+        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+        let name = format!(
+            "{}.m4a",
+            safe_name(&stem).chars().take(216).collect::<String>()
+        );
+        let source = regular_file(path)?;
+        Self::stage_audio(root, name, |output| {
+            crate::audio_media::normalize(source, &ext.to_ascii_lowercase(), root, output, active)
+        })
     }
 
-    fn import_path(&self, path: &Path, audio_only: bool) -> Result<Attachment> {
+    pub(crate) fn stage_audio(
+        root: &Path,
+        name: String,
+        encode: impl FnOnce(File) -> Result<File>,
+    ) -> Result<PreparedAudio> {
+        let id = Uuid::new_v4().to_string();
+        let folder = crate::store::transfer::staging_folder(root, &id)?;
+        let filename = format!("{id}.m4a");
+        let target = folder.path().join(&filename);
+        let output = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(&target)?;
+        let output = encode(output)?;
+        let size = output.metadata()?.len();
+        output.sync_all()?;
+        let checksum = digest(output)?;
+        sync_dir(folder.path())?;
+        sync_dir(root)?;
+        Ok(PreparedAudio {
+            folder,
+            item: Attachment {
+                id,
+                name,
+                filename,
+                kind: "audio".into(),
+                size,
+            },
+            checksum,
+        })
+    }
+
+    pub(crate) fn publish_audio(
+        &self,
+        prepared: PreparedAudio,
+        active: impl Fn() -> bool,
+    ) -> Result<Attachment> {
+        let directory = self.root.join("media");
+        self::directory(&directory)?;
+        let target = directory.join(&prepared.item.filename);
+        if !active() {
+            return Err(Error::AudioCancelled);
+        }
+        // Keep the stage's matching inode until the SQLite insert succeeds.
+        // Transfer recovery can identify an orphan after process termination.
+        fs::hard_link(
+            prepared.folder.path().join(&prepared.item.filename),
+            &target,
+        )?;
+        let result = sync_dir(&directory).and_then(|()| {
+            #[cfg(test)]
+            crate::tests::checkpoint("audio-import-linked");
+            self.record_import(&target, &prepared.item, &prepared.checksum)
+        });
+        if result.is_err() {
+            let unregistered = self
+                .db
+                .prepare("SELECT 1 FROM attachments WHERE filename=?")
+                .and_then(|mut q| q.exists([&prepared.item.filename]))
+                .is_ok_and(|exists| !exists);
+            if !unregistered || fs::remove_file(&target).is_err() {
+                // Leave uncertain publication state to startup recovery.
+                let _ = prepared.folder.keep();
+            }
+        }
+        result?;
+        Ok(prepared.item)
+    }
+
+    fn import_path(&self, path: &Path) -> Result<Attachment> {
         self.import(
             path.file_name()
                 .unwrap_or_default()
                 .to_string_lossy()
                 .as_ref(),
             regular_file(path)?,
-            audio_only,
         )
     }
 
     pub fn import_bytes(&self, name: &str, bytes: &[u8]) -> Result<Attachment> {
-        self.import(name, bytes, false)
+        self.import(name, bytes)
     }
 
-    fn import(&self, name: &str, mut input: impl Read, audio_only: bool) -> Result<Attachment> {
+    fn import(&self, name: &str, mut input: impl Read) -> Result<Attachment> {
         let mut header = Vec::with_capacity(32);
         input.by_ref().take(32).read_to_end(&mut header)?;
         if header.is_empty() {
             return Err(Error::Invalid);
         }
         let name = safe_name(name);
-        let (kind, ext) = classification(&name, &header);
-        if audio_only && kind != "audio" {
-            return Err(Error::Invalid);
-        }
+        let (mut kind, mut ext) = classification(&name, &header);
         let id = Uuid::new_v4().to_string();
-        let filename = format!("{id}.{ext}");
         let directory = self.root.join("media");
         self::directory(&directory)?;
         let staged = directory.join(format!(".{id}.partial"));
-        let target = directory.join(&filename);
         let size = write_new(&staged, header.as_slice().chain(input))?;
-        #[cfg(test)]
-        crate::tests::checkpoint("import-staged");
-        let checksum = digest(regular_file(&staged)?)?;
-        if let Err(error) = fs::rename(&staged, &target) {
-            let _ = fs::remove_file(&staged);
-            return Err(error.into());
-        }
-        let result = sync_dir(&directory).and_then(|()| {
+        let prepared: Result<_> = (|| {
             #[cfg(test)]
-            crate::tests::checkpoint("import-renamed");
-            verify_file(&target, size, Some(&checksum))?;
-            self.db.execute(
-                "INSERT INTO attachments VALUES (?1,?2,?3,?4,?5,?6)",
-                params![
-                    id,
-                    name,
-                    filename,
-                    kind,
-                    i64::try_from(size).map_err(|_| Error::TooLarge)?,
-                    checksum
-                ],
-            )?;
-            Ok(())
-        });
-        if result.is_err() {
-            let _ = fs::remove_file(&target);
+            crate::tests::checkpoint("import-staged");
+            // ISO BMFF and EBML signatures only identify a container. Generic
+            // imports keep video opaque and preserve genuinely audio-only files.
+            if matches!(ext, "m4a" | "webm") && !audio_container_only(&staged, ext, || true)? {
+                (kind, ext) = ("file", "bin");
+            }
+            let checksum = digest(regular_file(&staged)?)?;
+            let filename = format!("{id}.{ext}");
+            let target = directory.join(&filename);
+            fs::rename(&staged, &target)?;
+            Ok((checksum, filename, target))
+        })();
+        if prepared.is_err() {
+            let _ = fs::remove_file(&staged);
         }
-        result?;
-        Ok(Attachment {
+        let (checksum, filename, target) = prepared?;
+        let item = Attachment {
             id,
             name,
             filename,
             kind: kind.to_owned(),
             size,
-        })
+        };
+        let result = sync_dir(&directory).and_then(|()| {
+            #[cfg(test)]
+            crate::tests::checkpoint("import-renamed");
+            self.record_import(&target, &item, &checksum)
+        });
+        if result.is_err() {
+            let _ = fs::remove_file(&target);
+        }
+        result?;
+        Ok(item)
+    }
+
+    fn record_import(&self, target: &Path, item: &Attachment, checksum: &str) -> Result<()> {
+        verify_file(target, item.size, Some(checksum))?;
+        self.db.execute(
+            "INSERT INTO attachments VALUES (?1,?2,?3,?4,?5,?6)",
+            params![
+                item.id,
+                item.name,
+                item.filename,
+                item.kind,
+                i64::try_from(item.size).map_err(|_| Error::TooLarge)?,
+                checksum
+            ],
+        )?;
+        Ok(())
     }
 
     pub fn export_file(&self, id: &str, target: &Path) -> Result<()> {
@@ -419,17 +540,23 @@ impl Store {
     }
 
     pub fn write_export(&self, target: &Path, contents: impl Read) -> Result<()> {
-        let parent = target.parent().ok_or(Error::Invalid)?.canonicalize()?;
-        if parent.starts_with(self.root.canonicalize()?) {
-            return Err(Error::Invalid);
-        }
+        let target = self.export_target(target)?;
+        let parent = target.parent().ok_or(Error::Invalid)?;
         let staged = parent.join(format!(".plumb-{}.partial", Uuid::new_v4()));
         write_new(&staged, contents)?;
-        if let Err(error) = fs::rename(&staged, target) {
+        if let Err(error) = fs::rename(&staged, &target) {
             let _ = fs::remove_file(&staged);
             return Err(error.into());
         }
         Ok(())
+    }
+
+    pub(crate) fn export_target(&self, target: &Path) -> Result<PathBuf> {
+        let parent = target.parent().ok_or(Error::Invalid)?.canonicalize()?;
+        if parent.starts_with(self.root.canonicalize()?) {
+            return Err(Error::Invalid);
+        }
+        Ok(parent.join(target.file_name().ok_or(Error::Invalid)?))
     }
 
     pub fn write_note_download(

@@ -1,9 +1,107 @@
 import assert from "node:assert/strict";
-import { writeFileSync, unlinkSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync, writeFileSync, unlinkSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { expect } from "@playwright/test";
+
+async function dropIntoChat(page, files) {
+  const session = await page.context().newCDPSession(page);
+  try {
+    const box = await page.locator(".chat-page textarea").boundingBox();
+    for (const type of ["dragEnter", "dragOver", "drop"]) {
+      await session.send("Input.dispatchDragEvent", {
+        type,
+        x: box.x + 16,
+        y: box.y + 10,
+        data: { items: [], files, dragOperationsMask: 1 },
+      });
+    }
+  } finally {
+    await session.detach();
+  }
+}
+
+// Use a separate, empty library. Keep the CSV/WAV and memory smoke independent.
+export async function chatVideoSmoke(run, ipc, scratch, fixture, library) {
+  const profile = join(scratch, "chat-video-" + fixture);
+  const documents = async (page) => (await ipc(page, "chat", { command: { kind: "read" } })).documents;
+  const cases = ["fallback.mov", "silence.mp4", "no-audio.mp4"].map((source) => {
+    const name = fixture + "-" + source;
+    const bytes = readFileSync(resolve(".tooling/corpus/fixtures", source));
+    return { name, bytes, path: join(scratch, name), audio: source !== "no-audio.mp4" };
+  });
+  const ready = (page) =>
+    expect(page.locator('[data-chat-files] [data-slot="attachment"][data-state="done"]')).toHaveCount(cases.length, {
+      timeout: 15000,
+    });
+  const open = async (page) => {
+    assert.deepEqual(await ipc(page, "ai_settings", {}), { provider: null, hasKey: false });
+    await page.getByRole("button", { name: "Chat", exact: true }).click();
+    await expect(page.locator(".chat-page textarea")).toBeFocused();
+  };
+  let saved;
+  await run(async (page) => {
+    const workspace = (await ipc(page, "bootstrap", { language: "en" })).defaultWorkspaceId;
+    await ipc(page, "mutate", { workspace, mutation: { kind: "settings", language: "en", theme: "light" } });
+    await page.reload();
+    await open(page);
+    assert.deepEqual(await documents(page), []);
+    const paths = [];
+    try {
+      for (const item of cases) {
+        writeFileSync(item.path, item.bytes, { flag: "wx" });
+        paths.push(item.path);
+      }
+      await dropIntoChat(page, paths);
+      await ready(page);
+      saved = await documents(page);
+      assert.equal(saved.length, cases.length);
+      for (const { name, bytes } of cases) {
+        const file = saved.find((f) => f.name === name);
+        assert(file?.media && file.status === "READY" && !file.generated && file.byteSize === bytes.length);
+      }
+    } finally {
+      for (const path of paths) unlinkSync(path);
+    }
+  }, profile);
+  await run(async (page) => {
+    await open(page);
+    await ready(page);
+    assert.deepEqual(await documents(page), saved);
+  }, profile);
+  const db = new DatabaseSync(join(library, "plumb.sqlite3"), { readOnly: true });
+  try {
+    const find = db.prepare(
+      "SELECT o.bytes, e.data FROM chat_originals o JOIN chat_extracts e ON e.file=o.file WHERE o.file=?",
+    );
+    const digest = (data) => createHash("sha256").update(data).digest("hex");
+    const hashes = new Set();
+    for (const { name, bytes, audio } of cases) {
+      const file = saved.find((f) => f.name === name);
+      const row = find.get(file.id);
+      assert(bytes.equals(row.bytes), "Changed Chat original");
+      assert.equal(file.version, digest(bytes) + ":1:" + digest(row.data));
+      const meta = JSON.parse(row.data);
+      assert.equal(meta.hasAudio, audio);
+      assert.equal(meta.container, name.split(".").at(-1));
+      if (audio) {
+        assert(Math.abs(meta.samples / 16000 - 1) < 0.1);
+        assert.equal(meta.hashes.length, 1);
+        assert.match(meta.hashes[0], /^[a-f0-9]{64}$/);
+        hashes.add(meta.hashes[0]);
+      } else {
+        assert.equal(meta.samples, 0);
+        assert.deepEqual(meta.hashes, []);
+      }
+      console.log("Chat video after restart", name, meta.hasAudio, meta.samples);
+    }
+    assert.equal(hashes.size, 2, "Silent audio and the selected tone must differ");
+    assert.equal(db.prepare("SELECT count(*) AS n FROM chat_runs").get().n, 0);
+  } finally {
+    db.close();
+  }
+}
 
 export async function chatSmoke(run, ipc, scratch, fixture, library) {
   const profile = join(scratch, "chat-" + fixture);
@@ -83,17 +181,8 @@ export async function chatSmoke(run, ipc, scratch, fixture, library) {
     wav.writeUInt32LE(16000, 40);
     writeFileSync(file, "Item,Price\nOrbit,42", { flag: "wx" });
     writeFileSync(clip, wav, { flag: "wx" });
-    const session = await page.context().newCDPSession(page);
     try {
-      const box = await page.locator(".chat-page textarea").boundingBox();
-      for (const type of ["dragEnter", "dragOver", "drop"]) {
-        await session.send("Input.dispatchDragEvent", {
-          type,
-          x: box.x + 16,
-          y: box.y + 10,
-          data: { items: [], files: [file, clip], dragOperationsMask: 1 },
-        });
-      }
+      await dropIntoChat(page, [file, clip]);
       await expect(page.locator('[data-chat-files] [data-slot="attachment"][data-state="done"]')).toHaveCount(2, {
         timeout: 15000,
       });
@@ -103,7 +192,6 @@ export async function chatSmoke(run, ipc, scratch, fixture, library) {
       await expect(page.locator("[data-ai-access-offer]")).toBeVisible();
       await expect(page.locator(".chat-page textarea")).toHaveValue("");
     } finally {
-      await session.detach();
       unlinkSync(file);
       unlinkSync(clip);
     }

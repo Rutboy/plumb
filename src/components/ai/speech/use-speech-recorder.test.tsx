@@ -1,5 +1,8 @@
 import { ComposerPanel } from "@/lib/editor/kakdela-editor/feature/ai/composer-panel";
 import { setLanguage } from "@/i18n";
+import { useChatSpeech } from "@/components/chat/use-chat-speech";
+import type { ChatController } from "@/components/chat/use-chat-controller";
+import * as editorSpeech from "@/lib/client/editor-ai";
 import { render, screen, fireEvent, act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useSpeechRecorder } from "./use-speech-recorder";
@@ -85,7 +88,10 @@ it("an interruption racing Send forces retry to text", async () => {
     Recorder.current.onerror?.();
   });
   expect(result.current.state).toMatchObject({ phase: "error", destination: "text", audio });
+  expect(transcribe).toHaveBeenCalledOnce();
+  expect(transcript).not.toHaveBeenCalled();
   await act(async () => result.current.retry());
+  expect(transcribe).toHaveBeenCalledTimes(2);
   expect(transcript).toHaveBeenCalledExactlyOnceWith("Результат.", "text");
 });
 it("does not transcribe an interruption without audio", async () => {
@@ -197,3 +203,239 @@ it.each(["text", "send"])("requires an explicit action to run an editor instruct
     "transformation",
   );
 });
+
+it("excludes Chat, the editor and an audio block while a permission request is pending", async () => {
+  let grant!: (stream: MediaStream) => void;
+  const request = vi.mocked(navigator.mediaDevices.getUserMedia);
+  request.mockReturnValueOnce(
+    new Promise((resolve) => {
+      grant = resolve;
+    }),
+  );
+  const chat = setup();
+  const editor = renderHook(() => useSpeechRecorder(transcribe, transcript));
+  const { createLocalAudio } = await import("@/local-audio");
+  const block = createLocalAudio("", vi.fn(), "en", vi.fn());
+  let starting!: Promise<void>;
+  act(() => {
+    starting = chat.result.current.start();
+  });
+  expect(request).toHaveBeenCalledOnce();
+  await act(async () => editor.result.current.start());
+  await block.record();
+  expect(request).toHaveBeenCalledOnce();
+  expect(editor.result.current.state).toMatchObject({
+    phase: "idle",
+    message: "Микрофон уже используется для другой записи.",
+  });
+  expect(block.getSnapshot()).toMatchObject({ phase: "empty", error: "Another recording is using the microphone" });
+
+  act(() => chat.result.current.cancel());
+  await act(async () => editor.result.current.start());
+  expect(request).toHaveBeenCalledOnce();
+  await act(async () => {
+    grant({ getTracks: () => [track] } as unknown as MediaStream);
+    await starting;
+  });
+  expect(track.stop).toHaveBeenCalledOnce();
+  await act(async () => editor.result.current.start());
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(editor.result.current.state.phase).toBe("recording");
+  expect(transcribe).not.toHaveBeenCalled();
+  block.destroy();
+});
+
+it("keeps an editor capture local when device loss races Send", async () => {
+  const { result } = renderHook(() => useSpeechRecorder(transcribe, transcript));
+  await act(async () => result.current.start());
+  await act(async () => {
+    result.current.finish("send");
+    track.onended?.();
+  });
+  expect(result.current.state).toMatchObject({ phase: "error", destination: "text", audio });
+  expect(transcribe).not.toHaveBeenCalled();
+  expect(transcript).not.toHaveBeenCalled();
+  expect(track.stop).toHaveBeenCalledOnce();
+});
+
+it("keeps the existing Chat draft when a hidden capture races Send before visibilitychange", async () => {
+  const convert = vi.spyOn(editorSpeech, "transcribeEditorSpeech").mockResolvedValue("Результат.");
+  const chat = {
+    conversationId: "chat",
+    spaceId: "space",
+    draft: "",
+    setDraft: vi.fn(),
+    send: vi.fn(),
+  } as unknown as ChatController;
+  const { result } = renderHook(() => useChatSpeech(chat));
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  try {
+    await act(async () => result.current.start());
+    expect(convert).not.toHaveBeenCalled();
+    await act(async () => {
+      result.current.speech.finish("send");
+      hidden.mockReturnValue(true);
+    });
+    expect(convert).toHaveBeenCalledOnce();
+    expect(chat.setDraft).toHaveBeenCalledExactlyOnceWith("Результат.");
+    expect(chat.send).not.toHaveBeenCalled();
+  } finally {
+    hidden.mockRestore();
+    convert.mockRestore();
+  }
+});
+
+it("salvages buffered Chat audio once if the recorder throws during interruption", async () => {
+  const { result } = setup();
+  await act(async () => result.current.start());
+  const recorder = Recorder.current;
+  const stopped = recorder.onstop;
+  recorder.ondataavailable?.({ data: audio });
+  const stop = vi.spyOn(recorder, "stop").mockImplementation(() => {
+    throw new DOMException("", "InvalidStateError");
+  });
+  await act(async () => {
+    track.onended?.();
+    stopped?.();
+  });
+  expect(stop).toHaveBeenCalledOnce();
+  expect(interrupted).toHaveBeenCalledOnce();
+  expect(transcribe).toHaveBeenCalledOnce();
+  expect(transcript).toHaveBeenCalledExactlyOnceWith("Результат.", "text");
+  expect(track.stop).toHaveBeenCalledOnce();
+});
+
+it.each(["cancel", "unmount", "scope"])(
+  "never starts interrupted Chat STT after %s during encoder flush",
+  async (action) => {
+    const convert = vi.spyOn(editorSpeech, "transcribeEditorSpeech").mockResolvedValue("Результат.");
+    const chat = {
+      conversationId: "chat",
+      spaceId: "space",
+      scope: "ALL_SPACES",
+      draft: "",
+      setDraft: vi.fn(),
+      send: vi.fn(),
+    } as unknown as ChatController;
+    const { result, rerender, unmount } = renderHook(({ owner }) => useChatSpeech(owner), {
+      initialProps: { owner: chat },
+    });
+    try {
+      await act(async () => result.current.start());
+      expect(convert).not.toHaveBeenCalled();
+      const recorder = Recorder.current;
+      const finalData = recorder.ondataavailable;
+      const stopped = recorder.onstop;
+      act(() => {
+        track.onended?.();
+        if (action === "cancel") result.current.speech.cancel();
+        if (action === "unmount") unmount();
+        if (action === "scope") rerender({ owner: { ...chat, scope: "space" } });
+      });
+      await act(async () => {
+        finalData?.({ data: audio });
+        stopped?.();
+      });
+      expect(convert).not.toHaveBeenCalled();
+      expect(chat.setDraft).not.toHaveBeenCalled();
+      expect(chat.send).not.toHaveBeenCalled();
+      expect(track.stop).toHaveBeenCalledOnce();
+    } finally {
+      convert.mockRestore();
+    }
+  },
+);
+
+it("keeps Chat recovery inert after permission denial and after a successful retry of permission", async () => {
+  const { result } = setup();
+  vi.mocked(navigator.mediaDevices.getUserMedia).mockRejectedValueOnce(new DOMException("", "NotAllowedError"));
+  await act(async () => result.current.start());
+  expect(result.current.state).toMatchObject({ phase: "error", destination: "text" });
+  expect(transcribe).not.toHaveBeenCalled();
+  expect(interrupted).not.toHaveBeenCalled();
+  await act(async () => result.current.start());
+  expect(result.current.state.phase).toBe("recording");
+  expect(transcribe).not.toHaveBeenCalled();
+});
+
+it("aborts interrupted STT on context change and ignores the old provider response", async () => {
+  let reply!: (text: string) => void;
+  const convert = vi.spyOn(editorSpeech, "transcribeEditorSpeech").mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        reply = resolve;
+      }),
+  );
+  const original = {
+    conversationId: "chat",
+    spaceId: "space",
+    scope: "ALL_SPACES",
+    draft: "",
+    setDraft: vi.fn(),
+    send: vi.fn(),
+  } as unknown as ChatController;
+  const next = { ...original, scope: "space", setDraft: vi.fn(), send: vi.fn() } as ChatController;
+  const { result, rerender } = renderHook(({ owner }) => useChatSpeech(owner), { initialProps: { owner: original } });
+  try {
+    await act(async () => result.current.start());
+    await act(async () => track.onended?.());
+    expect(convert).toHaveBeenCalledOnce();
+    const [, signal] = convert.mock.calls[0];
+    rerender({ owner: next });
+    expect(signal.aborted).toBe(true);
+    await act(async () => reply("Запоздалый результат"));
+    expect(original.setDraft).not.toHaveBeenCalled();
+    expect(next.setDraft).not.toHaveBeenCalled();
+    expect(original.send).not.toHaveBeenCalled();
+    expect(next.send).not.toHaveBeenCalled();
+  } finally {
+    convert.mockRestore();
+  }
+});
+
+it.each(["Chat", "editor"])(
+  "requires a fresh %s gesture after hiding during microphone permission",
+  async (surface) => {
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    const request = vi.mocked(navigator.mediaDevices.getUserMedia);
+    let grant!: (stream: MediaStream) => void;
+    request.mockReturnValueOnce(
+      new Promise((resolve) => {
+        grant = resolve;
+      }),
+    );
+    const { result } = surface === "Chat" ? setup() : renderHook(() => useSpeechRecorder(transcribe, transcript));
+    const start = vi.spyOn(Recorder.prototype, "start");
+    try {
+      let starting!: Promise<void>;
+      act(() => {
+        starting = result.current.start();
+      });
+      expect(request).toHaveBeenCalledOnce();
+      act(() => {
+        hidden.mockReturnValue(true);
+        document.dispatchEvent(new Event("visibilitychange"));
+        hidden.mockReturnValue(false);
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await act(async () => {
+        grant({ getTracks: () => [track] } as unknown as MediaStream);
+        await starting;
+      });
+      expect(start).not.toHaveBeenCalled();
+      expect(track.stop).toHaveBeenCalledOnce();
+      expect(transcribe).not.toHaveBeenCalled();
+      expect(transcript).not.toHaveBeenCalled();
+      expect(interrupted).not.toHaveBeenCalled();
+      expect(result.current.state.phase).toBe("idle");
+
+      await act(async () => result.current.start());
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(start).toHaveBeenCalledOnce();
+      expect(result.current.state.phase).toBe("recording");
+    } finally {
+      hidden.mockRestore();
+      start.mockRestore();
+    }
+  },
+);

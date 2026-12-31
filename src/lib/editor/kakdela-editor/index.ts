@@ -43,3 +43,5 @@ export type {
   EditorConnectionsOptions,
 } from "./connections/types";
 export { editorConnectionBindings, connectionIdentityKey } from "./connections/plugin";
+
+export { dropIntoAudioBlock } from "./feature/audio";

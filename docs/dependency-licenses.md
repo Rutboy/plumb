@@ -40,3 +40,20 @@ The table groups exact versions by the materials reviewed and their presence in 
 | `winapi-i686-pc-windows-gnu 0.4.0`, `winapi-x86_64-pc-windows-gnu 0.4.0` | Windows GNU | Sources carry winapi-rs developer notices. [The upstream workspace](https://github.com/retep998/winapi-rs/tree/0.3) supplies the MIT and Apache-2.0 texts. The Windows installer uses MSVC. |
 
 Apple system frameworks are dynamically linked from macOS. Plumb packages its build outputs and does not bundle Xcode or the SDK. The objc2 notices retain upstream's caveat about SDK-derived bindings. The [Xcode agreement, §2.2.D](https://www.apple.com/legal/sla/docs/xcode.pdf) addresses distribution of macOS applications outside the Mac App Store.
+
+## Media executables
+
+The desktop bundle adds separately built FFmpeg and ffprobe 8.1.4 executables
+under LGPL-2.1-or-later. They communicate through inherited standard handles
+and have no Cargo or npm dependency. The [build recipe](../scripts/build-media.sh)
+pins the SHA-256 of the unmodified upstream source archive and disables
+networking, automatic library discovery, GPL and nonfree components. Only the
+listed demuxers, audio decoders, AAC and PCM encoders and required filters are
+enabled. `fd` and `pipe` are the only protocols. The installer includes the
+upstream LGPL notice and exact source reference under `licenses/ffmpeg/`.
+
+For distribution, make the [8.1.4 source archive](https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz)
+and this release's build recipe available alongside the matching installers.
+Verify the notices and the two executables in each delivered package and confirm
+that the packaged programs have no third-party dynamic library requirements.
+The separate FFmpeg used to generate synthetic fixtures is test tooling.

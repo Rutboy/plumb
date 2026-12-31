@@ -1,3 +1,6 @@
+import { createLocalAudio } from "@/local-audio";
+import { captureNativeDrop, nativeDropTracking } from "@/lib/editor/native-file-drop";
+import { dropIntoAudioBlock } from "./index";
 import { setLanguage } from "@/i18n";
 import { createMarkdownPersistenceController, createReliableMarkdownListener } from "@/lib/editor/milkdown-reliability";
 import { local } from "@/platform";
@@ -24,18 +27,27 @@ vi.mock("sonner", () => ({
   ),
 }));
 
-const assetUrl = "http://asset.localhost/recording.webm";
-vi.mock("@/platform", async (load) => ({
-  ...(await load<typeof import("@/platform")>()),
-  attachmentUrl: async () => assetUrl,
-  local: { exportAttachment: vi.fn(async () => true) },
+const assetUrl = "http://asset.localhost/recording.m4a";
+const invoke = vi.hoisted(() => vi.fn());
+vi.mock("@tauri-apps/api/core", async (load) => ({
+  ...(await load<typeof import("@tauri-apps/api/core")>()),
+  invoke,
 }));
+vi.mock("@/platform", async (load) => {
+  const actual = await load<typeof import("@/platform")>();
+  return {
+    ...actual,
+    attachmentUrl: async () => assetUrl,
+    local: { ...actual.local, exportAttachment: vi.fn(async () => true) },
+  };
+});
 
 const id = "11111111-1111-4111-8111-111111111111";
 
 const href = `/api/audio/${id}`;
 
 const markdown = `[Аудиозапись](${href})`;
+const imported = { id, kind: "audio", filename: `${id}.m4a`, name: "capture.m4a", size: 15 };
 
 const editors: KakDelaEditor[] = [];
 
@@ -65,6 +77,7 @@ afterAll(() => {
 afterEach(async () => {
   setLanguage("en");
   vi.mocked(local.exportAttachment).mockClear();
+  invoke.mockReset();
   await Promise.all(editors.splice(0).map((editor) => editor.destroy()));
   // Milkdown retains resolved initialization timeouts. Cancel this fixture's
   // callbacks after editor teardown, before the jsdom globals are removed.
@@ -90,7 +103,8 @@ function sessionMock(src: string) {
     pause: vi.fn(),
     resume: vi.fn(),
     finish: vi.fn(),
-    upload: vi.fn(async () => {}),
+    drop: vi.fn(async () => {}),
+    cancelImport: vi.fn(),
     retryUpload: vi.fn(async () => {}),
     pick: vi.fn(async () => {}),
     destroy: vi.fn(),
@@ -104,8 +118,18 @@ function sessionMock(src: string) {
   };
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
 async function openAudioMenu(root: HTMLElement) {
-  const trigger = root.querySelector('[aria-label="Действия с аудио"]')!;
+  const trigger = await within(root).findByRole("button", { name: "Действия с аудио" });
   fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: "mouse" });
   await waitFor(() => expect(document.querySelector('[role="menu"]')).not.toBeNull());
 }
@@ -115,6 +139,8 @@ async function create(
   canCreate = true,
   experience: "desktop" | "mobile" = "desktop",
   extensions?: KakDelaEditorConfig["extensions"],
+  useNativeSession = false,
+  ai?: KakDelaEditorConfig["ai"],
 ) {
   const root = document.createElement("div");
   root.className = "kakdela-editor";
@@ -127,10 +153,12 @@ async function create(
     initialValue: markdown,
     experience,
     extensions,
+    ai,
     audio: {
       canCreate: () => canCreate,
       onEntitlementRequired: required,
       createSession(src, onPersisted) {
+        if (useNativeSession) return createLocalAudio(src, onPersisted, "ru", () => {});
         const mock = sessionMock(src);
         sessions.push(mock);
         persisted.push(onPersisted);
@@ -152,6 +180,101 @@ async function create(
     markdown: () => editor.editor.action((ctx) => ctx.get(serializerCtx)(view.state.doc)),
   };
 }
+
+it("keeps the floating AI action clear of audio controls through scrolling, menu dismissal, and phase changes", async () => {
+  const provider = vi.fn(async function* () {
+    yield "Результат";
+  });
+  const app = await create(`Текст рядом\n\n${markdown}\n\n${markdown}`, true, "desktop", undefined, false, {
+    provider,
+  });
+  const original = app.markdown();
+  const trigger = document.querySelector<HTMLButtonElement>(".kakdela-ai-floating-trigger")!;
+  await waitFor(() => expect(app.root.querySelectorAll(".kakdela-audio")).toHaveLength(2));
+  const cards = [...app.root.querySelectorAll<HTMLElement>(".kakdela-audio")];
+  let scroll = 0;
+  const baseTop = 424;
+  const more = cards.map((card) => within(card).getByRole("button", { name: "Действия с аудио" }));
+  vi.spyOn(trigger, "getBoundingClientRect").mockImplementation(() => {
+    const translated = Number.parseFloat(trigger.style.translate.split(" ")[1] ?? "0");
+    return new DOMRect(596, baseTop + translated, 44, 44);
+  });
+  const nativeBounds = HTMLElement.prototype.getBoundingClientRect;
+  const bounds = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    // Install geometry before the phase change so its first animation frame
+    // sees the new controls even if React commits before the role query.
+    const index = cards.findIndex((card) => card.contains(this));
+    if (
+      index >= 0 &&
+      this.matches(
+        ".kakdela-audio-more, .kakdela-audio-recorder-controls > button:last-child, .kakdela-audio-status > button",
+      )
+    ) {
+      return new DOMRect(578, 362 + index * 57 - scroll, 44, 44);
+    }
+    return nativeBounds.call(this);
+  });
+  const hit = vi.fn((x: number, y: number) => {
+    if (document.body.style.pointerEvents === "none") return [];
+    return cards.filter((_, index) => {
+      const top = 346 + index * 57 - scroll;
+      return x >= 24 && x < 640 && y >= top && y < top + 72;
+    });
+  });
+  const originalHit = Object.getOwnPropertyDescriptor(document, "elementsFromPoint");
+  Object.defineProperty(document, "elementsFromPoint", { configurable: true, value: hit });
+  try {
+    fireEvent.scroll(window);
+    await waitFor(() => expect(trigger.style.translate).toBe("0px -110px"));
+    // A second positioning frame reads a translated rectangle but must still
+    // calculate from the unshifted trigger, even without any geometry changes.
+    hit.mockClear();
+    fireEvent.scroll(window);
+    await waitFor(() => expect(hit).toHaveBeenCalled());
+    expect(trigger.style.translate).toBe("0px -110px");
+
+    await openAudioMenu(cards[1]!);
+    await waitFor(() => expect(document.body.style.pointerEvents).toBe("none"));
+    scroll = 30;
+    fireEvent.scroll(window);
+    await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+    expect(trigger.style.translate).toBe("0px -110px");
+    fireEvent.keyDown(document.querySelector('[role="menu"]')!, { key: "Escape" });
+    await waitFor(() => expect(more[1]).toHaveFocus());
+    await waitFor(() => expect(trigger.style.translate).toBe("0px -140px"));
+    await openAudioMenu(cards[1]!);
+    fireEvent.keyDown(document.querySelector('[role="menu"]')!, { key: "Escape" });
+    await waitFor(() => expect(more[1]).toHaveFocus());
+
+    scroll = 160;
+    fireEvent.scroll(window);
+    await waitFor(() => expect(trigger.style.translate).toBe(""));
+    scroll = 0;
+    app.sessions[1]!.update({ phase: "recording" });
+    const stop = await within(cards[1]!).findByRole("button", { name: "Завершить запись" });
+    await waitFor(() => expect(trigger.style.translate).toBe("0px -110px"));
+
+    stop.focus();
+    expect(stop).toHaveFocus();
+    hit.mockClear();
+    app.sessions[1]!.update({ phase: "importing" });
+    await within(cards[1]!).findByRole("button", { name: "Отменить импорт" });
+    await waitFor(() => {
+      expect(hit).toHaveBeenCalled();
+      expect(trigger.style.translate).toBe("0px -110px");
+    });
+    trigger.click();
+    expect(document.querySelector(".kakdela-ai-prompt-input")).toHaveFocus();
+    expect(app.markdown()).toBe(original);
+    expect(provider).not.toHaveBeenCalled();
+  } finally {
+    bounds.mockRestore();
+    if (originalHit) Object.defineProperty(document, "elementsFromPoint", originalHit);
+    else Reflect.deleteProperty(document, "elementsFromPoint");
+  }
+});
 
 it("marks async recording completion dirty, emits the portable link, and reopens it after remount", async () => {
   const persistence = createMarkdownPersistenceController("");
@@ -256,7 +379,7 @@ it("blocks an audio draft move and moves the ready audio with its original occur
   expect(redo(view.state, view.dispatch)).toBe(true);
   const reopened = await create(app.markdown());
   expect(reopened.view.state.doc.firstChild?.attrs).toEqual(original.attrs);
-  expect(app.sessions.every(({ session }) => vi.mocked(session.upload).mock.calls.length === 0)).toBe(true);
+  expect(app.sessions.every(({ session }) => vi.mocked(session.drop).mock.calls.length === 0)).toBe(true);
 });
 
 it.each([
@@ -286,14 +409,14 @@ it.each(["desktop", "mobile"] as const)(
   async (experience) => {
     const app = await create("", true, experience);
     app.editor.editor.action((ctx) => runBlockInsert(ctx, "audio"));
-    await waitFor(() => expect(app.root).toHaveTextContent("Запись до 3 часов · аудиофайл"));
+    await waitFor(() => expect(app.root).toHaveTextContent("Запись до 3 часов · аудио или видео"));
     expect(app.root).toHaveTextContent("до 3 часов");
     const mock = app.sessions[0]!;
     mock.update({ phase: "requesting" });
     await waitFor(() => expect(app.root).toHaveTextContent("Подключаем микрофон"));
     expect(app.root.querySelector('[aria-label="Начать запись"]')).toBeNull();
     mock.update({ phase: "recording", elapsed: 134 });
-    await waitFor(() => expect(app.root.querySelector("output")).toHaveTextContent("02:14"));
+    await waitFor(() => expect(app.root.querySelector("output")).toHaveTextContent("00:02:14"));
     expect(app.root.querySelector('[aria-label="Действия с аудио"]')).toBeNull();
     fireEvent.click(app.root.querySelector('[aria-label="Приостановить запись"]')!);
     expect(mock.session.pause).toHaveBeenCalledOnce();
@@ -317,7 +440,7 @@ it("keeps a failed local recording downloadable and retryable", async () => {
   app.editor.editor.action((ctx) => runBlockInsert(ctx, "audio"));
   const mock = app.sessions[0]!;
   mock.session.downloadDraft = vi.fn();
-  mock.update({ phase: "upload-error", error: "Не удалось загрузить аудио" });
+  mock.update({ phase: "upload-error", error: "Не удалось загрузить аудио", canDownloadDraft: true });
   await waitFor(() => expect(app.root).toHaveTextContent("Не удалось загрузить аудио"));
   expect(app.root.querySelector('[aria-label="Начать запись"]')).toBeNull();
   fireEvent.click([...app.root.querySelectorAll("button")].find((el) => el.textContent === "Скачать запись")!);
@@ -326,13 +449,112 @@ it("keeps a failed local recording downloadable and retryable", async () => {
   expect(mock.session.retryUpload).toHaveBeenCalledOnce();
 });
 
-it("accepts a dropped audio file in the empty block", async () => {
-  const app = await create();
+it("routes a native drop into the existing empty block and saves one managed audio link", async () => {
+  const response = deferred<(typeof imported)[]>();
+  invoke.mockReturnValueOnce(response.promise);
+  const app = await create("", true, "desktop", [nativeDropTracking], true);
   app.editor.editor.action((ctx) => runBlockInsert(ctx, "audio"));
-  await waitFor(() => expect(app.root.querySelector(".kakdela-audio")).not.toBeNull());
-  const file = new File(["recording"], "meeting.wav", { type: "audio/wav" });
-  fireEvent.drop(app.root.querySelector(".kakdela-audio")!, { dataTransfer: { files: [file], types: ["Files"] } });
-  expect(app.sessions[0]!.session.upload).toHaveBeenCalledWith(file);
+  const block = await within(app.root).findByRole("region", { name: "Аудиозапись" });
+  const rawVideo = new File(["synthetic"], "capture.mp4", { type: "video/mp4" });
+  const readBytes = vi.spyOn(rawVideo, "arrayBuffer");
+  fireEvent.drop(block, { dataTransfer: { types: ["Files"], files: [rawVideo] } });
+  expect(readBytes).not.toHaveBeenCalled();
+  expect(invoke).not.toHaveBeenCalled();
+  const ticket = { ticket: "native-ticket", x: 10, y: 10 };
+  const oldHitTest = Object.getOwnPropertyDescriptor(document, "elementFromPoint");
+  Object.defineProperty(document, "elementFromPoint", { configurable: true, value: () => block });
+  try {
+    const target = captureNativeDrop(app.view, ticket);
+    expect(target).toEqual({ audioOnly: true, position: 0 });
+    if (target?.audioOnly) dropIntoAudioBlock(app.view, target.position, ticket.ticket);
+  } finally {
+    Reflect.deleteProperty(document, "elementFromPoint");
+    if (oldHitTest) Object.defineProperty(document, "elementFromPoint", oldHitTest);
+  }
+  expect(invoke).toHaveBeenCalledExactlyOnceWith("import_drop", {
+    ticket: ticket.ticket,
+    audioOnly: true,
+    operation: expect.any(String),
+  });
+  expect(await within(block).findByRole("status")).toHaveTextContent("Импортируем аудио…");
+  expect(app.markdown().trim()).toBe("");
+  response.resolve([imported]);
+  await waitFor(() => expect(app.markdown()).toContain(href));
+  expect(app.view.state.doc.childCount).toBe(1);
+  expect(app.view.state.doc.firstChild?.attrs.label).toBe("capture.m4a");
+  expect(block.querySelector("video")).toBeNull();
+  const reopened = await create(app.markdown());
+  await waitFor(() => expect(reopened.root.querySelector("audio")).toHaveAttribute("src", assetUrl));
+});
+
+it("cancels picker import from its action, restores focus, and allows a second selection", async () => {
+  setLanguage("en");
+  const pending = deferred<(typeof imported)[]>();
+  invoke.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(undefined).mockResolvedValueOnce([imported]);
+  const app = await create("", true, "mobile", undefined, true);
+  app.editor.editor.action((ctx) => runBlockInsert(ctx, "audio"));
+  const ui = within(app.root);
+  const choose = await ui.findByRole("button", { name: "Upload" });
+  choose.focus();
+  fireEvent.click(choose);
+  const cancel = await ui.findByRole("button", { name: "Cancel import" });
+  expect(cancel).toHaveFocus();
+  expect(ui.getByRole("status")).toHaveTextContent("Importing audio…");
+  const pick = invoke.mock.calls[0][1];
+  expect(invoke).toHaveBeenNthCalledWith(1, "pick_attachments", { kind: "audio", operation: expect.any(String) });
+  fireEvent.click(cancel);
+  const retry = await ui.findByRole("button", { name: "Upload" });
+  expect(retry).toHaveFocus();
+  expect(invoke).toHaveBeenNthCalledWith(2, "cancel_audio_import", { operation: pick.operation });
+  expect(app.markdown().trim()).toBe("");
+  fireEvent.click(retry);
+  pending.resolve([imported]);
+  await waitFor(() => expect(app.markdown()).toContain(href));
+  expect(invoke.mock.calls[2][1].operation).not.toBe(pick.operation);
+  expect(app.view.state.doc.childCount).toBe(1);
+});
+
+it.each(["change", "remove"])("cancels an import after confirming a conflicting %s to the block", async (change) => {
+  const pending = deferred<(typeof imported)[]>();
+  invoke.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(undefined);
+  const app = await create("", true, "desktop", undefined, true);
+  app.editor.editor.action((ctx) => runBlockInsert(ctx, "audio"));
+  fireEvent.click(await within(app.root).findByRole("button", { name: "Загрузить" }));
+  const { view } = app;
+  const before = view.state.doc;
+  view.dispatch(
+    change === "remove"
+      ? view.state.tr.delete(0, before.firstChild!.nodeSize)
+      : view.state.tr.setNodeAttribute(0, "label", "Другое"),
+  );
+  expect(view.state.doc).toBe(before);
+  const prompt = await within(document.body).findByRole("alertdialog", { name: "Отменить импорт аудио?" });
+  fireEvent.click(within(prompt).getByRole("button", { name: "Отменить импорт" }));
+  await waitFor(() => expect(view.state.doc).not.toBe(before));
+  expect(invoke).toHaveBeenNthCalledWith(2, "cancel_audio_import", { operation: invoke.mock.calls[0][1].operation });
+  pending.resolve([imported]);
+  await pending.promise;
+  expect(app.markdown().trim()).toBe("");
+});
+
+it("keeps a native replacement attached to the same block through unrelated edits", async () => {
+  const pending = deferred<(typeof imported)[]>();
+  invoke.mockReturnValueOnce(pending.promise);
+  const old = "/api/audio/22222222-2222-4222-8222-222222222222";
+  const app = await create(`[Старая запись](${old})`, true, "desktop", undefined, true);
+  await openAudioMenu(app.root);
+  fireEvent.click(within(document.body).getByRole("menuitem", { name: "Заменить файл" }));
+  expect(app.markdown()).toContain(old);
+  const { view } = app;
+  view.dispatch(
+    view.state.tr.insert(0, view.state.schema.nodes.paragraph!.create(null, view.state.schema.text("Before"))),
+  );
+  pending.resolve([imported]);
+  await waitFor(() => expect(app.markdown()).toContain(href));
+  expect(app.markdown()).toMatch(/^Before/);
+  expect(app.markdown()).not.toContain(old);
+  expect(view.state.doc.child(1).attrs.src).toBe(href);
+  expect(app.root.querySelectorAll(".kakdela-audio")).toHaveLength(1);
 });
 
 it("clears a playback failure after successful retry without changing the saved audio", async () => {
@@ -512,7 +734,7 @@ it("updates live readonly controls and rejects a late upload without changing pe
   fireEvent.drop(app.root.querySelector(".kakdela-audio")!, {
     dataTransfer: { types: ["Files"], files: [new File(["audio"], "a.wav", { type: "audio/wav" })] },
   });
-  expect(app.sessions[0]!.session.upload).not.toHaveBeenCalled();
+  expect(app.sessions[0]!.session.drop).not.toHaveBeenCalled();
   app.sessions[0]!.update({ src: href, phase: "ready" });
   expect(app.persisted[0]!(href)).toBe(false);
   expect(app.markdown()).toBe(before);
@@ -520,4 +742,61 @@ it("updates live readonly controls and rejects a late upload without changing pe
   expect(app.persisted[0]!(href)).toBe(true);
   expect(app.markdown()).toContain(href);
   expect(app.markdown().trim()).toMatch(/"kakdela-audio:[0-9a-f-]{36}"\)$/);
+});
+
+it("flushes a recorded fragment, applies the native audio link through ProseMirror and discards the draft", async () => {
+  class Capture {
+    static isTypeSupported = () => true;
+    readonly mimeType = "audio/mp4";
+    state = "inactive";
+    ondataavailable?: (event: { data: Blob }) => void;
+    onstop?: () => void;
+
+    start() {
+      this.state = "recording";
+    }
+    stop() {
+      this.state = "inactive";
+      queueMicrotask(() => {
+        this.ondataavailable?.({ data: new Blob(["synthetic"], { type: this.mimeType }) });
+        this.onstop?.();
+      });
+    }
+  }
+  const stop = vi.fn();
+  const capture = vi.fn(async () => ({ getTracks: () => [{ stop }] }));
+  const originalRecorder = globalThis.MediaRecorder;
+  const originalDevices = Object.getOwnPropertyDescriptor(navigator, "mediaDevices");
+  globalThis.MediaRecorder = Capture as unknown as typeof MediaRecorder;
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: capture } });
+  const commands: string[] = [];
+  invoke.mockImplementation(async (command: string) => {
+    commands.push(command);
+    if (command === "begin_recording") return id;
+    if (command === "save_recording") return imported;
+  });
+  try {
+    const app = await create("", true, "desktop", undefined, true);
+    app.editor.editor.action((ctx) => runBlockInsert(ctx, "audio"));
+    const record = await within(app.root).findByRole("button", { name: "Начать запись" });
+    record.focus();
+    fireEvent.click(record);
+    expect(capture).toHaveBeenCalledOnce();
+    const finish = await within(app.root).findByRole("button", { name: "Завершить запись" });
+    expect(app.root.querySelector("output")?.textContent).toBe("00:00:00");
+    finish.focus();
+    fireEvent.click(finish);
+    await waitFor(() => {
+      expect(app.view.state.doc.firstChild?.attrs.src).toBe(href);
+      expect(app.root.querySelector(".kakdela-audio-player")).not.toBeNull();
+      expect(app.root.contains(document.activeElement)).toBe(true);
+    });
+    expect(commands).toEqual(["begin_recording", "append_recording", "save_recording", "discard_recording"]);
+    expect(stop).toHaveBeenCalledOnce();
+  } finally {
+    Reflect.deleteProperty(navigator, "mediaDevices");
+    if (originalDevices) Object.defineProperty(navigator, "mediaDevices", originalDevices);
+    if (originalRecorder === undefined) Reflect.deleteProperty(globalThis, "MediaRecorder");
+    else globalThis.MediaRecorder = originalRecorder;
+  }
 });

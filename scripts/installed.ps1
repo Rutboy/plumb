@@ -76,6 +76,8 @@ function Install-PackageFixture([string]$Version) {
     if ($Version -eq $candidateVersion) {
         node scripts/verify-release-binary.mjs $env:PLUMB_TEST_INSTALL
         if ($LASTEXITCODE) {throw 'Release markers'}
+        node scripts/verify-media.mjs $dir
+        if ($LASTEXITCODE) {throw 'Media executables'}
         node scripts/verify-bundle-notices.mjs "$dir/licenses"
         if ($LASTEXITCODE) {throw 'License payload'}
     }

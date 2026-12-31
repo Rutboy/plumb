@@ -132,7 +132,9 @@ The common `components/ai/speech` hook owns recording, timer, real analyser samp
 | [OpenAI](https://developers.openai.com/api/docs/guides/speech-to-text) | `api.openai.com/v1/audio/transcriptions` | `gpt-transcribe`, multipart WAV file, JSON response |
 | [OpenRouter](https://openrouter.ai/docs/guides/overview/multimodal/stt) | `openrouter.ai/api/v1/audio/transcriptions` | [`openai/gpt-transcribe`](https://openrouter.ai/openai/gpt-transcribe), JSON base64 WAV in `input_audio`, fallbacks disabled |
 
-Rust uses the same fixed HTTPS client and credential store as editor AI. Neither operation retries automatically. Provider language detection is left enabled. The native decoder uses Symphonia and opus-decoder, linked at build time on both desktop targets. The user needs no command-line tools. Unsupported codecs, corrupt media or excessive duration stop processing. Dictation uses bounded in-memory PCM and the quietest 100 ms window between 45 and 60 seconds. Audio blocks use a streaming duration and digest pass followed by streaming conversion to mono 16 kHz PCM16 WAV. Each request covers at most 60 seconds. A three-hour source produces 180 parts. Codec alignment of up to one second is tolerated at the limit. The source stays read-only. The worker keeps a segment and the input digest list in memory, and creates no scratch files.
+Rust uses the same fixed HTTPS client and credential store as editor AI. Neither operation retries automatically. Provider language detection is left enabled. Unsupported codecs, corrupt media or excessive duration stop processing. [Dictation](../src-tauri/src/ai/decode.rs) copies the compressed request (at most 24 MiB) to an anonymous temporary file for the bundled decoder. It checks the container and audio track, rejects video and allows 120 seconds for local processing. It retains up to ten minutes of mono 16 kHz PCM16, tolerates one extra second for packet alignment and splits at the quietest 100 ms window between 45 and 60 seconds. Closing the handle removes the temporary input.
+
+[Audio jobs](../src-tauri/src/ai/jobs.rs) read the immutable source twice. The first pass checks duration and hashes each minute of WAV. The second verifies each segment before use. Both passes have a 720-second local processing budget each, excluding provider waits. Symphonia and opus-decoder preserve existing checkpoint hashes. When the initial decode of a WebM recording fails, the worker can retry locally with the bundled decoder for audio-only Opus. The chosen decoder stays fixed for the second pass. A mismatch with any saved transcript checkpoint stops the job before provider submission and preserves earlier results.
 
 The `audio_job` command reads or changes a job. One process-local worker wakes on bootstrap and admission. It processes one job at a time outside the editor lifetime. It checks managed file identity, current Markdown occurrence, provider, connection version and key for new submissions. It never holds the store across decoding or a network await. A generation change cancels in-flight delivery. STT requests have 65-second dictation and 180-second background deadlines. Summary stages reuse the editor transport with a 600-second deadline and a single submission. Successful parts form one whitespace-normalized paragraph, limited to 750,000 UTF-16 units. A summary waits for this shared transcript. Cancelling the summary leaves the shared transcription available.
 
@@ -143,6 +145,17 @@ The current editor drains pending input, resolves the unique block using the Mar
 ## Chat
 
 The journal shell hosts the existing `ChatView` at `/chat` and `/chat/<id>`. The sidebar lists personal conversations across the library. A new conversation defaults to the active workspace. Existing conversations keep their own context. Opening Chat or editing a draft sends no workspace content. The composer uses the shared recorder and dictation command. Recognition writes editable text to the original draft before an explicit voice send. Route changes cancel the recorder. The recording is transient.
+
+A user action reserves the [microphone](../src/lib/client/microphone.ts) for one
+of Chat, editor dictation or an audio block. Hiding the window during startup
+invalidates that request even if permission arrives after the window returns.
+A late stream is stopped. An already active meeting recording can continue.
+For an active Chat dictation, interruption or hiding the window stops capture
+and requests recognition of the nonempty part once, for the original draft
+only. A pending Send cannot dispatch that message. Cancellation or leaving
+the conversation suppresses late results. Interrupted editor dictation
+requires explicit retry. [Audio block recording](storage.md#editor-audio-recording)
+stays local until a separate AI action.
 
 Only the main window has the typed `chat` command. The service issues a one-use UUID. Admission checks the expected last run and web preference, then commits the user turn, answer identity and operation before launching the native task. A second delivery can look up the accepted run. A deleted conversation has no reusable admission ticket. On each external step the service checks the selected provider, vault key and connection version and records a submission receipt. No connection or database lock is held over network waits. The guarded database write rejects cancelled or invalidated work.
 
@@ -191,6 +204,42 @@ On the first local call the model declares the change types requested by the use
 
 The isolated authorization check receives the composer scope from the admitted conversation revision. A single browse result under ALL_SPACES cannot impersonate CURRENT_SPACE. For new notes, an omitted folder means the root in the selected workspace. When only a proposal is displayed, the reviewer checks the exact batch without assessing an unused draft. The host supplies the neutral prepared status. Mixed proposals with sourced prose retain per-block proof checks. The separate intent verdict, complete evidence checks and native policy still gate execution. Ask is the default. Auto also needs an unchanged conversation policy epoch, successful review of the proposed changes against the user request, and an available Chat view. When the editor is mounted, the proposal requires manual review. This conservative desktop rule protects unsaved input, editor AI and summary insertions. Navigation waits during commits. Replacement proposals and manually edited destinations require confirmation. Applying, rejecting, checking or undoing never calls the provider.
 
+### Native audio import
+
+For replacement and new audio blocks, the main renderer calls
+`pick_attachments({ kind: "audio", operation })` or
+`import_drop({ ticket, audioOnly: true, operation })`. The picker accepts one
+file and returns an empty list on dismissal. Drop requires one file and consumes
+a native one-use ticket. Each succeeds with one existing `Attachment` record
+with `kind: "audio"`, a managed `.m4a` filename and the output byte count.
+The attachment commit precedes the renderer's existing Markdown save. Update the
+block only after success and retain the prior attachment reference on error.
+
+`operation` is an optional renderer-generated UUID. Use a fresh UUID per
+selection to enable `cancel_audio_import({ operation })`. Cancellation takes
+effect before publication, and a conflicting active operation returns
+`conflict`. While a cancelled import finishes cleanup, one cancellable retry
+can wait up to two seconds for its slot. Closing the window cancels both.
+Rejections include
+`audio_invalid` for invalid media or inconsistent bytes, `audio_unsupported`
+for unsupported media, `audio_no_track` for video without audio,
+`audio_cancelled`, `audio_timeout`, `too_large` and existing storage errors.
+
+The shared probe opens only native file handles and accepts up to 64 streams,
+up to 32 channels per audio stream and a positive sample rate up to 384 kHz.
+It selects the first supported default audio track or the first supported track
+in container order. The editor accepts MP4, MOV, WebM, MKV and AVI plus audio
+files. The original source is privately staged with a 1 GiB bound. The selected
+audio's actual decoded PCM determines the three-hour limit. For AAC-LC in
+MOV-family containers the selected track duration can account for up to one
+final packet of padding (1,024 samples plus 1 ms rounding tolerance) if that
+duration is positive and within the limit. The saved output is
+audio-only mono AAC-LC M4A, bounded at 120 MiB and checked by decoding before
+publication. Picture duration and incoming metadata do not lengthen the
+attachment. FFmpeg and ffprobe are built and packaged with Plumb. They receive
+inherited descriptors and bounded buffers, without a renderer-controlled path
+or network protocol.
+
 ### Chat attachments
 
 The paperclip and native drop tickets select up to ten files per message. Preparation is local. The main provider sees a catalog of at most 100 accepted files with names, versions, formats and message positions. After Send it can request extracts, speech recognition or a summary. For sensitive files consider both provider processing and optional public web research before sending. Draft files never enter history or model input.
@@ -203,7 +252,7 @@ The [document extractor](../src-tauri/extractor/src/lib.rs) uses an import-free 
 
 For a sum or sum of products the model selects a complete table citation, one or two distinct column names and up to four typed equality conditions joined by AND. Rust verifies unique headers, offsets, row and column coverage, formula cache availability and numeric cell types. It enumerates the matching rows itself, uses checked decimal arithmetic on extracted values with up to six fractional digits per operand, and shows the filter, source rows, operands and result. Partial windows, unsupported precision, ambiguous headers, no matching rows and overflow do not produce a total. A reviewed multiplication in prose can be reconstructed only for an unambiguous two-column product with operand proofs and a selection label. Whole-row proofs must match the selected rows exactly, including their types and multiplicities. Other analyses still depend on semantic interpretation. There is no expression interpreter or provider access to SQL.
 
-[Recording tools](../src-tauri/src/ai/chat/recordings.rs) accept MP3, M4A, WAV, OGG, WEBM, AAC, FLAC, MP4 and MOV with a supported audio codec. Up to three recordings of 64 MiB and three hours each share the ten-file limit. Video contributes sound only. The existing native Symphonia and Opus pipeline checks container and duration, records per-minute WAV hashes and produces bounded 16 kHz mono chunks again on demand. This native decoder runs in the app process, outside the document VM. No external decoder is installed.
+[Recording tools](../src-tauri/src/ai/chat/recordings.rs) accept MP3, M4A, WAV, OGG, WEBM, AAC, FLAC, MP4 and MOV with a supported audio codec. Up to three recordings of 64 MiB and three hours each share the ten-file limit. Video contributes sound only. The [native media pipeline](#native-audio-import) shared with the editor checks the container, picks the audio track and decodes bounded 16 kHz mono WAV chunks in both passes. Inspection stores the decoder version and per-minute WAV hashes. Existing manifests without a decoder version keep the original Symphonia and Opus path to preserve their checkpoint hashes. A decoder change must preserve the byte contract for recorded manifests or retain the versioned decoder.
 
 Chat reuses the editor STT transport, response reader, 18,000-unit splitting and five-level reduction with the current question. Each paid media stage uses a submitted receipt, a profile check and a guarded result. Up to 240 media calls per run, 180 seconds per STT part and 600 seconds per text step are further constrained by the run deadline. Confirmed parts survive a different question. The text stage also keys on the question and input. Only explicit retry may reuse a confirmed initial media tool choice with the same input, policy and connection. Startup never resubmits an interrupted operation. The original conversation still shows saved results and files.
 

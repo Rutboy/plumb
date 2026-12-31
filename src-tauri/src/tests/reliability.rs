@@ -350,6 +350,12 @@ fn crash_worker() {
         "import-staged" | "import-renamed" => {
             store.import_bytes("file", b"new file").unwrap();
         }
+        "audio-import-linked" => {
+            let source = root.join("silence.wav");
+            fs::write(&source, silence_wav()).unwrap();
+            let audio = Store::prepare_audio(&source, &store.root, || true).unwrap();
+            store.publish_audio(audio, || true).unwrap();
+        }
         "backup" => {
             store.backup(&root).unwrap();
         }
@@ -372,6 +378,7 @@ fn kill_and_reopen_real_wal_and_files() {
         "notes-after",
         "import-staged",
         "import-renamed",
+        "audio-import-linked",
         "backup",
         "restore-rows",
         "restore-before",
@@ -443,6 +450,16 @@ fn kill_and_reopen_real_wal_and_files() {
         );
         assert_eq!(store.attachment(&file).is_ok(), !replaced);
         assert_eq!(store.attachment(&new_file).is_ok(), replaced);
+        if stage == "audio-import-linked" {
+            assert_eq!(store.root.join("media").read_dir().unwrap().count(), 1);
+            assert!(!store.root.read_dir().unwrap().any(|entry| {
+                entry
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(".note-import-")
+            }));
+        }
         if stage.starts_with("notes-") {
             let committed = stage == "notes-after";
             let payload: Value =

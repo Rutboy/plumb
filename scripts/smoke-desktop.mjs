@@ -2,13 +2,24 @@ import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  constants,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:net";
 import { join, normalize, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { chromium, expect } from "@playwright/test";
-import { checkFileDrop, editorSmoke, reopenMoved } from "./editor-smoke.mjs";
+import { checkFileDrop, desktopPointer, editorSmoke, reopenMoved } from "./editor-smoke.mjs";
 import { requireWindowsInstall } from "./require-hosted.mjs";
 
 const exe = process.env.PLUMB_TEST_INSTALL;
@@ -29,8 +40,16 @@ if (
   process.argv.includes("--storage") ||
   process.argv.includes("--storage-window") ||
   process.argv.includes("--ai") ||
+  process.argv.includes("--media-guards") ||
+  process.argv.includes("--media-cancel") ||
+  process.argv.includes("--media-notes") ||
+  process.argv.includes("--media-files") ||
+  process.argv.includes("--chat-video") ||
   process.argv.includes("--chat") ||
   process.argv.includes("--audio-ai") ||
+  process.argv.includes("--recording-memory") ||
+  process.argv.includes("--recording") ||
+  process.argv.includes("--video") ||
   process.argv.includes("--workspace-preference")
 ) {
   assert(process.env.PLUMB_TEST_LIBRARY, "This test requires an explicit disposable PLUMB_TEST_LIBRARY");
@@ -44,6 +63,24 @@ const scratch = resolve(".tooling", "desktop-smoke");
 const library = process.env.PLUMB_TEST_LIBRARY
   ? resolve(process.env.PLUMB_TEST_LIBRARY)
   : join(process.env.APPDATA, "app.plumb.desktop");
+const systemAudio = process.argv.includes("--system-audio");
+if (systemAudio) {
+  assert.deepEqual(process.argv.slice(2), ["--system-audio"]);
+  assert.equal(process.env.ACCEPTANCE_HOST, "github-hosted");
+  assert.equal(process.env.GITHUB_ACTIONS, "true");
+  assert.equal(process.env.GITHUB_EVENT_NAME, "workflow_dispatch");
+  assert.equal(process.env.GITHUB_REPOSITORY, "Rutboy/plumb");
+  assert.equal(process.env.WINDOWS_AUDIO_PROBE, "true");
+  if (process.env.PLUMB_AUDIO_STAGE === "long") assert.equal(process.env.WINDOWS_AUDIO_CAPTURE, "true");
+  else {
+    assert.equal(process.env.WINDOWS_AUDIO_DEVICES, "true");
+    assert(["blocked", "devices"].includes(process.env.PLUMB_AUDIO_STAGE));
+  }
+  assert.match(process.env.PLUMB_TEST_ROUTER ?? "", /^[1-9]\d*$/);
+  assert(!process.env.PLUMB_TEST_RECORD && !process.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS);
+  assert.equal(library, join(process.env.RUNNER_TEMP, "plumb-audio-probe", "library"));
+  assert(!existsSync(library));
+}
 const marker = join(library, ".plumb-smoke-profile");
 const hosted = process.argv.some((s) => s.startsWith("--ci-") || s === "--native-backup");
 const upgradeBackup = process.argv.length === 3 && process.argv[2] === "--ci-upgrade-backup";
@@ -63,8 +100,19 @@ if (profiling) {
 }
 if (existsSync(join(library, "plumb.sqlite3")))
   assert(existsSync(marker), "Use a disposable Windows account or a fresh Plumb library");
+if (process.argv.includes("--recording-memory")) {
+  assert.deepEqual(process.argv.slice(2), ["--recording-memory"]);
+  assert(!existsSync(library), "Recording memory measurements require a fresh library");
+}
 if (process.argv.includes("--calendar-access")) {
   assert(!existsSync(library), "Use a fresh disposable calendar access library");
+}
+if (
+  ["--media-guards", "--media-cancel", "--media-notes", "--media-files", "--chat-video"].some((option) =>
+    process.argv.includes(option),
+  )
+) {
+  assert(!existsSync(library), "Media scenarios require a fresh disposable library");
 }
 if (process.argv.includes("--workspace-preference")) {
   assert(!existsSync(join(library, "plumb.sqlite3")), "Workspace preference checks require an empty library");
@@ -78,6 +126,10 @@ const network = [];
 const runFile = promisify(execFile);
 const localHosts = ["tauri.localhost", "ipc.localhost", "asset.localhost"];
 const testRecording = process.env.PLUMB_TEST_RECORD === "1";
+const testConsent = process.argv.includes("--consent");
+if (testConsent) {
+  assert(testRecording && process.argv.includes("--recording") && process.env.ACCEPTANCE_HOST === "github-hosted");
+}
 const testDownloads = process.env.PLUMB_TEST_DOWNLOADS;
 
 async function getPort() {
@@ -129,7 +181,15 @@ async function expectOneCreationRow(row, size, gap, labelVisible = true) {
   return layout;
 }
 
-async function run(perform, profile, crash = false) {
+async function requestClose(pid) {
+  await runFile(
+    "powershell.exe",
+    ["-NoProfile", "-NonInteractive", "-Command", `if (!(Get-Process -Id ${pid}).CloseMainWindow()) { exit 1 }`],
+    { windowsHide: true },
+  );
+}
+
+async function run(perform, profile, crash = false, onImportClose) {
   const port = await getPort();
   const endpoint = `http://127.0.0.1:${port}`;
   // The test WebView has a loopback-only reject proxy even before CDP attaches.
@@ -151,7 +211,8 @@ async function run(perform, profile, crash = false) {
         "--disable-background-networking",
         "--disable-quic",
         ...(scale ? ["--force-device-scale-factor=" + scale] : []),
-        ...(testRecording ? ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] : []),
+        ...(testRecording ? ["--use-fake-device-for-media-stream"] : []),
+        ...(testRecording && !testConsent ? ["--use-fake-ui-for-media-stream"] : []),
       ].join(" "),
     },
   });
@@ -207,16 +268,12 @@ async function run(perform, profile, crash = false) {
       await exited;
       return;
     }
-    await runFile(
-      "powershell.exe",
-      [
-        "-NoProfile",
-        "-NonInteractive",
-        "-Command",
-        `if (!(Get-Process -Id ${processHandle.pid}).CloseMainWindow()) { exit 1 }`,
-      ],
-      { windowsHide: true },
-    );
+    await requestClose(processHandle.pid);
+    if (onImportClose) {
+      // The cancellation response may reach the renderer before the close event.
+      // Only a confirmed busy notice warrants a second close request.
+      if (await onImportClose(page)) await requestClose(processHandle.pid);
+    }
     if (processHandle.exitCode === null) {
       await Promise.race([
         once(processHandle, "exit"),
@@ -225,6 +282,7 @@ async function run(perform, profile, crash = false) {
         }),
       ]);
     }
+    if (onImportClose) assert.equal(processHandle.exitCode, 0, "Import cancellation must exit normally");
   } finally {
     await browser?.close().catch(() => undefined);
     if (processHandle.exitCode === null) processHandle.kill();
@@ -269,10 +327,243 @@ function silentWav() {
   return wav;
 }
 
+async function dropMedia(page, target, file) {
+  await target.scrollIntoViewIfNeeded();
+  const box = await target.boundingBox();
+  const session = await page.context().newCDPSession(page);
+  try {
+    for (const type of ["dragEnter", "dragOver", "drop"]) {
+      await session.send("Input.dispatchDragEvent", {
+        type,
+        x: box.x + 25,
+        y: box.y + 10,
+        data: { items: [], files: [file], dragOperationsMask: 1 },
+      });
+    }
+  } finally {
+    await session.detach();
+  }
+}
+
 async function playAudio(audio) {
   await expect.poll(() => audio.evaluate((node) => node.readyState)).toBeGreaterThan(0);
   await audio.evaluate((node) => node.play());
   await expect.poll(() => audio.evaluate((node) => node.currentTime)).toBeGreaterThan(0);
+}
+
+const mediaDialog = (pid, token, action, fixtureType = action === "Save" ? "Audio" : "Video") =>
+  runFile(
+    "powershell.exe",
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-File",
+      resolve("scripts/smoke-file-dialog.ps1"),
+      "-AppId",
+      String(pid),
+      "-Token",
+      token,
+      "-Action",
+      action,
+      "-FixtureType",
+      fixtureType,
+    ],
+    { windowsHide: true, timeout: 18000 },
+  );
+
+async function saveAudioDialog(page, pid, token, path, verify) {
+  await mediaDialog(pid, token, "Save");
+  console.log("Native Save dialog closed after synthetic path verification");
+  try {
+    await verify();
+  } catch (error) {
+    // Report only synthetic counts, never paths, user content or dialog text.
+    const files = readdirSync(scratch, { withFileTypes: true }).filter(
+      (entry) => entry.isFile() && entry.name.includes(token),
+    );
+    console.error("Missing audio export", {
+      doubleExtension: existsSync(path + ".m4a"),
+      matchingFiles: files.length,
+      exportError: await page.getByText("The file could not be saved", { exact: true }).isVisible(),
+    });
+    throw error;
+  }
+}
+
+async function decodeFixture(path) {
+  const decoder = process.env.PLUMB_TEST_RECORDING_ENCODER;
+  assert(decoder && existsSync(decoder));
+  const { stdout } = await runFile(
+    decoder,
+    ["-nostdin", "-v", "error", "-xerror", "-i", path, "-f", "s16le", "-ac", "1", "-ar", "16000", "pipe:1"],
+    { encoding: "buffer", windowsHide: true, timeout: 10000 },
+  );
+  return stdout;
+}
+
+async function recordingPcm(path) {
+  const stdout = await decodeFixture(path);
+  let peak = 0;
+  for (let i = 0; i < stdout.length; i += 2) peak = Math.max(peak, Math.abs(stdout.readInt16LE(i)));
+  assert(stdout.length > 32000 && peak > 128, "Expected audible recovered audio over 1 s");
+  return stdout;
+}
+
+// Exercise native input and foreground activation as well as the WebView click.
+// Never handle a permission prompt until the exact Record control received the gesture.
+async function chooseMicrophone(page, pid, record, choice) {
+  assert(systemAudio || testConsent);
+  await record.click({ trial: true });
+  const point = await record.evaluate((button) => {
+    const rect = button.getBoundingClientRect();
+    const x = rect.x + rect.width / 2;
+    const y = rect.y + rect.height / 2;
+    if (!button.contains(document.elementFromPoint(x, y))) throw Error("Record control obscured");
+    window.recordGesture = null;
+    button.addEventListener(
+      "click",
+      (event) => {
+        window.recordGesture = {
+          trusted: event.isTrusted,
+          active: navigator.userActivation.isActive,
+          focused: document.hasFocus(),
+        };
+      },
+      { once: true, capture: true },
+    );
+    return [x, y];
+  });
+  const mouse = await desktopPointer(page, pid);
+  try {
+    await mouse.send("down", point);
+    await mouse.send("up", point);
+  } finally {
+    mouse.close();
+  }
+  await page.waitForFunction(() => window.recordGesture);
+  const gesture = await page.evaluate(() => window.recordGesture);
+  console.log("Record gesture", gesture);
+  assert(gesture.trusted && gesture.active && gesture.focused);
+  if (process.env.PLUMB_AUDIO_STAGE === "blocked") {
+    // The OS may deny access before a site consent prompt appears.
+    await delay(1500);
+    if (await page.getByText("Microphone access denied", { exact: true }).isVisible()) return;
+  }
+  try {
+    const { stdout } = await runFile(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-File",
+        resolve("scripts/smoke-microphone.ps1"),
+        "-AppId",
+        String(pid),
+        "-Choice",
+        choice,
+      ],
+      { windowsHide: true, timeout: 18000 },
+    );
+    console.log("Plumb microphone dialog", choice, stdout.trim());
+  } catch (error) {
+    console.error(
+      "Microphone request state",
+      await page.evaluate(() => ({
+        local: location.origin === "http://tauri.localhost",
+        secure: isSecureContext,
+        visible: !document.hidden,
+        hasMedia: !!navigator.mediaDevices,
+        blocks: Array.from(document.querySelectorAll(".kakdela-audio"), (block) => ({
+          phase: block.dataset.phase,
+          error:
+            [
+              "Microphone access denied",
+              "Microphone unavailable",
+              "Microphone not found",
+              "Could not record audio",
+            ].find((message) => block.querySelector('[role="alert"]')?.textContent === message) ?? "none or other",
+        })),
+      })),
+    );
+    throw error;
+  }
+}
+
+// Only short, synthetic WebView2 recordings. Stall the third read until Stop
+// so Rust has already committed two chunks before the injected read failure.
+async function recordAndRetry(page, rich, pid) {
+  assert(testRecording);
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  await rich.press("Control+End");
+  await rich.press("Enter");
+  await page.keyboard.type("/audio");
+  await page.getByRole("menuitem", { name: "Audio", exact: true }).click();
+  await page.evaluate(() => {
+    const read = Blob.prototype.arrayBuffer;
+    const prefix = [];
+    Blob.prototype.arrayBuffer = async function () {
+      if (!this.type.startsWith("audio/")) return read.call(this);
+      if (prefix.length < 2) {
+        prefix.push(this);
+        return read.call(this);
+      }
+      Blob.prototype.arrayBuffer = read;
+      await new Promise((resolve) => {
+        window.failChunkRead = resolve;
+        window.webmPrefix = new Blob(prefix, { type: this.type });
+      });
+      throw new Error("Synthetic recording chunk read failure");
+    };
+  });
+  if (testConsent) {
+    await chooseMicrophone(page, pid, button("Record"), "Cancel");
+    await expect(rich.getByText("Microphone access denied", { exact: true })).toBeVisible();
+    await expect(rich.locator("audio")).toHaveCount(0);
+    await chooseMicrophone(page, pid, button("Record"), "Allow");
+  } else {
+    await button("Record").click();
+  }
+  await expect(button("Stop recording")).toBeVisible();
+  await delay(400);
+  await button("Pause recording").click();
+  await expect(button("Resume recording")).toBeVisible();
+  await button("Resume recording").click();
+  await expect(button("Pause recording")).toBeVisible();
+  await page.waitForFunction(() => !!window.failChunkRead, undefined, { timeout: 15000 });
+  await button("Stop recording").click();
+  await page.evaluate(() => window.failChunkRead());
+  const failed = rich.locator('.kakdela-audio[data-phase="upload-error"]');
+  await expect(failed.getByRole("button", { name: "Save recording as…" })).toBeVisible();
+  await failed.getByRole("button", { name: "Choose another file" }).click();
+  const discard = page.getByRole("alertdialog", { name: "Discard this recording?" });
+  await discard.getByRole("button", { name: "Cancel" }).click();
+  await expect(discard).toHaveCount(0);
+  const retry = failed.getByRole("button", { name: "Retry" });
+  let recovered;
+  if (testConsent) {
+    const { withFullRecordingVolume } = await import("./transfer-volume.mjs");
+    const token = randomUUID();
+    const path = join(scratch, "Audio " + token + ".m4a");
+    assert(!existsSync(path));
+    await withFullRecordingVolume(library, scratch, async () => {
+      await retry.click();
+      await expect(failed.getByRole("alert")).toContainText("Could not read or write the file", { timeout: 15000 });
+      await expect(rich.locator("audio")).toHaveCount(0);
+      await failed.getByRole("button", { name: "Save recording as…" }).click();
+      await saveAudioDialog(page, pid, token, path, async () => {
+        await expect(retry).toBeEnabled({ timeout: 15000 });
+        await expect.poll(() => existsSync(path)).toBe(true);
+      });
+      recovered = await recordingPcm(path);
+      console.log("Recovered recording on independent volume, M4A bytes", statSync(path).size);
+      unlinkSync(path);
+    });
+  }
+  await retry.click();
+  const recorded = rich.locator('audio:not([aria-label="Smoke audio"])');
+  await playAudio(recorded);
+  await expect.poll(() => recorded.evaluate((node) => node.duration)).toBeGreaterThan(1);
+  return recovered;
 }
 
 const moveTitle = "Grip " + fixture;
@@ -284,7 +575,182 @@ async function checkGrip(page, pid) {
   await checkFileDrop(page, ipc, scratch, workspace, fixture);
 }
 
-if (process.argv.includes("--transfer")) {
+if (systemAudio) {
+  const hooks = { run, ipc, scratch, library, playAudio, chooseMicrophone };
+  if (process.env.PLUMB_AUDIO_STAGE === "long") {
+    const { systemAudioSmoke } = await import("./system-audio.mjs");
+    await systemAudioSmoke(hooks);
+  } else {
+    const { deviceSmoke } = await import("./audio-devices.mjs");
+    await deviceSmoke(hooks);
+  }
+  assert.deepEqual(network, []);
+  assert.deepEqual(failures, []);
+} else if (process.argv.includes("--recording-memory")) {
+  const { recordingMemory } = await import("./system-audio.mjs");
+  await run(recordingMemory);
+  assert.deepEqual(network, []);
+  assert.deepEqual(failures, []);
+} else if (process.argv.includes("--media-guards") || process.argv.includes("--media-cancel")) {
+  const fullVolume = process.argv.includes("--media-guards");
+  assert(testRecording);
+  if (fullVolume) assert.equal(process.env.ACCEPTANCE_HOST, "github-hosted");
+  const { mediaGuards } = await import("./media-notes.mjs");
+  await mediaGuards({
+    run,
+    ipc,
+    scratch,
+    fixture,
+    library,
+    playAudio,
+    mediaDialog,
+    dropMedia,
+    requestClose,
+    fullVolume,
+  });
+  assert.deepEqual(network, []);
+  assert.deepEqual(failures, []);
+  console.log(fullVolume ? "WebView2 media guards passed" : "WebView2 media cancellation passed");
+} else if (process.argv.includes("--media-notes") || process.argv.includes("--media-files")) {
+  const { mediaNotes, mediaFiles } = await import("./media-notes.mjs");
+  const check = process.argv.includes("--media-notes") ? mediaNotes : mediaFiles;
+  if (check === mediaNotes) assert(testRecording, "Meeting recording requires the synthetic WebView2 device");
+  await check({ run, ipc, scratch, fixture, playAudio, mediaDialog, dropMedia, checkFileDrop });
+  assert.deepEqual(network, []);
+  assert.deepEqual(failures, []);
+  console.log("WebView2", check.name, "passed");
+} else if (process.argv.includes("--video")) {
+  const token = randomUUID();
+  const profile = join(scratch, "video-" + token);
+  const marker = "Extract " + token;
+  const input = join(scratch, "Video " + token + ".mov");
+  const download = join(scratch, "Audio " + token + ".m4a");
+  const fixtures = resolve(".tooling/corpus/fixtures");
+  assert(!existsSync(download));
+  let workspace, asset;
+  async function references(page) {
+    const note = (await ipc(page, "snapshot", { workspace })).notes.find((n) => n.markdown.includes(marker));
+    if (note) assert(note.day, "Expected the Journal entry");
+    return [...(note?.markdown ?? "").matchAll(/\/api\/audio\/([a-f0-9-]{36})/g)].map((match) => match[1]);
+  }
+  async function verifyTone(path, hz) {
+    const stdout = await decodeFixture(path);
+    assert(
+      Math.abs(stdout.length / 32000 - 1) < 0.1,
+      "Unexpected audio length after extracting from three seconds of video",
+    );
+    let crossings = 0;
+    for (let i = 8000; i < 24000; i += 2) if (stdout.readInt16LE(i - 2) <= 0 && stdout.readInt16LE(i) > 0) crossings++;
+    assert(Math.abs(crossings * 2 - hz) < 6, "Unexpected selected track");
+    console.log("Extracted", crossings * 2, "Hz,", stdout.length / 32000, "seconds");
+  }
+  copyFileSync(join(fixtures, "fallback.mov"), input, constants.COPYFILE_EXCL);
+  try {
+    await run(async (page, pid) => {
+      workspace = (await ipc(page, "bootstrap", { language: "en" })).defaultWorkspaceId;
+      await ipc(page, "mutate", { workspace, mutation: { kind: "settings", language: "en", theme: "light" } });
+      await page.reload();
+      const rich = page.locator(".ProseMirror").first();
+      const audio = rich.locator("audio");
+      const media = await ipc(page, "media_root", {});
+      const menu = async (name) => {
+        await rich.getByRole("button", { name: "Audio actions" }).click();
+        await page.getByRole("menuitem", { name, exact: true }).click();
+      };
+      await rich.click();
+      await page.keyboard.insertText(marker);
+      await rich.press("Enter");
+      await page.keyboard.type("/audio");
+      await page.getByRole("menuitem", { name: "Audio", exact: true }).click();
+      await dropMedia(page, rich.locator(".kakdela-audio-empty"), join(fixtures, "tail.mp4"));
+      await expect.poll(() => references(page), { timeout: 20000 }).toHaveLength(1);
+      const [old] = await references(page);
+      const original = await ipc(page, "attachment_src", { id: old });
+      assert.match(original.filename, /\.m4a$/);
+      await verifyTone(join(media, original.filename), 220);
+      await playAudio(audio);
+      await menu("Replace file");
+      await mediaDialog(pid, token, "Cancel");
+      await expect(rich.locator('.kakdela-audio[data-phase="ready"]')).toHaveCount(1);
+      assert.deepEqual(await references(page), [old]);
+      await menu("Replace file");
+      await mediaDialog(pid, token, "Open");
+      await expect
+        .poll(
+          async () => {
+            const ids = await references(page);
+            return ids.length === 1 && ids[0] !== old;
+          },
+          { timeout: 20000 },
+        )
+        .toBe(true);
+      [asset] = await references(page);
+      const current = await ipc(page, "attachment_src", { id: asset });
+      assert.match(current.filename, /\.m4a$/);
+      assert(current.size > 0 && current.size < 1024 * 1024);
+      await verifyTone(join(media, current.filename), 880);
+      await playAudio(audio);
+      await menu("Save audio as…");
+      await saveAudioDialog(page, pid, token, download, async () => {
+        await expect.poll(() => existsSync(download) && statSync(download).size).toBe(current.size);
+      });
+      assert(readFileSync(download).equals(readFileSync(join(media, current.filename))));
+      await verifyTone(download, 880);
+    }, profile);
+  } finally {
+    unlinkSync(input);
+  }
+  await run(async (page) => {
+    assert.deepEqual(await references(page), [asset]);
+    await playAudio(page.locator(".ProseMirror audio"));
+  }, profile);
+  assert.deepEqual(network, []);
+  assert.deepEqual(failures, []);
+  console.log("WebView2 video drop, picker cancellation, replacement, download and restart passed");
+} else if (process.argv.includes("--recording")) {
+  const profile = join(scratch, "recording-" + fixture);
+  const marker = "Recorded " + fixture;
+  let workspace, asset;
+  await run(async (page, pid) => {
+    workspace = (await ipc(page, "bootstrap", { language: "en" })).workspaces[0].id;
+    await ipc(page, "mutate", { workspace, mutation: { kind: "settings", language: "en", theme: "light" } });
+    await page.reload();
+    const rich = page.locator(".ProseMirror").first();
+    await rich.click();
+    await page.keyboard.insertText(marker);
+    const recovered = await recordAndRetry(page, rich, pid);
+    await expect
+      .poll(async () => {
+        const note = (await ipc(page, "snapshot", { workspace })).notes.find((n) => n.markdown.includes(marker));
+        const ids = [...(note?.markdown ?? "").matchAll(/\/api\/audio\/([a-f0-9-]+)/g)];
+        asset = ids[0]?.[1];
+        return ids.length;
+      })
+      .toBe(1);
+    const item = await ipc(page, "attachment_src", { id: asset });
+    assert.match(item.filename, /\.m4a$/);
+    assert(item.size > 0 && item.size <= 120 * 1024 * 1024);
+    if (testConsent) {
+      const saved = await recordingPcm(join(library, "media", item.filename));
+      assert(saved.equals(recovered), "Retry changed the recovered signal");
+    }
+    const prefix = await page.evaluate(async () => {
+      const blob = window.webmPrefix;
+      if (!blob.type.startsWith("audio/webm") || blob.size > 512 * 1024) throw Error("Unexpected WebM fixture");
+      return Array.from(new Uint8Array(await blob.arrayBuffer()));
+    });
+    writeFileSync(join(library, "synthetic.webm"), Buffer.from(prefix), { flag: "wx" });
+    console.log("WebView2 synthetic prefix bytes", prefix.length, "saved M4A bytes", item.size);
+  }, profile);
+  await run(async (page) => {
+    await playAudio(page.locator(".ProseMirror audio"));
+    const note = (await ipc(page, "snapshot", { workspace })).notes.find((n) => n.markdown.includes(marker));
+    assert(note.markdown.includes("/api/audio/" + asset));
+  }, profile);
+  assert.deepEqual(network, []);
+  assert.deepEqual(failures, []);
+  console.log("WebView2 synthetic recording recovery, playback and restart passed");
+} else if (process.argv.includes("--transfer")) {
   const { transferSmoke } = await import("./transfer-smoke.mjs");
   await transferSmoke(
     run,
@@ -303,6 +769,12 @@ if (process.argv.includes("--transfer")) {
   assert.deepEqual(network, []);
   assert.deepEqual(failures, []);
   console.log("Windows parity smoke passed");
+} else if (process.argv.includes("--chat-video")) {
+  const { chatVideoSmoke } = await import("./chat-smoke.mjs");
+  await chatVideoSmoke(run, ipc, scratch, fixture, library);
+  assert.deepEqual(network, []);
+  assert.deepEqual(failures, []);
+  console.log("Windows Chat video smoke passed");
 } else if (process.argv.includes("--chat") || process.argv.includes("--ci-chat")) {
   const { chatSmoke } = await import("./chat-smoke.mjs");
   await chatSmoke(run, ipc, scratch, fixture, library);
@@ -1096,36 +1568,7 @@ if (process.argv.includes("--transfer")) {
       .locator("..")
       .screenshot({ path: join(scratch, "installed-audio-card.png"), animations: "disabled" });
     if (testRecording) {
-      await rich.press("Control+End");
-      await rich.press("Enter");
-      await page.keyboard.type("/audio");
-      await page.getByRole("menuitem", { name: "Audio", exact: true }).click();
-      await button("Record").click();
-      await expect(button("Stop recording")).toBeVisible();
-      await delay(400);
-      await button("Pause recording").click();
-      await expect(button("Resume recording")).toBeVisible();
-      await button("Resume recording").click();
-      await expect(button("Pause recording")).toBeVisible();
-      await delay(750);
-      // Fail only the first read of this synthetic recording, before native import.
-      await page.evaluate(() => {
-        const read = File.prototype.arrayBuffer;
-        File.prototype.arrayBuffer = function () {
-          if (!this.name.startsWith("Plumb-")) return read.call(this);
-          delete File.prototype.arrayBuffer;
-          return Promise.reject(new Error("Synthetic recording read failure"));
-        };
-      });
-      await button("Stop recording").click();
-      const failed = rich.locator('.kakdela-audio[data-phase="upload-error"]');
-      await failed.getByRole("button", { name: "Choose another file" }).click();
-      const discard = page.getByRole("alertdialog", { name: "Discard this recording?" });
-      await discard.getByRole("button", { name: "Cancel" }).click();
-      await expect(discard).toHaveCount(0);
-      await failed.getByRole("button", { name: "Retry" }).click();
-      const recorded = rich.locator('audio:not([aria-label="Smoke audio"])');
-      await playAudio(recorded);
+      await recordAndRetry(page, rich);
       await expect
         .poll(async () => {
           const snapshot = await ipc(page, "snapshot", { workspace });
