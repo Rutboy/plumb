@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { constants, copyFileSync, existsSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  constants,
+  copyFileSync,
+  existsSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+  truncateSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { expect } from "@playwright/test";
@@ -210,4 +220,149 @@ export async function mediaFiles({ run, ipc, scratch, fixture, mediaDialog, drop
     assert.equal(assetId(await picture(page), "images"), edited);
     assert((await notes(page)).find((n) => n.title === "Attachment " + fixture)?.markdown.includes("before close"));
   }, profile);
+}
+
+// A small PCM header and a sparse tail keep normalization active long enough
+// to observe the native staging directory without buffering decoded audio.
+function writeLongInput(path) {
+  const wav = readFileSync(join(corpus, "voice.wav"));
+  const data = wav.indexOf("data");
+  assert(data > 0 && wav.readUInt32LE(24) === 16000 && wav.readUInt16LE(32) === 2);
+  const bytes = 900 * 16000 * 2;
+  wav.writeUInt32LE(data + bytes, 4);
+  wav.writeUInt32LE(bytes, data + 4);
+  writeFileSync(path, wav, { flag: "wx" });
+  truncateSync(path, data + 8 + bytes);
+}
+
+async function busyNotice(page) {
+  const notice = page.locator(".notice");
+  await expect(notice).toContainText("Finish the attachment or recording first");
+  await button(notice, "Close").click();
+  await expect(notice).toHaveCount(0);
+}
+
+async function importClose(page) {
+  await expect
+    .poll(
+      async () =>
+        page.isClosed() ||
+        page
+          .locator(".notice")
+          .isVisible()
+          .catch(() => page.isClosed()),
+    )
+    .toBe(true);
+  if (page.isClosed()) return false;
+  await busyNotice(page);
+  await expect(button(page, "Cancel import")).toHaveCount(0);
+  const cancelled = page.locator('.kakdela-audio[data-phase="empty"]');
+  await expect(cancelled).toHaveCount(1);
+  await expect(cancelled.locator(".kakdela-audio-error")).toHaveCount(0);
+  return true;
+}
+
+export async function mediaGuards({
+  run,
+  ipc,
+  scratch,
+  fixture,
+  library,
+  playAudio,
+  mediaDialog,
+  dropMedia,
+  requestClose,
+}) {
+  const { withFullRecordingVolume } = await import("./transfer-volume.mjs");
+  const marker = "Guard " + fixture;
+  const profile = join(scratch, "guards-" + fixture);
+  const token = randomUUID();
+  const mov = join(scratch, "Video " + token + ".mov");
+  const wav = join(scratch, "Long " + token + ".wav");
+  const temporary = () => readdirSync(library).filter((name) => /^(\.note-import-|\.tmp)/.test(name));
+  let workspace, asset, path, original, files;
+  const read = async (page) =>
+    (await ipc(page, "snapshot", { workspace })).notes.find((n) => n.day && n.markdown.includes(marker));
+  const intact = async (page) => {
+    assert.equal(assetId(await read(page), "audio"), asset);
+    assert.deepEqual(readdirSync(join(library, "media")).sort(), files);
+    assert(readFileSync(path).equals(original));
+    assert.deepEqual(temporary(), []);
+    await playAudio(page.locator(".ProseMirror audio"));
+  };
+  writeLongInput(wav);
+  try {
+    await run(
+      async (page, pid) => {
+        workspace = await setup(page, ipc);
+        const rich = page.locator(".ProseMirror").first();
+        const addBlock = async () => {
+          await rich.press("Control+End");
+          await rich.press("Enter");
+          await page.keyboard.type("/audio");
+          await menu(page, "Audio").click();
+        };
+        await rich.click();
+        await page.keyboard.insertText(marker);
+        await addBlock();
+        await button(rich, "Record").click();
+        const stop = button(rich, "Stop recording");
+        await expect(stop).toBeVisible();
+        await delay(1500);
+        await rich.locator("p").first().click();
+        await page.keyboard.press("Control+a");
+        await page.keyboard.press("Backspace");
+        const discard = page.getByRole("alertdialog", { name: "Discard this recording?" });
+        await button(discard, "Cancel").click();
+        await expect(discard).toHaveCount(0);
+        await expect(stop).toBeVisible();
+        await page.keyboard.press("Control+n");
+        await busyNotice(page);
+        await expect(stop).toBeVisible();
+        await requestClose(pid);
+        await busyNotice(page);
+        await expect(stop).toBeVisible();
+        await stop.click();
+        asset = await newAsset(() => read(page), "audio");
+        const file = await ipc(page, "attachment_src", { id: asset });
+        path = join(library, "media", file.filename);
+        original = readFileSync(path);
+        assert(original.length > 0);
+        files = readdirSync(join(library, "media")).sort();
+        await expect.poll(temporary).toEqual([]);
+        console.log("Recording survived cancelled deletion, navigation and close");
+        copyFileSync(join(corpus, "fallback.mov"), mov, constants.COPYFILE_EXCL);
+        try {
+          await withFullRecordingVolume(library, scratch, async () => {
+            await button(rich, "Audio actions").click();
+            await menu(page, "Replace file").click();
+            await mediaDialog(pid, token, "Open");
+            await expect(rich.locator(".kakdela-audio-error")).toContainText("Could not read or write the file");
+          });
+        } finally {
+          unlinkSync(mov);
+        }
+        await intact(page);
+        console.log("Original audio intact after failed MOV replacement on full NTFS");
+        await addBlock();
+        const start = async () => {
+          await dropMedia(page, rich.locator(".kakdela-audio-empty"), wav);
+          await expect(button(rich, "Cancel import")).toBeVisible();
+          await expect.poll(() => temporary().some((name) => name.startsWith(".note-import-"))).toBe(true);
+        };
+        await start();
+        await button(rich, "Cancel import").click();
+        await expect(button(rich, "Cancel import")).toHaveCount(0);
+        await expect.poll(temporary).toEqual([]);
+        await intact(page);
+        await start();
+      },
+      profile,
+      false,
+      importClose,
+    );
+  } finally {
+    unlinkSync(wav);
+  }
+  await run(intact, profile);
 }

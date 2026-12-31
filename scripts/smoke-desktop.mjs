@@ -40,6 +40,7 @@ if (
   process.argv.includes("--storage") ||
   process.argv.includes("--storage-window") ||
   process.argv.includes("--ai") ||
+  process.argv.includes("--media-guards") ||
   process.argv.includes("--media-notes") ||
   process.argv.includes("--media-files") ||
   process.argv.includes("--chat-video") ||
@@ -100,7 +101,9 @@ if (existsSync(join(library, "plumb.sqlite3")))
 if (process.argv.includes("--calendar-access")) {
   assert(!existsSync(library), "Use a fresh disposable calendar access library");
 }
-if (["--media-notes", "--media-files", "--chat-video"].some((option) => process.argv.includes(option))) {
+if (
+  ["--media-guards", "--media-notes", "--media-files", "--chat-video"].some((option) => process.argv.includes(option))
+) {
   assert(!existsSync(library), "Media scenarios require a fresh disposable library");
 }
 if (process.argv.includes("--workspace-preference")) {
@@ -170,7 +173,15 @@ async function expectOneCreationRow(row, size, gap, labelVisible = true) {
   return layout;
 }
 
-async function run(perform, profile, crash = false) {
+async function requestClose(pid) {
+  await runFile(
+    "powershell.exe",
+    ["-NoProfile", "-NonInteractive", "-Command", `if (!(Get-Process -Id ${pid}).CloseMainWindow()) { exit 1 }`],
+    { windowsHide: true },
+  );
+}
+
+async function run(perform, profile, crash = false, onImportClose) {
   const port = await getPort();
   const endpoint = `http://127.0.0.1:${port}`;
   // The test WebView has a loopback-only reject proxy even before CDP attaches.
@@ -249,16 +260,12 @@ async function run(perform, profile, crash = false) {
       await exited;
       return;
     }
-    await runFile(
-      "powershell.exe",
-      [
-        "-NoProfile",
-        "-NonInteractive",
-        "-Command",
-        `if (!(Get-Process -Id ${processHandle.pid}).CloseMainWindow()) { exit 1 }`,
-      ],
-      { windowsHide: true },
-    );
+    await requestClose(processHandle.pid);
+    if (onImportClose) {
+      // The cancellation response may reach the renderer before the close event.
+      // Only a confirmed busy notice warrants a second close request.
+      if (await onImportClose(page)) await requestClose(processHandle.pid);
+    }
     if (processHandle.exitCode === null) {
       await Promise.race([
         once(processHandle, "exit"),
@@ -267,6 +274,7 @@ async function run(perform, profile, crash = false) {
         }),
       ]);
     }
+    if (onImportClose) assert.equal(processHandle.exitCode, 0, "Import cancellation must exit normally");
   } finally {
     await browser?.close().catch(() => undefined);
     if (processHandle.exitCode === null) processHandle.kill();
@@ -570,6 +578,13 @@ if (systemAudio) {
   }
   assert.deepEqual(network, []);
   assert.deepEqual(failures, []);
+} else if (process.argv.includes("--media-guards")) {
+  assert(testRecording && process.env.ACCEPTANCE_HOST === "github-hosted");
+  const { mediaGuards } = await import("./media-notes.mjs");
+  await mediaGuards({ run, ipc, scratch, fixture, library, playAudio, mediaDialog, dropMedia, requestClose });
+  assert.deepEqual(network, []);
+  assert.deepEqual(failures, []);
+  console.log("WebView2 media guards passed");
 } else if (process.argv.includes("--media-notes") || process.argv.includes("--media-files")) {
   const { mediaNotes, mediaFiles } = await import("./media-notes.mjs");
   const check = process.argv.includes("--media-notes") ? mediaNotes : mediaFiles;

@@ -406,6 +406,8 @@ Run `npm run test:desktop -- --chat-video` with a fresh disposable library and t
 
 Use separate empty libraries for the [note media regressions](../scripts/media-notes.mjs) on the same offline Windows VM. Run `npm run test:desktop -- --media-notes` with `PLUMB_TEST_RECORD=1` and the small corpus. Check WAV playback and removal, E-AC-3 video in a regular note, stopping a synthetic WebView2 recording while paused in a meeting, replacing it with MOV audio and reopening the library. Run `npm run test:desktop -- --media-files` for PNG editing, pixel and download checks and a text attachment saved across restart. Neither scenario measures OS microphone access.
 
+On the disposable CI transfer VM only, `--media-guards` checks that cancelling deletion, navigating away and closing the window leave an active synthetic recording available to finish. It tries replacing the saved take with MOV audio on the full NTFS test image. After freeing space, it cancels a longer import first through the UI and then by closing the application. Check the original bytes, playback and absence of partial files after restart.
+
 After `npm run test:desktop -- --recording` with `PLUMB_TEST_RECORD=1` and a dedicated fresh library override, use the same test library for `cargo test --locked --manifest-path src-tauri/Cargo.toml ai::decode -- --ignored`. It checks actual WebView2 WebM input and streams a three-hour synthetic WAV. Allow about 346 MB of temporary storage. Also check real OS permission grant, denial and microphone removal on both desktop systems before claiming hardware coverage.
 
 ## Storage regression
