@@ -22,6 +22,11 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:ACCEPTANCE_HOST -ne 'github-hosted' 
     !(Test-Path -LiteralPath (Join-Path $env:PLUMB_TEST_LIBRARY '.plumb-smoke-profile'))) {
     throw 'Expected isolated Plumb test process'
 }
+# The custom button IDs belong to this locked rfd implementation.
+$lock = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '..\src-tauri\Cargo.lock')
+if ($lock -cnotmatch '(?m)^name = "rfd"\r?\nversion = "0\.18\.0"\r?$') {
+    throw 'Recheck the native TaskDialog button IDs for this rfd version'
+}
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 # An owned TaskDialog need not be a direct child in the UI Automation tree.
 # Find the native top-level dialog, then check its title, question and buttons.
@@ -35,6 +40,21 @@ public static class PlumbConsent {
     public static extern uint GetWindowThreadProcessId(IntPtr handle, out uint process);
     [DllImport("user32.dll")]
     public static extern bool IsWindowVisible(IntPtr handle);
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowEnabled(IntPtr handle);
+    [DllImport("user32.dll")]
+    private static extern bool PostMessage(IntPtr handle, uint message, IntPtr parameter, IntPtr data);
+    public static void Click(uint app, IntPtr handle, string choice) {
+        // rfd 0.18.0 backend/win_cid/message_dialog.rs, OkCancelCustom.
+        int id;
+        if (choice == "Allow") id = 1000;
+        else if (choice == "Cancel") id = 1001;
+        else throw new ArgumentException("Unexpected microphone choice");
+        const uint TDM_CLICK_BUTTON = 0x400 + 102;
+        if (handle == IntPtr.Zero || Dialog(app) != handle || !IsWindowEnabled(handle) ||
+            !PostMessage(handle, TDM_CLICK_BUTTON, new IntPtr(id), IntPtr.Zero))
+            throw new InvalidOperationException("Cannot press the Plumb microphone button");
+    }
     public static IntPtr Dialog(uint app) {
         IntPtr found = IntPtr.Zero;
         IntPtr next = IntPtr.Zero;
@@ -66,13 +86,18 @@ do {
         $_.Current.Name.Contains('Allow Plumb to use the microphone for recording and dictation?')
     })) { continue }
     $sawQuestion = $true
-    $buttons = @($controls | Where-Object {
-        $_.Current.ProcessId -eq $AppId -and $_.Current.ControlType -eq [ControlType]::Button -and
-        $_.Current.IsEnabled -and $_.Current.Name -ceq $Choice
-    })
-    if ($buttons.Count -ne 1) { continue }
-    $buttons[0].GetCurrentPattern([InvokePattern]::Pattern).Invoke()
-    'Verified Plumb dialog and question'
+    # TaskDialog buttons can appear as nested controls without an Invoke pattern.
+    # Record only counts, never accessible text or other windows' contents.
+    $owned = @($controls | Where-Object { $_.Current.ProcessId -eq $AppId })
+    $buttons = @($owned | Where-Object { $_.Current.ControlType.Id -eq [ControlType]::Button.Id })
+    $labels = @($owned | Where-Object { $_.Current.Name -ceq $Choice })
+    $matchesByName = @($buttons | Where-Object { $_.Current.Name -ceq $Choice -and $_.Current.IsEnabled })
+    "Verified Plumb question, UIA buttons=$($buttons.Count) labels=$($labels.Count) enabledMatches=$($matchesByName.Count)"
+    [PlumbConsent]::Click($AppId, $handle, $Choice)
+    while ([PlumbConsent]::Dialog($AppId) -eq $handle) {
+        if ([DateTime]::UtcNow -ge $deadline) { throw 'Plumb microphone dialog did not close' }
+        Start-Sleep -Milliseconds 100
+    }
     return
 } while ([DateTime]::UtcNow -lt $deadline)
 throw "Expected Plumb microphone consent dialog (window=$sawDialog title=$sawTitle question=$sawQuestion)"
