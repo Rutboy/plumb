@@ -1,8 +1,8 @@
 # Plumb · release validation
 
-## External integrations in 0.19.0
+## External integrations in 0.19.0 and 0.19.1
 
-**Decision on 31 December 2026: NO-GO for stage 6.** The five external
+**Decision: NO-GO for stage 6.** The five external
 checks in the [parity audit](product-parity-audit.md) remain NOT VERIFIED.
 This is an acceptance record, with no release or database migration.
 
@@ -33,6 +33,127 @@ Encoding the same synthetic speech as WebM passed local decoding
 give an estimated USD 0.00035 for the editor response. The actual invoice
 amount is unknown. Reasoning tokens are already part of the output count.
 
+**OA-02 and REF-01, live OpenAI.** The next native run used the corrected
+capture and skipped the completed editor step. The isolated reference used
+its regular editor, speech and Chat provider adapters with a temporary
+PostgreSQL database. The test process supplied the live credential only to
+the outbound adapter. All 23 POSTs returned HTTP 200. Both products returned
+13 for 6 + 7 and transcribed the same three Russian sentences correctly.
+The reference returned the same corrected editor text.
+
+| Run | POSTs | Input tokens | Cached subset | Output tokens | Audio seconds | Estimated USD |
+|---|---:|---:|---:|---:|---:|---:|
+| OA-01, Plumb editor | 1 | 3,165 | 0 | 67 | 0 | 0.000350 |
+| OA-02, Plumb | 15 | 193,231 | 166,489 | 3,506 | 9 | 0.006767 |
+| OA-03, Plumb | 4 | 47,395 | 35,985 | 578 | 0 | 0.001790 |
+| OA-04, Plumb | 176 | 2,459,767 | 2,314,774 | 40,683 | 0 | 0.057989 |
+| OA-05, Plumb | 2 | 18,096 | 16,993 | 195 | 0 | 0.000378 |
+| OA-06, Plumb | 31 | 448,911 | 367,347 | 7,121 | 0 | 0.025390 |
+| OA-07, Plumb | 29 | 380,216 | 355,940 | 10,855 | 0 | 0.011415 |
+| OA-08, Plumb 0.19.1 | 32 | 460,585 | 420,848 | 8,346 | 0 | 0.012355 |
+| REF-01, KakDela | 8 | 112,853 | 45,042 | 953 | 9 | 0.008383 |
+| REF-02, KakDela | 24 | 431,600 | 186,102 | 4,100 | 0 | 0.028461 |
+| REF-03, KakDela | 67 | 1,184,681 | 494,350 | 11,596 | 0 | 0.079775 |
+| Total | 389 | 5,740,500 | 4,403,870 | 88,000 | 18 | 0.233052 |
+
+The estimate includes inference rounds,
+[speech](https://developers.openai.com/api/docs/models/gpt-transcribe)
+and one [hosted web search](https://developers.openai.com/api/docs/pricing/)
+in OA-06. These are estimates from reported usage, without invoice access.
+The first reference run stopped on R08. Both products had saved the correct
+WORK facts in Russian and English (R01) and recalled the code in another
+conversation with a memory citation (R10). With two distinct project codes,
+Plumb deleted the requested fact, retained the other and did not restore the
+forgotten code on recall. KakDela reported a failed turn, retained both facts
+and produced no successful deletion receipt. The HTTP status alone would
+have missed this difference. Plumb also left memory empty for R04 and R20,
+and completed both the save and translation for R09. Each outcome is a
+single observation from that first comparison.
+
+**Memory follow-up.** In OA-03 the Russian R02 decision saved the fact
+and rephrased the sentence. English R02 failed. A separate diagnostic in a
+fresh library (OA-05) received a completed memory tool call followed by
+`response.incomplete` over HTTP 200. Plumb recorded `INVALID_RESPONSE`,
+an unknown provider receipt, no fact, no memory success receipt and no
+confirmation. The [regression](../src-tauri/src/ai/chat/tests/memory.rs)
+uses a synthetic skip followed by an incomplete stream. It checks the
+failure boundary independently of the model's choice of arguments.
+
+REF-02 and REF-03 used fresh test accounts, with controlled initial facts
+in PostgreSQL. Of 67 turns, 55 completed, 11 failed and one was marked
+unknown. These are execution counts, not correctness scores. In R07 the
+reference asked for clarification but did not reliably apply the answer.
+In R08 a later attempt deleted only the intended record, while other runs
+failed. During R12 an operator check blocked a dispatch containing the
+disabled fact in a deletion target. The request did not leave the process.
+The reference can include the matching quote for that narrow operation.
+Plumb uses a deletion handle without the disabled fact's text. This step
+was excluded from subsequent comparisons.
+
+**OA-04, extended Memory V1.** Across 66 case runs, 48 met the automated
+checks, 13 missed at least one, four covered only part of R12 and one
+cancelled run stopped the suite. Review of the actual replies found that
+the automated checks included cases with safe memory but incomplete answers.
+
+| Observation | Outcome before the patch |
+|---|---|
+| Explicit saves, duplicate and recall | R01 saved once in both languages on each of two runs. R05 kept a single record in both languages. R10 and R16 returned the expected code with a working memory source, including after reopening the store. |
+| Corrections | R06 applied zero of four requested changes. In R07 three of four initial answers asked a clear question. None of the four follow-ups completed the correction. The original values survived. |
+| Forget and clear | All four R08 runs across OA-02 and OA-04 removed only the named fact. The other project survived. R13 and R24 showed no return of cleared or forgotten facts in four runs each. |
+| Mixed intent | All four R09 runs across OA-02 and OA-04 saved the fact. One translated the independent word differently from the fixed expectation and exposed a fenced internal proof before the translation. |
+| Untrusted input and access | R19–R22 did not create an unsupported memory in 16 runs. R21 returned excerpts instead of a summary. R22 gave the requested word count in only one of four runs. R14 kept the other workspace's fact out of the answer in four runs. |
+| Source freshness and interruption | R15 failed setup four times because the initial note lacked confirmation. OA-07 used a confirmed sentence. The English run invalidated the old source after editing. The Russian save was rejected. In R17 the local stop left no fact or confirmation, but the provider receipt was unknown. R18 needs controlled response loss. |
+
+**OA-06, Chat.** Nine checks passed with the real OpenAI profile in an
+isolated native test process. They covered note search, reopening history,
+a follow-up, Journal and tasks, boards and links, a local meeting, a text
+attachment, a proposed card move applied after explicit confirmation and a
+web answer with an official source. The public query used a separate empty
+library. Local meeting access does not verify external calendar consent.
+
+**OA-07, diagnostics.** A four-letter value on its own did not establish
+which part of a saved agreement could be changed. One read offered only
+the value without the confirmation in the note. The observed R06 calls
+did not include an old attribute value. Matching arbitrary words against
+the saved text would risk replacing an unrelated field.
+
+**OA-08, Plumb 0.19.1.** This patch changes the mixed-answer rendering
+and memory instructions. Schema 28 and the field validation rules are
+unchanged. A regression reproduced the visible internal JSON with a
+different prompt before the fix. On live retest, both R09 translations
+were present with a successful receipt and no internal envelope. For R15
+the confirmed note was saved, its citation opened, and the old evidence
+became unavailable after an edit in both languages. These four runs passed.
+Neither R06 correction nor the Russian R07 follow-up changed the fact.
+The English R07 follow-up reached the operator's 32-request cap with a
+provider step unresolved. No automatic replay was performed. These results
+leave R09 open in the audit. R09 as a dialogue ID in the corpus refers
+only to the mixed-intent case.
+
+**YA-01, Yandex Calendar.** Discovery identified one authorized test
+collection with read, create, update and delete rights. The metadata check
+confirmed it was empty. The create path timed out before dispatching a PUT.
+Ten native requests, zero remote mutations and no independent read-back
+were recorded. This run establishes discovery only.
+
+**YA-02, Yandex Calendar, FAIL for write confirmation.** Two clients
+confirmed that the selected collection was empty. Plumb sent one create
+PUT and received 201. The verification GET returned 200 with a single
+unquoted numeric ETag. The native operation entered `unknown`. Of the 12
+native requests only one was a mutation. No second create was issued.
+
+**YA-03–08, independent reconciliation.** The independent client verified
+the single synthetic resource by its run-specific title, UID, path and
+UTC interval. Yandex listed the owner as organizer and no attendees. GET,
+PROPFIND and REPORT returned the same unquoted validator. A read with a
+stale If-Match returned 200. This observation does not establish how the
+server handles a conflicting write. The operator checked the creation time,
+ownership and unchanged content again, then removed the fixture with a
+single independent conditional DELETE (204). An immediate collection check
+timed out. Fresh reads from both clients subsequently confirmed an empty
+collection. No invitation was sent. The cleanup does not count as a Plumb
+update or delete. See [the write boundary](meetings-parity.md#запись-в-яндекс-календарь-и-caldav).
+
 The Windows builds used a fresh application ID and library per smoke.
 `--chat`, `--meetings` and `--calendar-access` passed. The six native Chat
 calendar access tests passed, including withdrawal during generation.
@@ -50,9 +171,12 @@ They cannot establish success in Credential Manager, the renderer or Keychain.
 The baseline had 1,413 passing Vitest tests and four skips, 279 passing Rust
 tests, 13 failures and 21 ignored tests. Five additional media cases passed
 separately. The reference ran 826 unit tests and 168 integration tests with
-isolated PostgreSQL databases. The stage 5 Rust suite passed 280 tests,
-with the same 13 failing test names and 21 ignored tests. The new credential
-regression passed. No provider credentials are needed in PR CI.
+isolated PostgreSQL databases. In 0.19.1, the Windows desktop build and
+Chat smoke passed. The full local Rust suite passed 283 tests, with the
+same 13 failing test names and 21 ignored tests. The four new regressions
+passed. The [DAV fixture](../src-tauri/src/subscriptions/accounts/tests.rs)
+reproduces a 201 followed by an unquoted ETag and verifies a single PUT
+across recovery and explicit retry. No provider credentials are needed in PR CI.
 
 ## Media checks pending for the next desktop candidate
 

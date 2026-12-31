@@ -418,6 +418,57 @@ pub(super) fn selections(text: &str, e: &Evidence, ru: bool) -> Option<String> {
     Some(accepted.join("\n\n"))
 }
 
+// A mixed memory turn can emit a support-only transport envelope before its
+// independent answer. Ignore that exact prefix and let the normal route
+// handle the remaining text. The envelope never contributes evidence.
+pub(super) fn without_memory_proof_prefix<'a>(text: &'a str, request: &str) -> &'a str {
+    if request.contains("```")
+        || request
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|word| word.eq_ignore_ascii_case("json"))
+    {
+        return text;
+    }
+    let tail = (|| {
+        let (fence, rest) = text.trim_start().split_once('\n')?;
+        if !fence.trim_end().eq_ignore_ascii_case("```json") {
+            return None;
+        }
+        let (candidate, closing) = rest.split_once("\n```")?;
+        let (end, tail) = closing.split_once('\n')?;
+        if !end.trim().is_empty()
+            || !(tail.starts_with('\n') || tail.starts_with("\r\n"))
+            || tail.trim().is_empty()
+        {
+            return None;
+        }
+        let envelope = super::structured_proof::unique_json(candidate)?;
+        let fields = envelope.as_object()?;
+        let blocks = fields.get("blocks")?.as_array()?;
+        if fields.len() != 1 || !(1..=12).contains(&blocks.len()) {
+            return None;
+        }
+        for block in blocks {
+            let Claim::Sourced { support } = serde_json::from_value(block.clone()).ok()? else {
+                return None;
+            };
+            if !(1..=8).contains(&support.len())
+                || support.iter().any(|proof| {
+                    proof.id.strip_prefix('c').is_none_or(|id| {
+                        id.starts_with('0')
+                            || id.is_empty()
+                            || !id.bytes().all(|b| b.is_ascii_digit())
+                    }) || !(3..=2400).contains(&proof.quote.chars().count())
+                })
+            {
+                return None;
+            }
+        }
+        Some(tail.trim_start())
+    })();
+    tail.unwrap_or(text)
+}
+
 // A citation in free prose selects the source, never certifies that prose.
 // Without a selection, use only a relevant agreement or a document actually
 // read for this turn. Never dump a recent-memory page or deletion handles.

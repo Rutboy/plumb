@@ -56,7 +56,8 @@ At the same KakDela revision, `lib/tools/tasks-{contracts,queries}.ts` and `work
 ## Stage 5 · external integrations
 
 The comparison uses KakDela 3.1.1 at `3352679a0c42151764ebebb6d788dff994d4bc78`
-and Plumb 0.19.0 after [PR 26](https://github.com/Rutboy/plumb/pull/26).
+and Plumb 0.19.0 after [PR 26](https://github.com/Rutboy/plumb/pull/26),
+with a focused retest on 0.19.1.
 The following boundaries determine which comparisons are meaningful.
 
 | KakDela source | Plumb path | Evidence to compare |
@@ -65,7 +66,16 @@ The following boundaries determine which comparisons are meaningful.
 | `lib/ai/chat/memory-decision.ts`, `lib/memory/service.ts` | `src-tauri/src/ai/chat/memory/` | Compare fact scope, receipt, source validity and subsequent recall across PostgreSQL and SQLite. A library replaces the account for preferences. WORK remains scoped to the authorized workspace. |
 | `lib/meeting-calendars/ics/worker.ts`, `lib/calendar/caldav/write-service.ts` | `src-tauri/src/subscriptions/`, `src-tauri/src/store/caldav/writes.rs` | Exercise the desktop scheduler while Plumb is running. Confirm the remote state independently of the local projection, including after a lost response. |
 
-See the [acceptance record](release-validation.md#external-integrations-in-0190)
+KakDela separates proof selection in `lib/ai/chat/claim-support.ts` from
+memory receipts in `lib/ai/chat/memory-feedback.ts`. On desktop the Rust
+answer route can receive a proof envelope followed by the answer to an
+independent task. Version 0.19.1 filters that prefix before rendering the
+answer and receipt. There is still a difference for facts saved as plain
+text. KakDela can locate an old value with `previous` under a unique match.
+Plumb rejects an unverified preimage. A model-proposed substring alone
+cannot identify which field it represents.
+
+See the [acceptance record](release-validation.md#external-integrations-in-0190-and-0191)
 for the tested surfaces and outstanding provider checks.
 
 ## Design system parity

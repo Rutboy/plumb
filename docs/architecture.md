@@ -302,6 +302,16 @@ During a media tool, Send can append up to four instructions totaling 32,000 UTF
 
 ### Memory V1
 
+When a memory operation and a separate task share a turn, the host renders
+the operation receipt. The [answer filter](../src-tauri/src/ai/chat/answer.rs)
+recognizes a leading fenced JSON envelope containing only internal source
+proofs, followed by a separate prose answer. It discards the envelope and
+routes the prose through the usual checks. It never trusts a quote from the
+discarded envelope. Requests for JSON, ordinary code samples and fences
+inside prose retain their content. The [model guide](../src-tauri/src/ai/chat/memory/guide.txt)
+requests complete evidence for a correction or a confirmed note read.
+Neither the guide nor the filter grants mutation authority.
+
 A confirmed standalone USER agreement can be acknowledged by its committed receipt. A memory search hit from the same year is not evidence that the new statement describes that older fact. The receipt guard checks that the saved quote covers the statement, with only agreement framing and final punctuation outside it. Automatic decisions still continue inference. A separate task, workspace reads, a failed operation, a skipped decision or a canonical-source extraction cannot acquire this shortcut. Follow-up admission resets the guard. Scope, revision, authorization, privacy checks and the explicit completion rule are unchanged.
 
 [Native memory](../src-tauri/src/ai/chat/memory/mod.rs) is scoped to the open library. The AI settings group uses typed Chat IPC for read, toggle, clear and receipt checks even without a configured provider. The renderer cannot submit facts. The same Responses loop offers `memory` through a strict requestJson envelope. Its actions are search, save, set_preference, forget, check and skip. Ask and Auto apply only to workspace changes. There is no background extractor or provider fallback.

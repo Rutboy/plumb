@@ -374,6 +374,16 @@ with its own application ID and fresh absolute library path. Use separate
 libraries for Yandex Calendar and Yandex 360. Verify the resolved media root
 before adding fixtures. Use a disposable KakDela database and storage root.
 
+An ordinary desktop connection requires an account dedicated to testing.
+The initial connection can select the primary calendar or several collections
+and start background reads. A fresh library alone does not restrict those
+requests. If consent covers only one empty calendar in an existing account,
+use a separate operator-controlled process without the scheduler. Require
+explicit discovery permission, an unambiguous collection and a successful
+empty check. Reject REPORT outside that collection and object requests
+outside the new test UID before sending. Stop if any boundary cannot be
+enforced. Do not copy calendar names, addresses or credentials into logs.
+
 1. Before entering any secret, run `npm run rust:test -- --lib -- isolated_os_credentials isolated_subscription_credentials isolated_caldav_credentials credential_write_failure_keeps_previous_connection discovery_and_writes_with_task_local_credentials --test-threads=1`.
    The first three exercise the OS store. The last two isolate error handling
    and DAV transport. If only the OS tests fail, repeat on a clean OS profile
