@@ -596,6 +596,45 @@ fn live_board_filters_intersect_and_keep_empty_columns_and_unassigned_cards() {
 }
 
 #[test]
+fn original_and_work_context_continuations_require_the_same_evidence() {
+    let (_temp, store, scope) = library();
+    let db = &store.db;
+    note(db, 1, "Original", None, None);
+    let text = format!("{}\n\n- [ ] First\n- [ ] Second", "Paragraph. ".repeat(300));
+    db.execute(
+        "UPDATE notes SET markdown=?1,checklist=?2 WHERE id=?3",
+        params![
+            text,
+            json!([{"id":id(11)},{"id":id(12)}]).to_string(),
+            id(1)
+        ],
+    )
+    .unwrap();
+    for (name, mut args) in [
+        ("read_note_content", json!({"noteId":id(1),"limit":1})),
+        (
+            "query_work_context",
+            json!({"operation":"SOURCES_TASKS","noteId":id(1),"limit":1}),
+        ),
+    ] {
+        let first = run(&store, &scope, name, args.clone()).unwrap();
+        args["cursor"] = first["nextCursor"].clone();
+        assert!(!args["cursor"].is_null());
+        let next = run(&store, &scope, name, args.clone()).unwrap();
+        assert_ne!(first["items"], next["items"]);
+        db.execute(
+            "UPDATE notes SET revision=revision+1,markdown=markdown||' changed' WHERE id=?1",
+            [id(1)],
+        )
+        .unwrap();
+        assert!(
+            matches!(run(&store, &scope, name, args), Err(Error::Conflict)),
+            "{name}"
+        );
+    }
+}
+
+#[test]
 fn structured_queries_cross_legacy_candidate_and_result_limits() {
     use std::time::Instant;
     let (_temp, store, scope) = library();

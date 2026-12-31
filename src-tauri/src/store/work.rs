@@ -74,15 +74,12 @@ pub fn schemas() -> Vec<Value> {
         let limit = if name == "read_note_content" { 3 } else { 20 };
         let mut properties = json!({
             "limit":{"type":["integer","null"],"minimum":1,"maximum":limit},
-            "cursor":{"type":["integer","null"],"minimum":0}
-        });
-        if selection::cursor_tool(name) {
-            properties["cursor"] = json!({"anyOf":[
+            "cursor":{"anyOf":[
                 {"type":"string","maxLength":90},
-                {"type":"integer","minimum":0},
+                {"type":"integer","minimum":0,"maximum":0},
                 {"type":"null"}
-            ],"description":"Pass the previous nextCursor unchanged with the same filters and limit."});
-        }
+            ],"description":"Pass the previous nextCursor unchanged with the same filters and limit."}
+        });
         for key in fields.split_whitespace() {
             let mut field = match key {
                 "meetingIds" | "noteIds" => {
@@ -127,7 +124,8 @@ pub struct Query {
     pub window: Option<(String, String)>,
     limit: usize,
     skip: usize,
-    selection: Option<String>,
+    streaming: bool,
+    binding: String,
     dates: DateBounds,
 }
 fn string<'a>(v: &'a Value, k: &str) -> &'a str {
@@ -426,13 +424,13 @@ impl Query {
         if limit == 0 || limit > max as usize {
             return Err(Error::Invalid);
         }
-        let selection = (matches!(name, "find_entities" | "aggregate_entities")
+        let streaming = matches!(name, "find_entities" | "aggregate_entities")
             && matches!(kind.as_str(), "document" | "note" | "card" | "journal")
             || matches!(name, "find_tasks" | "aggregate_entities" | "find_entities")
                 && kind == "task"
-            || name == "get_entity_connections" && selection::directed(&a))
-        .then(|| selection::binding(s, name, &spaces, &a, limit));
-        let skip = selection::cursor_offset(&a["cursor"], selection.is_some())?;
+            || name == "get_entity_connections" && selection::directed(&a);
+        let binding = selection::binding(s, name, &spaces, &a, limit);
+        let skip = selection::cursor_offset(&a["cursor"])?;
         Ok(Self {
             name: name.into(),
             window: if kind == "meeting" {
@@ -450,7 +448,8 @@ impl Query {
             calendar_proof: None,
             limit,
             skip,
-            selection,
+            streaming,
+            binding,
             dates,
         })
     }
@@ -492,7 +491,7 @@ impl Query {
             return Err(Error::Conflict);
         }
         let mut out = Rows {
-            selection: self.selection.as_ref().map(|_| Selection::new(self)),
+            selection: self.streaming.then(|| Selection::new(self)),
             ..Rows::default()
         };
         let spaces = json!(self.spaces).to_string();
@@ -506,7 +505,7 @@ impl Query {
         {
             return Err(Error::Missing);
         }
-        if self.selection.is_some() {
+        if self.streaming {
             if self.kind == "connections" {
                 self.connections(db, &mut out)?;
                 return out.page(self, BTreeMap::new());
@@ -904,7 +903,7 @@ impl Query {
         } else {
             ""
         };
-        let selected = self.selection.is_some();
+        let selected = self.streaming;
         let board_only = self.board_only();
         let date_fields = if selected && !task {
             "n.created_at,n.modified_at"
@@ -1376,6 +1375,10 @@ impl Rows {
         } else {
             "EXACT"
         };
+        // Bind continuations and replay to the full bounded result before
+        // aggregation or pagination can hide a changed row.
+        let stamp = selection::rows_digest(&items, accuracy)?;
+        selection::verify_cursor(q, &stamp)?;
         if agg && !self.unavailable {
             let mut groups = BTreeMap::<_, usize>::new();
             let by = string(&q.args, "groupBy");
@@ -1454,7 +1457,12 @@ impl Rows {
         }
         let next = q.skip + page.len();
 
-        let mut result = json!({"accuracy":accuracy,"items":page,"nextCursor":(next<total).then_some(next),"complete":accuracy=="EXACT"&&q.skip==0&&next==total,"ambiguousTitles":ambiguous});
+        let mut result = json!({
+            "accuracy":accuracy, "items":page,
+            "nextCursor":(next<total).then(|| selection::cursor(&q.binding, &stamp, next)),
+            "complete":accuracy=="EXACT" && q.skip==0 && next==total,
+            "ambiguousTitles":ambiguous, "selectionDigest":stamp
+        });
         if q.kind == "meeting"
             && !self.partial
             && !self.unavailable

@@ -10,13 +10,6 @@ const PAGE_BYTES: usize = 22_000;
 const MAX_GROUPS: usize = 30_000;
 const MAX_DISTINCT_TITLES: usize = 30_000;
 
-pub(super) fn cursor_tool(name: &str) -> bool {
-    matches!(
-        name,
-        "find_entities" | "aggregate_entities" | "find_tasks" | "get_entity_connections"
-    )
-}
-
 pub(super) fn directed(args: &Value) -> bool {
     args["direction"].is_string() || args["day"].is_string()
 }
@@ -133,16 +126,9 @@ pub(super) fn binding(
     )
 }
 
-pub(super) fn cursor_offset(cursor: &Value, bound: bool) -> Result<usize> {
-    if cursor.is_null() {
+pub(super) fn cursor_offset(cursor: &Value) -> Result<usize> {
+    if cursor.is_null() || cursor == 0 {
         return Ok(0);
-    }
-    if !bound || cursor == 0 {
-        return cursor
-            .as_u64()
-            .filter(|n| *n <= 100_000)
-            .map(|n| n as usize)
-            .ok_or(Error::Invalid);
     }
     let (offset, stamp) = cursor
         .as_str()
@@ -163,7 +149,30 @@ pub(super) fn cursor_offset(cursor: &Value, bound: bool) -> Result<usize> {
     Ok(position)
 }
 
-fn cursor(binding: &str, stamp: &str, offset: usize) -> String {
+fn hash_item(hash: &mut Sha256, item: &Value) -> usize {
+    let raw = item.to_string();
+    hash.update((raw.len() as u64).to_le_bytes());
+    hash.update(raw.as_bytes());
+    raw.len()
+}
+
+pub(super) fn rows_digest(items: &[Value], accuracy: &str) -> Result<String> {
+    let mut hash = Sha256::new();
+    for item in items {
+        hash_item(&mut hash, item);
+    }
+    hash.update(accuracy.as_bytes());
+    crate::media::digest_hex(hash)
+}
+
+pub(super) fn verify_cursor(q: &Query, stamp: &str) -> Result<()> {
+    if q.skip != 0 && q.args["cursor"] != cursor(&q.binding, stamp, q.skip) {
+        return Err(Error::Conflict);
+    }
+    Ok(())
+}
+
+pub(super) fn cursor(binding: &str, stamp: &str, offset: usize) -> String {
     let digest = crate::ai::jobs::digest(format!("{binding}:{stamp}:{offset}"));
     format!("1:{offset}:{digest}")
 }
@@ -232,9 +241,7 @@ impl Selection {
     }
 
     pub fn add(&mut self, item: Value) {
-        let raw = item.to_string();
-        self.hash.update((raw.len() as u64).to_le_bytes());
-        self.hash.update(raw.as_bytes());
+        let len = hash_item(&mut self.hash, &item);
         self.count += 1;
         if !self.aggregate {
             if !self.ambiguous {
@@ -259,7 +266,7 @@ impl Selection {
                     }
                 }
             }
-            self.page.push(item, raw.len());
+            self.page.push(item, len);
         } else if !self.group_by.is_empty() {
             let key = match self.group_by.as_str() {
                 "space" => item["spaceId"].as_str(),
@@ -319,10 +326,7 @@ impl Selection {
         let accuracy = if exact { "EXACT" } else { "PARTIAL" };
         self.hash.update([u8::from(unknown_dates), u8::from(exact)]);
         let stamp = crate::media::digest_hex(self.hash)?;
-        let binding = q.selection.as_deref().ok_or(Error::Invalid)?;
-        if q.skip != 0 && q.args["cursor"] != cursor(binding, &stamp, q.skip) {
-            return Err(Error::Conflict);
-        }
+        verify_cursor(q, &stamp)?;
         if self.aggregate {
             let total = json!({
                 "kind":"aggregate", "count":exact.then_some(self.count),
@@ -355,7 +359,7 @@ impl Selection {
         let more = next < self.page.position;
         let mut result = json!({
             "accuracy":accuracy, "items":self.page.items,
-            "nextCursor":more.then(|| cursor(binding, &stamp, next)),
+            "nextCursor":more.then(|| cursor(&q.binding, &stamp, next)),
             "hasMore":more, "complete":exact && q.skip == 0 && !more,
             "ambiguousTitles":self.ambiguous, "selectionDigest":stamp
         });
