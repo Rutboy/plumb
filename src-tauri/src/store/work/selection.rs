@@ -298,9 +298,11 @@ impl Selection {
         partial: bool,
         unknown_dates: bool,
     ) -> Result<Value> {
-        if self.group_by == "column" && q.args["unassigned"] != true {
-            for id in columns.keys() {
-                if q.args["columnId"].is_null() || q.args["columnId"] == id.as_str() {
+        if self.group_by == "column" {
+            // Note/card aggregates describe the board layout. Task aggregates
+            // describe only tasks that satisfy the requested filters.
+            if q.kind != "task" && q.args["unassigned"] != true {
+                for id in columns.keys() {
                     self.groups.entry(Some(id.clone())).or_insert(0);
                 }
             }

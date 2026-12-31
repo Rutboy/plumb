@@ -427,7 +427,6 @@ impl Query {
             && matches!(kind.as_str(), "document" | "note" | "card" | "journal")
             || matches!(name, "find_tasks" | "aggregate_entities" | "find_entities")
                 && kind == "task"
-                && board_only
             || name == "get_entity_connections" && selection::directed(&a))
         .then(|| selection::binding(s, name, &spaces, &a, limit));
         let skip = selection::cursor_offset(&a["cursor"], selection.is_some())?;
@@ -510,11 +509,11 @@ impl Query {
                 return out.page(self, BTreeMap::new());
             }
             let columns = self.selection_columns(db, &spaces)?;
-            self.notes(db, &spaces, &[], &mut out)?;
+            self.notes(db, &spaces, &mut out)?;
             return out.page(self, columns);
         }
         let folders=array(db,"SELECT json_object('kind',iif(p.view_mode='BOARD','board','folder'),'id',f.id,'spaceId',f.workspace_id,'title',f.name,'parentId',f.parent_id,
- 'columns',json((SELECT json_group_array(json_object('id',id,'name',name) ORDER BY position,id) FROM kanban_columns WHERE folder_id=f.id)))
+ 'columns',json((SELECT json_group_array(json_object('id',id,'name',name) ORDER BY position,id) FROM kanban_columns WHERE folder_id=f.id AND p.view_mode='BOARD')))
  FROM folders f LEFT JOIN folder_preferences p ON p.folder_id=f.id WHERE f.workspace_id IN (SELECT value FROM json_each(?)) AND f.area='notes' ORDER BY f.id LIMIT 5001",[&spaces])?;
         if folders.len() > 5000 {
             return Err(Error::TooLarge);
@@ -565,7 +564,7 @@ impl Query {
             self.kind.as_str(),
             "structure" | "folder" | "board" | "meeting"
         ) {
-            self.notes(db, &spaces, &folders, &mut out)?;
+            self.notes(db, &spaces, &mut out)?;
         }
         if matches!(
             self.name.as_str(),
@@ -580,10 +579,11 @@ impl Query {
 
     fn board_only(&self) -> bool {
         self.kind == "card"
+            || self.args["operation"] == "BOARD_TASKS"
             || self.args["boardOnly"] == true
             || self.args["unassigned"] == true
             || self.args["columnId"].is_string()
-            || self.args["groupBy"] == "column"
+            || self.kind == "note" && self.args["groupBy"] == "column"
     }
 
     fn selection_columns(&self, db: &Connection, spaces: &str) -> Result<BTreeMap<String, Value>> {
@@ -836,13 +836,7 @@ impl Query {
         Ok(())
     }
 
-    fn notes(
-        &self,
-        db: &Connection,
-        spaces: &str,
-        folders: &[Value],
-        out: &mut Rows,
-    ) -> Result<()> {
+    fn notes(&self, db: &Connection, spaces: &str, out: &mut Rows) -> Result<()> {
         let a = &self.args;
         let search = self.name == "search_notes";
         let read = self.name == "read_note_content" || a["operation"] == "MEETING_CONTENT";
@@ -908,7 +902,7 @@ impl Query {
             ""
         };
         let selected = self.selection.is_some();
-        let board_only = selected && self.board_only();
+        let board_only = self.board_only();
         let date_fields = if selected && !task {
             "n.created_at,n.modified_at"
         } else {
@@ -928,12 +922,7 @@ impl Query {
         let metadata_filters = if selected {
             // Retain NULL timestamps here so coverage can be checked after all
             // remaining filters. Known out-of-range values are removed in SQL.
-            "AND (NOT ?13 OR n.day IS NULL AND EXISTS(
-                SELECT 1 FROM folders f JOIN folder_preferences pref ON pref.folder_id=f.id
-                WHERE f.id=n.folder_id AND f.workspace_id=n.workspace_id
-                AND f.area='notes' AND pref.view_mode='BOARD'
-            ))
-            AND (NOT ?14 OR p.column_id IS NULL)
+            "AND (NOT ?14 OR c.id IS NULL)
             AND (?15!='note' OR n.day IS NULL)
             AND (?15!='journal' OR n.day IS NOT NULL)
             AND (?16 IS NULL OR n.day>=?16) AND (?17 IS NULL OR n.day<?17)"
@@ -948,27 +937,26 @@ impl Query {
         } else {
             ""
         };
-        let column = if selected && !board_only {
-            "CASE WHEN EXISTS(
-                SELECT 1 FROM folder_preferences pref WHERE pref.folder_id=n.folder_id
-                AND pref.view_mode='BOARD'
-            ) THEN p.column_id END"
-        } else {
-            "p.column_id"
-        };
-        let sql=format!("SELECT n.id,n.workspace_id,n.title,n.day,n.folder_id,n.revision,n.task_epoch,{column},
+        // A saved position belongs to the live search projection only through
+        // the note's current, active board and one of that board's columns.
+        let sql=format!("SELECT n.id,n.workspace_id,n.title,n.day,n.folder_id,n.revision,n.task_epoch,c.id,
  (SELECT json_group_array(m.event_id ORDER BY m.event_id) FROM meeting_notes m JOIN chat_events e ON e.id=m.event_id JOIN chat_calendar_spaces cs ON cs.calendar_id=e.calendar_id AND cs.workspace_id=n.workspace_id WHERE m.note_id=n.id),
  CASE WHEN ?9 THEN n.markdown END, CASE WHEN ?10 THEN n.checklist END, {date_fields}
- FROM notes n {join} LEFT JOIN card_positions p ON p.note_id=n.id AND p.folder_id=n.folder_id
+ FROM notes n {join}
+ LEFT JOIN folder_preferences pref ON pref.folder_id=n.folder_id AND pref.view_mode='BOARD'
+ LEFT JOIN folders board ON board.id=pref.folder_id AND board.workspace_id=n.workspace_id AND board.area='notes' AND n.day IS NULL
+ LEFT JOIN card_positions p ON p.note_id=n.id AND p.folder_id=board.id
+ LEFT JOIN kanban_columns c ON c.id=p.column_id AND c.folder_id=board.id
  WHERE n.workspace_id IN (SELECT value FROM json_each(?1)) AND n.deleted_at IS NULL AND n.area='notes'
  AND (?3 IS NULL OR n.folder_id=?3) AND (?4 IS NULL OR n.day=?4)
  AND (?5 IS NULL OR n.id=?5 AND NOT ?6 OR ?6 AND n.id<>?5 AND EXISTS(
  SELECT 1 FROM notes src,json_each(src.wiki_bindings) b WHERE src.workspace_id=n.workspace_id AND src.deleted_at IS NULL AND src.area='notes'
  AND src.id IN(n.id,?5) AND json_extract(b.value,'$.targetId')=iif(src.id=n.id,?5,n.id)))
- AND (?7 IS NULL OR p.column_id=?7)
+ AND (?7 IS NULL OR c.id=?7)
  AND (?8 IS NULL OR EXISTS(SELECT 1 FROM references_index WHERE note_id=n.id AND kind='tag' AND value=?8))
  AND (?12 IS NULL OR n.id IN (SELECT value FROM json_each(?12)))
  AND (NOT ?10 OR n.checklist!='[]' OR instr(n.markdown,'[')>0)
+ AND (NOT ?13 OR board.id IS NOT NULL)
  {metadata_filters} {timestamp_filters}
  ORDER BY {rank}{order} n.id,n.workspace_id LIMIT ?11");
         let mut stmt = db.prepare(&self.authorized(&sql))?;
@@ -993,18 +981,13 @@ impl Query {
             &task,
             &limit,
             &note_ids,
+            &board_only,
         ];
         let unassigned = a["unassigned"] == true;
         let journal_from = a["journalFrom"].as_str();
         let journal_before = a["journalBefore"].as_str();
         if selected {
-            parameters.extend(params![
-                board_only,
-                unassigned,
-                self.kind,
-                journal_from,
-                journal_before
-            ]);
+            parameters.extend(params![unassigned, self.kind, journal_from, journal_before]);
         }
         if selected && !task {
             parameters.extend(params![
@@ -1022,11 +1005,6 @@ impl Query {
         };
         let mut scanned = 0;
         let mut bytes = 0;
-        let boards = folders
-            .iter()
-            .filter(|f| f["kind"] == "board")
-            .map(|f| string(f, "id"))
-            .collect::<HashSet<_>>();
         let mut ranked = Vec::new();
         let mut seen = HashSet::new();
         let mut duplicates = HashSet::new();
@@ -1039,11 +1017,7 @@ impl Query {
             }
             let day: Option<String> = row.get(3)?;
             let folder: Option<String> = row.get(4)?;
-            let board = folder.as_deref().is_some_and(|id| boards.contains(id));
-            if (self.kind == "note" && day.is_some())
-                || (self.kind == "journal" && day.is_none())
-                || (!selected && (self.kind == "card" || a["operation"] == "BOARD_TASKS") && !board)
-            {
+            if (self.kind == "note" && day.is_some()) || (self.kind == "journal" && day.is_none()) {
                 continue;
             }
             let title: String = row.get(2)?;
@@ -1400,22 +1374,14 @@ impl Rows {
             "EXACT"
         };
         if agg && !self.unavailable {
-            let mut groups = BTreeMap::new();
+            let mut groups = BTreeMap::<_, usize>::new();
             let by = string(&q.args, "groupBy");
-            if by == "column" {
-                for id in cols.keys() {
-                    if matches_filter(&q.args, "columnId", &json!(id)) {
-                        groups.insert(id.clone(), 0);
-                    }
-                }
-            }
             for r in &items {
                 let key = match by {
                     "space" => string(r, "spaceId"),
                     "folder" => string(r, "folderId"),
                     "status" => string(r, "status"),
                     "plannedDate" => string(r, "effectiveDate"),
-                    "column" => string(r, "columnId"),
                     "hasNote" => {
                         if r["notes"].as_array().is_some_and(Vec::is_empty) {
                             "no"
