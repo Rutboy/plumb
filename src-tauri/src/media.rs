@@ -757,6 +757,12 @@ impl Store {
                 if version < 7 && *table == "notes" {
                     tx.execute_batch("ALTER TABLE temp.restore_notes ADD COLUMN checklist TEXT NOT NULL DEFAULT '[]';ALTER TABLE temp.restore_notes ADD COLUMN task_epoch INTEGER NOT NULL DEFAULT 0;")?;
                 }
+                if version < 28 && *table == "notes" {
+                    tx.execute_batch(
+                        "ALTER TABLE temp.restore_notes ADD COLUMN created_at TEXT;
+                         ALTER TABLE temp.restore_notes ADD COLUMN modified_at TEXT;",
+                    )?;
+                }
             }
             tx.execute_batch(
                 "PRAGMA trusted_schema=ON; DELETE FROM note_search;

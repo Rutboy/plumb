@@ -49,6 +49,64 @@ const empty: Library = { spaces: [], assets: [] };
 const preview = (entries: Selection["entries"]) => inspect({ operation: uuid(), archive: true, entries });
 const exported = (entries: Selection["entries"]) => inspect({ operation: uuid(), archive: true, paged: true, entries });
 describe("portable notes", () => {
+  it("keeps optional source dates when allocating a new note identity", async () => {
+    const createdAt = "2024-02-29T23:59:59.001Z";
+    const modifiedAt = "2026-03-03T08:01:02.003Z";
+    const known = { ...note("Known", "first\r\n"), createdAt, modifiedAt };
+    const unknown = note("Unknown", "second\r\n", { updatedAt: modifiedAt });
+    const pkg = await exportPackage({
+      spaces: [{ id: workspace, name: "Home", folders: [], notes: [known, unknown] }],
+      assets: [],
+    });
+    const entries = pkg.documents.map(([path, text]) => ({ path, text }));
+    const { payload } = await planImport(exported(entries), mapping, empty);
+    const restored = payload.notes.find((n) => n.title === "Known")!;
+    expect(restored).toMatchObject({ createdAt, modifiedAt, markdown: known.markdown });
+    expect(restored.id).not.toBe(known.id);
+    expect(payload.notes.find((n) => n.title === "Unknown")?.modifiedAt).toBeUndefined();
+
+    for (const [created, modified] of [
+      [true, { value: modifiedAt }],
+      ["2025-02-29T23:59:59.001Z", "2024-02-29T24:00:00.001Z"],
+      ["2024-02-29T00:00:00+00:00", "0000-01-01T00:00:00.001Z"],
+    ]) {
+      const damaged = entries.map((entry) => {
+        if (entry.path !== "plumb.json") return entry;
+        const index = JSON.parse(entry.text);
+        const record = Object.values(index.notes).find(
+          (n): n is { title: string; createdAt?: unknown; modifiedAt?: unknown } =>
+            (n as { title: string }).title === "Known",
+        )!;
+        record.createdAt = created;
+        record.modifiedAt = modified;
+        return { ...entry, text: JSON.stringify(index) };
+      });
+      const { payload } = await planImport(exported(damaged), mapping, empty);
+      const restored = payload.notes.find((n) => n.title === "Known")!;
+      expect(restored.markdown).toBe(known.markdown);
+      expect(restored.createdAt).toBeUndefined();
+      expect(restored.modifiedAt).toBeUndefined();
+    }
+
+    const old = note("Legacy", "Original");
+    const path = "notes/Legacy.md";
+    const legacy = preview([
+      { path, text: old.markdown },
+      {
+        path: "plumb.json",
+        text: JSON.stringify({
+          version: 1,
+          spaces: { "": "Home" },
+          notes: { [path]: { title: old.title, day: null, folder: [], area: "notes", wiki: [] } },
+        }),
+      },
+    ]);
+    const restoredLegacy = (await planImport(legacy, mapping, empty)).payload.notes[0];
+    expect(restoredLegacy.markdown).toBe("Original");
+    expect(restoredLegacy.createdAt).toBeUndefined();
+    expect(restoredLegacy.modifiedAt).toBeUndefined();
+  });
+
   it("reassembles imported workspace text with one snapshot token across UTF-8 boundaries", async () => {
     const workspace = uuid();
     const encoder = new TextEncoder();
