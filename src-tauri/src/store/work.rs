@@ -407,13 +407,16 @@ impl Query {
             return Err(Error::Invalid);
         }
         let dates = DateBounds::parse(&kind, &s.zone, &a)?;
-        let board_only = a["boardOnly"] == true || a["unassigned"] == true;
+        let requires_folder = a["boardOnly"] == true
+            || a["unassigned"] == true
+            || a["columnId"].is_string()
+            || a["folderId"].is_string();
         if (!a["boardOnly"].is_null() || !a["unassigned"].is_null())
             && !matches!(kind.as_str(), "note" | "card" | "task" | "document")
         {
             return Err(Error::Invalid);
         }
-        if board_only && (a["source"] == "JOURNAL" || !a["day"].is_null())
+        if requires_folder && (a["source"] == "JOURNAL" || !a["day"].is_null())
             || a["unassigned"] == true && !a["columnId"].is_null()
         {
             return Err(Error::Invalid);

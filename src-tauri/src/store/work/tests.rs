@@ -387,6 +387,25 @@ fn live_board_filters_intersect_and_keep_empty_columns_and_unassigned_cards() {
         ids(&read("find_tasks", json!({"unassigned":true}))),
         [id(302)]
     );
+    // An incompatible location is not proof of an empty Journal.
+    for mut args in [
+        json!({"columnId":id(201),"source":"JOURNAL"}),
+        json!({"folderId":id(101),"source":"JOURNAL","boardOnly":false}),
+        json!({"columnId":id(201),"day":"2024-03-11"}),
+        json!({"folderId":id(101),"day":"2024-03-11"}),
+    ] {
+        assert!(matches!(
+            run(&store, &scope, "find_tasks", args.clone()),
+            Err(Error::Invalid)
+        ));
+        args["entity"] = json!("task");
+        assert!(matches!(
+            run(&store, &scope, "aggregate_entities", args),
+            Err(Error::Invalid)
+        ));
+    }
+    let journal = read("find_tasks", json!({"source":"JOURNAL","boardOnly":false}));
+    assert_eq!(ids(&journal), [id(309)]);
     let group_args = json!({"entity":"task","query":"Ship","groupBy":"column"});
     let groups = |result: &Value| {
         result["items"]
