@@ -524,6 +524,7 @@ async fn submit(
                 && !memory::mixed(&evidence.memory.request));
         read(res, &p.key, search, allow_empty, |text| {
             if evidence.private()
+                || evidence.unavailable_workspace_read
                 || !evidence.memory.refs.is_empty()
                 || !evidence.memory.intent.is_empty()
                 || evidence.memory.required
