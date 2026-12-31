@@ -347,7 +347,54 @@ async fn outgoing_calendar_data_and_late_revocation() {
                 let before = historical(&s);
                 assert!(before.contains("неполными"));
                 assert!(context::check_action(&s.db, &id, &json!({})).is_ok());
+                // Simulate a pre-upgrade mixed run. Older complete task reads
+                // and meeting counts did not include a selection digest.
+                let current: String =
+                    s.db.query_row("SELECT proof FROM chat_proofs WHERE run=?", [&id], |r| {
+                        r.get(0)
+                    })
+                    .unwrap();
+                let tasks = query(&s, &id, "find_tasks", json!({}));
+                let old_tasks = json!({"accuracy":"EXACT","items":[],"nextCursor":null,
+                    "complete":true,"ambiguousTitles":false});
+                let read = json!({"name":"find_tasks","args":{},"interval":null,
+                    "calendarProof":tasks.calendar_proof,"hash":crate::ai::jobs::digest(old_tasks.to_string())});
+                let mut total = query(
+                    &s,
+                    &id,
+                    "aggregate_entities",
+                    json!({"entity":"meeting","source":"ANY"}),
+                )
+                .run(&s.db)
+                .unwrap();
+                total.as_object_mut().unwrap().remove("selectionDigest");
+                s.db.execute("UPDATE chat_proofs SET proof=json_set(proof,'$.reads[#]',json(?1),'$.reads[1].hash',?2) WHERE run=?3",
+                    params![read.to_string(),crate::ai::jobs::digest(total.to_string()),id]).unwrap();
+                assert!(context::meeting_source(&s.db, &id, source).is_ok());
+                assert!(context::prove(&s.db, &id, &id, &Default::default(), true).is_err());
+                let note = Uuid::new_v4().to_string();
+                s.db.execute(
+                    "INSERT INTO notes(id,workspace_id,title,markdown,checklist)
+                     VALUES(?,?,'Added','- [ ] Changed',?)",
+                    params![
+                        note,
+                        workspace(&s.db),
+                        json!([{"id":Uuid::new_v4().to_string()}]).to_string()
+                    ],
+                )
+                .unwrap();
+                assert!(context::meeting_source(&s.db, &id, source).is_err());
+                s.db.execute("DELETE FROM notes WHERE id=?", [&note])
+                    .unwrap();
+                assert!(context::meeting_source(&s.db, &id, source).is_ok());
                 allow(&mut s, &[]);
+                assert!(context::meeting_source(&s.db, &id, source).is_err());
+                // Also retain the original revocation test on the current proof.
+                s.db.execute(
+                    "UPDATE chat_proofs SET proof=? WHERE run=?",
+                    params![current, id],
+                )
+                .unwrap();
                 assert!(context::check_action(&s.db, &id, &json!({})).is_err());
                 assert!(context::meeting_source(&s.db, &id, source).is_err());
                 assert!(!provider::request(&s.db, &id, provider, false)

@@ -75,7 +75,7 @@ pub fn schemas() -> Vec<Value> {
         let mut properties = json!({
             "limit":{"type":["integer","null"],"minimum":1,"maximum":limit},
             "cursor":{"anyOf":[
-                {"type":"string","maxLength":90},
+                {"type":"string","maxLength":140},
                 {"type":"integer","minimum":0,"maximum":0},
                 {"type":"null"}
             ],"description":"Pass the previous nextCursor unchanged with the same filters and limit."}
@@ -126,6 +126,7 @@ pub struct Query {
     skip: usize,
     streaming: bool,
     binding: String,
+    after_task: Option<String>,
     dates: DateBounds,
 }
 fn string<'a>(v: &'a Value, k: &str) -> &'a str {
@@ -430,7 +431,10 @@ impl Query {
                 && kind == "task"
             || name == "get_entity_connections" && selection::directed(&a);
         let binding = selection::binding(s, name, &spaces, &a, limit);
-        let skip = selection::cursor_offset(&a["cursor"])?;
+        let (skip, after_task) = selection::position(
+            &a["cursor"],
+            streaming && kind == "task" && name != "aggregate_entities",
+        )?;
         Ok(Self {
             name: name.into(),
             window: if kind == "meeting" {
@@ -450,6 +454,7 @@ impl Query {
             skip,
             streaming,
             binding,
+            after_task,
             dates,
         })
     }
@@ -1367,6 +1372,9 @@ impl Rows {
         let agg = q.name == "aggregate_entities";
         let search = q.name == "search_notes";
         let mut items = self.items;
+        if q.kind == "task" {
+            items.sort_by_cached_key(selection::task_key);
+        }
         let count = items.len();
         let accuracy = if self.partial || self.external || self.local_only || self.unavailable {
             "PARTIAL"
@@ -1459,7 +1467,7 @@ impl Rows {
 
         let mut result = json!({
             "accuracy":accuracy, "items":page,
-            "nextCursor":(next<total).then(|| selection::cursor(&q.binding, &stamp, next)),
+            "nextCursor":(next<total).then(|| selection::cursor(&q.binding, &stamp, next, None)),
             "complete":accuracy=="EXACT" && q.skip==0 && next==total,
             "ambiguousTitles":ambiguous
         });

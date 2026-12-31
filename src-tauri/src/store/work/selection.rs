@@ -126,16 +126,22 @@ pub(super) fn binding(
     )
 }
 
-pub(super) fn cursor_offset(cursor: &Value) -> Result<usize> {
+pub(super) fn position(cursor: &Value, tasks: bool) -> Result<(usize, Option<String>)> {
     if cursor.is_null() || cursor == 0 {
-        return Ok(0);
+        return Ok((0, None));
     }
-    let (offset, stamp) = cursor
+    let (position, stamp) = cursor
         .as_str()
-        .filter(|raw| raw.len() <= 90)
+        .filter(|raw| raw.len() <= 140)
         .and_then(|raw| raw.strip_prefix("1:"))
-        .and_then(|raw| raw.split_once(':'))
+        .and_then(|raw| raw.rsplit_once(':'))
         .ok_or(Error::Invalid)?;
+    let (offset, after) = if tasks {
+        let (offset, key) = position.split_once(':').ok_or(Error::Invalid)?;
+        (offset, Some(key.to_owned()))
+    } else {
+        (position, None)
+    };
     let position: usize = offset.parse().map_err(|_| Error::Invalid)?;
     if position == 0
         || position.to_string() != offset
@@ -146,7 +152,7 @@ pub(super) fn cursor_offset(cursor: &Value) -> Result<usize> {
     {
         return Err(Error::Invalid);
     }
-    Ok(position)
+    Ok((position, after))
 }
 
 fn hash_item(hash: &mut Sha256, item: &Value) -> usize {
@@ -166,15 +172,26 @@ pub(super) fn rows_digest(items: &[Value], accuracy: &str) -> Result<String> {
 }
 
 pub(super) fn verify_cursor(q: &Query, stamp: &str) -> Result<()> {
-    if q.skip != 0 && q.args["cursor"] != cursor(&q.binding, stamp, q.skip) {
+    if q.skip != 0 && q.args["cursor"] != cursor(&q.binding, stamp, q.skip, q.after_task.as_deref())
+    {
         return Err(Error::Conflict);
     }
     Ok(())
 }
 
-pub(super) fn cursor(binding: &str, stamp: &str, offset: usize) -> String {
-    let digest = crate::ai::jobs::digest(format!("{binding}:{stamp}:{offset}"));
-    format!("1:{offset}:{digest}")
+pub(super) fn cursor(binding: &str, stamp: &str, offset: usize, after: Option<&str>) -> String {
+    let position = after.map_or_else(|| offset.to_string(), |key| format!("{offset}:{key}"));
+    let digest = crate::ai::jobs::digest(format!("{binding}:{stamp}:{position}"));
+    format!("1:{position}:{digest}")
+}
+
+// ISO civil dates sort lexically. Undated tasks follow all dated tasks.
+pub(super) fn task_key(item: &Value) -> String {
+    format!(
+        "{}/{}",
+        item["effectiveDate"].as_str().unwrap_or("~"),
+        string(item, "id")
+    )
 }
 
 struct Page {
@@ -215,6 +232,9 @@ impl Page {
 
 pub(super) struct Selection {
     page: Page,
+    after_task: Option<String>,
+    tasks: BTreeMap<String, (Value, usize)>,
+    preceding_tasks: usize,
     aggregate: bool,
     group_by: String,
     groups: BTreeMap<Option<String>, usize>,
@@ -229,6 +249,9 @@ impl Selection {
     pub fn new(q: &Query) -> Self {
         Self {
             page: Page::new(q),
+            after_task: q.after_task.clone(),
+            tasks: BTreeMap::new(),
+            preceding_tasks: 0,
             aggregate: q.name == "aggregate_entities",
             group_by: string(&q.args, "groupBy").to_owned(),
             groups: BTreeMap::new(),
@@ -266,7 +289,21 @@ impl Selection {
                     }
                 }
             }
-            self.page.push(item, len);
+            if item["kind"] == "task" {
+                // Source order is unrelated to due dates. Keep at most one
+                // page after the last issued key, still hashing every match.
+                let key = task_key(&item);
+                if self.after_task.as_ref().is_some_and(|after| key <= *after) {
+                    self.preceding_tasks += 1;
+                } else {
+                    self.tasks.insert(key, (item, len));
+                    if self.tasks.len() > self.page.limit {
+                        self.tasks.pop_last();
+                    }
+                }
+            } else {
+                self.page.push(item, len);
+            }
         } else if !self.group_by.is_empty() {
             let key = match self.group_by.as_str() {
                 "space" => item["spaceId"].as_str(),
@@ -349,6 +386,17 @@ impl Selection {
                 self.page.push(item, len);
             }
         }
+        let task_page = q.kind == "task" && !self.aggregate;
+        if task_page {
+            if self.preceding_tasks != q.skip {
+                return Err(Error::Conflict);
+            }
+            self.page.position = q.skip;
+            for (item, len) in self.tasks.into_values() {
+                self.page.push(item, len);
+            }
+            self.page.position = self.count;
+        }
         if self.page.overflow && self.page.items.is_empty() {
             return Err(Error::TooLarge);
         }
@@ -357,9 +405,15 @@ impl Selection {
         }
         let next = q.skip + self.page.items.len();
         let more = next < self.page.position;
+        let after = self
+            .page
+            .items
+            .last()
+            .filter(|_| task_page && more)
+            .map(task_key);
         let mut result = json!({
             "accuracy":accuracy, "items":self.page.items,
-            "nextCursor":more.then(|| cursor(&q.binding, &stamp, next)),
+            "nextCursor":more.then(|| cursor(&q.binding, &stamp, next, after.as_deref())),
             "hasMore":more, "complete":exact && q.skip == 0 && !more,
             "ambiguousTitles":self.ambiguous, "selectionDigest":stamp
         });

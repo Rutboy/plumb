@@ -596,6 +596,46 @@ fn live_board_filters_intersect_and_keep_empty_columns_and_unassigned_cards() {
 }
 
 #[test]
+fn task_pages_follow_effective_date_then_task_id_with_undated_last() {
+    let (_temp, store, scope) = library();
+    for (n, tasks) in [
+        (
+            1,
+            json!([{"id":id(11)},{"id":id(14),"plannedDate":"2024-03-10"}]),
+        ),
+        (
+            2,
+            json!([{"id":id(13),"plannedDate":"2024-03-09"},{"id":id(12),"plannedDate":"2024-03-10"}]),
+        ),
+    ] {
+        store
+            .db
+            .execute(
+                "INSERT INTO notes(id,workspace_id,title,markdown,checklist)
+            VALUES(?,?,'Order','- [ ] First\n- [ ] Second',?)",
+                params![id(n), HOME, tasks.to_string()],
+            )
+            .unwrap();
+    }
+    for (tool, mut args) in [
+        ("find_tasks", json!({})),
+        ("find_entities", json!({"entity":"task"})),
+        (
+            "query_work_context",
+            json!({"operation":"SOURCES_TASKS","noteIds":[id(1),id(2)]}),
+        ),
+    ] {
+        args["limit"] = json!(1);
+        for expected in [13, 12, 14, 11] {
+            let page = run(&store, &scope, tool, args.clone()).unwrap();
+            assert_eq!(ids(&page), [id(expected)], "{tool}");
+            args["cursor"] = page["nextCursor"].clone();
+            assert_eq!(args["cursor"].is_null(), expected == 11);
+        }
+    }
+}
+
+#[test]
 fn original_and_work_context_continuations_require_the_same_evidence() {
     let (_temp, store, scope) = library();
     let db = &store.db;
