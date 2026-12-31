@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { expect } from "@playwright/test";
+import { desktopPointer } from "./editor-smoke.mjs";
 import { checkTone } from "./system-audio.mjs";
 
 // The parent owns all devices. It only accepts three empty, ordered markers
@@ -17,7 +18,7 @@ function observeInputs() {
   window.inputLog = [];
   MediaRecorder.prototype.start = function (...args) {
     const tracks = this.stream.getAudioTracks();
-    const device = ["SarTest", "SarOther"].find((name) => tracks[0]?.label.includes(name + " In 1"));
+    const device = ["SarTest In 1", "SarOther In 1", "SarOther In 2"].find((name) => tracks[0]?.label.includes(name));
     if (tracks.length !== 1 || !device) throw Error("Unexpected Windows input");
     const entry = { device, stopped: false, bytes: 0 };
     window.inputLog.push(entry);
@@ -61,6 +62,15 @@ export async function deviceSmoke({ run, ipc, scratch, library, playAudio, choos
     await ipc(page, "mutate", { workspace, mutation: { kind: "settings", language: "en", theme: "light" } });
     await page.reload();
     await page.evaluate(observeInputs);
+    // Windows Settings takes focus during both selection and restoration.
+    async function focusPlumb() {
+      const pointer = await desktopPointer(page, pid);
+      try {
+        await pointer.send("focus");
+      } finally {
+        pointer.close();
+      }
+    }
     const log = () => page.evaluate(() => window.inputLog.map((entry) => ({ ...entry })));
     const rich = page.locator(".ProseMirror").first();
     const button = (name, root = page) => root.getByRole("button", { name, exact: true });
@@ -91,7 +101,7 @@ export async function deviceSmoke({ run, ipc, scratch, library, playAudio, choos
     await delay(4200);
     const current = await log();
     assert.equal(current.length, 1);
-    assert(current[0].device === "SarTest" && !current[0].released && current[0].bytes > 0);
+    assert(current[0].device === "SarTest In 1" && !current[0].released && current[0].bytes > 0);
     request("unplug");
     await expect(first.getByRole("alert")).toContainText("Microphone unavailable", { timeout: 30000 });
     await expect(button("Save recording as…", first)).toBeVisible();
@@ -107,7 +117,24 @@ export async function deviceSmoke({ run, ipc, scratch, library, playAudio, choos
     const item = await ipc(page, "attachment_src", { id });
     await checkTone(join(library, "media", item.filename), 1);
     request("change");
-    await waitForInput(page, "SarOther");
+    const selected = () =>
+      [1, 2].filter((n) => existsSync(join(process.env.RUNNER_TEMP, "plumb-audio-probe", "selected-" + n)));
+    await expect.poll(() => selected().length, { timeout: 60000 }).toBe(1);
+    const expected = "SarOther In " + selected()[0];
+    await focusPlumb();
+    await expect
+      .poll(
+        () =>
+          page.evaluate(async (name) => {
+            const inputs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audioinput");
+            return (
+              [1, 2].every((n) => inputs.some((d) => d.label.includes("SarOther In " + n))) &&
+              inputs.some((d) => d.deviceId === "default" && d.label.includes(name))
+            );
+          }, expected),
+        { timeout: 15000 },
+      )
+      .toBe(true);
     await playAudio(first.locator("audio"));
     await first.locator("audio").evaluate((a) => a.pause());
     await button("Open AI").click();
@@ -122,6 +149,7 @@ export async function deviceSmoke({ run, ipc, scratch, library, playAudio, choos
     await expect.poll(async () => (await log())[1]?.released).toBe(true);
     request("reconnect");
     await waitForInput(page, "SarTest");
+    await focusPlumb();
     await button("Chat").click();
     const draft = page.locator(".chat-page textarea");
     await expect(draft).toBeFocused();
@@ -134,9 +162,10 @@ export async function deviceSmoke({ run, ipc, scratch, library, playAudio, choos
     await expect.poll(async () => (await log()).filter((e) => e.stopped && e.released).length).toBe(3);
     const entries = await log();
     console.log("Windows device history", entries);
+    assert(entries.every((entry) => entry.bytes > 0));
     assert.deepEqual(
       entries.map((e) => e.device),
-      ["SarTest", "SarOther", "SarTest"],
+      ["SarTest In 1", expected, "SarTest In 1"],
     );
     assert.deepEqual(await assets(page), [id]);
   }, profile);

@@ -61,7 +61,8 @@ function Test-CaptureReport($report) {
 
 function Invoke-WithRouter([string]$Prefix, [scriptblock]$Action) {
     Assert-NoAudioInput
-    $router = Start-Process .\SarTest.exe -ArgumentList "host --prefix $Prefix --sarasio ""$asio"" --endpoints 1 --iterations 1 --duration 14500 --priority normal --no-sarasio-log" -PassThru -NoNewWindow
+    $pairs = if ($Prefix -eq 'SarOther') { 2 } else { 1 }
+    $router = Start-Process .\SarTest.exe -ArgumentList "host --prefix $Prefix --sarasio ""$asio"" --endpoints $pairs --iterations 1 --duration 14500 --priority normal --no-sarasio-log" -PassThru -NoNewWindow
     try {
         $deadline = [DateTime]::UtcNow.AddSeconds(30)
         do {
@@ -71,10 +72,16 @@ function Invoke-WithRouter([string]$Prefix, [scriptblock]$Action) {
                 Where-Object { $_.Present -and $_.Status -eq 'OK' })
             $inputs = @($devices | Where-Object PNPDeviceID -like 'SWD\MMDEVAPI\{0.0.1.*')
             $outputs = @($devices | Where-Object PNPDeviceID -like 'SWD\MMDEVAPI\{0.0.0.*')
-            if ($inputs.Count -eq 1 -and $inputs[0].Name -like "*$Prefix In 1*" -and
-                $outputs.Count -eq 1 -and $outputs[0].Name -like "*$Prefix Out 1*") { break }
+            if ($inputs.Count -eq $pairs -and $outputs.Count -eq $pairs) {
+                $ready = $true
+                foreach ($index in 1..$pairs) {
+                    if (@($inputs | Where-Object Name -like "*$Prefix In $index*").Count -ne 1 -or
+                        @($outputs | Where-Object Name -like "*$Prefix Out $index*").Count -ne 1) { $ready = $false }
+                }
+                if ($ready) { break }
+            }
             if ([DateTime]::UtcNow -gt $deadline) {
-                throw "Expected only the test endpoint pair, found $($inputs.Count) inputs and $($outputs.Count) outputs"
+                throw "Expected $pairs test endpoint pairs, found $($inputs.Count) inputs and $($outputs.Count) outputs"
             }
         } while ($true)
         & $Action
@@ -129,9 +136,22 @@ function Invoke-PlumbCapture([ValidateSet('blocked','devices','long')][string]$S
         if ($Stage -eq 'devices') {
             $client = $state.client
             Wait-DeviceRequest change
-            # Only one endpoint is present at a time. Windows chooses the new default.
+            # Exercise an explicit Windows default change while both test inputs remain connected.
             Invoke-WithRouter SarOther {
-                Wait-DeviceRequest reconnect
+                $env:PLUMB_TEST_ROUTER = $router.Id
+                $selector = Join-Path $PSScriptRoot 'windows-audio-input.ps1'
+                $original = powershell.exe -NoProfile -NonInteractive -File $selector -InputNumber 0
+                if ($LASTEXITCODE -or $original -notin '1','2') { throw 'Unknown initial Windows input' }
+                $other = 3 - [int]$original
+                try {
+                    powershell.exe -NoProfile -NonInteractive -File $selector -InputNumber $other
+                    if ($LASTEXITCODE) { throw 'Windows input selection failed' }
+                    $null = New-Item -ItemType File -Path (Join-Path $work.FullName "selected-$other")
+                    Wait-DeviceRequest reconnect
+                } finally {
+                    powershell.exe -NoProfile -NonInteractive -File $selector -InputNumber $original
+                    if ($LASTEXITCODE) { throw 'Windows input restoration failed' }
+                }
             }
             Invoke-WithRouter SarTest {
                 if (!$client.WaitForExit(90000) -or $client.ExitCode -or $router.HasExited) {
