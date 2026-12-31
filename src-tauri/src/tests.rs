@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 mod caldav;
 mod calendar_import;
+mod chat_search;
 mod parity;
 mod performance;
 mod reliability;

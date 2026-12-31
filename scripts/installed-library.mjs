@@ -80,6 +80,15 @@ for (const table of [
 ]) {
   snapshot[table] = rows("SELECT * FROM " + table + " ORDER BY rowid");
 }
+if (schema < 28 && expectedSchema >= 28) {
+  // Compare every pre-upgrade field, and verify that no historic date was fabricated.
+  for (const note of snapshot.notes) {
+    assert.equal(note.created_at, null);
+    assert.equal(note.modified_at, null);
+    delete note.created_at;
+    delete note.modified_at;
+  }
+}
 if (expectedSchema >= 26) {
   for (const table of ["dav_chat_policy", "dav_chat_access", "chat_dav_scope"]) {
     assert.equal(rows("SELECT count(*) AS n FROM " + table)[0].n, 0, table);
