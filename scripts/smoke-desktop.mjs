@@ -57,6 +57,20 @@ const scratch = resolve(".tooling", "desktop-smoke");
 const library = process.env.PLUMB_TEST_LIBRARY
   ? resolve(process.env.PLUMB_TEST_LIBRARY)
   : join(process.env.APPDATA, "app.plumb.desktop");
+const systemAudio = process.argv.includes("--system-audio");
+if (systemAudio) {
+  assert.deepEqual(process.argv.slice(2), ["--system-audio"]);
+  assert.equal(process.env.ACCEPTANCE_HOST, "github-hosted");
+  assert.equal(process.env.GITHUB_ACTIONS, "true");
+  assert.equal(process.env.GITHUB_EVENT_NAME, "workflow_dispatch");
+  assert.equal(process.env.GITHUB_REPOSITORY, "Rutboy/plumb");
+  assert.equal(process.env.WINDOWS_AUDIO_PROBE, "true");
+  assert.equal(process.env.WINDOWS_AUDIO_CAPTURE, "true");
+  assert.match(process.env.PLUMB_TEST_ROUTER ?? "", /^[1-9]\d*$/);
+  assert(!process.env.PLUMB_TEST_RECORD && !process.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS);
+  assert.equal(library, join(process.env.RUNNER_TEMP, "plumb-audio-probe", "library"));
+  assert(!existsSync(library));
+}
 const marker = join(library, ".plumb-smoke-profile");
 const hosted = process.argv.some((s) => s.startsWith("--ci-") || s === "--native-backup");
 const upgradeBackup = process.argv.length === 3 && process.argv[2] === "--ci-upgrade-backup";
@@ -351,6 +365,22 @@ async function recordingPcm(path) {
   return stdout;
 }
 
+const chooseMicrophone = (pid, choice) =>
+  runFile(
+    "powershell.exe",
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-File",
+      resolve("scripts/smoke-microphone.ps1"),
+      "-AppId",
+      String(pid),
+      "-Choice",
+      choice,
+    ],
+    { windowsHide: true, timeout: 18000 },
+  );
+
 // Only short, synthetic WebView2 recordings. Stall the third read until Stop
 // so Rust has already committed two chunks before the injected read failure.
 async function recordAndRetry(page, rich, pid) {
@@ -378,27 +408,12 @@ async function recordAndRetry(page, rich, pid) {
     };
   });
   if (testConsent) {
-    const choose = (choice) =>
-      runFile(
-        "powershell.exe",
-        [
-          "-NoProfile",
-          "-NonInteractive",
-          "-File",
-          resolve("scripts/smoke-microphone.ps1"),
-          "-AppId",
-          String(pid),
-          "-Choice",
-          choice,
-        ],
-        { windowsHide: true, timeout: 18000 },
-      );
     await button("Record").click();
-    await choose("Cancel");
+    await chooseMicrophone(pid, "Cancel");
     await expect(rich.getByText("Microphone access denied", { exact: true })).toBeVisible();
     await expect(rich.locator("audio")).toHaveCount(0);
     await button("Record").click();
-    await choose("Allow");
+    await chooseMicrophone(pid, "Allow");
   } else {
     await button("Record").click();
   }
@@ -454,7 +469,12 @@ async function checkGrip(page, pid) {
   await checkFileDrop(page, ipc, scratch, workspace, fixture);
 }
 
-if (process.argv.includes("--video")) {
+if (systemAudio) {
+  const { systemAudioSmoke } = await import("./system-audio.mjs");
+  await systemAudioSmoke({ run, ipc, scratch, library, playAudio, chooseMicrophone });
+  assert.deepEqual(network, []);
+  assert.deepEqual(failures, []);
+} else if (process.argv.includes("--video")) {
   const token = randomUUID();
   const profile = join(scratch, "video-" + token);
   const marker = "Extract " + token;

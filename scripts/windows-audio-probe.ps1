@@ -1,4 +1,4 @@
-# Only for a fresh, disposable GitHub-hosted Windows job. No application or user profile.
+# Only for a fresh, disposable GitHub-hosted Windows job. No existing audio inputs or user libraries.
 $ErrorActionPreference = 'Stop'
 if (!$IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or
     $env:ACCEPTANCE_HOST -ne 'github-hosted' -or $env:GITHUB_REPOSITORY -ne 'Rutboy/plumb' -or
@@ -56,6 +56,54 @@ function Test-CaptureReport($report) {
             throw 'Invalid WASAPI capture'
         }
         $capture[0] | Select-Object sampleRate, validFrames, discontinuities, midStreamSilentFrames, reopens
+    }
+}
+
+function Invoke-PlumbCapture {
+    $env:PLUMB_TEST_LIBRARY = Join-Path $work.FullName 'library'
+    $env:PLUMB_TEST_INSTALL = (Resolve-Path "$PSScriptRoot\..\src-tauri\target\x86_64-pc-windows-msvc\release\plumb.exe").Path
+    if ((Test-Path -LiteralPath $env:PLUMB_TEST_LIBRARY) -or (Get-Process plumb -ErrorAction SilentlyContinue) -or
+        $env:PLUMB_TEST_RECORD -or $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS) { throw 'Expected a fresh capture VM' }
+    $webview = Get-Item 'C:\Program Files (x86)\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe'
+    "WebView2 $($webview.VersionInfo.ProductVersion)"
+    $tone = Join-Path $work.FullName 'tone.wav'
+    & $env:PLUMB_TEST_RECORDING_ENCODER -nostdin -loglevel error -f lavfi -i 'sine=frequency=440:sample_rate=48000:duration=10' -ac 2 -c:a pcm_s16le -bitexact $tone
+    if ($LASTEXITCODE) { throw 'Test tone generation failed' }
+    Assert-NoAudioInput
+    $router = Start-Process .\SarTest.exe -ArgumentList "host --sarasio ""$asio"" --endpoints 1 --iterations 1 --duration 14500 --priority normal --no-sarasio-log" -PassThru -NoNewWindow
+    try {
+        $deadline = [DateTime]::UtcNow.AddSeconds(30)
+        do {
+            Start-Sleep -Milliseconds 500
+            if ($router.HasExited) { throw 'Synthetic host exited early' }
+            $devices = @(Get-CimInstance Win32_PnPEntity -Filter "PNPClass='AudioEndpoint'" |
+                Where-Object { $_.Present -and $_.Status -eq 'OK' })
+            $inputs = @($devices | Where-Object PNPDeviceID -like 'SWD\MMDEVAPI\{0.0.1.*')
+            $outputs = @($devices | Where-Object PNPDeviceID -like 'SWD\MMDEVAPI\{0.0.0.*')
+            if ($inputs.Count -eq 1 -and $inputs[0].Name -like '*SarTest In 1*' -and
+                $outputs.Count -eq 1 -and $outputs[0].Name -like '*SarTest Out 1*') { break }
+            if ([DateTime]::UtcNow -gt $deadline) {
+                throw "Expected only the test endpoint pair, found $($inputs.Count) inputs and $($outputs.Count) outputs"
+            }
+        } while ($true)
+        Add-Type -AssemblyName System.Windows.Extensions
+        $player = [System.Media.SoundPlayer]::new($tone)
+        Push-Location "$PSScriptRoot\.."
+        try {
+            $player.Load()
+            $player.PlayLooping()
+            $env:PLUMB_TEST_ROUTER = $router.Id
+            node scripts/smoke-desktop.mjs --system-audio
+            if ($LASTEXITCODE -or $router.HasExited) { throw 'Plumb system recording failed' }
+        } finally {
+            Pop-Location
+            $player.Stop()
+            $player.Dispose()
+        }
+    } finally {
+        if (!$router.HasExited) { $router.Kill(); $router.WaitForExit() }
+        Start-Sleep -Seconds 12
+        Assert-NoAudioInput
     }
 }
 
@@ -133,6 +181,10 @@ try {
                 .\SarTest.exe run --sarasio $asio --endpoints 1 --duration 10 --iterations 2 --priority normal --results loop.json
                 if ($LASTEXITCODE) { throw 'Synthetic WASAPI loop failed' }
                 Test-CaptureReport (Get-Content -Raw loop.json | ConvertFrom-Json)
+                if ($env:WINDOWS_AUDIO_CAPTURE -eq 'true') {
+                    Start-Sleep -Seconds 2
+                    Invoke-PlumbCapture
+                }
             } finally {
                 powershell.exe -NoProfile -NonInteractive -File $settings -State Off
                 if ($LASTEXITCODE -or (Get-ItemPropertyValue $consent Value) -ne 'Deny') {

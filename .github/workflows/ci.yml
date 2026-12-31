@@ -11,6 +11,10 @@ on:
         description: Run the Windows audio source probe instead of desktop builds (installers off)
         type: boolean
         default: false
+      windows_audio_capture:
+        description: Also record three hours in Plumb (requires Windows audio probe)
+        type: boolean
+        default: false
       installers:
         description: Build unsigned Windows and ad-hoc-signed universal macOS installers
         type: boolean
@@ -32,15 +36,66 @@ jobs:
   windows-audio-probe:
     if: github.event_name == 'workflow_dispatch' && github.repository == 'Rutboy/plumb' && inputs.windows_audio_probe && !inputs.installers
     runs-on: windows-2022
-    timeout-minutes: 15
+    timeout-minutes: ${{ inputs.windows_audio_capture && 300 || 15 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        if: inputs.windows_audio_capture
+        with:
+          node-version: '24'
+      - name: Prepare the isolated Windows application build
+        if: inputs.windows_audio_capture
+        shell: bash
+        run: |
+          npm ci
+          npm run build
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add wasm32-unknown-unknown
+          curl --fail --silent --show-error --location --retry 3 \
+            -o ffmpeg-8.1.4.tar.xz https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz
+      - name: Build offline media executables with MinGW-w64
+        if: inputs.windows_audio_capture
+        shell: pwsh
+        env: &mingw-env
+          MSYSTEM: MINGW64
+          MSYS2_PATH_TYPE: inherit
+          CHERE_INVOKING: '1'
+          PLUMB_MEDIA_JOBS: '4'
+        run: &mingw-build |
+          C:\msys64\usr\bin\bash.exe -lc 'set -e; pacman -Sy --needed --noconfirm make mingw-w64-x86_64-gcc diffutils tar xz; CC=gcc bash scripts/build-media.sh x86_64-pc-windows-msvc ffmpeg-8.1.4.tar.xz'
+      - name: Prepare test-only recording encoder outside the application
+        if: inputs.windows_audio_capture
+        shell: bash
+        run: &test-encoder |
+          python=python3
+          if [[ "$RUNNER_OS" == Windows ]]; then python=python; fi
+          echo 'imageio-ffmpeg==0.6.0 --hash=sha256:02fa47c83703c37df6bfe4896aab339013f62bf02c5ebf2dce6da56af04ffc0a --hash=sha256:9d2baaf867088508d4a3458e61eeb30e945c4ad8016025545f66c4b5aaef0a61 --hash=sha256:b1ae3173414b5fc5f538a726c4e48ea97edc0d2cdc11f103afee655c463fa742' > .tooling/encoder.txt
+          "$python" -m pip install --only-binary=:all: --no-deps --require-hashes --target .tooling/encoder -r .tooling/encoder.txt
+          "$python" - <<'PY' >> "$GITHUB_ENV"
+          from pathlib import Path
+          import subprocess
+          encoder, = Path(".tooling/encoder/imageio_ffmpeg/binaries").resolve().glob("ffmpeg-*")
+          subprocess.run([encoder, "-version"], check=True, stdout=subprocess.DEVNULL)
+          print(f"PLUMB_TEST_RECORDING_ENCODER={encoder}")
+          PY
+      - name: Build Plumb with a fresh test library
+        if: inputs.windows_audio_capture
+        shell: pwsh
+        run: |
+          $config = Join-Path $env:RUNNER_TEMP 'system-audio.json'
+          $library = Join-Path $env:RUNNER_TEMP 'plumb-audio-probe\library'
+          @{build=@{beforeBuildCommand=$null}; identifier='app.plumb.audiocheck'; app=@{appDirectoriesOverride=$library}} | ConvertTo-Json | Set-Content $config
+          npm run build:desktop -- --config $config --target x86_64-pc-windows-msvc --no-bundle -- --locked
+          if ($LASTEXITCODE) {throw 'Isolated build failed'}
+          node scripts/verify-media.mjs src-tauri/target/x86_64-pc-windows-msvc/release
       - name: Verify the virtual microphone over WASAPI
         shell: pwsh
         env:
           ACCEPTANCE_HOST: ${{ runner.environment }}
+          WINDOWS_AUDIO_CAPTURE: ${{ inputs.windows_audio_capture }}
           WINDOWS_AUDIO_PROBE: ${{ inputs.windows_audio_probe }}
         run: ./scripts/windows-audio-probe.ps1
 
@@ -163,13 +218,8 @@ jobs:
       - name: Build offline media executables with MinGW-w64
         if: runner.os == 'Windows'
         shell: pwsh
-        env:
-          MSYSTEM: MINGW64
-          MSYS2_PATH_TYPE: inherit
-          CHERE_INVOKING: '1'
-          PLUMB_MEDIA_JOBS: '4'
-        run: |
-          C:\msys64\usr\bin\bash.exe -lc 'set -e; pacman -Sy --needed --noconfirm make mingw-w64-x86_64-gcc diffutils tar xz; CC=gcc bash scripts/build-media.sh x86_64-pc-windows-msvc ffmpeg-8.1.4.tar.xz'
+        env: *mingw-env
+        run: *mingw-build
       - name: Build offline media executables with Xcode
         if: runner.os == 'macOS'
         env:
@@ -192,18 +242,7 @@ jobs:
           export PLUMB_SYNTHETIC_CLIPS="$PLUMB_TEST_MEDIA_CORPUS"
           npm run rust:test -- --lib -- --ignored --test-threads=1 corpus_ video_is_opaque_in_ordinary_import_and_audio_via_drop_ticket recordings::tests::containers three_hours_without_buffering_the_file
       - name: Prepare test-only recording encoder outside the application
-        run: |
-          python=python3
-          if [[ "$RUNNER_OS" == Windows ]]; then python=python; fi
-          echo 'imageio-ffmpeg==0.6.0 --hash=sha256:02fa47c83703c37df6bfe4896aab339013f62bf02c5ebf2dce6da56af04ffc0a --hash=sha256:9d2baaf867088508d4a3458e61eeb30e945c4ad8016025545f66c4b5aaef0a61 --hash=sha256:b1ae3173414b5fc5f538a726c4e48ea97edc0d2cdc11f103afee655c463fa742' > .tooling/encoder.txt
-          "$python" -m pip install --only-binary=:all: --no-deps --require-hashes --target .tooling/encoder -r .tooling/encoder.txt
-          "$python" - <<'PY' >> "$GITHUB_ENV"
-          from pathlib import Path
-          import subprocess
-          encoder, = Path(".tooling/encoder/imageio_ffmpeg/binaries").resolve().glob("ffmpeg-*")
-          subprocess.run([encoder, "-version"], check=True, stdout=subprocess.DEVNULL)
-          print(f"PLUMB_TEST_RECORDING_ENCODER={encoder}")
-          PY
+        run: *test-encoder
       - name: Recover recorded prefixes and retry failed publication
         run: npm run rust:test -- --lib -- --ignored --test-threads=1 recording_recovers_playable_ recording_retries_publication_
       - name: Compile desktop application
