@@ -3,7 +3,7 @@ import { execFile } from "node:child_process";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
-import { expect } from "@playwright/test";
+import { chromium, expect } from "@playwright/test";
 
 const execute = promisify(execFile);
 const limit = 10800;
@@ -85,6 +85,71 @@ async function sample(pid) {
     temporaryFiles: lengths.length,
     temporaryBytes: lengths.reduce((n, x) => n + x, 0),
   };
+}
+
+// Isolate debugger retention from the recorder. Repeat the same IPC load in
+// the same renderer, following the attached/detached control in performance-desktop.
+// These are synthetic bytes, never published or passed to a decoder.
+export async function recordingMemory(page, pid, endpoint) {
+  const origin = await page.evaluate(() => performance.timeOrigin);
+  const chunks = 10588;
+  const size = 8313;
+  const batch = async ({ chunks, size, detached }) => {
+    const write = async () => {
+      const { invoke } = window.__TAURI_INTERNALS__;
+      const id = await invoke("begin_recording", { extension: "webm" });
+      try {
+        const prefix = new TextEncoder().encode(id);
+        let committed = 0;
+        for (let sequence = 0; sequence < chunks; sequence++) {
+          const chunk = new Blob([new Uint8Array(size).fill(sequence % 251)]);
+          const body = new Uint8Array(40 + chunk.size);
+          body.set(prefix);
+          new DataView(body.buffer).setUint32(36, sequence, true);
+          body.set(new Uint8Array(await chunk.arrayBuffer()), 40);
+          await invoke("append_recording", body);
+          committed += chunk.size;
+        }
+        return committed;
+      } finally {
+        await invoke("discard_recording", { id });
+      }
+    };
+    if (!detached) return write();
+    setTimeout(async () => {
+      try {
+        document.title = "Committed " + (await write());
+      } catch {
+        document.title = "Recording control failed";
+      }
+    }, 2000);
+  };
+  console.log("Before IPC", await sample(pid));
+  assert.equal(await page.evaluate(batch, { chunks, size, detached: false }), chunks * size);
+  await delay(3500);
+  const attached = await sample(pid);
+  assert.equal(attached.temporaryFiles, 0);
+  console.log("Attached IPC", attached);
+  await page.evaluate(batch, { chunks, size, detached: true });
+  await page.context().browser().close();
+  // Sample from outside WebView2 without reconnecting mid-batch.
+  for (let i = 1; i <= 30; i++) {
+    await delay(10000);
+    const reading = await sample(pid);
+    console.log("Detached IPC", i, reading);
+    if (i >= 8 && reading.temporaryFiles === 0) break;
+  }
+  const connection = await chromium.connectOverCDP(endpoint);
+  try {
+    const resumed = connection.contexts()[0].pages()[0];
+    assert.equal(await resumed.evaluate(() => performance.timeOrigin), origin);
+    assert.equal(await resumed.title(), "Committed " + chunks * size);
+    const final = await sample(pid);
+    assert.equal(final.temporaryFiles, 0);
+    console.log("Reattached after two identical batches", chunks * size, final);
+  } finally {
+    await connection.close();
+  }
 }
 
 // Decode just one second per sample, independently of the bundled helpers.

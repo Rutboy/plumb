@@ -394,6 +394,24 @@ To run the [Plumb capture check](../scripts/system-audio.mjs), set both `windows
 
 Inspect the log for RSS (working set) and private bytes summed over the process tree, renderer private bytes, temporary file counts and sizes, acknowledged bytes, peak pending payload and final M4A size. Working sets can count shared pages more than once. Directory entries on NTFS can lag an open file. The acknowledged size counts bytes after disk sync. The queue estimate counts compressed bytes from MediaRecorder delivery to a successful IPC response, excluding framing. Require every byte acknowledged, a peak of at most 8 MiB, at most 128 MiB recorded and at most 120 MiB saved. Compare samples throughout recording and during save, and investigate sustained memory growth. Check the duration and independent signal measurements near both ends, replay after restart and confirm restoration of the Windows setting. Run the [device check](../scripts/audio-devices.mjs) separately with `windows_audio_probe=true`, `windows_audio_devices=true` and installers off. Check that the OS blocks capture in Plumb before enabling the test account. With access enabled, require a single active recorder during a competing start, loss of the virtual input while recording, an explicit error with a recoverable draft, and a failed start while no device exists. The test retries the save, checks the tone, uses editor dictation on a different Windows default input, then Chat after reconnecting the first device. The VM host removes and recreates its own synthetic endpoints. For editor dictation the VM creates two simultaneous synthetic inputs. The [Settings driver](../scripts/windows-audio-input.ps1) reads the Windows default via WinRT, selects the other input in Sound settings and verifies the change. Check the default reported by WebView2 and the actual MediaRecorder track against that choice. Restore the initial choice before removing the pair. Then reconnect the original single input for Chat. Require the device history to show three nonempty recordings and release of all three tracks.
 
+#### Recording IPC memory control
+
+Run `npm run test:desktop -- --recording-memory` on Windows with the isolated
+release executable and an absent test library as above. Allow at least 128 MiB
+of scratch space. The [control](../scripts/system-audio.mjs) submits two equal
+batches of 10,588 synthetic payloads of 8,313 bytes through the binary recording
+command. These approximate the chunk count and mean payload in the first
+three-hour WASAPI run. Each batch awaits every acknowledgement and discards
+its own draft. Neither batch accesses the microphone or publishes audio.
+
+The first batch runs with Playwright and request interception attached. The
+second starts after disconnecting CDP. External CPU and memory sampling uses
+the same process tree. Verify the same document time origin after reconnecting,
+88,018,044 committed bytes in each batch and zero remaining temporary files.
+Compare renderer private bytes before, during and after the detached run.
+This isolates the observer's effect on IPC. Use the real-time Windows capture
+above for device behaviour, timing, actual chunk sizes and final media.
+
 ### Audio AI smoke
 
 Use a fresh disposable library per scenario. Run `npm run test:desktop -- --ai` with `PLUMB_TEST_RECORD=1` for the microphone, dictation and disconnected retry controls. Run `npm run test:desktop -- --audio-ai` for a synthetic transcript and ready summary across process restarts. The latter seeds SQLite only between processes in the guarded smoke library. It checks insertion, reopen, duplicate avoidance, English/light and Russian/compact dark controls and transcript replacement. Neither smoke sends paid requests.

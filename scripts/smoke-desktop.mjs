@@ -7,8 +7,8 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  readFileSync,
   readdirSync,
+  readFileSync,
   rmSync,
   statSync,
   unlinkSync,
@@ -47,6 +47,7 @@ if (
   process.argv.includes("--chat-video") ||
   process.argv.includes("--chat") ||
   process.argv.includes("--audio-ai") ||
+  process.argv.includes("--recording-memory") ||
   process.argv.includes("--recording") ||
   process.argv.includes("--video") ||
   process.argv.includes("--workspace-preference")
@@ -99,6 +100,10 @@ if (profiling) {
 }
 if (existsSync(join(library, "plumb.sqlite3")))
   assert(existsSync(marker), "Use a disposable Windows account or a fresh Plumb library");
+if (process.argv.includes("--recording-memory")) {
+  assert.deepEqual(process.argv.slice(2), ["--recording-memory"]);
+  assert(!existsSync(library), "Recording memory measurements require a fresh library");
+}
 if (process.argv.includes("--calendar-access")) {
   assert(!existsSync(library), "Use a fresh disposable calendar access library");
 }
@@ -579,6 +584,11 @@ if (systemAudio) {
     const { deviceSmoke } = await import("./audio-devices.mjs");
     await deviceSmoke(hooks);
   }
+  assert.deepEqual(network, []);
+  assert.deepEqual(failures, []);
+} else if (process.argv.includes("--recording-memory")) {
+  const { recordingMemory } = await import("./system-audio.mjs");
+  await run(recordingMemory);
   assert.deepEqual(network, []);
   assert.deepEqual(failures, []);
 } else if (process.argv.includes("--media-guards") || process.argv.includes("--media-cancel")) {
