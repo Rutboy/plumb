@@ -292,6 +292,45 @@ async function playAudio(audio) {
   await expect.poll(() => audio.evaluate((node) => node.currentTime)).toBeGreaterThan(0);
 }
 
+const mediaDialog = (pid, token, action) =>
+  runFile(
+    "powershell.exe",
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-File",
+      resolve("scripts/smoke-file-dialog.ps1"),
+      "-AppId",
+      String(pid),
+      "-Token",
+      token,
+      "-Action",
+      action,
+      "-FixtureType",
+      action === "Save" ? "Audio" : "Video",
+    ],
+    { windowsHide: true, timeout: 18000 },
+  );
+
+async function decodeFixture(path) {
+  const decoder = process.env.PLUMB_TEST_RECORDING_ENCODER;
+  assert(decoder && existsSync(decoder));
+  const { stdout } = await runFile(
+    decoder,
+    ["-nostdin", "-v", "error", "-xerror", "-i", path, "-f", "s16le", "-ac", "1", "-ar", "16000", "pipe:1"],
+    { encoding: "buffer", windowsHide: true, timeout: 10000 },
+  );
+  return stdout;
+}
+
+async function recordingPcm(path) {
+  const stdout = await decodeFixture(path);
+  let peak = 0;
+  for (let i = 0; i < stdout.length; i += 2) peak = Math.max(peak, Math.abs(stdout.readInt16LE(i)));
+  assert(stdout.length > 32000 && peak > 128, "Expected audible recovered audio over 1 s");
+  return stdout;
+}
+
 // Only short, synthetic WebView2 recordings. Stall the third read until Stop
 // so Rust has already committed two chunks before the injected read failure.
 async function recordAndRetry(page, rich, pid) {
@@ -358,10 +397,31 @@ async function recordAndRetry(page, rich, pid) {
   const discard = page.getByRole("alertdialog", { name: "Discard this recording?" });
   await discard.getByRole("button", { name: "Cancel" }).click();
   await expect(discard).toHaveCount(0);
-  await failed.getByRole("button", { name: "Retry" }).click();
+  const retry = failed.getByRole("button", { name: "Retry" });
+  let recovered;
+  if (testConsent) {
+    const { withFullRecordingVolume } = await import("./transfer-volume.mjs");
+    const token = randomUUID();
+    const path = join(scratch, "Audio " + token + ".m4a");
+    assert(!existsSync(path));
+    await withFullRecordingVolume(library, scratch, async () => {
+      await retry.click();
+      await expect(failed.getByRole("alert")).toContainText("Could not read or write the file", { timeout: 15000 });
+      await expect(rich.locator("audio")).toHaveCount(0);
+      await failed.getByRole("button", { name: "Save recording as…" }).click();
+      await mediaDialog(pid, token, "Save");
+      await expect(retry).toBeEnabled({ timeout: 15000 });
+      await expect.poll(() => existsSync(path)).toBe(true);
+      recovered = await recordingPcm(path);
+      console.log("Recovered recording on independent volume, M4A bytes", statSync(path).size);
+      unlinkSync(path);
+    });
+  }
+  await retry.click();
   const recorded = rich.locator('audio:not([aria-label="Smoke audio"])');
   await playAudio(recorded);
   await expect.poll(() => recorded.evaluate((node) => node.duration)).toBeGreaterThan(1);
+  return recovered;
 }
 
 const moveTitle = "Grip " + fixture;
@@ -380,8 +440,6 @@ if (process.argv.includes("--video")) {
   const input = join(scratch, "Video " + token + ".mov");
   const download = join(scratch, "Audio " + token + ".m4a");
   const fixtures = resolve(".tooling/corpus/fixtures");
-  const decoder = process.env.PLUMB_TEST_RECORDING_ENCODER;
-  assert(decoder && existsSync(decoder), "Set the independent fixture FFmpeg path");
   assert(!existsSync(download));
   let workspace, asset;
   async function references(page) {
@@ -389,11 +447,7 @@ if (process.argv.includes("--video")) {
     return [...(note?.markdown ?? "").matchAll(/\/api\/audio\/([a-f0-9-]{36})/g)].map((match) => match[1]);
   }
   async function verifyTone(path, hz) {
-    const { stdout } = await runFile(
-      decoder,
-      ["-nostdin", "-v", "error", "-xerror", "-i", path, "-f", "s16le", "-ac", "1", "-ar", "16000", "pipe:1"],
-      { encoding: "buffer", windowsHide: true, timeout: 10000 },
-    );
+    const stdout = await decodeFixture(path);
     assert(
       Math.abs(stdout.length / 32000 - 1) < 0.1,
       "Unexpected audio length after extracting from three seconds of video",
@@ -406,25 +460,6 @@ if (process.argv.includes("--video")) {
   copyFileSync(join(fixtures, "fallback.mov"), input, constants.COPYFILE_EXCL);
   try {
     await run(async (page, pid) => {
-      const dialog = (action) =>
-        runFile(
-          "powershell.exe",
-          [
-            "-NoProfile",
-            "-NonInteractive",
-            "-File",
-            resolve("scripts/smoke-file-dialog.ps1"),
-            "-AppId",
-            String(pid),
-            "-Token",
-            token,
-            "-Action",
-            action,
-            "-FixtureType",
-            action === "Save" ? "Audio" : "Video",
-          ],
-          { windowsHide: true, timeout: 18000 },
-        );
       workspace = (await ipc(page, "bootstrap", { language: "en" })).defaultWorkspaceId;
       await ipc(page, "mutate", { workspace, mutation: { kind: "settings", language: "en", theme: "light" } });
       await page.reload();
@@ -463,11 +498,11 @@ if (process.argv.includes("--video")) {
       await verifyTone(join(media, original.filename), 220);
       await playAudio(audio);
       await menu("Replace file");
-      await dialog("Cancel");
+      await mediaDialog(pid, token, "Cancel");
       await expect(rich.locator('.kakdela-audio[data-phase="ready"]')).toHaveCount(1);
       assert.deepEqual(await references(page), [old]);
       await menu("Replace file");
-      await dialog("Open");
+      await mediaDialog(pid, token, "Open");
       await expect
         .poll(
           async () => {
@@ -483,7 +518,7 @@ if (process.argv.includes("--video")) {
       assert(current.size > 0 && current.size < 1024 * 1024);
       await playAudio(audio);
       await menu("Save audio as…");
-      await dialog("Save");
+      await mediaDialog(pid, token, "Save");
       await expect.poll(() => existsSync(download) && statSync(download).size).toBe(current.size);
       assert(readFileSync(download).equals(readFileSync(join(media, current.filename))));
       await verifyTone(download, 880);
@@ -509,7 +544,7 @@ if (process.argv.includes("--video")) {
     const rich = page.locator(".ProseMirror").first();
     await rich.click();
     await page.keyboard.insertText(marker);
-    await recordAndRetry(page, rich, pid);
+    const recovered = await recordAndRetry(page, rich, pid);
     await expect
       .poll(async () => {
         const note = (await ipc(page, "snapshot", { workspace })).notes.find((n) => n.markdown.includes(marker));
@@ -521,6 +556,10 @@ if (process.argv.includes("--video")) {
     const item = await ipc(page, "attachment_src", { id: asset });
     assert.match(item.filename, /\.m4a$/);
     assert(item.size > 0 && item.size <= 120 * 1024 * 1024);
+    if (testConsent) {
+      const saved = await recordingPcm(join(library, "media", item.filename));
+      assert(saved.equals(recovered), "Retry changed the recovered signal");
+    }
     const prefix = await page.evaluate(async () => {
       const blob = window.webmPrefix;
       if (!blob.type.startsWith("audio/webm") || blob.size > 512 * 1024) throw Error("Unexpected WebM fixture");

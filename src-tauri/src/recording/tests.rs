@@ -273,7 +273,10 @@ fn recording_recovers_playable_webm_mp4_and_ogg_prefixes() {
 
     let target = root.path().join("export.m4a");
     let original = fs::read(&target).unwrap();
-    let id = recordings.begin(root.path(), "webm".into()).unwrap();
+    // Windows keeps the draft's directory entry until the last handle closes.
+    // Check export cleanup while the failed draft is still available for retry.
+    let drafts = tempfile::tempdir().unwrap();
+    let id = recordings.begin(drafts.path(), "webm".into()).unwrap();
     recordings.append(&frame(id, 0, b"not audio")).unwrap();
     assert!(matches!(
         current(&mut recordings.slot().unwrap(), id)
@@ -283,6 +286,16 @@ fn recording_recovers_playable_webm_mp4_and_ogg_prefixes() {
     ));
     assert_eq!(fs::read(&target).unwrap(), original);
     assert_eq!(fs::read_dir(root.path()).unwrap().count(), 4);
+    let mut retained = Vec::new();
+    current(&mut recordings.slot().unwrap(), id)
+        .unwrap()
+        .input(drafts.path())
+        .unwrap()
+        .read_to_end(&mut retained)
+        .unwrap();
+    assert_eq!(retained, b"not audio");
+    recordings.discard(id).unwrap();
+    assert_eq!(fs::read_dir(drafts.path()).unwrap().count(), 0);
 }
 
 #[test]
