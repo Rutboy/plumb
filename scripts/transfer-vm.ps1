@@ -42,6 +42,26 @@ function Test-ConnectionProbe {
     curl.exe --noproxy '*' --silent --fail --max-time 4 --head https://github.com/ --output NUL
     return ($LASTEXITCODE -eq 0)
 }
+function Start-OfflineCheck {
+    if (Get-Process plumb -ErrorAction SilentlyContinue) {throw 'Expected no running Plumb instance'}
+    New-NetFirewallRule -Name $gate -DisplayName $gate -Action Block -Direction Outbound -Profile Any -RemoteAddress Internet | Out-Null
+    if (Test-ConnectionProbe) {throw 'Internet available'}
+    'Internet blocked on VM before launch'
+}
+function Complete-OfflineCheck {
+    if (Get-Process plumb -ErrorAction SilentlyContinue) {throw 'Isolated app still running'}
+    if (Test-ConnectionProbe) {throw 'Internet returned early'}
+    # Allow Actions to renew its job lease between isolated runs. Plumb and
+    # WebView2 stay blocked for all destinations until the final cleanup.
+    Remove-NetFirewallRule -Name $gate
+    foreach ($i in 1..10) {
+        if (Test-ConnectionProbe) {break}
+        Start-Sleep 2
+    }
+    if (!(Test-ConnectionProbe)) {throw 'Network did not return between scenarios'}
+    'VM connectivity restored between isolated runs'
+    Start-Sleep -Seconds 30
+}
 if (!(Test-ConnectionProbe)) {throw 'No initial connectivity'}
 try {
     if (Test-Path -LiteralPath $downloads) {
@@ -54,9 +74,6 @@ try {
         $rules += New-NetFirewallRule -Name $id -DisplayName $id -Program $exe -Action Block -Direction Outbound -Profile Any -RemoteAddress Any
         "Blocked outbound connections for $([IO.Path]::GetFileName($exe))"
     }
-    New-NetFirewallRule -Name $gate -DisplayName $gate -Action Block -Direction Outbound -Profile Any -RemoteAddress Internet | Out-Null
-    if (Test-ConnectionProbe) {throw 'Internet available'}
-    'Internet blocked on VM before launch'
     # Use the same isolated binary and fresh libraries for each WebView2 test.
     # These synthetic WebView inputs do not exercise Windows device permissions.
     $captures = @(Get-CimInstance Win32_PnPEntity -Filter "PNPClass='AudioEndpoint'" | Where-Object {
@@ -68,6 +85,7 @@ try {
     foreach ($scenario in @('--video', '--recording', '--ai', '--audio-ai', '--chat')) {
         $options = @($scenario)
         if ($scenario -eq '--recording') { $options += '--consent' }
+        Start-OfflineCheck
         node scripts/smoke-desktop.mjs @options
         $passed = $LASTEXITCODE -eq 0
         if (!$passed) {
@@ -81,9 +99,11 @@ try {
             npm run rust:test -- --lib synthetic_webview_capture -- --ignored
             if ($LASTEXITCODE) { $failures += 'synthetic_webview_capture' }
         }
+        Complete-OfflineCheck
         Move-Item -LiteralPath $library -Destination (Join-Path $env:RUNNER_TEMP "plumb-smoke-$(New-Guid)")
     }
     Remove-Item Env:PLUMB_TEST_RECORD
+    Start-OfflineCheck
     node scripts/smoke-desktop.mjs --transfer --volume
     if ($LASTEXITCODE) {throw 'Export smoke failed'}
     $env:PLUMB_TEST_REIMPORT = Join-Path $downloads 'Plumb.zip'

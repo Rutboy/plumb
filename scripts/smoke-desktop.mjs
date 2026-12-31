@@ -19,7 +19,7 @@ import { join, normalize, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { chromium, expect } from "@playwright/test";
-import { checkFileDrop, editorSmoke, reopenMoved } from "./editor-smoke.mjs";
+import { checkFileDrop, desktopPointer, editorSmoke, reopenMoved } from "./editor-smoke.mjs";
 import { requireWindowsInstall } from "./require-hosted.mjs";
 
 const exe = process.env.PLUMB_TEST_INSTALL;
@@ -369,21 +369,85 @@ async function recordingPcm(path) {
   return stdout;
 }
 
-const chooseMicrophone = (pid, choice) =>
-  runFile(
-    "powershell.exe",
-    [
-      "-NoProfile",
-      "-NonInteractive",
-      "-File",
-      resolve("scripts/smoke-microphone.ps1"),
-      "-AppId",
-      String(pid),
-      "-Choice",
-      choice,
-    ],
-    { windowsHide: true, timeout: 18000 },
-  );
+// Exercise native input and foreground activation as well as the WebView click.
+// Never handle a permission prompt until the exact Record control received the gesture.
+async function chooseMicrophone(page, pid, record, choice) {
+  assert(systemAudio || testConsent);
+  await record.click({ trial: true });
+  const point = await record.evaluate((button) => {
+    const rect = button.getBoundingClientRect();
+    const x = rect.x + rect.width / 2;
+    const y = rect.y + rect.height / 2;
+    if (!button.contains(document.elementFromPoint(x, y))) throw Error("Record control obscured");
+    window.recordGesture = null;
+    button.addEventListener(
+      "click",
+      (event) => {
+        window.recordGesture = {
+          trusted: event.isTrusted,
+          active: navigator.userActivation.isActive,
+          focused: document.hasFocus(),
+        };
+      },
+      { once: true, capture: true },
+    );
+    return [x, y];
+  });
+  const mouse = await desktopPointer(page, pid);
+  try {
+    await mouse.send("down", point);
+    await mouse.send("up", point);
+  } finally {
+    mouse.close();
+  }
+  await page.waitForFunction(() => window.recordGesture);
+  const gesture = await page.evaluate(() => window.recordGesture);
+  console.log("Record gesture", gesture);
+  assert(gesture.trusted && gesture.active && gesture.focused);
+  if (process.env.PLUMB_AUDIO_STAGE === "blocked") {
+    // The OS may deny access before a site consent prompt appears.
+    await delay(1500);
+    if (await page.getByText("Microphone access denied", { exact: true }).isVisible()) return;
+  }
+  try {
+    const { stdout } = await runFile(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-File",
+        resolve("scripts/smoke-microphone.ps1"),
+        "-AppId",
+        String(pid),
+        "-Choice",
+        choice,
+      ],
+      { windowsHide: true, timeout: 18000 },
+    );
+    console.log("Plumb microphone dialog", choice, stdout.trim());
+  } catch (error) {
+    console.error(
+      "Microphone request state",
+      await page.evaluate(() => ({
+        local: location.origin === "http://tauri.localhost",
+        secure: isSecureContext,
+        visible: !document.hidden,
+        hasMedia: !!navigator.mediaDevices,
+        blocks: Array.from(document.querySelectorAll(".kakdela-audio"), (block) => ({
+          phase: block.dataset.phase,
+          error:
+            [
+              "Microphone access denied",
+              "Microphone unavailable",
+              "Microphone not found",
+              "Could not record audio",
+            ].find((message) => block.querySelector('[role="alert"]')?.textContent === message) ?? "none or other",
+        })),
+      })),
+    );
+    throw error;
+  }
+}
 
 // Only short, synthetic WebView2 recordings. Stall the third read until Stop
 // so Rust has already committed two chunks before the injected read failure.
@@ -412,12 +476,10 @@ async function recordAndRetry(page, rich, pid) {
     };
   });
   if (testConsent) {
-    await button("Record").click();
-    await chooseMicrophone(pid, "Cancel");
+    await chooseMicrophone(page, pid, button("Record"), "Cancel");
     await expect(rich.getByText("Microphone access denied", { exact: true })).toBeVisible();
     await expect(rich.locator("audio")).toHaveCount(0);
-    await button("Record").click();
-    await chooseMicrophone(pid, "Allow");
+    await chooseMicrophone(page, pid, button("Record"), "Allow");
   } else {
     await button("Record").click();
   }

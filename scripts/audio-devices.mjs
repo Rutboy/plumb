@@ -76,19 +76,15 @@ export async function deviceSmoke({ run, ipc, scratch, library, playAudio, choos
     const blocks = rich.locator(".kakdela-audio");
     const first = blocks.first();
     const second = blocks.last();
-    await button("Record", first).click();
+    await chooseMicrophone(page, pid, button("Record", first), "Allow");
     if (blocked) {
-      // Some runtimes reject at the OS layer before requesting site consent.
       const error = first.getByText("Microphone access denied", { exact: true });
-      await delay(1500);
-      if (!(await error.isVisible())) await chooseMicrophone(pid, "Allow");
       await expect(error).toBeVisible({ timeout: 15000 });
       assert.deepEqual(await log(), []);
       assert.deepEqual(await assets(page), []);
       console.log("System denial prevented recording");
       return;
     }
-    await chooseMicrophone(pid, "Allow");
     await expect(button("Stop recording", first)).toBeVisible({ timeout: 15000 });
     await button("Record", second).click();
     await expect(second.getByText("Another recording is using the microphone", { exact: true })).toBeVisible();

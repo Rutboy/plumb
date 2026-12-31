@@ -36,6 +36,8 @@ public static class SmokeFixtureDialog {
     [DllImport("user32.dll")]
     public static extern bool IsWindow(IntPtr handle);
     [DllImport("user32.dll",CharSet=CharSet.Unicode,EntryPoint="SendMessageW",ExactSpelling=true)]
+    public static extern IntPtr ReadText(IntPtr handle,int message,IntPtr capacity,System.Text.StringBuilder value);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode,EntryPoint="SendMessageW",ExactSpelling=true)]
     public static extern IntPtr SelectText(IntPtr handle,int message,IntPtr start,IntPtr end);
     [DllImport("user32.dll")]
     public static extern bool PostMessage(IntPtr handle,int message,IntPtr parameter,IntPtr value);
@@ -69,8 +71,11 @@ do {
     $literal = '"' + $fixture + '"'
     [void][SmokeFixtureDialog]::SelectText($edit, 0xB1, [IntPtr]::Zero, [IntPtr](-1))
     [void][SmokeFixtureDialog]::SendMessage($edit, 0xC2, [IntPtr]::Zero, $literal)
-    $value = $field.GetCurrentPattern([ValuePattern]::Pattern)
-    if ($value.Current.Value -ne $literal) { throw 'Save dialog did not retain the exact synthetic path' }
+    # The common dialog Edit HWND may not expose UIA ValuePattern. WM_GETTEXT
+    # reads this specific control across processes, with space to detect a suffix.
+    $value = [System.Text.StringBuilder]::new($literal.Length + 2)
+    $length = [SmokeFixtureDialog]::ReadText($edit, 13, [IntPtr]$value.Capacity, $value)
+    if ($length.ToInt32() -ne $literal.Length -or $value.ToString() -cne $literal) { throw 'Save dialog did not retain the exact synthetic path' }
     if (Test-Path -LiteralPath $fixture) { throw 'Audio destination already exists' }
   } elseif ($Action -ne 'Cancel') {
     if (!$field.Current.NativeWindowHandle) { continue }

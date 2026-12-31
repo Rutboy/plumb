@@ -208,14 +208,12 @@ export async function systemAudioSmoke({ run, ipc, scratch, library, playAudio, 
       await page.evaluate(observeRecording);
       console.log("Before recording", { long, ...(await sample(pid)) });
       if (!long) {
-        await button("Record").click();
-        await chooseMicrophone(pid, "Cancel");
+        await chooseMicrophone(page, pid, button("Record"), "Cancel");
         await expect(rich.getByText("Microphone access denied", { exact: true })).toBeVisible();
         assert.equal(await page.evaluate(() => window.recordingStats.start), undefined);
         assert.deepEqual(await ids(page), []);
       }
-      await button("Record").click();
-      await chooseMicrophone(pid, "Allow");
+      await chooseMicrophone(page, pid, button("Record"), "Allow");
       try {
         await expect(button("Stop recording")).toBeVisible({ timeout: 15000 });
       } catch (error) {
