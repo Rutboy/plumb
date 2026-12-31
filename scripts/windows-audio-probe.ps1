@@ -105,12 +105,21 @@ try {
             if ($staged.Count -ne 1 -or (Get-FileHash $asio).Hash -ne (Get-FileHash $staged[0].FullName).Hash) {
                 throw 'Expected the x64 ASIO library from the verified MSI'
             }
-            .\SarTest.exe run --sarasio $asio --endpoints 1 --duration 10 --iterations 2 --priority normal --results loop.json
-            if ($LASTEXITCODE) {
-                powershell.exe -NoProfile -NonInteractive -File (Join-Path $PSScriptRoot 'windows-audio-access.ps1')
-                throw 'Synthetic WASAPI loop failed'
+            $settings = Join-Path $PSScriptRoot 'windows-audio-access.ps1'
+            $consent = 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone'
+            if ((Get-ItemPropertyValue $consent Value) -ne 'Deny') { throw 'Expected an isolated default-denied account' }
+            try {
+                powershell.exe -NoProfile -NonInteractive -File $settings -State On
+                if ($LASTEXITCODE) { throw 'Windows microphone access was not enabled' }
+                .\SarTest.exe run --sarasio $asio --endpoints 1 --duration 10 --iterations 2 --priority normal --results loop.json
+                if ($LASTEXITCODE) { throw 'Synthetic WASAPI loop failed' }
+                Test-CaptureReport (Get-Content -Raw loop.json | ConvertFrom-Json)
+            } finally {
+                powershell.exe -NoProfile -NonInteractive -File $settings -State Off
+                if ($LASTEXITCODE -or (Get-ItemPropertyValue $consent Value) -ne 'Deny') {
+                    throw 'Could not verify restoration of the test account microphone setting'
+                }
             }
-            Test-CaptureReport (Get-Content -Raw loop.json | ConvertFrom-Json)
         } finally {
             try {
                 .\SarTest.exe uninstall
