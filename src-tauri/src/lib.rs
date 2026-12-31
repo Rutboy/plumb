@@ -140,7 +140,15 @@ impl AppState {
 }
 
 #[derive(Default)]
-struct AudioImports(Mutex<Option<(uuid::Uuid, std::sync::Arc<AtomicBool>)>>);
+struct AudioImports(Mutex<AudioImportSlots>, tokio::sync::Notify);
+
+type AudioImportSlot = (uuid::Uuid, std::sync::Arc<AtomicBool>);
+
+#[derive(Default)]
+struct AudioImportSlots {
+    active: Option<AudioImportSlot>,
+    waiting: Option<AudioImportSlot>,
+}
 
 struct AudioImport<'a> {
     imports: &'a AudioImports,
@@ -148,35 +156,72 @@ struct AudioImport<'a> {
 }
 
 impl AudioImports {
-    fn begin(&self, id: Option<uuid::Uuid>) -> Result<AudioImport<'_>> {
-        let mut slot = self.0.lock().map_err(|_| Error::Database)?;
-        if slot.is_some() {
-            return Err(Error::Conflict);
-        }
-        let stop = std::sync::Arc::new(AtomicBool::new(false));
-        *slot = Some((id.unwrap_or_else(uuid::Uuid::new_v4), stop.clone()));
-        Ok(AudioImport {
+    async fn begin(&self, id: Option<uuid::Uuid>) -> Result<AudioImport<'_>> {
+        let id = id.unwrap_or_else(uuid::Uuid::new_v4);
+        let lease = AudioImport {
             imports: self,
-            stop,
-        })
+            stop: std::sync::Arc::new(AtomicBool::new(false)),
+        };
+        {
+            let mut slots = self.0.lock().map_err(|_| Error::Database)?;
+            if slots.waiting.is_some() {
+                return Err(Error::Conflict);
+            }
+            if let Some((current, stop)) = &slots.active {
+                if *current == id || !stop.load(Ordering::SeqCst) {
+                    return Err(Error::Conflict);
+                }
+            } else {
+                slots.active = Some((id, lease.stop.clone()));
+                return Ok(lease);
+            }
+            slots.waiting = Some((id, lease.stop.clone()));
+        }
+        // A cancelled import may still hold its lease while terminating native
+        // processing and removing the staging file. Admit one retry after it
+        // releases the lease, and make the queued retry cancellable by its ID.
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(2);
+        loop {
+            {
+                let mut slots = self.0.lock().map_err(|_| Error::Database)?;
+                if lease.stop.load(Ordering::SeqCst) {
+                    return Err(Error::AudioCancelled);
+                }
+                if slots.active.is_none() {
+                    slots.active = slots.waiting.take();
+                    return Ok(lease);
+                }
+            }
+            tokio::time::timeout_at(deadline, self.1.notified())
+                .await
+                .map_err(|_| Error::Conflict)?;
+        }
     }
 
     fn cancel(&self, id: Option<uuid::Uuid>) {
-        if let Ok(slot) = self.0.lock() {
-            if let Some((_, stop)) = slot
-                .as_ref()
-                .filter(|(current, _)| id.is_none_or(|id| id == *current))
-            {
-                stop.store(true, Ordering::SeqCst);
+        if let Ok(slots) = self.0.lock() {
+            for (current, stop) in slots.active.iter().chain(&slots.waiting) {
+                if id.is_none_or(|id| id == *current) {
+                    stop.store(true, Ordering::SeqCst);
+                }
             }
+            self.1.notify_one();
         }
     }
 }
 
 impl Drop for AudioImport<'_> {
     fn drop(&mut self) {
-        if let Ok(mut slot) = self.imports.0.lock() {
-            *slot = None;
+        if let Ok(mut slots) = self.imports.0.lock() {
+            let belongs_to_lease =
+                |(_, stop): &AudioImportSlot| std::sync::Arc::ptr_eq(stop, &self.stop);
+            if slots.active.as_ref().is_some_and(belongs_to_lease) {
+                slots.active = None;
+                self.imports.1.notify_one();
+            }
+            if slots.waiting.as_ref().is_some_and(belongs_to_lease) {
+                slots.waiting = None;
+            }
         }
     }
 }
@@ -339,7 +384,7 @@ async fn pick_attachments(
     };
     if kind.as_deref() == Some("audio") {
         let imports = app.state::<AudioImports>();
-        let lease = imports.begin(operation)?;
+        let lease = imports.begin(operation).await?;
         let picked = dialog
             .add_filter(
                 if russian {
@@ -384,7 +429,7 @@ async fn import_drop(
     let state = app.state::<AppState>();
     if audio_only == Some(true) {
         let imports = app.state::<AudioImports>();
-        let lease = imports.begin(operation)?;
+        let lease = imports.begin(operation).await?;
         let path = state.take_audio_drop(&ticket)?;
         return import_selected_audio(app.clone(), path, &lease).await;
     }

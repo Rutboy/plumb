@@ -4,8 +4,8 @@ import {
   constants,
   copyFileSync,
   existsSync,
-  readFileSync,
   readdirSync,
+  readFileSync,
   statSync,
   truncateSync,
   unlinkSync,
@@ -155,14 +155,25 @@ export async function mediaFiles({ run, ipc, scratch, fixture, mediaDialog, drop
   const token = randomUUID();
   const source = join(scratch, "Source " + token + ".png");
   const download = join(scratch, "Image " + token + ".png");
-  let workspace, edited;
+  let workspace, journalId, edited;
   const notes = async (page) => (await ipc(page, "snapshot", { workspace })).notes;
-  const picture = async (page) => (await notes(page)).find((n) => n.markdown.includes(marker));
+  const picture = async (page) => (await notes(page)).find((n) => n.id === journalId);
   await run(async (page, pid) => {
     workspace = await setup(page, ipc);
     const rich = page.locator(".ProseMirror").first();
     await rich.click();
     await page.keyboard.insertText(marker);
+    await expect
+      .poll(async () => {
+        journalId = (await notes(page)).find((note) => note.day && note.markdown.trim() === marker)?.id;
+        return journalId;
+      })
+      .toMatch(/^[a-f0-9-]{36}$/);
+    // Dropping a block image inside text splits the paragraph at the drop point.
+    await rich.press("End");
+    await rich.press("Enter");
+    const target = rich.locator("p").nth(1);
+    await expect(target).toHaveText("");
     const png = await page.evaluate(() => {
       const canvas = document.createElement("canvas");
       canvas.width = 320;
@@ -174,16 +185,24 @@ export async function mediaFiles({ run, ipc, scratch, fixture, mediaDialog, drop
       ctx.fillRect(160, 0, 160, 180);
       return canvas.toDataURL().split(",")[1];
     });
-    writeFileSync(source, Buffer.from(png, "base64"), { flag: "wx" });
+    const sourceBytes = Buffer.from(png, "base64");
+    const mediaRoot = await ipc(page, "media_root", {});
+    writeFileSync(source, sourceBytes, { flag: "wx" });
     let original;
     try {
-      await dropMedia(page, rich.locator("p").first(), source);
+      await dropMedia(page, target, source);
       original = await newAsset(() => picture(page), "images");
+      const file = await ipc(page, "attachment_src", { id: original });
+      assert.equal(file.kind, "image");
+      assert.deepEqual(readFileSync(join(mediaRoot, file.filename)), sourceBytes);
+      await expect(rich.locator("p").first()).toHaveText(marker);
     } finally {
       unlinkSync(source);
     }
     const image = rich.locator(".image-wrapper img");
     const toolbar = page.getByRole("group", { name: "Image actions", exact: true });
+    await expect(image).toHaveCount(1);
+    await expect.poll(() => image.evaluate((img) => [img.naturalWidth, img.naturalHeight])).toEqual([320, 180]);
     await image.click();
     await button(toolbar, "Edit").click();
     const dialog = page.getByRole("dialog", { name: "Edit image" });
@@ -195,11 +214,11 @@ export async function mediaFiles({ run, ipc, scratch, fixture, mediaDialog, drop
     const file = await ipc(page, "attachment_src", { id: edited });
     if (!(await toolbar.isVisible())) await image.click();
     await button(toolbar, "More").click();
-    await menu(page, "Save as…").click();
+    await menu(page, "Download").click();
     await mediaDialog(pid, token, "Save", "Image");
     await expect.poll(() => existsSync(download) && statSync(download).size).toBe(file.size);
     const bytes = readFileSync(download);
-    assert(bytes.equals(readFileSync(join(await ipc(page, "media_root", {}), file.filename))));
+    assert(bytes.equals(readFileSync(join(mediaRoot, file.filename))));
     const pixels = await page.evaluate(async (data) => {
       const blob = new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], { type: "image/png" });
       const bitmap = await createImageBitmap(blob);
@@ -217,7 +236,12 @@ export async function mediaFiles({ run, ipc, scratch, fixture, mediaDialog, drop
     await checkFileDrop(page, ipc, scratch, workspace, fixture);
   }, profile);
   await run(async (page) => {
-    assert.equal(assetId(await picture(page), "images"), edited);
+    const journal = await picture(page);
+    assert(journal?.day);
+    assert.equal(journal.markdown.split("\n\n")[0], marker);
+    assert.equal(assetId(journal, "images"), edited);
+    const file = await ipc(page, "attachment_src", { id: edited });
+    assert.deepEqual(readFileSync(join(await ipc(page, "media_root", {}), file.filename)), readFileSync(download));
     assert((await notes(page)).find((n) => n.title === "Attachment " + fixture)?.markdown.includes("before close"));
   }, profile);
 }
@@ -272,6 +296,7 @@ export async function mediaGuards({
   mediaDialog,
   dropMedia,
   requestClose,
+  fullVolume,
 }) {
   const { withFullRecordingVolume } = await import("./transfer-volume.mjs");
   const marker = "Guard " + fixture;
@@ -331,24 +356,34 @@ export async function mediaGuards({
         files = readdirSync(join(library, "media")).sort();
         await expect.poll(temporary).toEqual([]);
         console.log("Recording survived cancelled deletion, navigation and close");
-        copyFileSync(join(corpus, "fallback.mov"), mov, constants.COPYFILE_EXCL);
+        copyFileSync(join(corpus, fullVolume ? "fallback.mov" : "unsupported.mov"), mov, constants.COPYFILE_EXCL);
         try {
-          await withFullRecordingVolume(library, scratch, async () => {
+          const replace = async () => {
             await button(rich, "Audio actions").click();
             await menu(page, "Replace file").click();
             await mediaDialog(pid, token, "Open");
-            await expect(rich.locator(".kakdela-audio-error")).toContainText("Could not read or write the file");
-          });
+            await expect(rich.locator(".kakdela-audio-error")).toContainText(
+              fullVolume ? "Could not read or write the file" : "This audio codec is not supported",
+            );
+          };
+          if (fullVolume) await withFullRecordingVolume(library, scratch, replace);
+          else await replace();
         } finally {
           unlinkSync(mov);
         }
         await intact(page);
-        console.log("Original audio intact after failed MOV replacement on full NTFS");
+        console.log(
+          "Original audio intact after failed MOV replacement",
+          fullVolume ? "on full NTFS" : "with unsupported audio",
+        );
         await addBlock();
         const start = async () => {
           await dropMedia(page, rich.locator(".kakdela-audio-empty"), wav);
           await expect(button(rich, "Cancel import")).toBeVisible();
-          await expect.poll(() => temporary().some((name) => name.startsWith(".note-import-"))).toBe(true);
+          await expect
+            .poll(() => temporary().some((name) => name.startsWith(".note-import-")), { timeout: 15000 })
+            .toBe(true);
+          await expect(button(rich, "Cancel import")).toBeVisible();
         };
         await start();
         await button(rich, "Cancel import").click();

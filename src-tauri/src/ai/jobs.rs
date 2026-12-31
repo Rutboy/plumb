@@ -8,9 +8,10 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
+    cell::Cell,
     path::PathBuf,
     sync::{mpsc, Mutex, MutexGuard},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tauri::{AppHandle, Manager, WebviewWindow};
 use uuid::Uuid;
@@ -665,24 +666,17 @@ impl Worker<'_> {
             return Err(Error::ContextLimit);
         }
         let open = || media::regular_file(file).map_err(|_| Error::Media);
-        let mut hashes = vec![];
-        let deadline = std::time::Instant::now() + Duration::from_secs(720);
-        let active = || self.current("queued");
+        let decode_budget = Duration::from_secs(720);
+        let deadline = Cell::new(Instant::now() + decode_budget);
+        let active = || {
+            if Instant::now() >= deadline.get() {
+                return Err(Error::Timeout);
+            }
+            self.current("queued")
+        };
         // Preflight length and pin the segment sequence without staging audio.
-        decode::decode(
-            Box::new(open()?),
-            false,
-            || {
-                if std::time::Instant::now() > deadline {
-                    return Err(Error::Media);
-                }
-                active()
-            },
-            |wav| {
-                hashes.push(digest(wav));
-                Ok(())
-            },
-        )?;
+        let is_webm = file.extension().is_some_and(|ext| ext == "webm");
+        let (decoder, hashes) = decode::NoteDecoder::prepare(open, is_webm, active)?;
         let manifest = digest(hashes.concat());
         {
             let store = lock(self.store)?;
@@ -691,8 +685,17 @@ impl Worker<'_> {
                  SET total=?
                  WHERE run=?
                  AND status='queued'
-                 AND (total=0 OR total=?)",
-                params![hashes.len() as i64, j.run, hashes.len() as i64],
+                 AND (total=0 OR total=?)
+                 AND NOT EXISTS (
+                    SELECT 1 FROM audio_stages WHERE job=? AND level=0 AND digest<>?
+                 )",
+                params![
+                    hashes.len() as i64,
+                    j.run,
+                    hashes.len() as i64,
+                    j.id,
+                    manifest
+                ],
             )? != 1
             {
                 return Err(Error::Changed);
@@ -701,7 +704,10 @@ impl Worker<'_> {
         let mut transcript = String::new();
         let mut part = 0;
         let mut units = 0;
-        decode::decode(Box::new(open()?), false, active, |wav| {
+        // Bound both local passes. Provider calls have their own timeouts.
+        deadline.set(Instant::now() + decode_budget);
+        decoder.decode(open()?, active, |wav| {
+            active()?;
             let hash = digest(&wav);
             if hashes.get(part) != Some(&hash) {
                 return Err(Error::Changed);
@@ -709,7 +715,9 @@ impl Worker<'_> {
             let value = if let Some(value) = self.cached(0, part, &manifest)? {
                 value
             } else {
+                let start = Instant::now();
                 let value = send(Payload::Speech(&wav))?;
+                deadline.set(deadline.get() + start.elapsed());
                 self.publish(Some((0, part, &manifest)), &value)?;
                 value
             };

@@ -41,6 +41,7 @@ if (
   process.argv.includes("--storage-window") ||
   process.argv.includes("--ai") ||
   process.argv.includes("--media-guards") ||
+  process.argv.includes("--media-cancel") ||
   process.argv.includes("--media-notes") ||
   process.argv.includes("--media-files") ||
   process.argv.includes("--chat-video") ||
@@ -102,7 +103,9 @@ if (process.argv.includes("--calendar-access")) {
   assert(!existsSync(library), "Use a fresh disposable calendar access library");
 }
 if (
-  ["--media-guards", "--media-notes", "--media-files", "--chat-video"].some((option) => process.argv.includes(option))
+  ["--media-guards", "--media-cancel", "--media-notes", "--media-files", "--chat-video"].some((option) =>
+    process.argv.includes(option),
+  )
 ) {
   assert(!existsSync(library), "Media scenarios require a fresh disposable library");
 }
@@ -578,13 +581,26 @@ if (systemAudio) {
   }
   assert.deepEqual(network, []);
   assert.deepEqual(failures, []);
-} else if (process.argv.includes("--media-guards")) {
-  assert(testRecording && process.env.ACCEPTANCE_HOST === "github-hosted");
+} else if (process.argv.includes("--media-guards") || process.argv.includes("--media-cancel")) {
+  const fullVolume = process.argv.includes("--media-guards");
+  assert(testRecording);
+  if (fullVolume) assert.equal(process.env.ACCEPTANCE_HOST, "github-hosted");
   const { mediaGuards } = await import("./media-notes.mjs");
-  await mediaGuards({ run, ipc, scratch, fixture, library, playAudio, mediaDialog, dropMedia, requestClose });
+  await mediaGuards({
+    run,
+    ipc,
+    scratch,
+    fixture,
+    library,
+    playAudio,
+    mediaDialog,
+    dropMedia,
+    requestClose,
+    fullVolume,
+  });
   assert.deepEqual(network, []);
   assert.deepEqual(failures, []);
-  console.log("WebView2 media guards passed");
+  console.log(fullVolume ? "WebView2 media guards passed" : "WebView2 media cancellation passed");
 } else if (process.argv.includes("--media-notes") || process.argv.includes("--media-files")) {
   const { mediaNotes, mediaFiles } = await import("./media-notes.mjs");
   const check = process.argv.includes("--media-notes") ? mediaNotes : mediaFiles;

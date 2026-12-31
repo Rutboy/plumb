@@ -4,7 +4,11 @@ use crate::{
 };
 use rusqlite::Connection;
 use serde_json::{json, Value};
-use std::fs;
+use std::{
+    fs,
+    future::{poll_fn, Future},
+    task::Poll,
+};
 use tempfile::tempdir;
 use uuid::Uuid;
 
@@ -16,6 +20,49 @@ mod reliability;
 mod subscriptions;
 mod workspace_preferences;
 pub(crate) use reliability::checkpoint;
+
+#[tokio::test]
+async fn audio_import_retry_waits_for_cancelled_lease_to_release() {
+    let imports = crate::AudioImports::default();
+    let original_id = Uuid::new_v4();
+    let original = imports.begin(Some(original_id)).await.unwrap();
+    assert!(matches!(imports.begin(None).await, Err(Error::Conflict)));
+    imports.cancel(Some(original_id));
+    let mut retry = std::pin::pin!(imports.begin(None));
+    poll_fn(|cx| {
+        assert!(retry.as_mut().poll(cx).is_pending());
+        Poll::Ready(())
+    })
+    .await;
+    assert!(matches!(imports.begin(None).await, Err(Error::Conflict)));
+    drop(original);
+    let replacement = retry.await.unwrap();
+    imports.cancel(Some(original_id));
+    assert!(!replacement.stop.load(std::sync::atomic::Ordering::SeqCst));
+    assert!(matches!(imports.begin(None).await, Err(Error::Conflict)));
+    drop(replacement);
+    assert!(imports.begin(None).await.is_ok());
+}
+
+#[tokio::test]
+async fn cancelling_waiting_audio_import_keeps_original_lease_until_release() {
+    let imports = crate::AudioImports::default();
+    let original = imports.begin(None).await.unwrap();
+    imports.cancel(None);
+    let retry_id = Uuid::new_v4();
+    let mut retry = std::pin::pin!(imports.begin(Some(retry_id)));
+    poll_fn(|cx| {
+        assert!(retry.as_mut().poll(cx).is_pending());
+        Poll::Ready(())
+    })
+    .await;
+    imports.cancel(Some(retry_id));
+    assert!(matches!(retry.await, Err(Error::AudioCancelled)));
+    assert!(imports.0.lock().unwrap().active.is_some());
+    assert!(imports.0.lock().unwrap().waiting.is_none());
+    drop(original);
+    assert!(imports.begin(None).await.is_ok());
+}
 
 fn id() -> String {
     Uuid::new_v4().to_string()

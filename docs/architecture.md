@@ -132,7 +132,9 @@ The common `components/ai/speech` hook owns recording, timer, real analyser samp
 | [OpenAI](https://developers.openai.com/api/docs/guides/speech-to-text) | `api.openai.com/v1/audio/transcriptions` | `gpt-transcribe`, multipart WAV file, JSON response |
 | [OpenRouter](https://openrouter.ai/docs/guides/overview/multimodal/stt) | `openrouter.ai/api/v1/audio/transcriptions` | [`openai/gpt-transcribe`](https://openrouter.ai/openai/gpt-transcribe), JSON base64 WAV in `input_audio`, fallbacks disabled |
 
-Rust uses the same fixed HTTPS client and credential store as editor AI. Neither operation retries automatically. Provider language detection is left enabled. The native decoder uses Symphonia and opus-decoder, linked at build time on both desktop targets. The user needs no command-line tools. Unsupported codecs, corrupt media or excessive duration stop processing. Dictation uses bounded in-memory PCM and the quietest 100 ms window between 45 and 60 seconds. Audio blocks use a streaming duration and digest pass followed by streaming conversion to mono 16 kHz PCM16 WAV. Each request covers at most 60 seconds. A three-hour source produces 180 parts. Codec alignment of up to one second is tolerated at the limit. The source stays read-only. The worker keeps a segment and the input digest list in memory, and creates no scratch files.
+Rust uses the same fixed HTTPS client and credential store as editor AI. Neither operation retries automatically. Provider language detection is left enabled. Unsupported codecs, corrupt media or excessive duration stop processing. [Dictation](../src-tauri/src/ai/decode.rs) copies the compressed request (at most 24 MiB) to an anonymous temporary file for the bundled decoder. It checks the container and audio track, rejects video and allows 120 seconds for local processing. It retains up to ten minutes of mono 16 kHz PCM16, tolerates one extra second for packet alignment and splits at the quietest 100 ms window between 45 and 60 seconds. Closing the handle removes the temporary input.
+
+[Audio jobs](../src-tauri/src/ai/jobs.rs) read the immutable source twice. The first pass checks duration and hashes each minute of WAV. The second verifies each segment before use. Both passes have a 720-second local processing budget each, excluding provider waits. Symphonia and opus-decoder preserve existing checkpoint hashes. When the initial decode of a WebM recording fails, the worker can retry locally with the bundled decoder for audio-only Opus. The chosen decoder stays fixed for the second pass. A mismatch with any saved transcript checkpoint stops the job before provider submission and preserves earlier results.
 
 The `audio_job` command reads or changes a job. One process-local worker wakes on bootstrap and admission. It processes one job at a time outside the editor lifetime. It checks managed file identity, current Markdown occurrence, provider, connection version and key for new submissions. It never holds the store across decoding or a network await. A generation change cancels in-flight delivery. STT requests have 65-second dictation and 180-second background deadlines. Summary stages reuse the editor transport with a 600-second deadline and a single submission. Successful parts form one whitespace-normalized paragraph, limited to 750,000 UTF-16 units. A summary waits for this shared transcript. Cancelling the summary leaves the shared transcription available.
 
@@ -216,16 +218,22 @@ block only after success and retain the prior attachment reference on error.
 `operation` is an optional renderer-generated UUID. Use a fresh UUID per
 selection to enable `cancel_audio_import({ operation })`. Cancellation takes
 effect before publication, and a conflicting active operation returns
-`conflict`. Closing the window requests cancellation. Rejections include
+`conflict`. While a cancelled import finishes cleanup, one cancellable retry
+can wait up to two seconds for its slot. Closing the window cancels both.
+Rejections include
 `audio_invalid` for invalid media or inconsistent bytes, `audio_unsupported`
 for unsupported media, `audio_no_track` for video without audio,
 `audio_cancelled`, `audio_timeout`, `too_large` and existing storage errors.
 
-The shared probe opens only native file handles and limits formats and streams.
+The shared probe opens only native file handles and accepts up to 64 streams,
+up to 32 channels per audio stream and a positive sample rate up to 384 kHz.
 It selects the first supported default audio track or the first supported track
 in container order. The editor accepts MP4, MOV, WebM, MKV and AVI plus audio
 files. The original source is privately staged with a 1 GiB bound. The selected
-audio's actual decoded PCM determines the three-hour limit. The saved output is
+audio's actual decoded PCM determines the three-hour limit. For AAC-LC in
+MOV-family containers the selected track duration can account for up to one
+final packet of padding (1,024 samples plus 1 ms rounding tolerance) if that
+duration is positive and within the limit. The saved output is
 audio-only mono AAC-LC M4A, bounded at 120 MiB and checked by decoding before
 publication. Picture duration and incoming metadata do not lengthen the
 attachment. FFmpeg and ffprobe are built and packaged with Plumb. They receive

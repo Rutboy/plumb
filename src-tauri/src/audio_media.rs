@@ -14,9 +14,13 @@ pub(crate) const MAX_INPUT: u64 = 1 << 30;
 const MAX_MASTER: u64 = 120 << 20;
 const MAX_SECONDS: u64 = 3 * 60 * 60;
 const RECORDING_MAX_SECONDS: u64 = MAX_SECONDS + 1;
+pub(crate) const DICTATION_SECONDS: u64 = 10 * 60;
 const MASTER_END_MS: u64 = MAX_SECONDS * 1000 - 50;
 const FORMATS: &str = "aac,avi,flac,matroska,webm,mov,mp3,ogg,wav";
 const BUFFER: usize = 64 * 1024;
+const MAX_STREAMS: usize = 64;
+const MAX_CHANNELS: u32 = 32;
+const MAX_RATE: u32 = 384_000;
 
 #[derive(Deserialize)]
 struct Probe {
@@ -102,7 +106,7 @@ fn command(name: &str, input: &mut File) -> Result<Command> {
         // Bound demuxer probing, even when timestamps or indexes lie.
         .args([
             "-max_streams",
-            "32",
+            &MAX_STREAMS.to_string(),
             "-probesize",
             "5000000",
             "-analyzeduration",
@@ -216,7 +220,7 @@ impl Track {
             .as_deref()
             .and_then(|rate| rate.parse::<u32>().ok());
         match (rate, self.channels) {
-            (Some(rate @ 8000..=384_000), Some(1..=16)) => Ok(rate),
+            (Some(rate @ 1..=MAX_RATE), Some(1..=MAX_CHANNELS)) => Ok(rate),
             _ => Err(Error::AudioUnsupported),
         }
     }
@@ -249,14 +253,23 @@ pub(crate) fn probe(
         response.extend_from_slice(chunk);
         Ok(())
     })?;
-    let probe: Probe = serde_json::from_slice(&response).map_err(|_| Error::AudioInvalid)?;
+    parse_probe(&response, ext, expected)
+}
+
+fn parse_probe(response: &[u8], ext: &str, expected: &str) -> Result<Media> {
+    let probe: Probe = serde_json::from_slice(response).map_err(|_| Error::AudioInvalid)?;
     if !probe
         .format
         .format_name
         .split(',')
         .any(|name| name == expected)
         || probe.streams.is_empty()
-        || probe.streams.len() > 32
+        || probe.streams.len() > MAX_STREAMS
+        || probe.streams.iter().any(|stream| {
+            stream
+                .channels
+                .is_some_and(|n| !(1..=MAX_CHANNELS).contains(&n))
+        })
     {
         return Err(Error::AudioInvalid);
     }
@@ -310,11 +323,7 @@ fn limit_to_master(cmd: &mut Command) {
     cmd.args(["-t", &format!("{MASTER_END_MS}ms")]);
 }
 
-fn recording_duration_within_limit(track: &Track, rate: u32, samples: u64) -> bool {
-    if samples <= RECORDING_MAX_SECONDS * u64::from(rate) {
-        return true;
-    }
-    // Recording validation has already checked the container/codec pairing.
+fn within_aac_padding(track: &Track, rate: u32, samples: u64, limit: u64) -> bool {
     if track.codec_name.as_deref() != Some("aac") || track.profile.as_deref() != Some("LC") {
         return false;
     }
@@ -332,7 +341,7 @@ fn recording_duration_within_limit(track: &Track, rate: u32, samples: u64) -> bo
         && duration > 0.
         && duration <= decoded
         && decoded - duration <= 1024. / f64::from(rate) + 0.001
-        && duration <= RECORDING_MAX_SECONDS as f64
+        && duration <= limit as f64
 }
 
 fn decode_command(input: &mut File, track: &Track, interrupted: bool) -> Result<Command> {
@@ -370,7 +379,34 @@ pub(crate) fn pcm(
     check: &mut impl FnMut() -> Result<()>,
     consume: impl FnMut(&[u8]) -> Result<()>,
 ) -> Result<u64> {
-    decode_pcm(input, track, at_rate, check, consume, None)
+    decode_pcm(input, track, at_rate, check, consume, DecodePolicy::Strict)
+}
+
+#[derive(Clone, Copy)]
+enum DecodePolicy {
+    Strict,
+    MovImport,
+    Recording(RecordingOutput),
+    Dictation,
+}
+
+impl DecodePolicy {
+    fn within_limit(self, track: &Track, rate: u32, bytes: u64) -> bool {
+        let seconds = match self {
+            Self::Recording(RecordingOutput::Attachment) => RECORDING_MAX_SECONDS,
+            Self::Dictation => DICTATION_SECONDS + 1,
+            _ => MAX_SECONDS,
+        };
+        if bytes <= seconds * u64::from(rate) * 2 {
+            return true;
+        }
+        // Only these inputs have passed the MOV-family container check.
+        // A recorder attachment can otherwise only contain WebM or Ogg.
+        matches!(
+            self,
+            Self::MovImport | Self::Recording(RecordingOutput::Attachment)
+        ) && within_aac_padding(track, rate, bytes.div_ceil(2), seconds)
+    }
 }
 
 fn decode_pcm(
@@ -379,12 +415,11 @@ fn decode_pcm(
     at_rate: Option<u32>,
     check: &mut impl FnMut() -> Result<()>,
     mut consume: impl FnMut(&[u8]) -> Result<()>,
-    recording: Option<RecordingOutput>,
+    policy: DecodePolicy,
 ) -> Result<u64> {
     let rate = at_rate.unwrap_or(track.rate()?);
-    let strict_max_bytes = MAX_SECONDS * u64::from(rate) * 2;
-    let mut cmd = decode_command(input, track, recording.is_some())?;
-    if matches!(recording, Some(RecordingOutput::Download)) {
+    let mut cmd = decode_command(input, track, matches!(policy, DecodePolicy::Recording(_)))?;
+    if matches!(policy, DecodePolicy::Recording(RecordingOutput::Download)) {
         limit_to_master(&mut cmd);
     }
     cmd.args([
@@ -399,18 +434,12 @@ fn decode_pcm(
     let mut bytes = 0u64;
     read_process(&mut cmd, check, |chunk| {
         bytes += chunk.len() as u64;
-        let within_limit = match recording {
-            Some(RecordingOutput::Attachment) => {
-                recording_duration_within_limit(track, rate, bytes / 2)
-            }
-            _ => bytes <= strict_max_bytes,
-        };
-        if !within_limit {
+        if !policy.within_limit(track, rate, bytes) {
             return Err(Error::TooLarge);
         }
         consume(chunk)
     })?;
-    if bytes == 0 || bytes % 2 != 0 {
+    if bytes == 0 || !bytes.is_multiple_of(2) {
         return Err(Error::AudioInvalid);
     }
     Ok(bytes / 2)
@@ -512,7 +541,12 @@ fn normalize_frozen(
     {
         return Err(Error::AudioInvalid);
     }
-    let samples = decode_pcm(&mut input, &track, None, check, |_| Ok(()), recording)?;
+    let policy = match (recording, expected(ext)) {
+        (Some(purpose), _) => DecodePolicy::Recording(purpose),
+        (None, Some("mov")) => DecodePolicy::MovImport,
+        _ => DecodePolicy::Strict,
+    };
+    let samples = decode_pcm(&mut input, &track, None, check, |_| Ok(()), policy)?;
     let duration = samples as f64 / f64::from(track.rate()?);
     let master_end = MASTER_END_MS as f64 / 1000.;
     let mut cmd = decode_command(&mut input, &track, interrupted)?;
@@ -579,6 +613,57 @@ fn normalize_frozen(
 
 pub(crate) const DECODER: &str = "ffmpeg-8.1.4";
 
+fn capture_track(
+    input: &mut File,
+    ext: &str,
+    check: &mut impl FnMut() -> Result<()>,
+) -> Result<Track> {
+    let media = probe(input, ext, check)?;
+    let track = media.track.ok_or(Error::AudioInvalid)?;
+    if media.has_video
+        || !matches!(
+            (ext, track.codec_name.as_deref()),
+            ("webm" | "ogg", Some("opus")) | ("m4a", Some("aac"))
+        )
+    {
+        return Err(Error::AudioUnsupported);
+    }
+    Ok(track)
+}
+
+/// Decode a fresh microphone request. Container detection uses the captured
+/// bytes because the speech IPC accepts a raw body and no filename.
+pub(crate) fn speech_pcm(
+    input: &mut File,
+    check: &mut impl FnMut() -> Result<()>,
+    consume: impl FnMut(&[u8]) -> Result<()>,
+) -> Result<u64> {
+    check()?;
+    input.rewind()?;
+    let mut header = [0; 8];
+    input
+        .read_exact(&mut header)
+        .map_err(|_| Error::AudioInvalid)?;
+    let ext = if header.starts_with(b"\x1a\x45\xdf\xa3") {
+        "webm"
+    } else if header.starts_with(b"OggS") {
+        "ogg"
+    } else if &header[4..] == b"ftyp" {
+        "m4a"
+    } else {
+        return Err(Error::AudioUnsupported);
+    };
+    let track = capture_track(input, ext, check)?;
+    decode_pcm(
+        input,
+        &track,
+        Some(16000),
+        check,
+        consume,
+        DecodePolicy::Dictation,
+    )
+}
+
 pub(crate) enum ChatDecodeError<E> {
     Media(Error),
     Consumer(E),
@@ -588,7 +673,7 @@ pub(crate) fn chat_pcm<E>(
     input: &mut File,
     ext: &str,
     mut check: impl FnMut() -> Result<()>,
-    mut emit: impl FnMut(Vec<u8>) -> std::result::Result<(), E>,
+    emit: impl FnMut(Vec<u8>) -> std::result::Result<(), E>,
 ) -> std::result::Result<bool, ChatDecodeError<E>> {
     let Some(track) = probe(input, ext, &mut check)
         .map_err(ChatDecodeError::Media)?
@@ -596,11 +681,30 @@ pub(crate) fn chat_pcm<E>(
     else {
         return Ok(false);
     };
+    wav_parts(input, &track, check, emit)?;
+    Ok(true)
+}
+
+pub(crate) fn note_webm_pcm<E>(
+    input: &mut File,
+    mut check: impl FnMut() -> Result<()>,
+    emit: impl FnMut(Vec<u8>) -> std::result::Result<(), E>,
+) -> std::result::Result<(), ChatDecodeError<E>> {
+    let track = capture_track(input, "webm", &mut check).map_err(ChatDecodeError::Media)?;
+    wav_parts(input, &track, check, emit)
+}
+
+fn wav_parts<E>(
+    input: &mut File,
+    track: &Track,
+    mut check: impl FnMut() -> Result<()>,
+    mut emit: impl FnMut(Vec<u8>) -> std::result::Result<(), E>,
+) -> std::result::Result<(), ChatDecodeError<E>> {
     const RATE: u32 = 16000;
     const MINUTE: usize = RATE as usize * 60 * 2;
     let mut part = Vec::with_capacity(MINUTE);
     let mut consumer = None;
-    let decoded = pcm(input, &track, Some(RATE), &mut check, |mut chunk| {
+    let decoded = pcm(input, track, Some(RATE), &mut check, |mut chunk| {
         while !chunk.is_empty() {
             let count = chunk.len().min(MINUTE - part.len());
             part.extend_from_slice(&chunk[..count]);
@@ -622,7 +726,7 @@ pub(crate) fn chat_pcm<E>(
     if !part.is_empty() {
         emit(wav_part(&part)).map_err(ChatDecodeError::Consumer)?;
     }
-    Ok(true)
+    Ok(())
 }
 
 fn wav_part(pcm: &[u8]) -> Vec<u8> {
@@ -678,6 +782,77 @@ mod tests {
             duration: Some(duration),
             disposition: Disposition::default(),
         }
+    }
+
+    fn recording_duration_within_limit(track: &Track, rate: u32, samples: u64) -> bool {
+        DecodePolicy::Recording(RecordingOutput::Attachment).within_limit(track, rate, samples * 2)
+    }
+
+    #[test]
+    fn mov_import_only_accepts_bounded_aac_lc_padding_at_three_hours() {
+        let rate = 44_100;
+        let limit = MAX_SECONDS * u64::from(rate);
+        let mut track = aac_lc_track(rate, MAX_SECONDS.to_string());
+        let last_packet_padding = 1024 - (limit % 1024);
+        let exceeds_limit = (limit + last_packet_padding) * 2;
+        assert!(DecodePolicy::MovImport.within_limit(&track, rate, exceeds_limit));
+        assert!(!DecodePolicy::Strict.within_limit(&track, rate, exceeds_limit));
+        assert!(!DecodePolicy::MovImport.within_limit(&track, rate, (limit + 1024 + 45) * 2));
+        for duration in ["10799.9", "10800.001", "NaN", "inf", "0"] {
+            track.duration = Some(duration.into());
+            assert!(!DecodePolicy::MovImport.within_limit(&track, rate, exceeds_limit));
+        }
+        track.duration = None;
+        assert!(!DecodePolicy::MovImport.within_limit(&track, rate, exceeds_limit));
+        track.duration = Some(MAX_SECONDS.to_string());
+        track.profile = Some("HE-AAC".into());
+        assert!(!DecodePolicy::MovImport.within_limit(&track, rate, exceeds_limit));
+        track.profile = Some("LC".into());
+        track.codec_name = Some("pcm_s16le".into());
+        assert!(!DecodePolicy::MovImport.within_limit(&track, rate, (limit + 1) * 2));
+    }
+
+    #[test]
+    fn shared_probe_enforces_kakdela_stream_channel_and_sample_rate_limits() {
+        let inspect = |streams: usize, channels: u32, rate: u32| {
+            let streams: Vec<_> = (0..streams)
+                .map(|index| {
+                    serde_json::json!({
+                        "index": index,
+                        "codec_type": "audio",
+                        "codec_name": "pcm_s16le",
+                        "sample_rate": rate.to_string(),
+                        "channels": channels,
+                    })
+                })
+                .collect();
+            let payload = serde_json::json!({
+                "format": {"format_name":"mov,mp4"},
+                "streams": streams,
+            });
+            parse_probe(&serde_json::to_vec(&payload).unwrap(), "mov", "mov")
+        };
+        assert_eq!(
+            inspect(64, 32, 1).unwrap().track.unwrap().rate().unwrap(),
+            1
+        );
+        assert_eq!(
+            inspect(64, 32, 384_000)
+                .unwrap()
+                .track
+                .unwrap()
+                .rate()
+                .unwrap(),
+            384_000
+        );
+        assert!(matches!(inspect(65, 32, 384_000), Err(Error::AudioInvalid)));
+        assert!(matches!(inspect(64, 33, 384_000), Err(Error::AudioInvalid)));
+        assert!(matches!(inspect(64, 0, 384_000), Err(Error::AudioInvalid)));
+        assert!(matches!(
+            inspect(64, 32, 384_001),
+            Err(Error::AudioUnsupported)
+        ));
+        assert!(matches!(inspect(64, 32, 0), Err(Error::AudioUnsupported)));
     }
 
     #[test]
@@ -914,6 +1089,85 @@ mod tests {
                 assert!(matches!(output, Err(Error::TooLarge)));
             }
         }
+    }
+
+    #[test]
+    #[ignore = "requires media corpus generated with --limits"]
+    fn corpus_exact_gib_normalizes_the_selected_signal_and_cleans_up() {
+        let root = fixtures();
+        let working = tempfile::tempdir().unwrap();
+        let start = Instant::now();
+        let mut master = normalize(
+            File::open(root.join("one-gib-0.mp4")).unwrap(),
+            "mp4",
+            working.path(),
+            tempfile::tempfile().unwrap(),
+            || true,
+        )
+        .unwrap();
+        assert!(working.path().read_dir().unwrap().next().is_none());
+        let track = probe(&mut master, "m4a", &mut || Ok(()))
+            .unwrap()
+            .track
+            .unwrap();
+        let mut actual = Vec::new();
+        pcm(&mut master, &track, Some(16000), &mut || Ok(()), |bytes| {
+            actual.extend_from_slice(bytes);
+            Ok(())
+        })
+        .unwrap();
+        assert!((tone(&actual) - 220).abs() <= 6);
+        eprintln!(
+            "Normalized {MAX_INPUT} input bytes in {:?}, output {} bytes",
+            start.elapsed(),
+            master.metadata().unwrap().len()
+        );
+    }
+
+    #[test]
+    #[ignore = "requires media corpus generated with --limits"]
+    fn corpus_aac_lc_at_three_hours_uses_only_the_final_packet_allowance() {
+        let root = fixtures();
+        let working = tempfile::tempdir().unwrap();
+        let mut source = File::open(root.join("three-hours-0.wav")).unwrap();
+        let mut check = || Ok(());
+        let track = probe(&mut source, "wav", &mut check)
+            .unwrap()
+            .track
+            .unwrap();
+        let mut aac = tempfile::tempfile().unwrap();
+        let mut cmd = decode_command(&mut source, &track, false).unwrap();
+        cmd.args([
+            "-ar",
+            "44100",
+            "-c:a",
+            "aac",
+            "-profile:a",
+            "aac_low",
+            "-b:a",
+            "64k",
+            "-f",
+            "ipod",
+            "fd:",
+        ])
+        .stdout(aac.try_clone().unwrap());
+        wait(&mut Process(cmd.spawn().unwrap()), &mut check).unwrap();
+        let track = probe(&mut aac, "m4a", &mut check).unwrap().track.unwrap();
+        assert!(matches!(
+            pcm(&mut aac, &track, None, &mut check, |_| Ok(())),
+            Err(Error::TooLarge)
+        ));
+        aac.rewind().unwrap();
+        let master = normalize(
+            aac,
+            "mov",
+            working.path(),
+            tempfile::tempfile().unwrap(),
+            || true,
+        )
+        .unwrap();
+        assert!(master.metadata().unwrap().len() <= MAX_MASTER);
+        assert!(working.path().read_dir().unwrap().next().is_none());
     }
 
     #[test]

@@ -1,5 +1,11 @@
-//! Streaming mono PCM preparation. No derivative or intermediate files.
+//! Bounded mono PCM preparation and compatibility with legacy checkpoints.
 use super::{Error, Result};
+use crate::{audio_media, model::Error as MediaError};
+use std::{
+    fs::File,
+    io::Write,
+    panic::{catch_unwind, AssertUnwindSafe},
+};
 use symphonia::core::{
     codecs::audio::well_known::CODEC_ID_OPUS,
     formats::TrackType,
@@ -8,6 +14,126 @@ use symphonia::core::{
 const BAD: Error = Error::Media;
 const RATE: usize = 16000;
 const MINUTE: usize = 60 * RATE;
+
+#[derive(Clone, Copy)]
+pub(super) enum NoteDecoder {
+    Legacy,
+    Webm,
+}
+
+impl NoteDecoder {
+    pub(super) fn prepare(
+        open: impl Fn() -> Result<File>,
+        webm: bool,
+        mut check: impl FnMut() -> Result<()>,
+    ) -> Result<(Self, Vec<String>)> {
+        let mut prepare = |decoder: Self| {
+            let mut hashes = Vec::new();
+            decoder.decode(open()?, &mut check, |wav| {
+                hashes.push(super::jobs::digest(wav));
+                Ok(())
+            })?;
+            Ok((decoder, hashes))
+        };
+        match prepare(Self::Legacy) {
+            Err(Error::Media) if webm => prepare(Self::Webm),
+            result => result,
+        }
+    }
+
+    pub(super) fn decode(
+        self,
+        mut file: File,
+        mut check: impl FnMut() -> Result<()>,
+        emit: impl FnMut(Vec<u8>) -> Result<()>,
+    ) -> Result<()> {
+        match self {
+            Self::Legacy => decode(Box::new(file), false, check, emit),
+            Self::Webm => {
+                let mut interrupted = None;
+                let result = audio_media::note_webm_pcm(
+                    &mut file,
+                    || {
+                        check().map_err(|error| {
+                            interrupted = Some(error);
+                            MediaError::AudioCancelled
+                        })
+                    },
+                    emit,
+                );
+                match result {
+                    Ok(()) => Ok(()),
+                    Err(audio_media::ChatDecodeError::Consumer(error)) => Err(error),
+                    Err(audio_media::ChatDecodeError::Media(error)) => {
+                        Err(interrupted.unwrap_or_else(|| media_error(error)))
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn media_error(error: MediaError) -> Error {
+    match error {
+        MediaError::File => Error::Storage,
+        _ => Error::Media,
+    }
+}
+
+pub(super) fn dictation(
+    bytes: &[u8],
+    mut check: impl FnMut() -> Result<()>,
+    emit: impl FnMut(Vec<u8>) -> Result<()>,
+) -> Result<()> {
+    check()?;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    // The capped request is copied to an anonymous seekable descriptor.
+    let mut file = tempfile::tempfile().map_err(|_| Error::Storage)?;
+    file.write_all(bytes).map_err(|_| Error::Storage)?;
+    let mut interrupted = None;
+    let mut pending = None;
+    let mut samples = Vec::new();
+    let limit = audio_media::DICTATION_SECONDS as usize * RATE;
+    let result = audio_media::speech_pcm(
+        &mut file,
+        &mut || {
+            let result = if std::time::Instant::now() >= deadline {
+                Err(Error::Timeout)
+            } else {
+                check()
+            };
+            result.map_err(|error| {
+                interrupted = Some(error);
+                MediaError::AudioCancelled
+            })
+        },
+        |chunk| {
+            let chunk = if let (Some(first), Some((&second, rest))) =
+                (pending.take(), chunk.split_first())
+            {
+                if samples.len() < limit {
+                    samples.push(i16::from_le_bytes([first, second]));
+                }
+                rest
+            } else {
+                chunk
+            };
+            let (pairs, rest) = chunk.as_chunks::<2>();
+            samples.extend(
+                pairs
+                    .iter()
+                    .copied()
+                    .take(limit - samples.len())
+                    .map(i16::from_le_bytes),
+            );
+            pending = rest.first().copied();
+            Ok(())
+        },
+    );
+    result.map_err(|error| interrupted.unwrap_or_else(|| media_error(error)))?;
+    check()?;
+    emit_dictation(&samples, emit)
+}
 
 pub(super) fn wav(samples: &[i16]) -> Vec<u8> {
     let size = (samples.len() * 2) as u32;
@@ -133,9 +259,16 @@ pub(super) fn decode_checked(
         }
         buf.clear();
         let (rate, channels) = if let Some(opus) = &mut opus {
-            let n = opus
-                .decode(&packet.data, &mut frame, false)
-                .map_err(|_| BAD)?;
+            // Legacy checkpoint WAVs require this decoder. Its CELT path can
+            // panic on valid browser packets, so keep the caller alive on failure.
+            let n = catch_unwind(AssertUnwindSafe(|| {
+                opus.decode(&packet.data, &mut frame, false)
+            }))
+            .map_err(|_| BAD)?
+            .map_err(|_| BAD)?;
+            if n > frame.len() {
+                return Err(BAD);
+            }
             buf.extend(frame[..n].iter().map(|s| *s as f32 / 32768.));
             (48000, 1)
         } else {
@@ -188,26 +321,29 @@ pub(super) fn decode_checked(
         return Err(BAD);
     }
     if dictation {
-        let mut rest = pcm.as_slice();
-        while rest.len() > MINUTE {
-            let cut = (45 * RATE..MINUTE)
-                .step_by(RATE / 10)
-                .min_by_key(|i| {
-                    rest[*i..*i + RATE / 10]
-                        .iter()
-                        .map(|x| i64::from(*x).pow(2))
-                        .sum::<i64>()
-                })
-                .ok_or(BAD)?
-                + RATE / 20;
-            emit(wav(&rest[..cut]))?;
-            rest = &rest[cut..];
-        }
-        emit(wav(rest))?;
+        emit_dictation(&pcm, emit)?;
     } else if !pcm.is_empty() {
         emit(wav(&pcm))?;
     }
     Ok(true)
+}
+
+fn emit_dictation(mut rest: &[i16], mut emit: impl FnMut(Vec<u8>) -> Result<()>) -> Result<()> {
+    while rest.len() > MINUTE {
+        let cut = (45 * RATE..MINUTE)
+            .step_by(RATE / 10)
+            .min_by_key(|i| {
+                rest[*i..*i + RATE / 10]
+                    .iter()
+                    .map(|x| i64::from(*x).pow(2))
+                    .sum::<i64>()
+            })
+            .ok_or(BAD)?
+            + RATE / 20;
+        emit(wav(&rest[..cut]))?;
+        rest = &rest[cut..];
+    }
+    emit(wav(rest))
 }
 
 #[cfg(test)]
@@ -275,20 +411,66 @@ mod tests {
         let path = std::path::PathBuf::from(std::env::var_os("PLUMB_TEST_LIBRARY").unwrap());
         assert!(path.join(".plumb-smoke-profile").is_file());
         let file = path.join("synthetic.webm");
-        for voice in [false, true] {
-            let mut emitted = 0;
-            decode(
-                Box::new(std::fs::File::open(&file).unwrap()),
-                voice,
+        let open = || File::open(&file).map_err(|_| BAD);
+        let (decoder, expected_hashes) = NoteDecoder::prepare(open, true, || Ok(())).unwrap();
+        let mut hashes = Vec::new();
+        let mut frames = 0;
+        decoder
+            .decode(
+                open().unwrap(),
                 || Ok(()),
-                |p| {
-                    assert!(p.len() > 44);
-                    emitted += 1;
+                |part| {
+                    frames += assert_audible(&part);
+                    hashes.push(super::super::jobs::digest(part));
                     Ok(())
                 },
             )
             .unwrap();
-            assert!(emitted > 0);
-        }
+        assert!(frames > RATE);
+        assert_eq!(hashes, expected_hashes);
+
+        let bytes = std::fs::read(&file).unwrap();
+        let mut frames = 0;
+        dictation(
+            &bytes,
+            || Ok(()),
+            |part| {
+                frames += assert_audible(&part);
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert!(frames > RATE);
+
+        let mut checked = 0;
+        assert_eq!(
+            dictation(
+                &bytes,
+                || {
+                    checked += 1;
+                    if checked >= 3 {
+                        Err(Error::Cancelled)
+                    } else {
+                        Ok(())
+                    }
+                },
+                |_| panic!("cancelled dictation emitted WAV")
+            ),
+            Err(Error::Cancelled)
+        );
+    }
+
+    fn assert_audible(wav: &[u8]) -> usize {
+        assert_eq!(&wav[..4], b"RIFF");
+        assert_eq!(
+            u32::from_le_bytes(wav[24..28].try_into().unwrap()),
+            RATE as u32
+        );
+        let samples = wav[44..].as_chunks::<2>().0;
+        assert!(samples
+            .iter()
+            .copied()
+            .any(|pair| i16::from_le_bytes(pair).unsigned_abs() > 64));
+        samples.len()
     }
 }
