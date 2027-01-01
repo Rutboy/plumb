@@ -776,25 +776,26 @@ pub(crate) fn update_request(s: &str) -> bool {
     let q = norm(&unquoted(s));
     !risky(s)
         && !q.contains('?')
-        && has(
-            &q,
-            &[
-                "обнов",
-                "перенес",
-                "перенос",
-                "измен",
-                "теперь",
-                "вместо",
-                "передал",
-                "отмен",
-                "update ",
-                "move ",
-                "change ",
-                "reschedule ",
-                "moved ",
-                "changed",
-            ],
-        )
+        && (super::replacement::parse(s).is_some()
+            || has(
+                &q,
+                &[
+                    "обнов",
+                    "перенес",
+                    "перенос",
+                    "измен",
+                    "теперь",
+                    "вместо",
+                    "передал",
+                    "отмен",
+                    "update ",
+                    "move ",
+                    "change ",
+                    "reschedule ",
+                    "moved ",
+                    "changed",
+                ],
+            ))
 }
 pub(super) fn contains_date_hint(s: &str) -> bool {
     let text = norm(s);

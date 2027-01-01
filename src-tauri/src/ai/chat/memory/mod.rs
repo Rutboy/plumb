@@ -3,6 +3,7 @@ mod clarification;
 mod intent;
 #[cfg(test)]
 mod intent_cases;
+mod replacement;
 mod store;
 mod write;
 use super::*;
@@ -24,7 +25,7 @@ fn reference(f: &Value, forget: bool) -> Value {
 }
 pub fn schema() -> Value {
     json!({"type":"function","name":"memory","strict":true,
- "description":"requestJson is a JSON string with action: search(query), save(quote,attributes?,previous?,targetCitation?,sourceCitation?,finish?), set_preference(value,finish?), forget(targetCitation), check(operationId), skip().",
+ "description":"requestJson is a JSON string with action: search(query), save(quote?,attributes?,previous?,targetCitation?,sourceCitation?,finish?), set_preference(value,finish?), forget(targetCitation), check(operationId), skip().",
  "parameters":{"type":"object","properties":{"requestJson":{"type":"string"}},"required":["requestJson"],"additionalProperties":false}})
 }
 

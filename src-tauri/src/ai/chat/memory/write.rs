@@ -9,8 +9,13 @@ enum Resolution {
 }
 
 fn resolve(db: &Connection, m: &Session, a: &Value) -> Result<Resolution> {
+    let literal = literal_replacement(m);
     if let Some(selected) = &m.selected {
-        return Ok(if eligible(m, selected, a).is_some() {
+        let matches = match &literal {
+            Some(request) => request.matches(selected),
+            None => eligible(m, selected, a).is_some(),
+        };
+        return Ok(if matches {
             Resolution::Unique(selected.clone())
         } else {
             Resolution::Missing
@@ -33,6 +38,17 @@ fn resolve(db: &Connection, m: &Session, a: &Value) -> Result<Resolution> {
     let mut matches = Vec::new();
     let mut possible = Vec::new();
     let mut consider = |f: &Value| {
+        if let Some(request) = &literal {
+            if request.matches(f) {
+                if possible.len() <= 12 {
+                    possible.push(reference(f, false));
+                }
+                if matches.len() < 2 && !request.requires_choice() {
+                    matches.push(f.clone());
+                }
+            }
+            return;
+        }
         let Some((q, deadline_only)) = eligible(m, f, a) else {
             return;
         };
@@ -47,7 +63,10 @@ fn resolve(db: &Connection, m: &Session, a: &Value) -> Result<Resolution> {
     while let Some(row) = rows.next()? {
         let text: String = row.get(1)?;
         let attrs: String = row.get(2)?;
-        if score(&json!({"text":text,"attributes":attrs}), &m.request) == 0 {
+        if literal.as_ref().map_or_else(
+            || score(&json!({"text":text,"attributes":attrs}), &m.request) == 0,
+            |request| !request.matches_body(&text),
+        ) {
             continue;
         }
         if let Some(f) = fact(db, &row.get::<_, String>(0)?, &spaces)? {
@@ -74,7 +93,7 @@ pub(super) fn choices(db: &Connection, m: &Session, a: &Value) -> Result<Option<
     if m.selected.is_some() || !(m.intent == "forget" || update_request(&m.request)) {
         return Ok(None);
     }
-    let refs = match resolve(db, m, a)? {
+    let mut refs = match resolve(db, m, a)? {
         Resolution::Missing => return Ok(None),
         Resolution::Unique(f) => {
             let mut r = reference(&f, m.intent == "forget");
@@ -83,7 +102,18 @@ pub(super) fn choices(db: &Connection, m: &Session, a: &Value) -> Result<Option<
         }
         Resolution::Ambiguous(refs) => refs,
     };
+    if replacement::parse(&m.request).is_some() {
+        for r in &mut refs {
+            r["choiceStamp"] = json!(m.stamp);
+        }
+    }
     Ok((!refs.is_empty() && refs.len() <= 12).then(|| json!(refs).to_string()))
+}
+
+fn literal_replacement(m: &Session) -> Option<replacement::Replacement<'_>> {
+    (m.intent != "forget")
+        .then(|| replacement::parse(&m.request))
+        .flatten()
 }
 
 pub(super) fn off_target(db: &Connection, m: &Session) -> Result<Option<Value>> {
@@ -694,6 +724,25 @@ fn mutate(db: &Connection, e: &Evidence, a: &Value, action: &str) -> Result<Outc
         }
         f["text"] = json!(value);
         f["preference"] = json!(value);
+    } else if let Some(request) = literal_replacement(m) {
+        let Some(old) = t else {
+            return failed("TARGET_REQUIRED");
+        };
+        if m.reply_date.is_some() || !a["quote"].is_null() && !whole(&m.request, string(a, "quote"))
+        {
+            return failed("PATCH_UNCLEAR");
+        }
+        if let Some(reason) = authorize_target(db, m, a, old)? {
+            return failed(reason);
+        }
+        let Some(body) = request.apply(old, a) else {
+            return failed("PATCH_UNCLEAR");
+        };
+        if old["text"] == body {
+            return Ok(("ALREADY_CURRENT", Some(old.clone())));
+        }
+        f = old.clone();
+        f["text"] = json!(body);
     } else {
         let proposed = string(a, "quote").trim();
         // KakDela binds a reconstructed update to the literal current USER.

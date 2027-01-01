@@ -32,7 +32,9 @@ fn identity(s: &str) -> String {
             "об ",
             "по ",
             "насчет ",
+            "у проекта ",
             "the one about ",
+            "for ",
             "only ",
             "about ",
         ]
@@ -232,6 +234,15 @@ pub(super) fn resolve(db: &Connection, run: &str, reply: &str) -> Result<Option<
     let refs: Vec<Value> = serde_json::from_str(&raw).map_err(|_| Error::Changed)?;
     if refs.is_empty() || refs.len() > 12 || validate(db, run, &refs).is_err() {
         return Ok(None);
+    }
+    if replacement::parse(&prompt).is_some() {
+        let stamp: String = db.query_row("SELECT stamp FROM memory_state", [], |r| r.get(0))?;
+        if refs
+            .iter()
+            .any(|reference| reference["choiceStamp"] != stamp)
+        {
+            return Ok(None);
+        }
     }
     // As in loadMemoryClarification, bind a parameter reply to the
     // preceding intent. Keep the date literal for independent patch proof.

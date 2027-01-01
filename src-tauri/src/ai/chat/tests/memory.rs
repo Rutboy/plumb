@@ -1095,6 +1095,118 @@ fn competing_writers_and_missing_confirmation_cannot_replay() {
     );
     assert_eq!(count(db, "memory_facts"), 1);
 }
+
+#[test]
+fn literal_memory_correction_replaces_only_the_confirmed_value() {
+    for (before, update, after, wrong, value) in [
+        (
+            "код проекта Лотос — Сапфир",
+            "Обнови в памяти код проекта Лотос с Сапфира на Опал.",
+            "код проекта Лотос — Опал",
+            "Обнови в памяти код проекта Лотос с Янтаря на Опал.",
+            "Опал",
+        ),
+        (
+            "the Lotus project code is Sapphire",
+            "Update the Lotus project code in memory from Sapphire to Opal.",
+            "the Lotus project code is Opal",
+            "Update the Lotus project code in memory from Amber to Opal.",
+            "Opal",
+        ),
+    ] {
+        let (_dir, store) = library();
+        let db = &store.db;
+        let ws = workspace(db);
+        let initial = save(db, before, &ws);
+        let args = json!({"action":"save","targetCitation":"c33","quote":value});
+        let mut wrong = begin_memory(db, wrong, &ws);
+        assert_eq!(
+            op(db, &mut wrong, "wrong", args.clone())["status"],
+            "FAILED"
+        );
+        let mut edit = begin_memory(db, update, &ws);
+        let receipt = op(db, &mut edit, "patch", args.clone());
+        assert_eq!(receipt["code"], "UPDATED", "{receipt}");
+        assert_eq!(receipt["fact"], initial["fact"]);
+        assert_eq!(op(db, &mut edit, "patch", args), receipt);
+        let fact: (String, i64, String) = db
+            .query_row(
+                "SELECT body,revision,attributes FROM memory_facts",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(fact, (after.to_owned(), 2, "{}".to_owned()));
+        assert_eq!(count(db, "memory_facts"), 1);
+        assert_eq!(count(db, "memory_changes"), 2);
+        assert_eq!(count(db, "memory_origins"), 4);
+    }
+}
+
+#[tokio::test]
+async fn literal_memory_correction_continues_after_named_project_reply() {
+    for (f, g, update, question, reply, after) in [
+        (
+            "код проекта Лотос — Сапфир",
+            "код проекта Клён — Янтарь",
+            "Замени один из двух кодов проектов на Опал.",
+            "Какой проект?",
+            "У проекта Лотос.",
+            "код проекта Лотос — Опал",
+        ),
+        (
+            "the Lotus project code is Sapphire",
+            "the Maple project code is Amber",
+            "Change one of the two project codes to Opal.",
+            "Which project?",
+            "For Lotus.",
+            "the Lotus project code is Opal",
+        ),
+    ] {
+        let (dir, live) = library();
+        let p = Provider::OpenAI;
+        let service = configured(&dir, p).await;
+        let ws = workspace(&live.db);
+        save(&live.db, f, &ws);
+        save(&live.db, g, &ws);
+        let first = create_run(&live.db, update, "ALL_SPACES", p);
+        let store = Mutex::new(live);
+        scripted_run(&store, &service, first, vec![assistant(question)]).await;
+        let next = Uuid::new_v4();
+        {
+            let db = &store.lock().unwrap().db;
+            assert_eq!(count(db, "memory_changes"), 2);
+            admit(db, next_turn(first, first, next, reply, false), p).unwrap();
+        }
+        let wire = scripted_run(
+            &store,
+            &service,
+            next,
+            vec![tool(
+                "patch",
+                json!({"action":"save","targetCitation":"c33","finish":true}),
+            )],
+        )
+        .await;
+        assert_eq!(wire.len(), 1);
+        assert!(wire[0].to_string().contains("resolved_memory_request"));
+        let db = &store.lock().unwrap().db;
+        assert_eq!(count(db, "memory_facts"), 2);
+        assert_eq!(count(db, "memory_changes"), 3);
+        let updated: String = db
+            .query_row("SELECT body FROM memory_facts WHERE revision=2", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(updated, after);
+        let unchanged: String = db
+            .query_row("SELECT body FROM memory_facts WHERE revision=1", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(unchanged, g);
+    }
+}
 #[test]
 fn bounded_fts_and_no_cross_scope_history() {
     let (_dir, store) = library();
@@ -1149,6 +1261,224 @@ async fn skip_does_not_mutate_or_report_success() {
     assert_eq!(count(db, "memory_facts"), 0);
     let row = &rows(db, &run.to_string(), i64::MAX).unwrap()[0];
     assert!(!row["answer"].as_str().unwrap().contains("Запомнил"));
+}
+
+#[test]
+fn literal_memory_correction_requires_an_authorized_unique_current_slot() {
+    let (_dir, store) = library();
+    let db = &store.db;
+    let ws = workspace(db);
+    let other = Uuid::new_v4().to_string();
+    db.execute("INSERT INTO workspaces VALUES(?,'Second')", [&other])
+        .unwrap();
+    let prompt = "Update the Lotus project code in memory from Sapphire to Opal.";
+    let args = json!({"action":"save","targetCitation":"c33"});
+    save(db, "the Lotus project code is Sapphire", &ws);
+    let mut elsewhere = begin_memory(db, prompt, &other);
+    assert!(elsewhere.memory.candidates.is_empty());
+    assert_eq!(
+        op(db, &mut elsewhere, "patch", args.clone())["code"],
+        "TARGET_REQUIRED"
+    );
+    toggle(db, false);
+    let mut disabled = begin_memory(db, prompt, &ws);
+    assert!(disabled.memory.candidates.is_empty());
+    assert_eq!(
+        op(db, &mut disabled, "patch", args.clone())["status"],
+        "FAILED"
+    );
+    toggle(db, true);
+    for (prompt, patch) in [
+        (
+            prompt,
+            json!({"action":"save","targetCitation":"c33","quote":"Amber"}),
+        ),
+        (
+            prompt,
+            json!({"action":"save","targetCitation":"c33","attributes":{"status":"Opal"},"previous":{"status":"Sapphire"}}),
+        ),
+        (
+            "Translate 'Update the Lotus project code in memory from Sapphire to Opal.'",
+            args.clone(),
+        ),
+        (
+            "Do not update the Lotus project code in memory from Sapphire to Opal.",
+            args.clone(),
+        ),
+    ] {
+        let mut edit = begin_memory(db, prompt, &ws);
+        assert_eq!(op(db, &mut edit, "patch", patch)["status"], "FAILED");
+    }
+    let mut stale = begin_memory(db, prompt, "ALL_SPACES");
+    save(db, "the Lotus project code is Sapphire", &other);
+    assert_eq!(op(db, &mut stale, "patch", args.clone())["code"], "STALE");
+    let mut duplicate = begin_memory(db, prompt, "ALL_SPACES");
+    assert_eq!(
+        op(db, &mut duplicate, "patch", args.clone())["code"],
+        "AMBIGUOUS"
+    );
+    save(db, "the Sapphire project code is Sapphire", &ws);
+    let mut repeated = begin_memory(
+        db,
+        "Update the Sapphire project code in memory from Sapphire to Opal.",
+        &ws,
+    );
+    let handle = repeated
+        .memory
+        .candidates
+        .iter()
+        .find(|f| f["text"] == "the Sapphire project code is Sapphire")
+        .unwrap()["frame"]["citationId"]
+        .clone();
+    assert_eq!(
+        op(
+            db,
+            &mut repeated,
+            "patch",
+            json!({"action":"save","targetCitation":handle})
+        )["code"],
+        "PATCH_UNCLEAR"
+    );
+    assert_eq!(count(db, "memory_changes"), 3);
+    assert_eq!(count(db, "memory_facts"), 3);
+}
+
+#[test]
+fn typed_memory_corrections_keep_the_other_attributes() {
+    let (_dir, store) = library();
+    let db = &store.db;
+    let ws = workspace(db);
+    let fact = "Alice owns the Lotus launch checklist due 2027-01-15 with status Scheduled";
+    let mut create = begin_memory(db, &format!("Remember that {fact}"), &ws);
+    let mut attributes = json!({"actor":"Alice","subject":"Lotus launch checklist","deadline":"2027-01-15","status":"Scheduled"});
+    let receipt = op(
+        db,
+        &mut create,
+        "initial",
+        json!({"action":"save","quote":fact,"attributes":attributes}),
+    );
+    assert_eq!(receipt["code"], "SAVED", "{receipt}");
+    for (i, (prompt, field, next, stored, before)) in [
+        (
+            "Move the Lotus launch checklist deadline to 2027-02-20.",
+            "deadline",
+            "2027-02-20",
+            "2027-02-20",
+            "2027-01-15",
+        ),
+        (
+            "Update Alice on the Lotus launch checklist to Nina.",
+            "actor",
+            "Nina",
+            "Nina",
+            "Alice",
+        ),
+        (
+            "Change the Lotus launch checklist status from Scheduled to Active.",
+            "status",
+            "Active",
+            "Active",
+            "Scheduled",
+        ),
+        (
+            "Update the Lotus launch checklist to the Lotus handover checklist.",
+            "subject",
+            "Lotus handover checklist",
+            "Lotus handover checklist",
+            "Lotus launch checklist",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut edit = begin_memory(db, prompt, &ws);
+        let result = op(
+            db,
+            &mut edit,
+            "patch",
+            json!({
+                "action":"save","targetCitation":"c33","attributes":{field:next},"previous":{field:before}
+            }),
+        );
+        assert_eq!(result["code"], "UPDATED", "{field}: {result}");
+        assert_eq!(result["fact"], receipt["fact"]);
+        assert_eq!(result["revision"], i + 2);
+        attributes[field] = json!(stored);
+        let raw: String = db
+            .query_row("SELECT attributes FROM memory_facts", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&raw).unwrap(), attributes);
+    }
+    assert_eq!(count(db, "memory_facts"), 1);
+    assert_eq!(count(db, "memory_changes"), 5);
+}
+
+#[tokio::test]
+async fn literal_memory_correction_retires_changed_choices_and_preserves_a_separate_task() {
+    let (dir, live) = library();
+    let p = Provider::OpenAI;
+    let service = configured(&dir, p).await;
+    let ws = workspace(&live.db);
+    save(&live.db, "the Lotus project code is Sapphire", &ws);
+    save(&live.db, "the Maple project code is Amber", &ws);
+    let first = create_run(
+        &live.db,
+        "Change one of the two project codes to Opal.",
+        "ALL_SPACES",
+        p,
+    );
+    let store = Mutex::new(live);
+    scripted_run(&store, &service, first, vec![assistant("Which project?")]).await;
+    let next = Uuid::new_v4();
+    {
+        let db = &store.lock().unwrap().db;
+        let marks: String = db
+            .query_row(
+                "SELECT choices FROM memory_runs WHERE run=?",
+                [first.to_string()],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(marks.contains(&stamp(db)));
+        save(db, "the Dahlia project code is Peridot", &ws);
+        admit(db, next_turn(first, first, next, "For Lotus.", false), p).unwrap();
+    }
+    let patch = tool(
+        "patch",
+        json!({"action":"save","targetCitation":"c33","finish":true}),
+    );
+    let wire = scripted_run(
+        &store,
+        &service,
+        next,
+        vec![patch.clone(), assistant("The request needs clarification.")],
+    )
+    .await;
+    assert!(!wire[0].to_string().contains("resolved_memory_request"));
+    let mixed = {
+        let db = &store.lock().unwrap().db;
+        assert_eq!(count(db, "memory_changes"), 3);
+        create_run(db, "Update the Lotus project code in memory from Sapphire to Opal, and translate “lighthouse” into Russian.", &ws, p)
+    };
+    let wire = scripted_run(&store, &service, mixed, vec![patch, assistant("Маяк.")]).await;
+    assert_eq!(wire.len(), 2);
+    let db = &store.lock().unwrap().db;
+    let row = &rows(db, &mixed.to_string(), i64::MAX).unwrap()[0];
+    assert_eq!(row["status"], "completed", "{row}");
+    assert!(row["answer"].as_str().unwrap().contains("Маяк"), "{row}");
+    assert!(
+        row["answer"].as_str().unwrap().contains("Updated."),
+        "{row}"
+    );
+    assert_eq!(count(db, "memory_facts"), 3);
+    assert_eq!(count(db, "memory_changes"), 4);
+    assert!(db
+        .prepare(
+            "SELECT 1 FROM memory_facts WHERE body='the Lotus project code is Opal' AND revision=2"
+        )
+        .unwrap()
+        .exists([])
+        .unwrap());
 }
 
 #[tokio::test]
