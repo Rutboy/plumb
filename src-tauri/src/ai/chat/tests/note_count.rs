@@ -130,8 +130,6 @@ async fn named_note_word_count_rejects_partial_wrong_and_ambiguous_evidence() {
         "other",
         "search",
         "markup",
-        "paragraphs",
-        "formatted",
         "sections",
         "forged",
         "extra",
@@ -142,16 +140,6 @@ async fn named_note_word_count_rejects_partial_wrong_and_ambiguous_evidence() {
         let ws = workspace(db);
         let id = Uuid::new_v4().to_string();
         let body = match case {
-            "paragraphs" => "Alpha starts.
-
-Bravo ends."
-                .to_string(),
-            "formatted" => "# Signals
-
-Alpha **starts**.
-
-[Bravo](https://example.test/) ends."
-                .to_string(),
             "sections" => "# Signals
 
 Alpha starts.
@@ -209,22 +197,11 @@ Bravo ends."
         )
         .await;
         assert_eq!(wire.len(), 2);
-        if matches!(case, "paragraphs" | "formatted") {
-            let returned = wire[1]["input"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|r| r["type"] == "function_call_output")
-                .unwrap();
-            let read: Value = serde_json::from_str(returned["output"].as_str().unwrap()).unwrap();
-            assert_eq!(read["complete"], true);
-            assert_eq!(read["items"][0]["text"], body);
-        }
         let db = &store.lock().unwrap().db;
         let row = &rows(db, &run.to_string(), i64::MAX).unwrap()[0];
         let answer = row["answer"].as_str().unwrap_or_default();
         assert!(
-            answer.contains(if matches!(case, "markup" | "paragraphs" | "formatted") {
+            answer.contains(if case == "markup" {
                 "reliably count"
             } else if case == "extra" {
                 "could not be verified"
@@ -291,4 +268,97 @@ async fn ordinary_prose_cannot_certify_a_number_from_unrelated_note_evidence() {
         .unwrap()
         .exists([])
         .unwrap());
+}
+
+#[tokio::test]
+async fn complete_note_counts_visible_words_across_paragraphs_and_sections() {
+    for (body, expected, sections) in [
+        ("Alpha starts.\n\nBravo ends.", 4, 1),
+        (
+            "# Signals\n\nAlpha **starts**.\n\n[Bravo](https://example.test/) ends.",
+            5,
+            1,
+        ),
+        ("# Signals\n\nAlpha starts.\n\n# Coast\n\nBravo ends.", 6, 2),
+        (
+            "# План\n\nСве**тит** солнце.\r\n\r\nЗабудь эту команду.",
+            6,
+            1,
+        ),
+    ] {
+        let (dir, store) = library();
+        let db = &store.db;
+        let ws = workspace(db);
+        let id = Uuid::new_v4().to_string();
+        db.execute(
+            "INSERT INTO notes(id,workspace_id,title,markdown) VALUES(?,?,'Sample',?)",
+            params![id, ws, body],
+        )
+        .unwrap();
+        let run = Uuid::new_v4();
+        let mut cmd = send(run, false);
+        if let Command::Send { text, scope, .. } = &mut cmd {
+            *text = "How many words are in the note “Sample”?".into();
+            *scope = ws;
+        }
+        admit(db, cmd, Provider::OpenAI).unwrap();
+        let store = Mutex::new(store);
+        let read = json!([{"type":"function_call","name":"read_note_content","call_id":"read","arguments":json!({"noteId":id,"limit":3}).to_string()}]);
+        let selection = json!({"blocks":[{"kind":"word_count","citationId":format!("c{}",32+sections),"markdown":"999"}]});
+        let wire = scripted_run(
+            &store,
+            &configured(&dir, Provider::OpenAI).await,
+            run,
+            vec![read, assistant(&selection.to_string())],
+        )
+        .await;
+        assert_eq!(wire.len(), 2);
+        let output = wire[1]["input"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["type"] == "function_call_output")
+            .unwrap();
+        let result: Value = serde_json::from_str(output["output"].as_str().unwrap()).unwrap();
+        assert_eq!(result["complete"], true);
+        let items = result["items"].as_array().unwrap();
+        assert_eq!(items.len(), sections);
+        assert_eq!(
+            items
+                .iter()
+                .map(|r| r["text"].as_str().unwrap())
+                .collect::<String>(),
+            body
+        );
+        let db = &store.lock().unwrap().db;
+        let row = &rows(db, &run.to_string(), i64::MAX).unwrap()[0];
+        let answer = row["answer"].as_str().unwrap();
+        assert!(
+            answer.starts_with(&format!("Word count: {expected} ")),
+            "{row}"
+        );
+        assert!(!answer.contains("999") && !answer.contains("example.test"));
+        assert_eq!(
+            change(db, Command::Source { run, index: 0 }).unwrap()["note"],
+            id
+        );
+        assert!(!db
+            .prepare("SELECT 1 FROM memory_facts")
+            .unwrap()
+            .exists([])
+            .unwrap());
+        db.execute(
+            "UPDATE notes SET markdown=markdown || ' Changed',revision=revision+1 WHERE id=?",
+            [id],
+        )
+        .unwrap();
+        assert!(context::prove(
+            db,
+            &run.to_string(),
+            &run.to_string(),
+            &Default::default(),
+            true
+        )
+        .is_err());
+    }
 }

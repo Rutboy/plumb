@@ -122,8 +122,8 @@ pub struct Evidence {
     pub unknown_note_dates: bool,
     pub workspace_source_limit: bool,
     pub reads: Vec<(Query, String)>,
-    // Only the native read path can attest that a single record is the whole note.
-    pub(super) whole_notes: Vec<String>,
+    // Each interval belongs to one complete native read, never stitched pages.
+    pub(super) whole_notes: Vec<std::ops::Range<usize>>,
     pub records: Vec<Value>,
     pub sources: Vec<Value>,
 }
@@ -269,14 +269,17 @@ impl Evidence {
             && result["accuracy"] == "EXACT"
             && result["nextCursor"].is_null()
             && result["hasMore"] != true
-            && result["items"].as_array().is_some_and(|items| {
-                matches!(items.as_slice(),
-                [r] if r["kind"] == "note" && r["id"] == q.args["noteId"] && r["start"] == 0)
-            })
-            && self.sources.len() < 48
         {
-            self.whole_notes
-                .push(format!("c{}", self.sources.len() + 33));
+            if let Some(items) = result["items"].as_array().filter(|items| {
+                !items.is_empty()
+                    && self.sources.len() + items.len() <= 48
+                    && items
+                        .iter()
+                        .all(|r| r["kind"] == "note" && r["id"] == q.args["noteId"])
+            }) {
+                let start = self.records.len();
+                self.whole_notes.push(start..start + items.len());
+            }
         }
         self.reads
             .push((q, crate::ai::jobs::digest(result.to_string())));
@@ -561,8 +564,44 @@ pub fn meeting_source(db: &Connection, run: &str, source: &Value) -> Result<Valu
     Ok(json!({"spaceId":space,"meeting":source["id"],"start":start,"allDay":day}))
 }
 
-// Count only plain words in an explicitly named note, never model-proposed
-// text, a search snippet or a single page of a longer note.
+// Count the visible text of ordinary Markdown prose. Formatting can
+// divide a word, so count only after reconstructing the text. Link
+// destinations, embedded content and code never supply words or commands.
+fn prose_word_count(markdown: &str) -> Option<usize> {
+    use pulldown_cmark::{Event, LinkType, Parser, Tag, TagEnd};
+    let mut visible = String::new();
+    let mut link = false;
+    let mut prose = false;
+    for event in Parser::new(markdown) {
+        match event {
+            Event::Text(text) => {
+                prose |= !link && text.chars().any(char::is_alphabetic);
+                visible.push_str(&text);
+            }
+            Event::Start(Tag::Paragraph | Tag::Heading { .. } | Tag::Emphasis | Tag::Strong)
+            | Event::End(TagEnd::Strong | TagEnd::Emphasis) => {}
+            Event::End(TagEnd::Paragraph | TagEnd::Heading(_))
+            | Event::SoftBreak
+            | Event::HardBreak => visible.push(' '),
+            Event::Start(Tag::Link {
+                link_type: LinkType::Inline,
+                ..
+            }) => link = true,
+            Event::End(TagEnd::Link) => link = false,
+            _ => return None,
+        }
+    }
+    if !prose && !markdown.trim().is_empty() {
+        return None;
+    }
+    visible.split_whitespace().try_fold(0, |n, token| {
+        let word = token.trim_matches([
+            '.', ',', '!', '?', ':', ';', '"', '«', '»', '“', '”', '(', ')',
+        ]);
+        (!word.is_empty() && word.chars().all(char::is_alphabetic)).then_some(n + 1)
+    })
+}
+
 impl Evidence {
     pub(super) fn note_word_count(
         &mut self,
@@ -617,30 +656,41 @@ impl Evidence {
             || title.len() > 200
             || title.trim() != title
             || title.contains(['\n', '\r', '\0'])
-            || !self.whole_notes.contains(&id)
         {
             return Ok(incomplete());
         }
-        let Some(note) = self.records.iter().find(|note| {
-            note["kind"] == "note"
-                && note["citationId"] == id
-                && note["title"]
+        let Some(items) = self
+            .whole_notes
+            .iter()
+            .filter_map(|range| self.records.get(range.clone()))
+            .find(|items| items.iter().any(|r| r["citationId"] == id))
+        else {
+            return Ok(incomplete());
+        };
+        let Some(note) = items.first() else {
+            return Ok(incomplete());
+        };
+        let mut text = String::new();
+        let mut offset = 0;
+        for item in items {
+            let Some(part) = item["text"].as_str() else {
+                return Ok(incomplete());
+            };
+            if item["kind"] != "note"
+                || item["id"] != note["id"]
+                || item["revision"] != note["revision"]
+                || item["spaceId"] != note["spaceId"]
+                || item["start"] != offset
+                || item["title"]
                     .as_str()
-                    .is_some_and(|s| s.to_lowercase() == title)
-        }) else {
-            return Ok(incomplete());
-        };
-        let Some(text) = note["text"].as_str() else {
-            return Ok(incomplete());
-        };
-        if text.trim().contains(['\r', '\n'])
-            || text.split_whitespace().any(|token| {
-                let word = token.trim_matches([
-                    '.', ',', '!', '?', ':', ';', '"', '«', '»', '“', '”', '(', ')',
-                ]);
-                word.is_empty() || !word.chars().all(char::is_alphabetic)
-            })
-        {
+                    .is_none_or(|s| s.to_lowercase() != title)
+            {
+                return Ok(incomplete());
+            }
+            offset += part.encode_utf16().count();
+            text.push_str(part);
+        }
+        let Some(words) = prose_word_count(&text) else {
             return Ok(Some(
                 if ru {
                     "Для такой записи нельзя надёжно определить число слов."
@@ -649,7 +699,7 @@ impl Evidence {
                 }
                 .to_owned(),
             ));
-        }
+        };
 
         // Check exact titles in a complete search of the frozen scope, not
         // just the IDs selected by the provider. Persist this query too so
@@ -682,9 +732,6 @@ impl Evidence {
         self.reads
             .push((query, crate::ai::jobs::digest(result.to_string())));
         let label = if ru { "Слов" } else { "Word count" };
-        Ok(Some(format!(
-            "{label}: {} [source](#citation-{id})",
-            text.split_whitespace().count()
-        )))
+        Ok(Some(format!("{label}: {words} [source](#citation-{id})")))
     }
 }
