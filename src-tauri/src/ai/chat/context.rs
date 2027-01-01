@@ -652,22 +652,32 @@ impl Evidence {
             ));
         }
 
-        // Count all authorized title matches across the frozen scope, not
+        // Check exact titles in a complete search of the frozen scope, not
         // just the IDs selected by the provider. Persist this query too so
         // a new namesake invalidates the proof before publication.
         let (query, result) = run.guarded(|db| {
             let mut query = Query::parse(
                 db,
                 scope,
-                "aggregate_entities",
-                json!({"entity":"note","query":title}),
+                "find_entities",
+                json!({"query":title,"limit":20}),
             )
             .map_err(|_| Error::Changed)?;
             query.bind(db, &self.ceiling).map_err(|_| Error::Changed)?;
             let result = query.run(db).map_err(|_| Error::Changed)?;
             Ok((query, result))
         })?;
-        if result["complete"] != true || result["items"][0]["count"] != 1 {
+        let items = result["items"].as_array().ok_or(Error::Changed)?;
+        let mut exact = items.iter().filter(|item| {
+            item["kind"] == "note"
+                && item["title"]
+                    .as_str()
+                    .is_some_and(|s| s.to_lowercase() == title)
+        });
+        if result["complete"] != true
+            || exact.next().is_none_or(|item| item["id"] != note["id"])
+            || exact.next().is_some()
+        {
             return Ok(incomplete());
         }
         self.reads

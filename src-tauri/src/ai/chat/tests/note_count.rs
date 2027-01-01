@@ -33,8 +33,17 @@ async fn named_note_word_count_uses_only_complete_current_text() {
             params![id, ws, body],
         )
         .unwrap();
+        db.execute(
+            "INSERT INTO notes(id,workspace_id,title,markdown) VALUES(?,?,'Рейс на север','One')",
+            params![Uuid::new_v4().to_string(), ws],
+        )
+        .unwrap();
+        let web = profile == Provider::OpenRouter;
+        if web {
+            change(db, Command::Web { enabled: true }).unwrap();
+        }
         let run = Uuid::new_v4();
-        let mut cmd = send(run, false);
+        let mut cmd = send(run, web);
         if let Command::Send { text, scope, .. } = &mut cmd {
             *text = question.into();
             *scope = ws

@@ -1451,6 +1451,43 @@ fn qa_answer_named_project_code_recall_excludes_the_remaining_project_after_forg
 }
 
 #[tokio::test]
+async fn hypothetical_premise_cannot_be_saved_by_a_tool_call() {
+    let (dir, live) = library();
+    let p = Provider::OpenAI;
+    let run = create_run(
+        &live.db,
+        "If the village emblem were a plain paper kite, what might its motto sound like?",
+        "ALL_SPACES",
+        p,
+    );
+    let store = Mutex::new(live);
+    let save = tool(
+        "guess",
+        json!({"action":"save","quote":"the village emblem were a plain paper kite"}),
+    );
+    let wire = scripted_run(
+        &store,
+        &configured(&dir, p).await,
+        run,
+        vec![save, assistant("From a simple string, we rise.")],
+    )
+    .await;
+    assert_eq!(wire.len(), 2);
+    let db = &store.lock().unwrap().db;
+    assert_eq!(count(db, "memory_facts"), 0);
+    assert!(!db
+        .prepare("SELECT 1 FROM memory_operations WHERE status='SUCCEEDED'")
+        .unwrap()
+        .exists([])
+        .unwrap());
+    let row = &rows(db, &run.to_string(), i64::MAX).unwrap()[0];
+    assert!(!row["answer"]
+        .as_str()
+        .unwrap_or_default()
+        .contains("Remembered."));
+}
+
+#[tokio::test]
 async fn qa_answer_hypothetical_motto_uses_the_user_premise_without_a_memory_write() {
     let (dir, live) = library();
     let p = Provider::OpenAI;

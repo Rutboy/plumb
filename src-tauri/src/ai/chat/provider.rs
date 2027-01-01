@@ -765,7 +765,8 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
                 && evidence.media.is_empty()
                 && evidence.prepared.plans.is_empty()
                 && fresh.is_empty();
-            let count = if !attempted && !clarification && fresh.is_empty() && !web {
+            let count = if !attempted && !clarification && fresh.is_empty() && !evidence.web_history
+            {
                 evidence.note_word_count(run, &scope, &question)?
             } else {
                 None
@@ -889,8 +890,7 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
                                     raw,
                                     &evidence.records,
                                     &fresh,
-                                    matches!(route, super::answer::Route::BindProse)
-                                        && super::answer::document_retelling(&evidence, text),
+                                    matches!(route, super::answer::Route::DocumentRetelling),
                                 );
                             }
                         }

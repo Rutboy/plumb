@@ -1081,6 +1081,20 @@ async fn qa_answer_document_retelling_checks_prose_before_using_a_cited_excerpt(
     let service = configured(&dir, p).await;
     let cases = [
         (
+            "Summarize the attachment.",
+            "[Scene] Nora lost the boat.",
+            "",
+            "",
+            false,
+        ),
+        (
+            "Retell the story in the document.",
+            "[scene](#citation-c33) The wind revealed the kite.",
+            "c33",
+            "A gust revealed it at dawn.",
+            true,
+        ),
+        (
             "Summarize the fictional story in the attachment.",
             "Nora’s hiding place was exposed by the wind. [scene](#citation-c33)",
             "c33",
@@ -1130,9 +1144,14 @@ async fn qa_answer_document_retelling_checks_prose_before_using_a_cited_excerpt(
                 "requestJson": json!({"action":"save","quote":"the dock is red","sourceCitation":"c33"}).to_string()
             })));
         }
+        let review = if citation.is_empty() {
+            json!({"blockIndex":0,"status":"non_factual","support":[]})
+        } else {
+            json!({"blockIndex":0,"status":"supported","support":[{"citationId":citation,"quote":quote}]})
+        };
         script.extend([
             assistant(draft),
-            assistant(&json!({"verdicts":[{"blockIndex":0,"status":"supported","support":[{"citationId":citation,"quote":quote}]}]}).to_string()),
+            assistant(&json!({"verdicts":[review]}).to_string()),
         ]);
         let planned_steps = script.len();
         let wire = scripted_run(&store, &service, run, script).await;
@@ -1144,13 +1163,20 @@ async fn qa_answer_document_retelling_checks_prose_before_using_a_cited_excerpt(
             .contains("bind_unverified_prose"));
         let db = &store.lock().unwrap().db;
         let row = &rows(db, &run.to_string(), i64::MAX).unwrap()[0];
-        let first = draft.split_once(" [").unwrap().0;
+        let first = draft
+            .strip_prefix("[scene](#citation-c33) ")
+            .or_else(|| draft.split_once(" [").map(|(s, _)| s))
+            .unwrap_or("Nora lost the boat.");
         assert_eq!(
             row["answer"].as_str().unwrap().contains(first),
             supported,
             "{row}"
         );
-        assert_eq!(row["sources"][0]["kind"], "document");
+        if citation.is_empty() {
+            assert_eq!(row["sources"], json!([]));
+        } else {
+            assert_eq!(row["sources"][0]["kind"], "document");
+        }
         assert_eq!(
             db.query_row("SELECT count(*) FROM memory_facts", [], |r| r
                 .get::<_, i64>(0))

@@ -522,19 +522,20 @@ pub(super) enum Route {
     Research,
     Authorization,
     BindProse,
+    DocumentRetelling,
 }
 impl Route {
     pub fn purpose(&self) -> &'static str {
         match self {
             Self::Research => "private_research",
             Self::Authorization => "action_authorization",
-            Self::BindProse => "bind_unverified_prose",
+            Self::BindProse | Self::DocumentRetelling => "bind_unverified_prose",
             Self::Local(_) => unreachable!(),
         }
     }
 }
 
-pub(super) fn document_retelling(e: &Evidence, draft: &str) -> bool {
+fn document_retelling(e: &Evidence) -> bool {
     let task = e.memory.request.trim().to_lowercase();
     let task = task
         .strip_prefix("please ")
@@ -554,8 +555,6 @@ pub(super) fn document_retelling(e: &Evidence, draft: &str) -> bool {
     .iter()
     .any(|prefix| task.starts_with(prefix));
     explicit
-        && !draft.trim_start().starts_with(['{', '['])
-        && !draft.trim_start().starts_with("```")
         && e.records.iter().any(|r| {
             r["section"].as_u64().is_some()
                 && r["text"]
@@ -584,7 +583,8 @@ pub(super) fn route(
     if clarification {
         return Route::Local(super::provider::unverified_answer(&e.memory.request, true).into());
     }
-    if !web_enabled
+    if !e.web_planned
+        && !e.web_history
         && !e.private()
         && e.records.is_empty()
         && e.media.is_empty()
@@ -610,8 +610,8 @@ pub(super) fn route(
     if e.research_review(web_enabled) {
         return Route::Research;
     }
-    if document_retelling(e, text) {
-        return Route::BindProse;
+    if document_retelling(e) {
+        return Route::DocumentRetelling;
     }
     if !web_enabled
         && e.media.is_empty()
