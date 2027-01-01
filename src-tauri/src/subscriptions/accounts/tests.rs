@@ -1272,6 +1272,8 @@ async fn check_create_without_strong_etag(
     first_read_error: Option<u16>,
 ) {
     use crate::subscriptions::{transport, wire};
+    // The test vault is task-local, but connect() takes a process-wide try_lock.
+    let _guard = crate::ai::VAULT_TEST.lock().await;
     let dir = tempfile::tempdir().unwrap();
     let (state, ws) = wire::library(dir.path());
     let mut created = None;
