@@ -1503,6 +1503,12 @@ fn qa_answer_project_code_recall_keeps_names_and_workspaces_distinct() {
         .memory
         .candidates
         .is_empty());
+    for i in 0..12 {
+        save(db, &format!("the Harbor-{i} project code is Orange"), &ws);
+    }
+    let incomplete = begin_memory(db, prompt, &ws);
+    assert!(incomplete.memory.truncated);
+    assert!(incomplete.memory.candidates.is_empty());
 }
 
 #[test]

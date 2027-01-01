@@ -302,12 +302,13 @@ pub fn search(db: &Connection, e: &mut Evidence, q: &str, initial: bool) -> Resu
                 } else {
                     q
                 });
-            ids.extend(ranked(
-                db,
-                &spaces,
-                query,
-                recall && !forget && project.is_none(),
-            )?)
+            let ranked = ranked(db, &spaces, query, recall && !forget && project.is_none())?;
+            if project.is_some() && ranked.len() > 12 {
+                // A second project with the same name may be beyond the FTS ceiling.
+                m.truncated = true;
+            } else {
+                ids.extend(ranked);
+            }
         }
         if ids.len() > 12 && forget {
             m.truncated = true

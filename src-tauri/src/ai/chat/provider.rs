@@ -884,8 +884,14 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
                             } else {
                                 // Combined reviews (including legacy Responses fixtures)
                                 // retain their stricter block and proof vetoes.
-                                (answer, reviewed) =
-                                    verify(&blocks, raw, &evidence.records, &fresh);
+                                (answer, reviewed) = verify_blocks(
+                                    &blocks,
+                                    raw,
+                                    &evidence.records,
+                                    &fresh,
+                                    matches!(route, super::answer::Route::BindProse)
+                                        && super::answer::document_retelling(&evidence, text),
+                                );
                             }
                         }
                         Ok(_) => {}
@@ -1496,7 +1502,18 @@ pub(super) fn support(record: &Value, quote: &str) -> bool {
 }
 // A failed proof removes the entire dependent block and vetoes Auto.
 // Never salvage text from a verdict with ambiguous block alignment.
+#[cfg(test)]
 fn verify(blocks: &[&str], raw: &str, records: &[Value], web: &[Value]) -> (String, bool) {
+    verify_blocks(blocks, raw, records, web, false)
+}
+
+fn verify_blocks(
+    blocks: &[&str],
+    raw: &str,
+    records: &[Value],
+    web: &[Value],
+    document_summary: bool,
+) -> (String, bool) {
     let Some(data) = super::structured_proof::unique_json(raw) else {
         return Default::default();
     };
@@ -1538,7 +1555,7 @@ fn verify(blocks: &[&str], raw: &str, records: &[Value], web: &[Value]) -> (Stri
         }
         let mut rendered = web::without_citations(block);
         match v["status"].as_str() {
-            Some("non_factual") if proofs.is_empty() => {}
+            Some("non_factual") if proofs.is_empty() && !document_summary => {}
             Some("supported") if !proofs.is_empty() => {
                 let mut ids = Vec::new();
                 let valid = proofs.iter().all(|proof| {
@@ -1563,7 +1580,20 @@ fn verify(blocks: &[&str], raw: &str, records: &[Value], web: &[Value]) -> (Stri
                     }
                     true
                 });
-                if !valid {
+                // A retelling must be anchored in the document itself. A
+                // classification alone, a title or a memory is insufficient.
+                let document_support = || {
+                    proofs.iter().any(|proof| {
+                        records.iter().any(|r| {
+                            r["citationId"] == proof["citationId"]
+                                && r["section"].is_u64()
+                                && r["text"].as_str().is_some_and(|text| {
+                                    proof["quote"].as_str().is_some_and(|q| text.contains(q))
+                                })
+                        })
+                    })
+                };
+                if !valid || (document_summary && !document_support()) {
                     continue;
                 }
                 if rendered.contains(['×', '*', '=', '÷', '+'])
@@ -1756,4 +1786,20 @@ fn publish(
     super::actions::publish(&tx, id, &evidence.prepared)?;
     tx.commit()?;
     Ok(())
+}
+
+#[test]
+fn document_summary_requires_a_quote_from_a_read_section() {
+    let claim = ["A bell rang."];
+    let other = json!({"verdicts":[{"blockIndex":0,"status":"supported","support":[{"citationId":"c33","quote":"bell"}]}]});
+    let neutral = json!({"verdicts":[{"blockIndex":0,"status":"non_factual","support":[]}]});
+    let record = json!({"citationId":"c33","kind":"memory","text":"bell"});
+    assert_eq!(
+        verify_blocks(&claim, &neutral.to_string(), &[], &[], true),
+        Default::default()
+    );
+    assert_eq!(
+        verify_blocks(&claim, &other.to_string(), &[record], &[], true),
+        Default::default()
+    );
 }
