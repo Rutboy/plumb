@@ -1,0 +1,418 @@
+use super::*;
+use crate::{model::Attachment, tests::checkpoint};
+use tempfile::{tempdir, TempDir};
+
+fn open() -> (TempDir, Store, String) {
+    let dir = tempdir().unwrap();
+    let mut store = Store::open(dir.path().join("live")).unwrap();
+    store.bootstrap("en").unwrap();
+    let space = store
+        .db
+        .query_row("SELECT id FROM workspaces", [], |row| row.get(0))
+        .unwrap();
+    (dir, store, space)
+}
+
+fn note(store: &Store, space: &str, body: &str, area: &str, deleted: bool) -> String {
+    let id = Uuid::new_v4().to_string();
+    store
+        .db
+        .execute(
+            "INSERT INTO notes(id,workspace_id,markdown,area,revision,deleted_at)
+         VALUES(?1,?2,?3,?4,1,?5)",
+            params![id, space, body, area, deleted.then_some("2025-01-01")],
+        )
+        .unwrap();
+    id
+}
+
+fn report(store: &mut Store) -> Report {
+    let started = Instant::now();
+    while store.storage.startup.get().is_none() {
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "baseline did not complete"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let inspection = store.storage.inspect(&store.root);
+    let read = inspection.read().unwrap();
+    store.storage.report(read, false)
+}
+
+fn plan(store: &mut Store) -> Plan {
+    let proposal = report(store)
+        .cleanup
+        .token
+        .expect("expected a cleanup proposal");
+    store.storage.take(&proposal.to_string()).unwrap()
+}
+
+fn upload(store: &Store, content: &[u8]) -> Attachment {
+    store.import_bytes("synthetic.bin", content).unwrap()
+}
+
+fn exists(store: &Store, file: &Attachment) -> bool {
+    store.root.join("media").join(&file.filename).is_file()
+}
+
+fn reopen(store: Store) -> Store {
+    let path = store.root.clone();
+    drop(store);
+    Store::open(path).unwrap()
+}
+
+#[test]
+fn report_counts_managed_media_once_and_keeps_all_persisted_sources() {
+    let (dir, mut store, a) = open();
+    let b = Uuid::new_v4().to_string();
+    store
+        .db
+        .execute("INSERT INTO workspaces VALUES(?1,'Other')", [&b])
+        .unwrap();
+    let shared = upload(&store, b"shared");
+    let history = upload(&store, b"versions");
+    let trash = upload(&store, b"trash only");
+    let template = upload(&store, b"template only");
+    let chat = upload(&store, b"chat draft");
+    let orphan = upload(&store, b"orphan");
+    let shared_link = format!("[open](/api/note-files/{})", shared.id);
+    let a_note = note(&store, &a, &shared_link, "notes", false);
+    note(&store, &b, &shared_link, "notes", false);
+    let encoded = history.id.replace('-', "%2D");
+    store
+        .db
+        .execute(
+            "INSERT INTO note_versions(note_id,revision,title,markdown,updated_at)
+         VALUES(?1,0,'Old',?2,'2026-01-01')",
+            [&a_note, &format!("[old](/api/note-files/{encoded})")],
+        )
+        .unwrap();
+    note(
+        &store,
+        &b,
+        &format!("/api/note-files/{}", trash.id),
+        "notes",
+        true,
+    );
+    let escaped = template.id.replace('-', "&#45;");
+    note(
+        &store,
+        &b,
+        &format!("[template](/api/note-files/{escaped})"),
+        "templates",
+        false,
+    );
+    store
+        .db
+        .execute(
+            "UPDATE chat_settings SET draft=?1",
+            [format!("Review /api/note-files/{}", chat.id)],
+        )
+        .unwrap();
+    // Files with no authoritative registry entry are not safe to delete.
+    let unknown = store.root.join("media").join("unknown.bin");
+    fs::write(&unknown, b"unknown trace").unwrap();
+    let extra = store.root.join("extra");
+    fs::create_dir(&extra).unwrap();
+    fs::write(extra.join("not-managed"), vec![1; 8192]).unwrap();
+    let backup = store.backup(dir.path()).unwrap();
+    assert_eq!(report(&mut store).cleanup.file_count, 0);
+    let mut store = reopen(store);
+    let usage = report(&mut store);
+    assert!(!usage.partial);
+    assert_eq!(usage.shared_bytes, Some(shared.size));
+    let bytes = |id: &str| {
+        usage
+            .workspaces
+            .iter()
+            .find(|row| row.id == id)
+            .unwrap()
+            .bytes
+    };
+    assert_eq!(bytes(&a), Some(history.size));
+    assert_eq!(bytes(&b), Some(trash.size + template.size));
+    assert_eq!(usage.unassigned_bytes, Some(chat.size + orphan.size + 13));
+    assert_eq!(usage.categories.other, Some(0));
+    assert_eq!(usage.cleanup.bytes, Some(orphan.size));
+    let proposed = plan(&mut store);
+    let result = store.reclaim(proposed).unwrap();
+    assert_eq!(result.removed_bytes, orphan.size);
+    assert_eq!(result.removed_files, 1);
+    assert!(!exists(&store, &orphan));
+    assert!(matches!(store.attachment(&orphan.id), Err(Error::Missing)));
+    assert!(unknown.is_file());
+    assert!(backup.join("media").join(orphan.filename).is_file());
+    for file in [&shared, &history, &trash, &template, &chat] {
+        assert!(store.attachment(&file.id).is_ok());
+    }
+    assert_eq!(report(&mut store).cleanup.file_count, 0);
+}
+
+#[test]
+fn reclaim_rechecks_scope_and_honors_session_pins() {
+    let (_dir, store, space) = open();
+    let pinned = upload(&store, b"opened in an editor");
+    let attached = upload(&store, b"attached after scan");
+    let replaced = upload(&store, b"same length");
+    let cleared = upload(&store, b"discardable");
+    let mut store = reopen(store);
+    let proposed = plan(&mut store);
+    store.attachment_metadata(&pinned.id).unwrap();
+    note(
+        &store,
+        &space,
+        &format!("/api/note-files/{}", attached.id),
+        "notes",
+        false,
+    );
+    fs::write(
+        store.root.join("media").join(&replaced.filename),
+        b"other bytes",
+    )
+    .unwrap();
+    let result = store.reclaim(proposed).unwrap();
+    assert_eq!(result.removed_files, 1);
+    assert_eq!(result.skipped_files, 3);
+    assert_eq!(result.failed_files, 0);
+    assert!(!exists(&store, &cleared));
+    assert!(exists(&store, &pinned));
+    assert!(exists(&store, &attached));
+    assert!(exists(&store, &replaced));
+}
+
+#[test]
+fn old_previews_cannot_replace_newer_ones_and_restore_disables_cleanup() {
+    let (dir, store, _) = open();
+    upload(&store, b"first");
+    let backup = store.backup(dir.path()).unwrap();
+    let mut store = reopen(store);
+    let token = report(&mut store).cleanup.token.unwrap().to_string();
+    let old = store.storage.inspect(&store.root).read().unwrap();
+    let new = store.storage.inspect(&store.root).read().unwrap();
+    let token2 = store
+        .storage
+        .report(new, false)
+        .cleanup
+        .token
+        .unwrap()
+        .to_string();
+    assert_eq!(
+        store.storage.report(old, false).cleanup.blocked,
+        Some("busy")
+    );
+    let proposed = store.storage.take(&token2).unwrap();
+    assert!(matches!(store.storage.take(&token), Err(Error::Conflict)));
+    store.restore(&backup).unwrap();
+    assert!(matches!(store.reclaim(proposed), Err(Error::Conflict)));
+    let blocked = report(&mut store).cleanup;
+    assert_eq!(blocked.blocked, Some("restart_required"));
+    assert!(blocked.token.is_none());
+}
+
+#[test]
+fn hard_link_never_becomes_a_delete_target() {
+    let (dir, store, _) = open();
+    let asset = upload(&store, b"must stay");
+    let outside = dir.path().join("outside");
+    fs::hard_link(store.root.join("media").join(&asset.filename), &outside).unwrap();
+    let mut store = reopen(store);
+    let proposed = plan(&mut store);
+    let result = store.reclaim(proposed).unwrap();
+    assert_eq!(result.failed_files, 1);
+    assert_eq!(result.removed_files, 0);
+    assert_eq!(fs::read(outside).unwrap(), b"must stay");
+    assert!(store.attachment(&asset.id).is_ok());
+}
+
+#[test]
+fn malformed_identity_and_filename_aliases_never_authorize_unlink() {
+    let (_dir, store, _) = open();
+    let asset = upload(&store, b"preserve me");
+    let mut store = reopen(store);
+    let proposed = plan(&mut store);
+    let uppercase = asset.id.to_ascii_uppercase();
+    store
+        .db
+        .execute(
+            "UPDATE attachments SET id=?1 WHERE id=?2",
+            [&uppercase, &asset.id],
+        )
+        .unwrap();
+    let candidate = &proposed.candidates[0].managed;
+    assert!(registered(&store.db, candidate).unwrap());
+    store
+        .db
+        .execute(
+            "UPDATE attachments SET id=?1 WHERE id=?2",
+            [&Uuid::new_v4().to_string(), &uppercase],
+        )
+        .unwrap();
+    assert!(registered(&store.db, candidate).unwrap());
+    assert!(matches!(
+        store.reclaim(proposed),
+        Err(Error::Invalid | Error::Database)
+    ));
+    assert!(exists(&store, &asset));
+}
+
+#[test]
+fn mixed_encoded_references_prevent_cleanup() {
+    let (_dir, store, space) = open();
+    let asset = upload(&store, b"still linked");
+    let escaped = asset.id.replacen('-', "\\-", 1).replace("-", "%26%2345%3B");
+    let body = format!("[file](/api/note-files/{escaped})");
+    let nested = serde_json::to_string(&serde_json::to_string(&body).unwrap()).unwrap();
+    note(&store, &space, &nested, "notes", false);
+    let mut store = reopen(store);
+    let usage = report(&mut store);
+    assert_eq!(usage.cleanup.bytes, Some(0));
+    assert_eq!(usage.workspaces[0].bytes, Some(asset.size));
+    assert!(exists(&store, &asset));
+}
+
+#[test]
+fn workspace_names_match_normalized_reference_and_preserve_legacy_collisions() {
+    let (dir, mut store, original) = open();
+    let next = Uuid::new_v4().to_string();
+    let name = |id: &str, name: &str| crate::model::Mutation::Workspace {
+        id: id.into(),
+        name: name.into(),
+    };
+    store
+        .mutate(&original, name(&original, "\u{feff}Ｐroject \u{2003}"))
+        .unwrap();
+    assert!(matches!(
+        store.mutate(&original, name(&next, "project")),
+        Err(Error::SpaceNameConflict)
+    ));
+    store
+        .db
+        .execute("INSERT INTO workspaces VALUES(?1,'project')", [&next])
+        .unwrap();
+    let backup = store.backup(dir.path()).unwrap();
+    let mut store = reopen(store);
+    store.restore(&backup).unwrap();
+    assert_eq!(
+        store
+            .db
+            .query_row("SELECT count(*) FROM workspaces", [], |row| row
+                .get::<_, i64>(0))
+            .unwrap(),
+        2
+    );
+    store.mutate(&original, name(&next, "project")).unwrap();
+    store.mutate(&original, name(&next, "Ёлка")).unwrap();
+    assert!(matches!(
+        store.mutate(&original, name(&original, "  Е\u{308}ЛКА")),
+        Err(Error::SpaceNameConflict)
+    ));
+    store
+        .mutate(&original, name(&original, "Different"))
+        .unwrap();
+}
+
+#[test]
+fn concurrent_space_renames_cannot_create_an_equivalent_pair() {
+    let (_dir, mut store, first) = open();
+    let second = Uuid::new_v4().to_string();
+    store
+        .mutate(
+            &first,
+            crate::model::Mutation::Workspace {
+                id: second.clone(),
+                name: "Other".into(),
+            },
+        )
+        .unwrap();
+    let gate = std::sync::Barrier::new(2);
+    let concurrent = Store::open(store.root.clone()).unwrap();
+    let expected = first.clone();
+    let results = std::thread::scope(|scope| {
+        let handle = scope.spawn(|| {
+            let mut store = concurrent;
+            gate.wait();
+            store.mutate(
+                &first,
+                crate::model::Mutation::Workspace {
+                    id: second,
+                    name: "example".into(),
+                },
+            )
+        });
+        gate.wait();
+        let first = store.mutate(
+            &first,
+            crate::model::Mutation::Workspace {
+                id: expected,
+                name: "Ｅxample".into(),
+            },
+        );
+        [first, handle.join().unwrap()]
+    });
+    assert_eq!(results.iter().filter(|result| result.is_ok()).count(), 1);
+    assert_eq!(
+        results
+            .iter()
+            .filter(|result| matches!(result, Err(Error::SpaceNameConflict)))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn cleanup_worker() {
+    let Ok(stage) = std::env::var("PLUMB_TEST_STOP") else {
+        return;
+    };
+    if !stage.starts_with("storage-reclaim-") {
+        return;
+    }
+    let root = std::env::current_dir().unwrap();
+    assert!(root.join("synthetic").is_file());
+    let mut store = Store::open(root.join("live")).unwrap();
+    let proposed = plan(&mut store);
+    store.reclaim(proposed).unwrap();
+    checkpoint("unreachable");
+}
+
+#[test]
+fn interrupted_journal_recovers_registry_and_preserves_bytes() {
+    let phases = [
+        "storage-reclaim-before-commit",
+        "storage-reclaim-before-unlink",
+        #[cfg(unix)]
+        "storage-reclaim-quarantined",
+    ];
+    for phase in phases {
+        let (dir, store, _) = open();
+        let asset = upload(&store, b"still here");
+        drop(store);
+        fs::write(dir.path().join("synthetic"), b"fixture").unwrap();
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "store::storage::tests::cleanup_worker"])
+            .env("PLUMB_TEST_STOP", phase)
+            .current_dir(dir.path())
+            .spawn()
+            .unwrap();
+        let started = Instant::now();
+        let reached = dir.path().join("reached");
+        while !reached.exists()
+            && started.elapsed() < Duration::from_secs(10)
+            && child.try_wait().unwrap().is_none()
+        {
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+        assert_eq!(fs::read_to_string(reached).unwrap(), phase);
+        let mut store = Store::open(dir.path().join("live")).unwrap();
+        assert!(exists(&store, &asset));
+        assert_eq!(
+            store.attachment(&asset.id).unwrap().filename,
+            asset.filename
+        );
+        assert_eq!(fs::read_dir(store.root.join(JOURNAL)).unwrap().count(), 0);
+        assert_eq!(report(&mut store).cleanup.file_count, 0);
+    }
+}

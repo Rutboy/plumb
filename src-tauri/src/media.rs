@@ -101,7 +101,7 @@ fn backup_has_table(version: i64, table: &str) -> bool {
     }
 }
 
-fn checked_metadata(path: &Path) -> Result<fs::Metadata> {
+pub(crate) fn checked_metadata(path: &Path) -> Result<fs::Metadata> {
     let metadata = path.symlink_metadata()?;
     #[cfg(windows)]
     {
@@ -333,6 +333,7 @@ impl Store {
         safe_filename(id, &item.filename)?;
         let media = self.root.join("media");
         directory(&media)?;
+        self.storage.protect(id);
         Ok((item, checksum))
     }
 
@@ -678,6 +679,9 @@ impl Store {
             .join(format!(".restore-{}.partial", Uuid::new_v4()));
         write_new(&path, regular_file(&source.join("plumb.sqlite3"))?)?;
         let result = self.restore_snapshot(&source, &path);
+        if result.is_ok() {
+            self.storage.restored();
+        }
         let _ = fs::remove_file(path);
         result
     }

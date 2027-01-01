@@ -20,6 +20,8 @@
     "allow-search",
     "allow-history",
     "allow-mutate",
+    "allow-storage-report",
+    "allow-cleanup-storage",
     "allow-pick-attachments",
     "allow-import-drop",
     "allow-cancel-audio-import",

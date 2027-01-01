@@ -55,6 +55,10 @@ tempfile = "3"
 [target.'cfg(windows)'.dependencies]
 webview2-com = "=0.39.1"
 windows-core = "0.62"
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "=0.2.191"
 
 # Keep the bounded document extractor responsive during native debug builds and tests.
 [profile.dev.package.wasmi]

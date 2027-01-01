@@ -2906,6 +2906,7 @@ dependencies = [
  "hyper-util",
  "jiff",
  "keyring",
+ "libc",
  "opus-decoder",
  "percent-encoding",
  "pulldown-cmark",
@@ -2931,6 +2932,7 @@ dependencies = [
  "wasmi",
  "webview2-com",
  "windows-core",
+ "windows-sys 0.61.2",
  "zeroize",
  "zip",
 ]
