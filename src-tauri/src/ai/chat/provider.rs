@@ -1503,14 +1503,19 @@ pub(super) fn support(record: &Value, quote: &str) -> bool {
 // A note quote can support a number it contains, never a new
 // calculation. Structured aggregates and table calculations have their
 // own proofs. Ignore Markdown layout and source anchors.
-fn note_numbers_supported(block: &str, records: &[Value], proofs: &[Value]) -> bool {
-    if !records.iter().any(|r| r["kind"] == "note")
-        || !proofs.iter().all(|p| {
-            records
-                .iter()
-                .any(|r| r["kind"] == "note" && r["citationId"] == p["citationId"])
-        })
-    {
+fn note_numbers_supported(
+    block: &str,
+    records: &[Value],
+    proofs: &[Value],
+    cited: &[String],
+) -> bool {
+    let uses_note = records.iter().any(|r| {
+        r["kind"] == "note"
+            && (proofs.is_empty()
+                || cited.iter().any(|id| r["citationId"] == *id)
+                || proofs.iter().any(|p| r["citationId"] == p["citationId"]))
+    });
+    if !uses_note {
         return true;
     }
     let digits = |c: char| !c.is_ascii_digit();
@@ -1617,7 +1622,7 @@ fn verify_blocks(
             continue;
         }
         let (mut rendered, cited) = web::split_citations(block);
-        if !note_numbers_supported(&rendered, records, proofs) {
+        if !note_numbers_supported(&rendered, records, proofs, &cited) {
             continue;
         }
         match v["status"].as_str() {
@@ -1892,13 +1897,15 @@ fn independent_document_and_note_proofs_are_checked_per_block() {
     let raw = json!({"verdicts":[
         {"blockIndex":0,"status":"supported","support":[{"citationId":"c33","quote":"wind rose"}]},
         {"blockIndex":1,"status":"supported","support":[{"citationId":"c34","quote":"Berth 21"}]},
-        {"blockIndex":2,"status":"supported","support":[{"citationId":"c34","quote":"Berth 21"}]}
+        {"blockIndex":2,"status":"supported","support":[{"citationId":"c34","quote":"Berth 21"}]},
+        {"blockIndex":3,"status":"supported","support":[{"citationId":"c34","quote":"Berth 21"},{"citationId":"c33","quote":"wind rose"}]}
     ]});
     let (result, _) = verify_blocks(
         &[
             "Wind arrived. [file](#citation-c33)",
             "Berth **21**. [note](#citation-c34)",
             "Wrong source. [file](#citation-c33)",
+            "Word count: **999** [note](#citation-c34) [file](#citation-c33)",
         ],
         &raw.to_string(),
         &records,
@@ -1908,7 +1915,8 @@ fn independent_document_and_note_proofs_are_checked_per_block() {
     assert!(
         result.contains("Wind arrived")
             && result.contains("21")
-            && !result.contains("Wrong source"),
+            && !result.contains("Wrong source")
+            && !result.contains("999"),
         "{result}"
     );
 }
