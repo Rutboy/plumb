@@ -6,6 +6,8 @@ use reqwest::{header::HeaderMap, Url};
 use tokio_native_tls::{native_tls, TlsConnector};
 #[cfg(test)]
 tokio::task_local! { pub(super) static TEST_ROOT: native_tls::Certificate; }
+#[cfg(test)]
+tokio::task_local! { pub(super) static TEST_YANDEX_PORT: u16; }
 tokio::task_local! {pub(super) static WRITE_BUDGET: ();}
 pub(super) const STALE: Failure = ("stale", 0);
 pub(crate) fn strong(tag: &str) -> bool {
@@ -157,6 +159,16 @@ pub(super) async fn send(
         if url.scheme() != "https" || !current() {
             return Err(STALE);
         }
+        // In the isolated Yandex drill use the same test-only TLS route as
+        // other wire fixtures, while retaining the provider origin and paths.
+        #[cfg(test)]
+        let (host, port) = match TEST_YANDEX_PORT.try_with(|p| *p) {
+            Ok(p) if host == "caldav.yandex.ru" && TEST_ROOT.try_with(|_| ()).is_ok() => {
+                ("fixture.example.test", p)
+            }
+            Ok(_) => return Err(INVALID),
+            Err(_) => (host, port),
+        };
         let tls = native_tls::TlsConnector::builder();
         let lookup = host;
         #[cfg(test)]

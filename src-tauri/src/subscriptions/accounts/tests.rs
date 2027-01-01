@@ -1242,6 +1242,7 @@ async fn yandex_readback_corroborates_decoded_report_content_and_raw_etag_over_t
 #[cfg(any(windows, target_os = "macos"))]
 #[tokio::test]
 async fn create_reconciliation_does_not_grant_write_without_strong_etag() {
+    check_create_without_strong_etag("ETag: 1798758186123\r\n", "yandex", None).await;
     for tag in ["ETag: 1798758186123\r\n", "ETag: W/\"weak\"\r\n", ""] {
         check_create_without_strong_etag(tag, "match", None).await;
     }
@@ -1278,7 +1279,9 @@ async fn check_create_without_strong_etag(
     let (state, ws) = wire::library(dir.path());
     let mut created = None;
     let mut get_error = first_read_error;
-    let confirmed = matches!(evidence, "match" | "line-endings");
+    let yandex = evidence == "yandex";
+    let provider = if yandex { "YANDEX" } else { "CALDAV" };
+    let confirmed = yandex || matches!(evidence, "match" | "line-endings");
     let mismatch = evidence == "changed";
     let restored = first_read_error.is_some();
     let recovers = restored || !confirmed;
@@ -1309,6 +1312,35 @@ async fn check_create_without_strong_etag(
                 "PUT" => {
                     assert!(head.to_ascii_lowercase().contains("if-none-match: *"));
                     assert!(!body.is_empty());
+                    let normalized;
+                    let body = if yandex {
+                        let uid = body.lines().find(|line| line.starts_with("UID:")).unwrap();
+                        normalized = [
+                            "BEGIN:VCALENDAR",
+                            "VERSION:2.0",
+                            "PRODID:-//Yandex//Calendar//EN",
+                            "CALSCALE:GREGORIAN",
+                            "BEGIN:VEVENT",
+                            uid,
+                            "SUMMARY:Synthetic create",
+                            "DTSTART:20260611T090000Z",
+                            "DTEND:20260611T100000Z",
+                            "SEQUENCE:0",
+                            "DTSTAMP:20260601T090000Z",
+                            "CREATED:20260601T090000Z",
+                            "TRANSP:OPAQUE",
+                            "CLASS:PRIVATE",
+                            "ORGANIZER;CN=Owner:mailto:me@example.test",
+                            "LAST-MODIFIED:20260601T090000Z",
+                            "END:VEVENT",
+                            "END:VCALENDAR",
+                            "",
+                        ]
+                        .join("\r\n");
+                        &normalized
+                    } else {
+                        body
+                    };
                     assert!(created
                         .replace((path.to_owned(), body.to_owned()))
                         .is_none());
@@ -1353,6 +1385,11 @@ async fn check_create_without_strong_etag(
                     assert!(body.contains("<c:calendar-data"));
                     let props =
                         format!("<c:calendar-data><![CDATA[{resource_body}]]></c:calendar-data>");
+                    let props = if yandex {
+                        format!("<d:getetag>1798758186123</d:getetag>{props}")
+                    } else {
+                        props
+                    };
                     let matched = response(resource_path, &props);
                     let other = response("/another.ics", &props);
                     let objects = match evidence {
@@ -1369,9 +1406,11 @@ async fn check_create_without_strong_etag(
             }
         },
     );
+    let port = reqwest::Url::parse(&url).unwrap().port().unwrap();
     let run = async {
         let mut connection = secret();
-        connection.server = url.clone();
+        connection.provider = provider.into();
+        connection.server = if yandex { YANDEX.into() } else { url.clone() };
         connect(&state, &ws, connection, None).await.unwrap();
         let settings = db::settings(&state.store().unwrap().db).unwrap();
         let account = &settings["integrations"][0];
@@ -1391,7 +1430,7 @@ async fn check_create_without_strong_etag(
                     let mut store = state.store().unwrap();
                     let backup = store.backup(dir.path()).unwrap();
                     store.restore(&backup).unwrap();
-                    db::revision(&store.db, "CALDAV").unwrap().unwrap()
+                    db::revision(&store.db, provider).unwrap().unwrap()
                 };
                 let mut connection = secret();
                 connection.server = url;
@@ -1403,7 +1442,7 @@ async fn check_create_without_strong_etag(
                 .db
                 .execute("UPDATE dav_writes SET due=0 WHERE request=?", [&request])
                 .unwrap();
-            let job = db::writes::recovery(&mut state.store().unwrap().db, "CALDAV")
+            let job = db::writes::recovery(&mut state.store().unwrap().db, provider)
                 .unwrap()
                 .unwrap();
             assert_eq!(job.attempts, 1);
@@ -1422,7 +1461,7 @@ async fn check_create_without_strong_etag(
                 assert_eq!(first[0]["title"], "Synthetic create");
                 assert_eq!(first[0]["davWrite"], Value::Null);
             }
-            let mut poll = db::due(&state.store().unwrap().db, "CALDAV")
+            let mut poll = db::due(&state.store().unwrap().db, provider)
                 .unwrap()
                 .unwrap();
             poll.from = "2026-06-01".into();
@@ -1436,7 +1475,7 @@ async fn check_create_without_strong_etag(
                     [&poll.cal, &poll.from, &poll.to],
                 )
                 .unwrap();
-            sync(&state, "CALDAV", &poll).await.unwrap();
+            sync(&state, provider, &poll).await.unwrap();
             let refreshed = events();
             assert_eq!(refreshed.as_array().unwrap().len(), 1);
             if !restored {
@@ -1465,9 +1504,12 @@ async fn check_create_without_strong_etag(
             assert_eq!(events(), json!([]));
         }
     };
-    TEST_SECRETS
-        .scope(Default::default(), transport::TEST_ROOT.scope(cert, run))
-        .await;
+    let scoped = TEST_SECRETS.scope(Default::default(), transport::TEST_ROOT.scope(cert, run));
+    if yandex {
+        transport::TEST_YANDEX_PORT.scope(port, scoped).await
+    } else {
+        scoped.await
+    }
     let requests = thread.join().unwrap();
     assert_eq!(requests.iter().filter(|r| r.starts_with("PUT")).count(), 1);
     assert!(!requests.iter().any(|r| r.starts_with("DELETE")));
