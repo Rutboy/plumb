@@ -26,15 +26,16 @@ fn file_error(error: std::io::Error) -> Error {
 mod platform {
     use super::*;
     use std::fs::OpenOptions;
-    use std::os::windows::ffi::OsStrExt;
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
     use std::os::windows::fs::OpenOptionsExt;
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::Foundation::GENERIC_READ;
     use windows_sys::Win32::Storage::FileSystem::{
         FileDispositionInfo, GetDiskFreeSpaceExW, GetFileInformationByHandle,
-        SetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, DELETE, FILE_ATTRIBUTE_DIRECTORY,
-        FILE_ATTRIBUTE_REPARSE_POINT, FILE_DISPOSITION_INFO, FILE_FLAG_BACKUP_SEMANTICS,
-        FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE,
+        GetFinalPathNameByHandleW, SetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, DELETE,
+        FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_DISPOSITION_INFO,
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_NAME_NORMALIZED,
+        FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, VOLUME_NAME_DOS,
     };
 
     pub(in super::super) struct MediaDirectory {
@@ -75,6 +76,28 @@ mod platform {
         ))
     }
 
+    fn resolved(file: &File) -> Result<std::path::PathBuf> {
+        let mut path = vec![0u16; 260];
+        loop {
+            // The held handle is valid and Windows writes at most the buffer length.
+            let length = unsafe {
+                GetFinalPathNameByHandleW(
+                    file.as_raw_handle(),
+                    path.as_mut_ptr(),
+                    path.len() as u32,
+                    FILE_NAME_NORMALIZED | VOLUME_NAME_DOS,
+                )
+            } as usize;
+            if length == 0 || length > 32_767 {
+                return Err(Error::File);
+            }
+            if length < path.len() {
+                return Ok(std::ffi::OsString::from_wide(&path[..length]).into());
+            }
+            path.resize(length + 1, 0);
+        }
+    }
+
     impl MediaDirectory {
         pub(in super::super) fn open(root: &Path) -> Result<Self> {
             Self::subdir(root, "media", false)
@@ -84,11 +107,16 @@ mod platform {
             // Keep both directory handles open without FILE_SHARE_DELETE so
             // neither directory can be swapped with a reparse point.
             let root_handle = directory(root)?;
-            let path = root.join(name);
+            let root_path = resolved(&root_handle)?;
+            let path = root_path.join(name);
             if create && !path.try_exists()? {
                 fs::create_dir(&path)?;
             }
             let dir = directory(&path)?;
+            let path = resolved(&dir)?;
+            if path.parent() != Some(&root_path) {
+                return Err(Error::File);
+            }
             Ok(Self {
                 _root: root_handle,
                 dir,
@@ -125,6 +153,7 @@ mod platform {
             if entry.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)
                 != 0
                 || entry.nNumberOfLinks != 1
+                || resolved(&file)?.parent() != Some(&self.path)
             {
                 return Err(Error::File);
             }
@@ -182,8 +211,9 @@ mod platform {
     }
 
     pub(in super::super) fn available(root: &Path) -> Option<u64> {
-        directory(root).ok()?;
-        let path: Vec<u16> = root.as_os_str().encode_wide().chain([0]).collect();
+        let root = directory(root).ok()?;
+        let path = resolved(&root).ok()?;
+        let path: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
         let mut available = 0;
         // The path is NUL terminated and the output lives through the call.
         let ok = unsafe {

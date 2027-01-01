@@ -590,6 +590,7 @@ fn recover(root: &Path, db: &Connection) -> Result<()> {
         retired.push((name.to_owned(), file, metadata));
     }
     tx.commit()?;
+    files.sync()?;
     for (name, file, metadata) in retired {
         journal.remove(&name, file, metadata.len(), metadata.modified()?)?;
     }

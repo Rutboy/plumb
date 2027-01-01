@@ -258,6 +258,51 @@ fn hard_link_never_becomes_a_delete_target() {
 }
 
 #[test]
+fn replacing_the_media_directory_with_a_link_keeps_both_locations_intact() {
+    let (dir, store, _) = open();
+    let asset = upload(&store, b"preserve both");
+    let mut store = reopen(store);
+    let proposed = plan(&mut store);
+    let path = store.root.join("media");
+    let original = dir.path().join("original-media");
+    let outside = dir.path().join("outside");
+    fs::rename(&path, &original).unwrap();
+    fs::create_dir(&outside).unwrap();
+    let copied = outside.join(&asset.filename);
+    fs::copy(original.join(&asset.filename), &copied).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&outside, &path).unwrap();
+    #[cfg(windows)]
+    {
+        let process = std::process::Command::new("powershell.exe")
+            .args([
+                "-NoProfile", "-NonInteractive", "-Command",
+                "New-Item -ErrorAction Stop -ItemType Junction -Path $env:PLUMB_TEST_JUNCTION -Target $env:PLUMB_TEST_TARGET | Out-Null",
+            ])
+            .env("PLUMB_TEST_JUNCTION", &path)
+            .env("PLUMB_TEST_TARGET", &outside)
+            .output()
+            .unwrap();
+        assert!(
+            process.status.success(),
+            "{}",
+            String::from_utf8_lossy(&process.stderr)
+        );
+    }
+    assert!(matches!(
+        store.reclaim(proposed),
+        Err(Error::Conflict | Error::File)
+    ));
+    let id = Uuid::parse_str(&asset.id).unwrap();
+    assert!(inventory(&store.db).unwrap().contains_key(&id));
+    assert_eq!(fs::read(copied).unwrap(), b"preserve both");
+    assert_eq!(
+        fs::read(original.join(asset.filename)).unwrap(),
+        b"preserve both"
+    );
+}
+
+#[test]
 fn malformed_identity_and_filename_aliases_never_authorize_unlink() {
     let (_dir, store, _) = open();
     let asset = upload(&store, b"preserve me");
