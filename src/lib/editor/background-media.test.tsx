@@ -68,15 +68,16 @@ it("preserves the original editor through note and workspace changes, with activ
   await act(async () => original.querySelector("button")!.click());
   expect(mediaSourcesActive()).toBe(true);
 
-  await act(async () => root.render(panel(second, "peek")));
+  await act(async () => root.render(panel(second, "journal")));
   expect(original.isConnected).toBe(false);
+  expect(host.querySelector('[data-editor="work"]')).toBeNull();
   expect(original.dataset.paused).toBe("true");
   expect(host.querySelector<HTMLInputElement>('[data-editor="personal"] input')?.value).toBe("Initial text");
   expect(host.textContent).toContain("Original");
   await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Open note: Original"]')!.click());
   expect(navigate).toHaveBeenCalledWith(first);
 
-  await act(async () => root.render(panel(first, "journal")));
+  await act(async () => root.render(panel(first, "peek")));
   expect(host.querySelector('[data-editor="work"]')).toBe(original);
   expect(input.value).toBe("Edited while importing");
   expect(original.dataset.paused).toBe("false");
@@ -103,4 +104,45 @@ it("retains a journal editor when a draft receives its persisted identifier", as
   await act(async () => root.render(panel("stored")));
   expect(host.querySelector("input")).toBe(input);
   expect(input.value).toBe("Unsent text");
+});
+
+it("keeps a cancelled native transfer active until the transport acknowledges it", async () => {
+  let settle!: () => void;
+  const source = { workspace: "work", id: "original" };
+  function Editor() {
+    const media = useNoteMedia()!;
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          const update = media.begin({
+            phase: "importing",
+            cancel: () => {
+              update({ phase: "importing" });
+            },
+          });
+          settle = () => update({ phase: "cancelled" });
+        }}
+      >
+        Start
+      </button>
+    );
+  }
+  const panel = (attached: boolean) => (
+    <NoteMediaStage>
+      <BackgroundMediaStatus language="en" navigate={vi.fn()} canNavigate={() => false} />
+      {attached && <NoteMediaSlot source={source}>{() => <Editor />}</NoteMediaSlot>}
+    </NoteMediaStage>
+  );
+  await act(async () => root.render(panel(true)));
+  await act(async () => [...host.querySelectorAll("button")].find((button) => button.textContent === "Start")?.click());
+  await act(async () => root.render(panel(false)));
+  await act(async () =>
+    [...host.querySelectorAll("button")].find((button) => button.textContent === "Cancel")?.click(),
+  );
+  expect(mediaSourcesActive()).toBe(true);
+  expect(host.querySelectorAll("button")).toHaveLength(0);
+  await act(async () => settle());
+  expect(mediaSourcesActive()).toBe(false);
+  expect(host.textContent).toContain("Import cancelled");
 });

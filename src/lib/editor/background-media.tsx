@@ -94,7 +94,9 @@ function createStage() {
       if (entry?.slot !== slot) return;
       entry.slot = undefined;
       entry.container.inert = true;
-      entry.container.style.display = "none";
+      // The Slot DOM can be reused by the next note. Keep the parked editor
+      // outside document-level selectors and focus without unmounting it.
+      entry.container.remove();
       // The next Slot may attach the same note in this commit.
       queueMicrotask(() => {
         prune(entry);
@@ -104,8 +106,9 @@ function createStage() {
     begin(entry: Entry, initial: NoteMediaStatus = startPhase) {
       const id = crypto.randomUUID();
       const update = (status: NoteMediaStatus) => {
-        if (!tasks.has(id)) return;
-        const task = { ...status, id, source: entry.source, entry };
+        const previous = tasks.get(id);
+        if (!previous) return;
+        const task = { ...status, label: status.label ?? previous.label, id, source: entry.source, entry };
         tasks.set(id, task);
         publish();
         if (!active(task))
@@ -119,7 +122,7 @@ function createStage() {
       return update;
     },
     dismiss(task: Task) {
-      if (task.phase === "importing" || task.phase === "saving") return;
+      if (tasks.get(task.id) !== task || task.phase === "importing" || task.phase === "saving") return;
       task.discard?.();
       tasks.delete(task.id);
       if (task.entry) prune(task.entry);

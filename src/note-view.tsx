@@ -127,7 +127,7 @@ export function NoteView(props: Props) {
   const [generation, setGeneration] = useState(0);
   const journal = useJournalController();
   function dismissAudioEntry() {
-    if (!latest.current.note.audioEntryPending || audioDismissed.current) return;
+    if (media?.paused() || !latest.current.note.audioEntryPending || audioDismissed.current) return;
     audioDismissed.current = true;
     setAudioDismissFailed(false);
     void journal.mutate({ kind: "dismissAudioEntry", id: note.id }).catch(() => {
@@ -216,7 +216,7 @@ export function NoteView(props: Props) {
   const receipt = useRef<{ run: string; markdown: string } | null>(null);
   const [pendingDraft] = useState(() => recoveryWriter(workspace, note.id));
   const [conflict, setConflict] = useState(false);
-  const mediaSaveConflict = useRef(false);
+  const mediaSaveConflict = useRef<"changed" | "stale" | undefined>(undefined);
   const [session] = useState<Autosave>(
     () =>
       new Autosave(
@@ -253,7 +253,7 @@ export function NoteView(props: Props) {
                   (stored.taskEpoch ?? 0) !== taskEpoch
                 ) {
                   session.pauseForConflict();
-                  mediaSaveConflict.current = true;
+                  mediaSaveConflict.current = !stored || stored.deletedAt ? "changed" : "stale";
                   setConflict(true);
                 }
               }
@@ -422,7 +422,7 @@ export function NoteView(props: Props) {
     if (!applyVersion(selected, draft)) throw Error("conflict");
     detachedTasks.current.clear();
     receipt.current = null;
-    mediaSaveConflict.current = false;
+    mediaSaveConflict.current = undefined;
     setConflict(false);
     latest.current.onSaved(selected, sources);
   }
@@ -547,8 +547,15 @@ export function NoteView(props: Props) {
       update({ phase: "changed" });
       return;
     }
-    runtime.flush(true);
-    if (!runtime.persistence.dirtySinceEmit && (await session.flush())) update({ phase: "done" });
+    const saved = await Promise.resolve()
+      .then(() => {
+        if (runtime.instance.editor.action((ctx) => ctx.get(editorViewCtx).composing)) return false;
+        runtime.flush(true);
+        return !runtime.persistence.dirtySinceEmit && session.flush();
+      })
+      .catch(() => false);
+    if (saved) update({ phase: "done" });
+    else if (mediaSaveConflict.current === "changed") update({ phase: "changed" });
     else update({ phase: "save-failed", retry: mediaSaveConflict.current ? undefined : () => void saveMedia(update) });
   }
 
@@ -768,6 +775,7 @@ export function NoteView(props: Props) {
                     runtime &&
                     runtime === editorRuntime.current &&
                     editor.current === instance &&
+                    !media?.paused() &&
                     !instance.aiBusy() &&
                     !instance.editor.action((ctx) => ctx.get(editorViewCtx).composing) &&
                     !persistence.pendingNestedControl &&
@@ -987,6 +995,10 @@ export function NoteView(props: Props) {
       },
     };
   }
+
+  useEffect(() => {
+    if (props.paused) editor.current?.retireAI();
+  }, [props.paused]);
 
   useEffect(() => {
     const current = editor.current;

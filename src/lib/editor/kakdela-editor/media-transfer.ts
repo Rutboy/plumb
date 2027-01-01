@@ -353,6 +353,7 @@ export const mediaTransferPlugin = $prose(
               cancelAll ||
               whole ||
               !mapped ||
+              (p.kind !== "images" && p.from < p.to && mapped.from === mapped.to) ||
               (p.kind !== "images" && !ownsMediaAnchor(p, node))
             ) {
               if (transfer.state !== "cancelled") transfer.invalidate();
