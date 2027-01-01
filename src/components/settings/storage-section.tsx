@@ -109,6 +109,31 @@ export function StorageSection({
       requestAnimationFrame(() => (remove.current ?? analyze.current)?.focus({ preventScroll: true }));
     }
   }
+  function cleanupStatus() {
+    if (removing) return ru ? "Удаляем проверенные файлы…" : "Removing verified files…";
+    if (result)
+      return (
+        <>
+          {ru ? "Удалено файлов" : "Files removed"} · {result.removedFiles} ({size(result.removedBytes, ru)}).{" "}
+          {ru ? "Сохранено" : "Kept"} · {result.skippedFiles}. {ru ? "Ошибок" : "Errors"} · {result.failedFiles}.
+        </>
+      );
+    if (error || loading || !report || report.partial) return null;
+    if (!plan) return ru ? "Объём очистки пока неизвестен." : "Removable size has not been calculated yet.";
+    if (plan.blocked === "restart_required")
+      return ru ? "После восстановления перезапустите Plumb." : "Restart Plumb after restoring a backup.";
+    if (plan.blocked === "busy")
+      return ru ? "Дождитесь завершения текущих операций." : "Wait for current operations to finish.";
+    if (plan.blocked || plan.bytes === null || (plan.fileCount > 0 && !token))
+      return ru ? "Безопасность очистки не подтверждена." : "Could not verify safe cleanup.";
+    if (!token) return ru ? "Файлы для очистки не найдены." : "No unused files found.";
+    return (
+      <>
+        {ru ? "Файлов" : "Files"} · {plan.fileCount}. {ru ? "Можно освободить до" : "Up to"} {size(plan.bytes, ru)}
+        {ru ? "" : " removable"}.
+      </>
+    );
+  }
   const disabled = busy || loading || removing;
   const c = report?.categories;
   return (
@@ -180,52 +205,7 @@ export function StorageSection({
             : "Analysis includes history and Trash. Files added this session can be checked after restart."}
         </p>
         <div role="status" className="text-sm">
-          {removing ? (
-            ru ? (
-              "Удаляем проверенные файлы…"
-            ) : (
-              "Removing verified files…"
-            )
-          ) : result ? (
-            <>
-              {ru ? "Удалено файлов" : "Files removed"} · {result.removedFiles} ({size(result.removedBytes, ru)}).{" "}
-              {ru ? "Сохранено" : "Kept"} · {result.skippedFiles}. {ru ? "Ошибок" : "Errors"} · {result.failedFiles}.
-            </>
-          ) : plan ? (
-            plan.blocked === "restart_required" ? (
-              ru ? (
-                "После восстановления перезапустите Plumb."
-              ) : (
-                "Restart Plumb after restoring a backup."
-              )
-            ) : plan.blocked === "busy" ? (
-              ru ? (
-                "Дождитесь завершения текущих операций."
-              ) : (
-                "Wait for current operations to finish."
-              )
-            ) : plan.blocked || report?.partial || plan.bytes === null || (plan.fileCount > 0 && !token) ? (
-              ru ? (
-                "Безопасность очистки не подтверждена."
-              ) : (
-                "Could not verify safe cleanup."
-              )
-            ) : token ? (
-              <>
-                {ru ? "Файлов" : "Files"} · {plan.fileCount}. {ru ? "Можно освободить до" : "Up to"}{" "}
-                {size(plan.bytes, ru)}
-                {ru ? "" : " removable"}.
-              </>
-            ) : ru ? (
-              "Файлы для очистки не найдены."
-            ) : (
-              "No unused files found."
-            )
-          ) : (
-            !error &&
-            !loading &&
-            (ru ? "Объём очистки пока неизвестен." : "Removable size has not been calculated yet.")
-          )}
+          {cleanupStatus()}
         </div>
         {error && <p role="alert">{error}</p>}
         <div className="flex flex-wrap gap-2">

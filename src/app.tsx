@@ -137,9 +137,13 @@ export function App() {
     route === "journal"
       ? data.notes.find((note) => note.day === day && !note.deletedAt)
       : data.notes.find((note) => note.id === activeId);
+  // A parked empty day can own a transfer before its first SQLite write.
+  // Never reuse its identity for a different record on the same civil day.
+  const dayDraftIds = useRef(new Map<string, string>());
+  const dayKey = workspace + ":" + day;
   const dayDraft = useMemo<Note>(
     () => ({
-      id: uuid(),
+      id: dayDraftIds.current.get(dayKey) ?? uuid(),
       folderId: null,
       day,
       title: "",
@@ -149,8 +153,15 @@ export function App() {
       deletedAt: null,
       area: "notes",
     }),
-    [workspace, day, dayDraftVersion],
+    [dayKey, day, dayDraftVersion],
   );
+  useLayoutEffect(() => {
+    if (!mediaSourcesActive()) dayDraftIds.current.clear();
+    if (route === "journal" && workspace) {
+      if (active) dayDraftIds.current.delete(dayKey);
+      else dayDraftIds.current.set(dayKey, dayDraft.id);
+    }
+  }, [route, workspace, dayKey, dayDraft, active]);
   const ensureDayNote = useMemo(() => {
     let creating: Promise<string> | undefined;
     return () =>
@@ -188,6 +199,7 @@ export function App() {
     scope.current = { id: "", generation };
     navigationEpoch.current++;
     dataEpoch.current++;
+    dayDraftIds.current.clear();
     setBootstrap(undefined);
     setData(empty);
     setWorkspace("");
@@ -380,7 +392,7 @@ export function App() {
     onCommitted?.();
     await reload();
   }
-  async function navigate(href: string, ordinal?: number, explicit = false) {
+  async function navigate(href: string, ordinal?: number, explicit = false, journalId?: string) {
     const epoch = ++navigationEpoch.current;
     const next = appViewFromPathname(href.split("?")[0]);
     if (!next) return report("broken_link");
@@ -410,6 +422,10 @@ export function App() {
       !current.notes.some((n) => n.id === next.noteId && !n.day && !n.deletedAt)
     )
       return report("broken_link");
+    if (journalId && next.kind === "day") {
+      const currentDay = current.notes.find((note) => note.day === next.date && !note.deletedAt);
+      if ((currentDay?.id ?? dayDraftIds.current.get(id + ":" + next.date)) !== journalId) return report("broken_link");
+    }
     if (id !== workspace) {
       dataEpoch.current++;
       scope.current = { id, generation: generation + 1 };
@@ -461,7 +477,10 @@ export function App() {
     if (!(await canLeave())) return false;
     await mutate({ kind: "trashNote", id: note.id });
     if (note.id === activeId) router.replace(notesRootPath({ id: workspace }));
-    if (note.day === day) setDayDraftVersion((v) => v + 1);
+    if (note.day === day) {
+      dayDraftIds.current.delete(dayKey);
+      setDayDraftVersion((v) => v + 1);
+    }
     window.dispatchEvent(new CustomEvent("regular-note-folder-changed", { detail: { id: note.id } }));
     return true;
   }
@@ -634,13 +653,7 @@ export function App() {
             }
           >
             <NoteView
-              key={
-                (route === "journal" ? workspace + ":" + day + ":" + dayDraftVersion : current.id) +
-                ":" +
-                editorGeneration +
-                ":" +
-                language
-              }
+              key={current.id + ":" + editorGeneration + ":" + language}
               paused={paused}
               note={current}
               draft={!active && route === "journal"}
@@ -654,6 +667,10 @@ export function App() {
               guard={guard}
               dropFiles={dropFiles}
               onRecovered={(copy, next) => {
+                if (paused || !ownsWorkspace()) {
+                  window.dispatchEvent(new CustomEvent("plumb-media-saved", { detail: { workspace, id: copy.id } }));
+                  return;
+                }
                 dataEpoch.current++;
                 setData(next);
                 setPath(notePathForId(copy.id, workspace));
@@ -823,6 +840,7 @@ export function App() {
                         : notePathForId(source.id, source.workspace),
                       undefined,
                       true,
+                      source.day ? source.id : undefined,
                     ).catch(report)
                   }
                 />
