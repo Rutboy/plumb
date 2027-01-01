@@ -1500,6 +1500,69 @@ pub(super) fn support(record: &Value, quote: &str) -> bool {
     }
     super::structured_proof::matches(record, quote)
 }
+// A note quote can support a number it contains, never a new
+// calculation. Structured aggregates and table calculations have their
+// own proofs. Ignore Markdown layout and source anchors.
+fn note_numbers_supported(block: &str, records: &[Value], proofs: &[Value]) -> bool {
+    if !records.iter().any(|r| r["kind"] == "note")
+        || !proofs.iter().all(|p| {
+            records
+                .iter()
+                .any(|r| r["kind"] == "note" && r["citationId"] == p["citationId"])
+        })
+    {
+        return true;
+    }
+    let digits = |c: char| !c.is_ascii_digit();
+    let numbers = proofs
+        .iter()
+        .filter_map(|p| p["quote"].as_str())
+        .flat_map(|quote| quote.split(digits))
+        .filter(|n| !n.is_empty())
+        .collect::<std::collections::HashSet<_>>();
+    pulldown_cmark::Parser::new(block).all(|event| match event {
+        pulldown_cmark::Event::Text(text) | pulldown_cmark::Event::Code(text) => text
+            .split(digits)
+            .all(|n| n.is_empty() || numbers.contains(n)),
+        _ => true,
+    })
+}
+
+fn document_block_supported(
+    records: &[Value],
+    proofs: &[Value],
+    cited: &[String],
+    ids: &[&str],
+) -> bool {
+    if cited.iter().any(|id| !ids.contains(&id.as_str())) {
+        return false;
+    }
+    let mut section = false;
+    for proof in proofs {
+        let Some(record) = records
+            .iter()
+            .find(|r| r["citationId"] == proof["citationId"])
+        else {
+            continue;
+        };
+        if record["section"].is_u64() {
+            if !record["text"]
+                .as_str()
+                .is_some_and(|text| proof["quote"].as_str().is_some_and(|q| text.contains(q)))
+            {
+                return false;
+            }
+            section = true;
+        }
+    }
+    section
+        || cited.iter().any(|id| {
+            records
+                .iter()
+                .any(|r| r["citationId"] == *id && r["kind"] != "memory" && !r["section"].is_u64())
+        })
+}
+
 // A failed proof removes the entire dependent block and vetoes Auto.
 // Never salvage text from a verdict with ambiguous block alignment.
 #[cfg(test)]
@@ -1553,17 +1616,8 @@ fn verify_blocks(
         {
             continue;
         }
-        let mut rendered = web::without_citations(block);
-        // A standalone scalar is factual. Prose review may quote a
-        // source value, but cannot certify a new calculation.
-        let scalar = rendered.trim();
-        if scalar.parse::<f64>().is_ok()
-            && !proofs.iter().any(|p| {
-                p["quote"]
-                    .as_str()
-                    .is_some_and(|q| q.split_whitespace().any(|part| part == scalar))
-            })
-        {
+        let (mut rendered, cited) = web::split_citations(block);
+        if !note_numbers_supported(&rendered, records, proofs) {
             continue;
         }
         match v["status"].as_str() {
@@ -1592,20 +1646,12 @@ fn verify_blocks(
                     }
                     true
                 });
-                // A retelling must be anchored in the document itself. A
-                // classification alone, a title or a memory is insufficient.
-                let document_support = || {
-                    proofs.iter().any(|proof| {
-                        records.iter().any(|r| {
-                            r["citationId"] == proof["citationId"]
-                                && r["section"].is_u64()
-                                && r["text"].as_str().is_some_and(|text| {
-                                    proof["quote"].as_str().is_some_and(|q| text.contains(q))
-                                })
-                        })
-                    })
-                };
-                if !valid || (document_prose && !document_support()) {
+                // A lookup alongside a document doesn't release its proof
+                // requirement. An independent block may instead cite its
+                // own checked source. Never substitute one file for another.
+                if !valid
+                    || document_prose && !document_block_supported(records, proofs, &cited, &ids)
+                {
                     continue;
                 }
                 if rendered.contains(['×', '*', '=', '÷', '+'])
@@ -1818,20 +1864,51 @@ fn document_summary_requires_a_quote_from_a_read_section() {
 
 #[test]
 fn reviewer_cannot_attest_an_invented_note_total() {
-    let claim = ["999 [source](#citation-c33)"];
-    let record = json!({"citationId":"c33","kind":"note","text":"The signal"});
-    for v in [
-        json!({"blockIndex":0,"status":"non_factual","support":[]}),
-        json!({"blockIndex":0,"status":"supported","support":[{"citationId":"c33","quote":"signal"}]}),
-    ] {
-        assert_eq!(
-            verify(
-                &claim,
-                &json!({"verdicts":[v]}).to_string(),
-                std::slice::from_ref(&record),
-                &[]
-            ),
-            Default::default()
-        );
+    for draft in ["999", "**999**", "Word count: 999", "В тексте 999 слов."] {
+        let claim = [format!("{draft} [source](#citation-c33)")];
+        let record = json!({"citationId":"c33","kind":"note","text":"The signal"});
+        for v in [
+            json!({"blockIndex":0,"status":"non_factual","support":[]}),
+            json!({"blockIndex":0,"status":"supported","support":[{"citationId":"c33","quote":"signal"}]}),
+        ] {
+            assert_eq!(
+                verify(
+                    &[claim[0].as_str()],
+                    &json!({"verdicts":[v]}).to_string(),
+                    std::slice::from_ref(&record),
+                    &[]
+                ),
+                Default::default()
+            );
+        }
     }
+}
+#[test]
+fn independent_document_and_note_proofs_are_checked_per_block() {
+    let records = [
+        json!({"citationId":"c33","section":1,"text":"The wind rose."}),
+        json!({"citationId":"c34","kind":"note","text":"Berth 21 was free."}),
+    ];
+    let raw = json!({"verdicts":[
+        {"blockIndex":0,"status":"supported","support":[{"citationId":"c33","quote":"wind rose"}]},
+        {"blockIndex":1,"status":"supported","support":[{"citationId":"c34","quote":"Berth 21"}]},
+        {"blockIndex":2,"status":"supported","support":[{"citationId":"c34","quote":"Berth 21"}]}
+    ]});
+    let (result, _) = verify_blocks(
+        &[
+            "Wind arrived. [file](#citation-c33)",
+            "Berth **21**. [note](#citation-c34)",
+            "Wrong source. [file](#citation-c33)",
+        ],
+        &raw.to_string(),
+        &records,
+        &[],
+        true,
+    );
+    assert!(
+        result.contains("Wind arrived")
+            && result.contains("21")
+            && !result.contains("Wrong source"),
+        "{result}"
+    );
 }

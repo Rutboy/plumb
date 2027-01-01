@@ -1102,6 +1102,13 @@ async fn qa_answer_document_retelling_checks_prose_before_using_a_cited_excerpt(
             false,
         ),
         (
+            "Summarize the attachment. Also check my notes.",
+            "[Scene] Nora lost the boat.",
+            "",
+            "",
+            false,
+        ),
+        (
             "Retell the story in the document.",
             "[scene](#citation-c33) The wind revealed the kite.",
             "c33",
@@ -1153,6 +1160,12 @@ async fn qa_answer_document_retelling_checks_prose_before_using_a_cited_excerpt(
             "read_document",
             json!({"attachmentId":document.id,"version":document.version}),
         )];
+        if prompt.contains("check my notes") {
+            script.push(tool_call(
+                "find_entities",
+                json!({"entity":"note","query":"nothing-here"}),
+            ));
+        }
         if supported {
             script.push(tool_call("memory", json!({
                 "requestJson": json!({"action":"save","quote":"the dock is red","sourceCitation":"c33"}).to_string()

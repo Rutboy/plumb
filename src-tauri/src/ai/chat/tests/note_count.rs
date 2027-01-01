@@ -217,3 +217,46 @@ fn word_count_requires_an_isolated_selection() {
         assert!(super::super::answer::word_count_source(draft).is_none());
     }
 }
+
+#[tokio::test]
+async fn ordinary_prose_cannot_certify_a_number_from_unrelated_note_evidence() {
+    let (dir, store) = library();
+    let db = &store.db;
+    let ws = workspace(db);
+    let id = Uuid::new_v4().to_string();
+    db.execute(
+        "INSERT INTO notes(id,workspace_id,title,markdown) VALUES(?,?,'Harbor','A quiet harbor.')",
+        params![id, ws],
+    )
+    .unwrap();
+    let run = Uuid::new_v4();
+    let mut cmd = send(run, false);
+    if let Command::Send { text, scope, .. } = &mut cmd {
+        *text = "How many words are in the note “Harbor”?".into();
+        *scope = ws;
+    }
+    admit(db, cmd, Provider::OpenAI).unwrap();
+    let store = Mutex::new(store);
+    let read = json!([{"type":"function_call","name":"read_note_content","call_id":"read","arguments":json!({"noteId":id}).to_string()}]);
+    let verdict = json!({"verdicts":[{"blockIndex":0,"status":"supported","support":[{"citationId":"c33","quote":"quiet harbor"}]}]});
+    let wire = scripted_run(
+        &store,
+        &configured(&dir, Provider::OpenAI).await,
+        run,
+        vec![
+            read,
+            assistant("Word count: **999** [source](#citation-c33)"),
+            assistant(&verdict.to_string()),
+        ],
+    )
+    .await;
+    assert_eq!(wire.len(), 3);
+    let db = &store.lock().unwrap().db;
+    let row = &rows(db, &run.to_string(), i64::MAX).unwrap()[0];
+    assert!(!row["answer"].as_str().unwrap().contains("999"), "{row}");
+    assert!(!db
+        .prepare("SELECT 1 FROM memory_facts")
+        .unwrap()
+        .exists([])
+        .unwrap());
+}

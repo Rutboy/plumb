@@ -607,10 +607,6 @@ pub(super) fn route(
     if e.records
         .iter()
         .any(|r| r["section"].is_u64() && r["text"].is_string())
-        && !e.records.iter().any(|r| r["rows"].is_array())
-        && e.reads.is_empty()
-        && e.media.is_empty()
-        && !e.web_planned
     {
         return Route::DocumentProse;
     }
