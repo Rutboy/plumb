@@ -85,10 +85,13 @@ export class MediaTransfer {
   state: "idle" | "uploading" | "ready" | "failed" | "cancelled" | "done" = "idle";
   results: string[] = [];
   failure?: unknown;
+  transportPending = false;
+  targetChanged = false;
   uploadPhase?: MediaUploadState;
   revision = 0;
   files: File[] = [];
   private transport?: MediaTransport;
+  private uploaded: (string | undefined)[] = [];
   private localDone?: (value: string[]) => void;
   detached = false;
   applied = false;
@@ -109,10 +112,15 @@ export class MediaTransfer {
     this.listeners.forEach((listener) => listener());
   }
   start(files: File[], transport: MediaTransport): Promise<string[]> {
-    this.releaseFiles();
     this.files = files;
     this.transport = transport;
+    this.uploaded = [];
+    return this.upload();
+  }
+  private upload(): Promise<string[]> {
+    const transport = this.transport!;
     this.state = "uploading";
+    this.transportPending = true;
     this.uploadPhase = undefined;
     this.publish();
     const local = new Promise<string[]>((resolve) => {
@@ -123,14 +131,21 @@ export class MediaTransfer {
       this.publish();
     };
     void Promise.allSettled(
-      files.map((file) =>
-        transport(file, this.controller.signal, this.placement.kind === "file" ? reportPhase : undefined),
+      this.files.map(
+        async (file, index) =>
+          this.uploaded[index] ??
+          transport(file, this.controller.signal, this.placement.kind === "file" ? reportPhase : undefined),
       ),
     ).then((outcomes) => {
-      if (this.state === "cancelled") return;
-      this.results = outcomes.flatMap((outcome) =>
-        outcome.status === "fulfilled" && outcome.value ? [outcome.value] : [],
+      this.transportPending = false;
+      if (this.state === "cancelled") {
+        this.publish();
+        return;
+      }
+      this.uploaded = outcomes.map((outcome) =>
+        outcome.status === "fulfilled" ? outcome.value || undefined : undefined,
       );
+      this.results = this.uploaded.filter((result): result is string => result !== undefined);
       const failed = outcomes.some(
         (outcome) =>
           outcome.status === "rejected" &&
@@ -159,10 +174,13 @@ export class MediaTransfer {
     return local;
   }
   retry() {
-    if (this.state === "failed" && this.transport && this.files.length) {
+    if (this.canRetry) {
       this.placement.localCommit = false;
-      void this.start(this.files, this.transport);
+      void this.upload();
     }
+  }
+  get canRetry() {
+    return this.state === "failed" && Boolean(this.transport && this.files.length);
   }
   detach() {
     this.detached = true;
@@ -179,6 +197,10 @@ export class MediaTransfer {
     this.localDone = undefined;
     this.publish();
   };
+  invalidate() {
+    this.targetChanged = true;
+    this.cancel();
+  }
   releaseFiles() {
     this.files = [];
   }
@@ -205,7 +227,7 @@ export class MediaTransfer {
       } else {
         const node = tr.doc.nodeAt(p.from);
         if (!ownsMediaAnchor(p, node)) {
-          this.cancel();
+          this.invalidate();
           return;
         }
         const attrs =
@@ -333,7 +355,7 @@ export const mediaTransferPlugin = $prose(
               !mapped ||
               (p.kind !== "images" && !ownsMediaAnchor(p, node))
             ) {
-              if (transfer.state !== "cancelled") transfer.cancel();
+              if (transfer.state !== "cancelled") transfer.invalidate();
               next.delete(id);
               continue;
             }

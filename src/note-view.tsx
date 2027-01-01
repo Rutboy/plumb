@@ -54,6 +54,7 @@ import { availableWikiTarget, localWikiTargets, type WikiNoteTarget } from "./li
 import type { NoteFileResponse } from "./lib/note-files/contract";
 import { findWikiLinks, normalizeWikiLinkTarget } from "./lib/wiki-links";
 import type { MediaTransfer } from "./lib/editor/kakdela-editor/media-transfer";
+import { useNoteMedia, type NoteMediaStatus } from "./lib/editor/background-media";
 import { safeSummaryInsertion, findSummaryAudioBlock } from "./lib/audio/summary-markdown";
 import { aiPlatform } from "./platform";
 import { AudioRecovery } from "./audio-recovery";
@@ -76,6 +77,7 @@ type Props = {
   references: Reference[];
   folders: Folder[];
   draft?: boolean;
+  paused?: boolean;
   audioEntry?: boolean;
   focusTask?: string | null;
   onTaskChanged?(): Promise<void>;
@@ -84,7 +86,7 @@ type Props = {
   ensureNote?: () => Promise<string>;
   journalOverview?: ReactNode;
   onBack?: () => void;
-  guard: RefObject<(() => Promise<boolean>) | undefined>;
+  guard: RefObject<((purpose?: "navigation") => Promise<boolean>) | undefined>;
   dropFiles: RefObject<((drop: NativeFileDrop) => void) | undefined>;
   onSaved(note: Note, sources?: Note[]): void;
   onRecovered(note: Note, next: Snapshot): void;
@@ -100,7 +102,7 @@ type Props = {
 
 export function NoteView(props: Props) {
   useEffect(() => {
-    if (!props.focusTitle) return;
+    if (props.paused || !props.focusTitle) return;
     const frame = requestAnimationFrame(() => {
       const field = document.getElementById("regular-note-title-" + props.note.id);
       if (field) {
@@ -109,10 +111,11 @@ export function NoteView(props: Props) {
       }
     });
     return () => cancelAnimationFrame(frame);
-  }, [props.focusTitle, props.note.id, props.onTitleFocusConsumed]);
+  }, [props.paused, props.focusTitle, props.note.id, props.onTitleFocusConsumed]);
 
   const { note, language, workspace } = props;
   const t = tFor(language);
+  const media = useNoteMedia();
   const latest = useRef(props);
   latest.current = props;
   const [title, setTitle] = useState(note.title);
@@ -154,6 +157,7 @@ export function NoteView(props: Props) {
   const cancelRenamePatch = useRef<(() => void) | undefined>(undefined);
   const transfers = useRef(new Set<MediaTransfer>());
   const recordings = useRef(new Set<AudioBlockSession>());
+  const audioImports = useRef(new Set<AudioBlockSession>());
   const importingDrop = useRef(false);
   const creatingWiki = useRef(false);
   const wikiBindings = useRef<WikiBinding[]>(note.wikiBindings ?? []);
@@ -212,6 +216,7 @@ export function NoteView(props: Props) {
   const receipt = useRef<{ run: string; markdown: string } | null>(null);
   const [pendingDraft] = useState(() => recoveryWriter(workspace, note.id));
   const [conflict, setConflict] = useState(false);
+  const mediaSaveConflict = useRef(false);
   const [session] = useState<Autosave>(
     () =>
       new Autosave(
@@ -241,8 +246,14 @@ export function NoteView(props: Props) {
               // retain the normal retry path.
               if ((error === "conflict" || error === "missing") && restoringHistory.current !== "applying") {
                 const stored = await local.readVersion(workspace, id);
-                if (!stored || stored.revision !== change.revision || (stored.taskEpoch ?? 0) !== taskEpoch) {
+                if (
+                  !stored ||
+                  stored.deletedAt ||
+                  stored.revision !== change.revision ||
+                  (stored.taskEpoch ?? 0) !== taskEpoch
+                ) {
                   session.pauseForConflict();
+                  mediaSaveConflict.current = true;
                   setConflict(true);
                 }
               }
@@ -268,19 +279,19 @@ export function NoteView(props: Props) {
           if (rename && current && restoringHistory.current !== "applying") {
             applyRenamedMarkdown(current.markdown, rename.wikiTarget);
           }
-          latest.current.onSaved(
-            {
-              ...latest.current.note,
-              ...draft,
-              audioEntryPending: latest.current.note.audioEntryPending && !audioDismissed.current,
-              checklist: taskSource.current.checklist,
-              taskEpoch: taskSource.current.taskEpoch,
-              id: savedId.current ?? latest.current.note.id,
-              revision,
-              updatedAt: new Date().toISOString(),
-            },
-            rename?.sources,
-          );
+          const saved = {
+            ...latest.current.note,
+            ...draft,
+            audioEntryPending: latest.current.note.audioEntryPending && !audioDismissed.current,
+            checklist: taskSource.current.checklist,
+            taskEpoch: taskSource.current.taskEpoch,
+            id: savedId.current ?? latest.current.note.id,
+            revision,
+            updatedAt: new Date().toISOString(),
+          };
+          if (media?.paused()) {
+            window.dispatchEvent(new CustomEvent("plumb-media-saved", { detail: { workspace, id: saved.id } }));
+          } else latest.current.onSaved(saved, rename?.sources);
         },
         pendingDraft,
       ),
@@ -411,6 +422,7 @@ export function NoteView(props: Props) {
     if (!applyVersion(selected, draft)) throw Error("conflict");
     detachedTasks.current.clear();
     receipt.current = null;
+    mediaSaveConflict.current = false;
     setConflict(false);
     latest.current.onSaved(selected, sources);
   }
@@ -493,38 +505,61 @@ export function NoteView(props: Props) {
     }
   }
 
-  async function flush(): Promise<boolean> {
-    if (
-      importingDrop.current ||
-      recordings.current.size ||
-      [...transfers.current].some((transfer) => transfer.state === "uploading" || transfer.state === "idle")
-    ) {
+  function mediaBlocks(purpose?: "navigation") {
+    const park = Boolean(media && purpose === "navigation");
+    if ([...recordings.current].some((audio) => !park || audio.getSnapshot().phase !== "importing")) return true;
+    return (
+      !park &&
+      (Boolean(audioImports.current.size) ||
+        importingDrop.current ||
+        [...transfers.current].some(
+          (transfer) =>
+            transfer.transportPending ||
+            transfer.state === "uploading" ||
+            transfer.state === "idle" ||
+            transfer.state === "ready",
+        ))
+    );
+  }
+
+  async function flush(purpose?: "navigation"): Promise<boolean> {
+    if (mediaBlocks(purpose)) {
       latest.current.onError("busy_media");
       return false;
     }
     // Input can arrive while a previous IPC write is outstanding, before
     // Milkdown's next scheduled serialization. Recheck before leaving.
     const runtime = editorRuntime.current;
+    if (runtime?.instance.editor.action((ctx) => ctx.get(editorViewCtx).composing)) return false;
     runtime?.flush(true);
     if (runtime?.persistence.dirtySinceEmit || !(await session.flush())) return false;
-    if (
-      runtime?.persistence.dirtySinceEmit ||
-      importingDrop.current ||
-      recordings.current.size ||
-      [...transfers.current].some((transfer) => transfer.state === "uploading" || transfer.state === "idle")
-    )
-      return flush();
+    if (runtime?.persistence.dirtySinceEmit || mediaBlocks(purpose)) return flush(purpose);
     return true;
   }
 
+  async function saveMedia(update: (status: NoteMediaStatus) => void) {
+    update({ phase: "saving" });
+    // Transfer notifications may be dispatched while ProseMirror is applying
+    // a transaction. Serialize only after its document has been installed.
+    await Promise.resolve();
+    const runtime = editorRuntime.current;
+    if (!runtime) {
+      update({ phase: "changed" });
+      return;
+    }
+    runtime.flush(true);
+    if (!runtime.persistence.dirtySinceEmit && (await session.flush())) update({ phase: "done" });
+    else update({ phase: "save-failed", retry: mediaSaveConflict.current ? undefined : () => void saveMedia(update) });
+  }
+
   useEffect(() => {
+    if (props.paused) return;
+    const drop = (value: NativeFileDrop) => void attachDrop(value);
     props.guard.current = flush;
-    props.dropFiles.current = (drop) => {
-      void attachDrop(drop);
-    };
+    props.dropFiles.current = drop;
     return () => {
-      props.guard.current = undefined;
-      props.dropFiles.current = undefined;
+      if (props.guard.current === flush) props.guard.current = undefined;
+      if (props.dropFiles.current === drop) props.dropFiles.current = undefined;
     };
   });
 
@@ -661,9 +696,38 @@ export function NoteView(props: Props) {
         track(transfer) {
           dispose.add(transfer);
           transfers.current.add(transfer);
+          let update: ReturnType<NonNullable<typeof media>["begin"]> | undefined;
           transfer.subscribe(() => {
-            if (["done", "cancelled", "failed"].includes(transfer.state)) transfers.current.delete(transfer);
-            else transfers.current.add(transfer);
+            const label = transfer.files.length === 1 ? transfer.files[0]?.name : undefined;
+            const replacement = Boolean(transfer.placement.src);
+            if (transfer.state === "uploading")
+              update ??= media?.begin({ phase: "importing", label, cancel: transfer.cancel });
+            if (transfer.transportPending || ["idle", "uploading", "ready"].includes(transfer.state)) {
+              transfers.current.add(transfer);
+              update?.({
+                phase: "importing",
+                label,
+                cancel: transfer.state === "cancelled" ? undefined : transfer.cancel,
+              });
+              return;
+            }
+            transfers.current.delete(transfer);
+            if (transfer.state === "done") {
+              dispose.delete(transfer);
+              if (update && transfer.applied) void saveMedia(update);
+              else update?.({ phase: "changed", label });
+            } else if (transfer.state === "failed") {
+              update?.({
+                phase: "failed",
+                label,
+                replacement,
+                retry: transfer.canRetry ? () => transfer.retry() : undefined,
+                discard: transfer.cancel,
+              });
+            } else {
+              dispose.delete(transfer);
+              update?.({ phase: transfer.targetChanged ? "changed" : "cancelled", label });
+            }
           });
         },
         detached(_, items) {
@@ -754,10 +818,61 @@ export function NoteView(props: Props) {
         canCreate: () => !readonly,
         onEntitlementRequired() {},
         createSession(src, persist) {
-          const audioSession = createLocalAudio(src, persist, language, (busy) => {
-            if (busy) recordings.current.add(audioSession);
-            else recordings.current.delete(audioSession);
-          });
+          let cancelled = false;
+          let retired = false;
+          let applied: boolean | undefined;
+          let cancelActive: (() => void) | undefined;
+          const native = createLocalAudio(
+            src,
+            (href, label) => (applied = label === undefined ? persist(href) : persist(href, label)),
+            language,
+            (busy) => {
+              if (busy) recordings.current.add(audioSession);
+              else recordings.current.delete(audioSession);
+            },
+          );
+          async function trackAudio(action: () => Promise<void>) {
+            if (audioImports.current.has(audioSession)) return;
+            const before = native.getSnapshot();
+            audioImports.current.add(audioSession);
+            applied = undefined;
+            cancelled = false;
+            const update = media?.begin();
+            cancelActive = () => {
+              if (native.getSnapshot().phase !== "importing") return;
+              cancelled = true;
+              native.cancelImport();
+              update?.({ phase: "importing" });
+            };
+            const stop = native.subscribe(() => {
+              if (native.getSnapshot().phase === "importing") update?.({ phase: "importing", cancel: cancelActive });
+            });
+            try {
+              await action();
+              const after = native.getSnapshot();
+              if (retired || applied === false) update?.({ phase: "changed" });
+              else if (update && applied && !cancelled) await saveMedia(update);
+              else if (after.error && after !== before && !cancelled)
+                update?.({ phase: "failed", replacement: Boolean(before.src) });
+              else update?.({ phase: "cancelled" });
+            } catch {
+              update?.({ phase: "failed", replacement: Boolean(before.src) });
+            } finally {
+              stop();
+              cancelActive = undefined;
+              audioImports.current.delete(audioSession);
+            }
+          }
+          const audioSession: AudioBlockSession = {
+            ...native,
+            pick: () => trackAudio(native.pick),
+            drop: (ticket) => trackAudio(() => native.drop(ticket)),
+            cancelImport: () => (cancelActive ? cancelActive() : native.cancelImport()),
+            destroy() {
+              retired = true;
+              native.destroy();
+            },
+          };
           return audioSession;
         },
       },
@@ -879,26 +994,36 @@ export function NoteView(props: Props) {
       current &&
       editorState === "ready" &&
       !readonly &&
+      !props.paused &&
       (props.audioEntry || (note.audioEntryPending && !audioDismissed.current))
     ) {
       queueMicrotask(() => {
-        if (editor.current === current) current.markdownCommands.ensureAudioEntry?.({ additional: props.audioEntry });
+        if (editor.current === current && !media?.paused())
+          current.markdownCommands.ensureAudioEntry?.({ additional: props.audioEntry });
       });
       return;
     }
-    if (current && editorState === "ready" && props.focusTask) {
+    if (current && editorState === "ready" && !props.paused && props.focusTask) {
       const id = props.focusTask;
       queueMicrotask(() => {
-        if (editor.current === current) current.taskControl.focusTask(id);
+        if (editor.current === current && !media?.paused()) current.taskControl.focusTask(id);
       });
       return;
     }
     const ordinal = props.referenceToFocus?.ordinal;
-    if (!current || ordinal === undefined || editorState !== "ready") return;
+    if (!current || ordinal === undefined || editorState !== "ready" || props.paused) return;
     queueMicrotask(() => {
-      if (editor.current === current) current.connectionControl.focusReference(ordinal);
+      if (editor.current === current && !media?.paused()) current.connectionControl.focusReference(ordinal);
     });
-  }, [editorState, props.referenceToFocus, props.focusTask, props.audioEntry, note.audioEntryPending, readonly]);
+  }, [
+    editorState,
+    props.referenceToFocus,
+    props.focusTask,
+    props.audioEntry,
+    note.audioEntryPending,
+    readonly,
+    props.paused,
+  ]);
 
   const wikiTargets = useMemo(
     () => (connectionsOpen ? localWikiTargets(props.notes, props.folders) : null),
@@ -929,7 +1054,7 @@ export function NoteView(props: Props) {
       : [];
   async function attachDrop(drop: NativeFileDrop) {
     const current = editor.current;
-    if (!current || readonly) return;
+    if (!current || readonly || media?.paused()) return;
     const view = current.editor.action((ctx) => ctx.get(editorViewCtx));
     const targets = captureNativeDrop(view, drop);
     if (!targets) return;
@@ -951,13 +1076,21 @@ export function NoteView(props: Props) {
     }
     current.retireAI();
     importingDrop.current = true;
+    const update = media?.begin();
     try {
       trackNativeDrop(view, targets);
       const attachments = await local.importDrop(drop.ticket, false);
-      if (!attachments.length || editor.current !== current || view.isDestroyed || !view.editable) return;
+      if (!attachments.length || editor.current !== current || view.isDestroyed || !view.editable) {
+        update?.({ phase: "changed" });
+        return;
+      }
+      const before = view.state.doc;
       current.editor.action((ctx) => finishNativeDrop(view, attachments, ctx.get(parserCtx)));
+      if (update && !before.eq(view.state.doc)) await saveMedia(update);
+      else update?.({ phase: "changed" });
     } catch (error) {
-      props.onError(error);
+      if (update) update({ phase: "failed" });
+      else props.onError(error);
     } finally {
       if (!view.isDestroyed) trackNativeDrop(view, null);
       importingDrop.current = false;
@@ -1120,7 +1253,8 @@ export function NoteView(props: Props) {
 
   return (
     <>
-      {aiSurface &&
+      {!props.paused &&
+        aiSurface &&
         aiError &&
         createPortal(
           aiError.code ? (
@@ -1162,7 +1296,7 @@ export function NoteView(props: Props) {
             {headerActions}
           </RegularNoteHeader>
         )}
-        {conflict && (
+        {!props.paused && conflict && (
           <NoteConflictDialog<Note | undefined>
             t={t}
             readOnly={readonly}
@@ -1195,7 +1329,7 @@ export function NoteView(props: Props) {
             onChooseRemote={(stored) => resolveConflict(stored, false)}
           />
         )}
-        {!readonly && !props.draft && <AudioRecovery note={note.id} markdown={markdown} />}
+        {!props.paused && !readonly && !props.draft && <AudioRecovery note={note.id} markdown={markdown} />}
         {exportError && (
           <p className="regular-note-save-error" role="alert">
             {t("Could not export note")}
@@ -1277,7 +1411,7 @@ export function NoteView(props: Props) {
           />
         </div>
       </article>
-      {confirmDelete && !readonly && !props.draft && (
+      {!props.paused && confirmDelete && !readonly && !props.draft && (
         <NoteDeleteConfirmation
           title={note.day ? dateFormat(language, note.day, { day: "numeric", month: "long" }) : title || t("Untitled")}
           t={t}
@@ -1286,7 +1420,7 @@ export function NoteView(props: Props) {
           restoreFocus={() => actionTrigger.current?.focus({ preventScroll: true })}
         />
       )}
-      {connectionsOpen && (
+      {!props.paused && connectionsOpen && (
         <NoteConnectionsDialog
           backlinks={backlinks}
           outgoing={outgoing}
@@ -1296,7 +1430,7 @@ export function NoteView(props: Props) {
           t={t}
         />
       )}
-      {wikiChoices && (
+      {!props.paused && wikiChoices && (
         <Modal
           title={t("Choose linked note")}
           t={t}
@@ -1325,7 +1459,7 @@ export function NoteView(props: Props) {
           </div>
         </Modal>
       )}
-      {historyId && (
+      {!props.paused && historyId && (
         <NoteHistoryDialog
           key={historyId}
           t={t}
@@ -1342,7 +1476,7 @@ export function NoteView(props: Props) {
           restore={restoreVersion}
         />
       )}
-      {taskDialog && (
+      {!props.paused && taskDialog && (
         <TaskActionDialog
           open
           task={taskDialog.task}

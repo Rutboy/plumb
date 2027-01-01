@@ -111,7 +111,7 @@ it("keeps the file picker transient and attaches only at its matching anchor", a
   expect(editor.getMarkdown()).toMatch(/^До\n\n[\s\S]+\n\nПосле\n?$/);
 });
 
-it("keeps a local file retryable if the document rejects its completion", async () => {
+it("reuses the imported file if the document initially rejects its completion", async () => {
   const { editor, view } = await setup("");
   view.dispatch(
     view.state.tr.replaceWith(
@@ -135,9 +135,11 @@ it("keeps a local file retryable if the document rejects its completion", async 
   accept = true;
   transfer.retry();
   await vi.waitFor(() => expect(transfer.state).toBe("done"));
-  expect(send).toHaveBeenCalledTimes(2);
+  expect(send).toHaveBeenCalledOnce();
   expect(transfer.applied).toBe(true);
-  expect(collectNoteFileReferences(editor.getMarkdown())).toHaveLength(1);
+  expect(collectNoteFileReferences(editor.getMarkdown())).toEqual([
+    { href: `/api/note-files/${assetId}`, id: assetId, name: file.name },
+  ]);
 });
 
 it("serializes a document containing only an empty picker as empty Markdown", async () => {
