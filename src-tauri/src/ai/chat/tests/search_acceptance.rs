@@ -391,7 +391,13 @@ async fn search(
                 .count(),
             results.len()
         );
-        assert!(row["answer"].as_str().unwrap().contains(s.summary));
+        assert!(
+            row["answer"].as_str().unwrap().contains(s.summary),
+            "Missing summary for {}: {}. Evidence: {:?}",
+            s.prompt,
+            row["answer"],
+            s.support
+        );
         let raw: String = db
             .query_row(
                 "SELECT proof FROM chat_proofs WHERE run=?",

@@ -1509,19 +1509,33 @@ fn note_numbers_supported(
     proofs: &[Value],
     cited: &[String],
 ) -> bool {
-    let uses_note = records.iter().any(|r| {
+    // A structured connection can identify a note without reading its
+    // body. Its dates and links use structured_proof, not text extraction.
+    let uses_text = records.iter().any(|r| {
         r["kind"] == "note"
+            && r["text"].is_string()
             && (proofs.is_empty()
                 || cited.iter().any(|id| r["citationId"] == *id)
                 || proofs.iter().any(|p| r["citationId"] == p["citationId"]))
     });
-    if !uses_note {
+    if !uses_text {
         return true;
     }
     let digits = |c: char| !c.is_numeric();
+    // Never use incidental digits from citation IDs, URLs or a serialized
+    // metadata object as support for a claimed value in the text.
     let numbers = proofs
         .iter()
-        .filter_map(|p| p["quote"].as_str())
+        .filter_map(|p| {
+            let quote = p["quote"].as_str()?;
+            let source = records
+                .iter()
+                .find(|r| r["citationId"] == p["citationId"])?;
+            ["text", "title", "description", "heading", "location"]
+                .iter()
+                .any(|field| source[*field].as_str().is_some_and(|s| s.contains(quote)))
+                .then_some(quote)
+        })
         .flat_map(|quote| quote.split(digits))
         .filter(|n| !n.is_empty())
         .collect::<std::collections::HashSet<_>>();
@@ -1924,5 +1938,35 @@ fn independent_document_and_note_proofs_are_checked_per_block() {
             && !result.contains("Wrong source")
             && !result.contains("999"),
         "{result}"
+    );
+}
+
+#[test]
+fn link_metadata_is_not_a_computation_over_note_text() {
+    let record = json!({"citationId":"c33","kind":"note","connection":{"target":{"id":"fixture","day":"2026-03-08"}}});
+    let proof = json!({"connection":{"target":{"id":"fixture"}}}).to_string();
+    let review = json!({"verdicts":[{"blockIndex":0,"status":"supported","support":[{"citationId":"c33","quote":proof}]}]});
+    let (rendered, _) = verify(
+        &["The note links to March 8."],
+        &review.to_string(),
+        &[record],
+        &[],
+    );
+    assert!(rendered.contains("March 8"));
+}
+
+#[test]
+fn metadata_digits_cannot_prove_a_quantity_in_note_text() {
+    let record = json!({"citationId":"c33","kind":"note","text":"A small harbor.","revision":724});
+    let proof = json!({"revision":724}).to_string();
+    let review = json!({"verdicts":[{"blockIndex":0,"status":"supported","support":[{"citationId":"c33","quote":proof}]}]});
+    assert_eq!(
+        verify(
+            &["**724** [note](#citation-c33)"],
+            &review.to_string(),
+            &[record],
+            &[]
+        ),
+        Default::default()
     );
 }
