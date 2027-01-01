@@ -3655,3 +3655,33 @@ fn unbounded_values_cannot_capture_another_task_or_a_polite_suffix() {
             .unwrap());
     }
 }
+
+#[test]
+fn prose_recall_cannot_reuse_one_word_or_reverse_a_quoted_name() {
+    let (_dir, live) = library();
+    let db = &live.db;
+    let ws = workspace(db);
+    save(db, "Maya coordinates the weekend exhibition", &ws);
+    save(db, "The Bora workshop opens in May", &ws);
+    save(db, "Jo leads the North Hall workshop", &ws);
+    for prompt in [
+        "What do you recall about the weekend weekend exhibition?",
+        "Can you recall the Bora Bora workshop?",
+        "Can you recall the «Hall North» workshop?",
+    ] {
+        assert!(
+            begin_memory(db, prompt, &ws).memory.candidates.is_empty(),
+            "{prompt}"
+        );
+    }
+    let target = save(db, "The Bora Bora workshop opens in June", &ws);
+    let read = begin_memory(db, "Can you recall the Bora Bora workshop?", &ws);
+    assert_eq!(read.memory.candidates.len(), 1);
+    assert_eq!(read.memory.candidates[0]["id"], target["fact"]);
+    let quoted = begin_memory(db, "Can you recall the «North Hall» workshop?", &ws);
+    assert_eq!(quoted.memory.candidates.len(), 1);
+    assert_eq!(
+        quoted.memory.candidates[0]["text"],
+        "Jo leads the North Hall workshop"
+    );
+}

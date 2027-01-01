@@ -154,6 +154,35 @@ impl Phrase {
         }
     }
 
+    // A quoted name must occur as a unit. Each term needs its own
+    // occurrence, including repetitions, even in otherwise unordered prose.
+    fn matches_prose(&self, text: &str) -> bool {
+        let words = binding::words(text).collect::<Vec<_>>();
+        let mut used = vec![false; words.len()];
+        let singles = (0..self.words.len())
+            .filter(|i| !self.literals.iter().any(|span| span.contains(i)))
+            .map(|i| i..i + 1);
+        for span in self.literals.iter().cloned().chain(singles) {
+            let terms = &self.words[span];
+            let Some(start) = words
+                .windows(terms.len())
+                .enumerate()
+                .find_map(|(i, part)| {
+                    (!used[i..i + part.len()].contains(&true)
+                        && part
+                            .iter()
+                            .zip(terms)
+                            .all(|(stored, asked)| binding::matches_word(stored, asked)))
+                    .then_some(i)
+                })
+            else {
+                return false;
+            };
+            used[start..start + terms.len()].fill(true);
+        }
+        true
+    }
+
     fn explicit(&self) -> Option<(Roles<'_>, CompoundOrder)> {
         let Link::Explicit { split, order } = self.link else {
             return None;
@@ -376,13 +405,7 @@ impl Query {
         }
         let text = string(fact, "text");
         let Some((label, _)) = replacement::split_assignment(text) else {
-            // Prose facts use the ordinary search evidence, except we bind
-            // all query words and never substitute a recent neighbor.
-            return self
-                .phrase
-                .words
-                .iter()
-                .all(|query| binding::words(text).any(|word| binding::matches_word(word, query)));
+            return self.phrase.matches_prose(text);
         };
         self.matches_label(label, true)
     }
