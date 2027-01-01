@@ -94,6 +94,16 @@ export function reconcile(raw: string, stored: string) {
 
 // A DAV resource owns exactly one UID. Validate even cancelled and padded
 // components before an empty projection can be considered authoritative.
+export function davResourceUid(body: string) {
+  const doc = parseCalendarDocument(body, "UTC", true);
+  if (doc.items.length !== 1 || doc.invalidCount || doc.warnings.includes("UNSUPPORTED_COMPONENTS")) throw Error();
+  const uid = doc.items[0].uid;
+  // The import parser can group duplicates. Reject repeated UID properties
+  // and differing UID values on any VEVENT in the original resource.
+  calDAVObject(body, uid);
+  return uid;
+}
+
 export function report(body: string, from: string, to: string, login: string) {
   const doc = parseCalendarDocument(body, "UTC", true);
   if (doc.items.length !== 1 || doc.invalidCount) throw Error();

@@ -1174,13 +1174,47 @@ async fn accepted_create_with_unquoted_etag_is_not_replayed() {
 async fn yandex_readback_corroborates_decoded_report_content_and_raw_etag_over_tls() {
     use crate::subscriptions::{transport, wire};
     let tag = "1798758186123";
-    let get_body = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:fixture-uid\r\nSUMMARY:A & B\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+    let get_body = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:fixture-uid\r\nDTSTART:20300102T090000Z\r\nDTEND:20300102T100000Z\r\nDTSTAMP:20300101T090000Z\r\nSUMMARY:A & B\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
     let report_body = get_body.replace("\r\n", "\n").replace('&', "&amp;");
     let props =
         format!("<d:getetag>{tag}</d:getetag><c:calendar-data>{report_body}</c:calendar-data>");
     let correct = response("/c/fixture.ics", &props);
+    let other = response(
+        "/c/other.ics",
+        &props
+            .replace("fixture-uid", "other-uid")
+            .replace(tag, "1798758186124"),
+    );
+    let fresh = correct.replace("DTSTAMP:20300101T090000Z", "DTSTAMP:20300101T090001Z");
     let variants = [
         (correct.clone(), Ok(())),
+        (fresh.clone(), Ok(())),
+        (format!("{other}{fresh}"), Ok(())),
+        (format!("{fresh}{other}"), Ok(())),
+        (other.clone(), Err(("validator", 0))),
+        (format!("{other}{other}{fresh}"), Err(("conflict", 0))),
+        (
+            format!(
+                "{}{fresh}",
+                correct.replace("/c/fixture.ics", "/c/shadow.ics")
+            ),
+            Err(("conflict", 0)),
+        ),
+        (
+            correct.replace("fixture-uid", "other-uid"),
+            Err(("conflict", 0)),
+        ),
+        (
+            format!(
+                "{}{fresh}",
+                other.replace("UID:other-uid", "UID:other-uid\nUID:fixture-uid"),
+            ),
+            Err(INVALID),
+        ),
+        (
+            format!("{}{fresh}", other.replace("END:VEVENT", "END:VTODO")),
+            Err(INVALID),
+        ),
         (correct.replace(tag, "1798758186124"), Err(("conflict", 0))),
         (
             correct.replace("A &amp; B", "B &amp; A"),
@@ -1191,6 +1225,36 @@ async fn yandex_readback_corroborates_decoded_report_content_and_raw_etag_over_t
             Err(("conflict", 0)),
         ),
         (format!("{correct}{correct}"), Err(("conflict", 0))),
+        (
+            fresh.replace("DTEND:20300102T100000Z", "DTEND:20300102T100001Z"),
+            Err(("conflict", 0)),
+        ),
+        (
+            fresh.replace("DTSTAMP:20300101T090001Z", "DTSTAMP:20300230T090001Z"),
+            Err(("conflict", 0)),
+        ),
+        (
+            fresh.replace("DTSTAMP:20300101T090001Z", "DTSTAMP:20300101T090001"),
+            Err(("conflict", 0)),
+        ),
+        (
+            fresh.replace("DTSTAMP:20300101T090001Z", "DTSTAMP:20300101T090001Z\n 0"),
+            Err(("conflict", 0)),
+        ),
+        (
+            fresh.replace(
+                "DTSTAMP:20300101T090001Z",
+                "DTSTAMP:20300101T090001Z\nDTSTAMP:20300101T090000Z",
+            ),
+            Err(("conflict", 0)),
+        ),
+        (
+            fresh.replace(
+                "DTSTAMP:20300101T090001Z",
+                "BEGIN:VALARM\nDTSTAMP:20300101T090001Z\nEND:VALARM",
+            ),
+            Err(("conflict", 0)),
+        ),
         (
             response(
                 "/c/fixture.ics",
