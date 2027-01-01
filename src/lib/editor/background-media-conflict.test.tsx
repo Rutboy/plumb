@@ -69,7 +69,7 @@ const file: Attachment = {
   kind: "file",
 };
 
-async function parkWithPendingImport(note = original, ensureNote?: () => Promise<string>) {
+async function parkWithPendingImport(note = original, ensureNote?: () => Promise<string>, replacement?: Note) {
   vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
     throw new DOMException("Test profile denies writes", "SecurityError");
   });
@@ -92,8 +92,8 @@ async function parkWithPendingImport(note = original, ensureNote?: () => Promise
               workspace="workspace-a"
               language="en"
               paused={paused}
-              draft={Boolean(ensureNote)}
-              ensureNote={ensureNote}
+              draft={source.id === note.id && Boolean(ensureNote)}
+              ensureNote={source.id === note.id ? ensureNote : undefined}
               folders={[]}
               references={[]}
               notes={[source]}
@@ -121,7 +121,7 @@ async function parkWithPendingImport(note = original, ensureNote?: () => Promise
   act(() => dropFiles.current?.({ ticket: "native-file", x: 0, y: 0 }));
   expect(mediaSourcesActive()).toBe(true);
   expect(await guard.current?.("navigation")).toBe(true);
-  mounted.rerender(panel());
+  mounted.rerender(panel(replacement));
   await act(async () => finishImport([file]));
   await screen.findByText("Could not save to the original note.");
   return { mounted, panel, onRecovered };
@@ -148,6 +148,20 @@ it("preserves a parked revision conflict without localStorage until the editor s
   expect(screen.queryByRole("alertdialog")).toBeNull();
 });
 
+it("retains a failed save without localStorage and retries only the note write", async () => {
+  const save = vi.spyOn(local, "saveNote").mockRejectedValueOnce("file").mockResolvedValue(2);
+  const { mounted } = await parkWithPendingImport();
+  expect(mediaSourcesActive()).toBe(true);
+  expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+  expect(mounted.container.querySelector('[data-editor-state="ready"]')).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  await screen.findByText("File added");
+  expect(local.importDrop).toHaveBeenCalledOnce();
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(save.mock.calls[0]?.[1]).toEqual(save.mock.calls[1]?.[1]);
+  expect(mediaSourcesActive()).toBe(false);
+});
+
 it.each(["deleted", "day-already-exists"] as const)(
   "never saves to a replacement note and creates one copy only when asked (%s)",
   async (kind) => {
@@ -166,12 +180,17 @@ it.each(["deleted", "day-already-exists"] as const)(
     });
     const draft = { ...original, id: "draft", day: "2026-03-19", revision: 0 };
     const ensureNote = vi.fn(async () => "replacement-note");
-    const { onRecovered } =
-      kind === "deleted" ? await parkWithPendingImport() : await parkWithPendingImport(draft, ensureNote);
+    const sameDay = { ...original, day: draft.day };
+    const replacement = { ...sameDay, id: "replacement-note", title: "Replacement" };
+    const { onRecovered, mounted } =
+      kind === "deleted"
+        ? await parkWithPendingImport(sameDay, undefined, replacement)
+        : await parkWithPendingImport(draft, ensureNote);
     expect(mediaSourcesActive()).toBe(true);
     expect(recover).not.toHaveBeenCalled();
     if (kind === "deleted") {
       expect(save).toHaveBeenCalledOnce();
+      expect(save.mock.calls[0]?.[1].id).toBe(original.id);
       expect(read).toHaveBeenCalledWith("workspace-a", original.id);
     } else {
       expect(ensureNote).toHaveBeenCalledOnce();
@@ -182,7 +201,11 @@ it.each(["deleted", "day-already-exists"] as const)(
     expect(recover).toHaveBeenCalledOnce();
     expect(recover.mock.calls[0]?.[2].markdown).toContain(file.name);
     expect(onRecovered).not.toHaveBeenCalled();
-    expect(screen.getByText("Other workspace")).toBeVisible();
+    if (kind === "deleted")
+      expect(mounted.container.querySelector<HTMLTextAreaElement>("textarea.regular-note-title-input")?.value).toBe(
+        "Replacement",
+      );
+    else expect(screen.getByText("Other workspace")).toBeVisible();
     expect(mediaSourcesActive()).toBe(false);
   },
 );
