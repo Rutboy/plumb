@@ -1518,7 +1518,7 @@ fn note_numbers_supported(
     if !uses_note {
         return true;
     }
-    let digits = |c: char| !c.is_ascii_digit();
+    let digits = |c: char| !c.is_numeric();
     let numbers = proofs
         .iter()
         .filter_map(|p| p["quote"].as_str())
@@ -1869,7 +1869,13 @@ fn document_summary_requires_a_quote_from_a_read_section() {
 
 #[test]
 fn reviewer_cannot_attest_an_invented_note_total() {
-    for draft in ["999", "**999**", "Word count: 999", "В тексте 999 слов."] {
+    for draft in [
+        "999",
+        "**999**",
+        "Word count: 999",
+        "Word count: ٩٩٩",
+        "В тексте 999 слов.",
+    ] {
         let claim = [format!("{draft} [source](#citation-c33)")];
         let record = json!({"citationId":"c33","kind":"note","text":"The signal"});
         for v in [

@@ -12,6 +12,7 @@ enum Target<'a> {
 pub(super) struct Replacement<'a> {
     target: Target<'a>,
     next: &'a str,
+    bounded: bool,
     russian: bool,
 }
 
@@ -276,7 +277,11 @@ fn parse_command(clause: &str) -> Option<Replacement<'_>> {
         Some(previous) => Some(user_parameter(previous)?),
         None => None,
     };
-    let next = user_parameter(next)?;
+    let raw_next = next.trim();
+    let next = user_parameter(raw_next)?;
+    // The host cannot infer where a free-text value ends and another
+    // instruction begins. Only USER delimiters establish that boundary.
+    let bounded = next != raw_next || !next.contains(char::is_whitespace);
     let target = if let Some(fields) = group_label(&head, russian).filter(|_| previous.is_none()) {
         Target::Family(fields)
     } else {
@@ -295,6 +300,7 @@ fn parse_command(clause: &str) -> Option<Replacement<'_>> {
     };
     Some(Replacement {
         target,
+        bounded,
         next,
         russian,
     })
@@ -315,58 +321,79 @@ fn assignment(text: &str) -> Option<(&str, &str)> {
     Some((label, value))
 }
 
-// KakDela may use previous when a typed field had no stored attribute.
-// In Plumb, independently bind that value to the exact field and slot
-// named by USER. A model-proposed occurrence elsewhere is insufficient.
-pub(super) fn typed_previous<'a>(
-    request: &str,
-    fact: &'a Value,
-    args: &Value,
-) -> Option<(&'static str, &'a str)> {
-    let syntax = command_syntax(request)?;
-    if risky(request) || !syntax.names_memory || conflicting_tail(request) {
+// A stated previous value constrains an existing field even when the
+// model omits or changes "previous". Only an exact, single assignment can
+// supply a missing stored attribute. Never append over an occupied slot.
+pub(super) fn typed_base(request: &str, fact: &Value, args: &Value) -> Option<Value> {
+    let mut base = fact.clone();
+    let syntax = command_syntax(request);
+    let explicit = syntax.as_ref().and_then(|s| s.previous);
+    let text = string(fact, "text");
+    let slot = split_assignment(text).and_then(|(label, _)| binding::typed_field(&norm(label)));
+    let fields = args["attributes"].as_object();
+    if syntax.as_ref().is_some_and(|s| {
+        binding::words(s.next)
+            .map(norm)
+            .any(|word| super::independent_verb(&word))
+    }) {
         return None;
     }
+    if explicit.is_none() {
+        if slot.is_some_and(|field| {
+            fact["attributes"][field].is_null() && fields.is_some_and(|f| f.contains_key(field))
+        }) {
+            return None;
+        }
+        return Some(base);
+    }
+    let syntax = syntax?;
+    let fields = fields?;
+    if risky(request) || fields.len() != 1 {
+        return None;
+    }
+    let (field, proposed) = fields.iter().next()?;
     let label = memory_label(&syntax.head);
+    if binding::typed_field(label).is_some_and(|named| named != field) {
+        return None;
+    }
+    let previous = syntax.previous?.trim();
+    let next = syntax.next.trim();
+    let matches = |value: &str, supplied: &str| {
+        value == supplied
+            || field == "deadline" && super::date_forms(value).iter().any(|date| date == supplied)
+    };
+    if !matches(proposed.as_str()?, next) {
+        return None;
+    }
+    if let Some(stored) = fact["attributes"][field].as_str() {
+        return matches(stored, previous).then_some(base);
+    }
+
     let mut parts = binding::words(label);
     let position = if syntax.russian {
         parts.next()?
     } else {
         parts.last()?
     };
-    let field = binding::typed_field(position)?;
-    let (stored_label, old) = assignment(string(fact, "text"))?;
-    let previous = user_parameter(syntax.previous?)?;
-    let next = user_parameter(syntax.next)?;
-    if !fact["attributes"][field].is_null()
+    let (stored_label, old) = assignment(text)?;
+    if !syntax.names_memory
+        || binding::typed_field(position)? != field
         || memory_label(&norm(stored_label)) != label
         || whole(stored_label, old)
-        || previous != old && !(syntax.russian && binding::previous_genitive(old, previous))
+        || !matches(old, previous)
         || next == old
         || args["previous"].as_object()?.len() != 1
-        || args["attributes"].as_object()?.len() != 1
         || args["previous"][field].as_str() != Some(old)
-        || args["attributes"][field].as_str() != Some(next)
         || fact["attributes"].as_object()?.values().any(|other| {
             other
                 .as_str()
-                .is_some_and(|value| whole(value, old) || whole(old, value))
+                .is_none_or(|value| whole(value, old) || whole(old, value))
         })
     {
         return None;
     }
-    Some((field, old))
-}
-
-pub(super) fn needs_typed_previous(request: &str, fact: &Value, args: &Value) -> bool {
-    let explicit_old = command_syntax(request).is_some_and(|syntax| syntax.previous.is_some());
-    let slot = split_assignment(string(fact, "text"))
-        .and_then(|(label, _)| binding::typed_field(&norm(label)));
-    args["attributes"].as_object().is_some_and(|fields| {
-        fields.keys().any(|field| {
-            fact["attributes"][field].is_null() && (explicit_old || slot == Some(field.as_str()))
-        })
-    })
+    base["attributes"][field] = Value::from(old);
+    Some(base)
 }
 
 // A family is described by the request's field words. Its remaining label
@@ -453,7 +480,8 @@ impl Replacement<'_> {
         let body = string(fact, "text");
         let (label, old) = assignment(body)?;
         let supplied = string(args, "quote");
-        if !self.matches(fact)
+        if !self.bounded
+            || !self.matches(fact)
             || whole(label, old)
             || !args["sourceCitation"].is_null()
             || ["attributes", "previous"].iter().any(|field| {
@@ -474,6 +502,17 @@ impl Replacement<'_> {
             if *previous != old && !(self.russian && binding::previous_genitive(old, previous)) {
                 return None;
             }
+        } else if old.contains(char::is_whitespace)
+            && split_assignment(body)?
+                .1
+                .trim()
+                .trim_end_matches(['.', '!'])
+                == old
+        {
+            // A name resolves identity, never the end of a stored value.
+            // Preserve any trailing conditions unless the full old span was
+            // specified by USER or delimited in the original assignment.
+            return None;
         }
         if fact["attributes"].as_object().is_none_or(|fields| {
             fields.iter().any(|(field, attr)| {

@@ -330,7 +330,12 @@ This check alone cannot determine whether a paraphrase is accurate.
 [Literal corrections](../src-tauri/src/ai/chat/memory/replacement.rs)
 validate a model-selected action against one simple assignment in a current
 WORK fact. A new value must be supplied by the user. For a direct change the
-full label must match. After a clarification the reply must identify exactly
+full label must match. A new untyped phrase requires quotation marks in
+the user command. An existing untyped phrase requires the full old value
+in the command or an already delimited value in the record. Otherwise a
+second task or a trailing condition could be mistaken for part of a field.
+When the user specifies an old typed value, it must agree with the
+current field even if the tool omits its previous-value argument. After a clarification the reply must identify exactly
 one of the original live candidates by the distinguishing part of its label.
 A workspace name or an occurrence in the value supplies no authority. The
 stamp and revision must remain current. A conflicting instruction invalidates

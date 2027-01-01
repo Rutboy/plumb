@@ -859,14 +859,10 @@ fn mutate(db: &Connection, e: &Evidence, a: &Value, action: &str) -> Result<Outc
             if !a["attributes"].as_object().is_some_and(|o| !o.is_empty()) && old["text"] != quote {
                 return failed("ATTRIBUTES_REQUIRED");
             }
-            f = old.clone();
-            if let Some((field, previous)) = replacement::typed_previous(&m.request, old, a) {
-                // This is the verified preimage for patch(), not a separate
-                // write. A failed patch or stale revision persists neither.
-                f["attributes"][field] = json!(previous);
-            } else if replacement::needs_typed_previous(&m.request, old, a) {
+            let Some(base) = replacement::typed_base(&m.request, old, a) else {
                 return failed("PATCH_UNCLEAR");
-            }
+            };
+            f = base;
             if !patch(db, a, evidence, &mut f, false) {
                 return failed("PATCH_UNCLEAR");
             }
