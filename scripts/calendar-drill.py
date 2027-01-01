@@ -5,7 +5,9 @@ import http.client
 import os
 from pathlib import Path
 import shutil
+import socket
 import ssl
+import sys
 import subprocess
 import tempfile
 import threading
@@ -15,6 +17,11 @@ import radicale
 
 
 class Quiet(WSGIRequestHandler):
+    def get_environ(self):
+        env = super().get_environ()
+        env["drill.disconnect"] = lambda: self.connection.shutdown(socket.SHUT_RDWR)
+        return env
+
     def log_message(self, *args):
         pass
 
@@ -54,7 +61,7 @@ def feed(n):
             body + "END:VCALENDAR\n").replace("\n", "\r\n").encode()
 
 
-def drill(root):
+def drill(root, drop_create):
     if radicale.VERSION != "3.9.4":
         raise RuntimeError("Use Radicale 3.9.4")
     certificates(root)
@@ -72,6 +79,7 @@ level = error
     os.environ["RADICALE_CONFIG"] = str(config)
     counts = collections.Counter()
     writes = []
+    dropped = []
     def app(env, start):
         path = env["PATH_INFO"]
         method = env["REQUEST_METHOD"]
@@ -91,6 +99,16 @@ level = error
             return [data]
         if method in ("PUT", "DELETE"):
             writes.append((method, path, env.get("HTTP_IF_NONE_MATCH"), env.get("HTTP_IF_MATCH")))
+        if drop_create and method == "PUT" and not dropped and env.get("HTTP_IF_NONE_MATCH") == "*":
+            def accept_without_response(status, headers, exc_info=None):
+                if status.startswith("201 ") and not dropped:
+                    # Only the disposable TLS connection is closed. Radicale
+                    # must have accepted the create before any status reaches Plumb.
+                    env["drill.disconnect"]()
+                    dropped.append(status)
+                    raise ConnectionAbortedError("Intentional lost creation response")
+                return start(status, headers, exc_info)
+            return radicale.application(env, accept_without_response)
         return radicale.application(env, start)
 
     with make_server("127.0.0.1", 0, app, handler_class=Quiet) as server:
@@ -122,17 +140,28 @@ level = error
             subprocess.run(["cargo", "test", "--locked", "--manifest-path", "src-tauri/Cargo.toml",
                             "--lib", "independent::", "--", "--ignored", "--nocapture",
                             "--test-threads=1"], env=env, check=True, timeout=600)
-            if ([w[0] for w in writes] != ["PUT", "PUT", "PUT", "DELETE"] or
-                    len({w[1] for w in writes}) != 1 or writes[0][2] != "*" or
-                    not all(w[3] and w[3].startswith('"') for w in writes[1:]) or
-                    len({w[3] for w in writes[1:]}) != 3 or read("GET", writes[0][1])[0] != 404):
-                raise RuntimeError("Unexpected write sequence or remaining resource")
+            if len(dropped) != int(drop_create):
+                raise RuntimeError("The requested post-commit disconnect did not occur")
+            def check_resource(sequence, updates):
+                if ([w[0] for w in sequence] != ["PUT"] * (updates + 1) + ["DELETE"] or
+                        len({w[1] for w in sequence}) != 1 or sequence[0][2] != "*" or
+                        not all(w[3] and w[3].startswith('"') for w in sequence[1:]) or
+                        len({w[3] for w in sequence[1:]}) != updates + 1 or
+                        read("GET", sequence[0][1])[0] != 404):
+                    raise RuntimeError("Unexpected write sequence or remaining resource")
+            check_resource(writes[:4], 2)
+            check_resource(writes[4:], 3)
+            if writes[0][1] == writes[4][1]:
+                raise RuntimeError("Expected distinct event and series resources")
         finally:
             server.shutdown()
             thread.join()
-            print("Radicale", radicale.VERSION, dict(counts), "event writes", len(writes))
+            print("Radicale", radicale.VERSION, dict(counts), "event writes", len(writes),
+                  "accepted responses dropped", len(dropped))
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] not in ([], ["--drop-create-response"]):
+        raise SystemExit("usage: calendar-drill.py [--drop-create-response]")
     with tempfile.TemporaryDirectory() as folder:
-        drill(Path(folder))
+        drill(Path(folder), bool(sys.argv[1:]))

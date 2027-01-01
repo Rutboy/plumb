@@ -214,6 +214,163 @@ async fn radicale_calendar() {
             state.store().unwrap().snapshot(&ws).unwrap()["notes"][0]["id"],
             note
         );
+        // Exercise the same writing service against an independent server
+        // for a series and its exceptions, retaining the original occurrence.
+        let series_request = fresh();
+        intent.request_id = series_request.clone();
+        intent.event = None;
+        intent.expected_etag = None;
+        intent.input = json!({
+            "requestId":series_request,"title":"Studio","date":"2027-03-01","endDate":"2027-03-01",
+            "startTime":"09:00","endTime":"10:00","allDay":false,"timeZone":"UTC",
+            "recurrence":{"version":1,"unit":"DAY","interval":1,"startDate":"2027-03-01"}
+        });
+        let receipt = writer::submit(&state, &ws, &intent).await.unwrap();
+        assert_eq!(receipt["phase"], "confirmed", "{receipt}");
+        assert_eq!(writer::submit(&state, &ws, &intent).await.unwrap(), receipt);
+        let series_uid: String = state
+            .store()
+            .unwrap()
+            .db
+            .query_row(
+                "SELECT new_uid FROM dav_writes WHERE request=?",
+                [&series_request],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_ne!(series_uid, uid);
+        let read_series = || {
+            client
+                .get(format!("{base}tester/drill/{series_uid}.ics"))
+                .basic_auth("tester", Some("synthetic-pass"))
+                .send()
+        };
+        let data = read_series()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert!(data.contains(&format!("UID:{series_uid}")) && data.contains("RRULE:FREQ=DAILY"));
+        let series = events();
+        let first = &series[0];
+        assert!(series.as_array().unwrap().len() > 30);
+        assert_eq!(first["start"], "2027-03-01T09:00:00.000Z");
+        let material = fresh();
+        state.store().unwrap().mutate(&ws,serde_json::from_value(json!({
+            "kind":"linkMeetingNote","noteId":material,"id":first["id"],"title":"Series materials","audio":true
+        })).unwrap()).unwrap();
+        intent.event = Some(first["id"].as_str().unwrap().into());
+        intent.scope = "series".into();
+        intent.request_id = fresh();
+        intent.expected_etag = Some(first["davWrite"]["etag"].as_str().unwrap().into());
+        intent.input = json!({"action":"move","seriesTimeChanged":true,"title":"Rehearsal",
+            "date":"2027-03-01","endDate":"2027-03-01","startTime":"10:30","endTime":"12:00",
+            "allDay":false,"timeZone":"UTC","acknowledgeGuests":false});
+        let edit = writer::submit(&state, &ws, &intent).await.unwrap();
+        assert_eq!(edit["phase"], "confirmed", "{edit}");
+        let data = read_series()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        for field in [
+            "SUMMARY:Rehearsal",
+            "DTSTART:20270301T103000",
+            "DTEND:20270301T120000",
+            "RRULE:FREQ=DAILY",
+        ] {
+            assert!(data.contains(field), "{field}: {data}");
+        }
+        let edited = events();
+        assert_eq!(edited[0]["id"], first["id"]);
+        assert_eq!(edited[0]["noteId"], material);
+        assert_eq!(edited[0]["start"], "2027-03-01T10:30:00.000Z");
+        assert_eq!(edited[0]["end"], "2027-03-01T12:00:00.000Z");
+        intent.scope = "instance".into();
+        intent.request_id = fresh();
+        intent.expected_etag = Some(edited[0]["davWrite"]["etag"].as_str().unwrap().into());
+        intent.input["date"] = json!("2027-03-03");
+        intent.input["endDate"] = json!("2027-03-03");
+        intent.input["startTime"] = json!("14:00");
+        intent.input["endTime"] = json!("15:30");
+        let moved = writer::submit(&state, &ws, &intent).await.unwrap();
+        assert_eq!(moved["phase"], "confirmed", "{moved}");
+        let data = read_series()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert!(
+            data.contains("RECURRENCE-ID:20270301T103000")
+                && data.contains("DTSTART:20270303T140000"),
+            "{data}"
+        );
+        let current = events();
+        let mut matches = current
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|row| row["id"] == first["id"]);
+        let row = matches.next().unwrap();
+        assert!(matches.next().is_none());
+        assert_eq!(row["importKey"], edited[0]["importKey"]);
+        assert_eq!(row["start"], "2027-03-03T14:00:00.000Z");
+        assert_eq!(row["noteId"], material);
+        intent.request_id = fresh();
+        intent.expected_etag = Some(row["davWrite"]["etag"].as_str().unwrap().into());
+        intent.input = json!({"action":"delete","acknowledgeGuests":false});
+        let cancelled = writer::submit(&state, &ws, &intent).await.unwrap();
+        assert_eq!(cancelled["phase"], "confirmed", "{cancelled}");
+        let data = read_series()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert!(
+            data.contains("RECURRENCE-ID:20270301T103000") && data.contains("STATUS:CANCELLED")
+        );
+        let remaining = events();
+        assert!(remaining
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["id"] != first["id"]));
+        intent.scope = "series".into();
+        intent.request_id = fresh();
+        intent.event = Some(remaining[0]["id"].as_str().unwrap().into());
+        intent.expected_etag = Some(remaining[0]["davWrite"]["etag"].as_str().unwrap().into());
+        let removed = writer::submit(&state, &ws, &intent).await.unwrap();
+        assert_eq!(removed["phase"], "confirmed", "{removed}");
+        assert_eq!(writer::submit(&state, &ws, &intent).await.unwrap(), removed);
+        assert_eq!(read_series().await.unwrap().status().as_u16(), 404);
+        assert_eq!(events(), json!([]));
+        let store = state.store().unwrap();
+        for retained in [material, note] {
+            assert!(store
+                .db
+                .prepare("SELECT 1 FROM notes WHERE id=? AND deleted_at IS NULL")
+                .unwrap()
+                .exists([&retained])
+                .unwrap());
+            assert!(store
+                .db
+                .prepare("SELECT 1 FROM pending_audio_entries WHERE note_id=?")
+                .unwrap()
+                .exists([&retained])
+                .unwrap());
+        }
     };
     TEST_SECRETS
         .scope(
