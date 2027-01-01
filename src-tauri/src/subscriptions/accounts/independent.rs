@@ -32,7 +32,7 @@ async fn two_https_feeds() {
             assert_eq!(before["items"][0]["event"]["title"], "Control");
             let expand = |doc: &Value| {
                 let items = doc["items"].as_array().unwrap();
-                assert_eq!(items.len(), 2);
+                assert_eq!(items.len(), 3);
                 let series = items.iter().find(|i| i["uid"] == "rec").unwrap();
                 let rows = Engine::new()
                     .unwrap()
@@ -51,17 +51,19 @@ async fn two_https_feeds() {
             assert!(original["sourceInstanceId"].is_string());
             assert_eq!(moved["sourceInstanceId"], original["sourceInstanceId"]);
             assert_eq!(moved["start"], "2027-03-04T09:00:00.000Z");
-            let single = |doc: &Value| {
+            let single = |doc: &Value, uid: &str| {
                 doc["items"]
                     .as_array()
                     .unwrap()
                     .iter()
-                    .find(|i| i["recurring"] == false)
+                    .find(|i| i["recurring"] == false && i["uid"] == uid)
                     .unwrap()["event"]["title"]
                     .clone()
             };
-            assert_eq!(single(&v1), "Before");
-            assert_eq!(single(&v2), "After");
+            assert_eq!(single(&v1, "removed"), "Before");
+            assert_eq!(single(&v2, "added"), "After");
+            assert_eq!(single(&v1, "stable"), "Draft");
+            assert_eq!(single(&v2, "stable"), "Revised");
         })
         .await;
 }
@@ -144,6 +146,7 @@ async fn radicale_calendar() {
         intent.input["acknowledgeGuests"] = json!(false);
         let changed = writer::submit(&state, &ws, &intent).await.unwrap();
         assert_eq!(changed["phase"], "confirmed", "{changed}");
+        assert_eq!(writer::submit(&state, &ws, &intent).await.unwrap(), changed);
         let second = events()[0].clone();
         let body = remote()
             .await
@@ -160,8 +163,51 @@ async fn radicale_calendar() {
         intent.expected_etag = Some(second["davWrite"]["etag"].as_str().unwrap().into());
         intent.request_id = fresh();
         intent.input = json!({"action":"delete","acknowledgeGuests":false});
+        // Another client wins while the old projection is open. An attempt
+        // to delete against stale evidence must stop before any further PUT/DELETE.
+        let updated = body.replace("SUMMARY:First", "SUMMARY:Concurrent");
+        assert_ne!(body, updated);
+        client
+            .put(format!("{base}tester/drill/{uid}.ics"))
+            .basic_auth("tester", Some("synthetic-pass"))
+            .header("If-Match", intent.expected_etag.as_deref().unwrap())
+            .header("Content-Type", "text/calendar; charset=utf-8")
+            .body(updated)
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap();
+        let stale = writer::submit(&state, &ws, &intent).await.unwrap();
+        assert_eq!(stale["phase"], "failed", "{stale}");
+        assert_eq!(stale["problem"], "conflict", "{stale}");
+        assert_eq!(writer::submit(&state, &ws, &intent).await.unwrap(), stale);
+        assert!(remote()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .text()
+            .await
+            .unwrap()
+            .contains("SUMMARY:Concurrent"));
+        assert_eq!(events()[0]["noteId"], note);
+
+        intent.refresh = true;
+        intent.request_id = fresh();
+        let read = writer::submit(&state, &ws, &intent).await.unwrap();
+        assert_eq!(read["phase"], "confirmed", "{read}");
+        let latest = events()[0].clone();
+        assert_eq!(latest["id"], id);
+        assert_eq!(latest["noteId"], note);
+        assert_eq!(latest["title"], "Concurrent");
+        assert_ne!(latest["davWrite"]["etag"], second["davWrite"]["etag"]);
+        intent.expected_etag = Some(latest["davWrite"]["etag"].as_str().unwrap().into());
+        intent.refresh = false;
+        intent.request_id = fresh();
         let deleted = writer::submit(&state, &ws, &intent).await.unwrap();
         assert_eq!(deleted["phase"], "confirmed", "{deleted}");
+        assert_eq!(writer::submit(&state, &ws, &intent).await.unwrap(), deleted);
         assert_eq!(events(), json!([]));
         assert_eq!(remote().await.unwrap().status().as_u16(), 404);
         assert_eq!(

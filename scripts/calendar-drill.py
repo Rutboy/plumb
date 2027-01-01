@@ -44,6 +44,7 @@ def feed(n):
         body = event("control", "Control")
     else:
         body = event("rec", "Recurring", extra="RRULE:FREQ=DAILY;COUNT=3\n")
+        body += event("stable", "Draft" if n == 1 else "Revised", 5)
         if n == 1:
             body += event("removed", "Before")
         else:
@@ -121,10 +122,10 @@ level = error
             subprocess.run(["cargo", "test", "--locked", "--manifest-path", "src-tauri/Cargo.toml",
                             "--lib", "independent::", "--", "--ignored", "--nocapture",
                             "--test-threads=1"], env=env, check=True, timeout=600)
-            if ([w[0] for w in writes] != ["PUT", "PUT", "DELETE"] or
+            if ([w[0] for w in writes] != ["PUT", "PUT", "PUT", "DELETE"] or
                     len({w[1] for w in writes}) != 1 or writes[0][2] != "*" or
                     not all(w[3] and w[3].startswith('"') for w in writes[1:]) or
-                    writes[1][3] == writes[2][3] or read("GET", writes[0][1])[0] != 404):
+                    len({w[3] for w in writes[1:]}) != 3 or read("GET", writes[0][1])[0] != 404):
                 raise RuntimeError("Unexpected write sequence or remaining resource")
         finally:
             server.shutdown()
