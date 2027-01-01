@@ -53,6 +53,31 @@ At [7b5f85d](https://github.com/Rutboy/plumb/commit/7b5f85d58f9a2179d8527ee2c75a
 
 At the same KakDela revision, `lib/tools/tasks-{contracts,queries}.ts` and `work-context.ts` distinguish ordinary tasks from `BOARD_TASKS`. Only `work-aggregate.ts` adds zero-weight columns for notes. [Selection](../src-tauri/src/store/work/selection.rs) implements both contracts using the local checklist and folder preferences. Plumb keeps the existing unavailable response for a stale or inaccessible column filter to avoid disclosing its identity or claiming a verified zero. Task pages follow the reference order by effective date and task ID before the limit, including work context. [Calendar access tests](../src-tauri/src/ai/chat/tests/calendar_access.rs) cover historical links in mixed task and meeting answers under current grants and after revocation. [Routing](../src-tauri/src/ai/chat/routing.txt) and [review](../src-tauri/src/ai/chat/review.txt) distinguish missing placement from board membership.
 
+## Stage 5 · external integrations
+
+The comparison uses KakDela 3.1.1 at `3352679a0c42151764ebebb6d788dff994d4bc78`
+and Plumb 0.19.0 after [PR 26](https://github.com/Rutboy/plumb/pull/26),
+with a focused retest on 0.19.1.
+The following boundaries determine which comparisons are meaningful.
+
+| KakDela source | Plumb path | Evidence to compare |
+|---|---|---|
+| `lib/ai/provider-registry.ts`, `lib/ai/speech-provider.ts`, `lib/ai/chat/{provider,web-search-provider}.ts` | `src-tauri/src/ai/{transport,speech,chat/provider,chat/web}.rs` | Use the same model, request format, operation and synthetic input. Compare actual dispatches, accepted results and failures. The library vault replaces account credential storage. |
+| `lib/ai/chat/memory-decision.ts`, `lib/memory/service.ts` | `src-tauri/src/ai/chat/memory/` | Compare fact scope, receipt, source validity and subsequent recall across PostgreSQL and SQLite. A library replaces the account for preferences. WORK remains scoped to the authorized workspace. |
+| `lib/meeting-calendars/ics/worker.ts`, `lib/calendar/caldav/write-service.ts` | `src-tauri/src/subscriptions/`, `src-tauri/src/store/caldav/writes.rs` | Exercise the desktop scheduler while Plumb is running. Confirm the remote state independently of the local projection, including after a lost response. |
+
+KakDela separates proof selection in `lib/ai/chat/claim-support.ts` from
+memory receipts in `lib/ai/chat/memory-feedback.ts`. On desktop the Rust
+answer route can receive a proof envelope followed by the answer to an
+independent task. Version 0.19.1 filters that prefix before rendering the
+answer and receipt. There is still a difference for facts saved as plain
+text. KakDela can locate an old value with `previous` under a unique match.
+Plumb rejects an unverified preimage. A model-proposed substring alone
+cannot identify which field it represents.
+
+See the [acceptance record](release-validation.md#external-integrations-in-0190-and-0191)
+for the tested surfaces and outstanding provider checks.
+
 ## Design system parity
 
 The design-system review used the source revision above and Plumb 0.2.9 at

@@ -56,6 +56,68 @@ fn editor_profiles() {
     );
 }
 
+#[tokio::test]
+async fn credential_write_failure_keeps_previous_connection() {
+    let dir = tempfile::tempdir().unwrap();
+    let service = Service::fixture(dir.path());
+    let original = Provider::OpenAI;
+    let alternate = Provider::OpenRouter;
+    {
+        let state = service.0.lock().unwrap();
+        state
+            .vault
+            .set("selection", Some(original.account()))
+            .unwrap();
+        state
+            .vault
+            .set(original.account(), Some("original-key"))
+            .unwrap();
+        state
+            .vault
+            .set(alternate.account(), Some("alternate-key"))
+            .unwrap();
+    }
+
+    for (entry, change) in [
+        (
+            "audio-version",
+            Change::Select {
+                provider: Some(alternate),
+            },
+        ),
+        (
+            "selection",
+            Change::Select {
+                provider: Some(alternate),
+            },
+        ),
+        (
+            original.account(),
+            Change::Save {
+                provider: original,
+                key: "replacement-key".into(),
+            },
+        ),
+    ] {
+        service.0.lock().unwrap().vault.reject_fixture_write = Some(entry);
+        assert!(matches!(
+            service.configure(Some(change)).await,
+            Err(Error::Credentials)
+        ));
+        let settings = service.configure(None).await.unwrap();
+        assert_eq!(
+            serde_json::to_value(settings).unwrap(),
+            json!({"provider":original.account(),"hasKey":true})
+        );
+        let id = service.prepare().unwrap();
+        let _stop = service.begin(id).unwrap();
+        let (provider, key) = service.credential(id).await.unwrap();
+        assert_eq!(provider, original);
+        assert_eq!(key.as_str(), "original-key");
+        service.cancel(id);
+    }
+}
+
 #[cfg(any(windows, target_os = "macos"))]
 #[tokio::test]
 async fn isolated_os_credentials() {

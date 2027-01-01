@@ -105,6 +105,8 @@ pub(crate) struct Vault {
     service: String,
     #[cfg(test)]
     pub(crate) fixture: Option<CredentialFixture>,
+    #[cfg(test)]
+    reject_fixture_write: Option<&'static str>,
 }
 impl Vault {
     pub(crate) fn scoped(root: &Path, namespace: &str) -> Self {
@@ -117,6 +119,8 @@ impl Vault {
             ),
             #[cfg(test)]
             fixture: None,
+            #[cfg(test)]
+            reject_fixture_write: None,
         }
     }
     pub(crate) fn entry(&self, name: &str) -> Result<keyring::Entry> {
@@ -139,6 +143,9 @@ impl Vault {
     pub(crate) fn set(&self, name: &str, value: Option<&str>) -> Result<()> {
         #[cfg(test)]
         if let Some(fixture) = &self.fixture {
+            if self.reject_fixture_write == Some(name) {
+                return Err(Error::Credentials);
+            }
             let mut rows = fixture.lock().unwrap();
             if let Some(value) = value {
                 rows.insert(name.to_owned(), Zeroizing::new(value.to_owned()));

@@ -365,6 +365,53 @@ Run `npm run rust:test -- --lib -- calendar_access chat_grants_do_not simultaneo
 
 Run `npm test -- src/components/calendar-settings.test.tsx src/components/meeting-dialog.test.tsx`. Use `npm run test:desktop -- --calendar-access` with a fresh Windows executable, matching PLUMB_TEST_INSTALL and an absent PLUMB_TEST_LIBRARY directory. The harness verifies the native media path, then seeds an offline account inventory between launches. It checks both settings entry points, a failed save and retry, scope expansion, removal, reselection, restart, reconnection and revocation. No account secret is seeded. The regular `--calendar-import` scenario also cancels a rule change, replaces a weekly rule, and verifies all seven days, the original UUID and linked audio note across a fifth launch. Check edited and deleted days and restore without consent in the native regression suite. Run the Meetings, workspace and Chat WebView2 checks in separate profiles. Use authorized disposable accounts for live provider checks.
 
+### External integration acceptance
+
+Use the [configured profiles](architecture.md#external-request-boundaries)
+and record each product and platform separately. The Windows smoke harness
+blocks external requests. Run live checks in an isolated normal desktop build
+with its own application ID and fresh absolute library path. Use separate
+libraries for Yandex Calendar and Yandex 360. Verify the resolved media root
+before adding fixtures. Use a disposable KakDela database and storage root.
+
+An ordinary desktop connection requires an account dedicated to testing.
+The initial connection can select the primary calendar or several collections
+and start background reads. A fresh library alone does not restrict those
+requests. If consent covers only one empty calendar in an existing account,
+use a separate operator-controlled process without the scheduler. Require
+explicit discovery permission, an unambiguous collection and a successful
+empty check. Reject REPORT outside that collection and object requests
+outside the new test UID before sending. Stop if any boundary cannot be
+enforced. Do not copy calendar names, addresses or credentials into logs.
+
+1. Before entering any secret, run `npm run rust:test -- --lib -- isolated_os_credentials isolated_subscription_credentials isolated_caldav_credentials credential_write_failure_keeps_previous_connection discovery_and_writes_with_task_local_credentials --test-threads=1`.
+   The first three exercise the OS store. The last two isolate error handling
+   and DAV transport. If only the OS tests fail, repeat on a clean OS profile
+   without deleting existing credentials. A transport test using a temporary
+   in-memory credential cannot certify the OS store.
+2. Keep live credentials out of CI, command lines, screenshots, traces and
+   reports. Use the approved dedicated accounts and spending limits. Check
+   both model IDs before generation. Count each dispatch, including retries,
+   speech segments, tool continuations, web calls and proof checks. Compare
+   usage with the provider ledger. Mark missing charges as unknown. Stop on
+   unexpected data disclosure or an unresolved paid request.
+3. Use the [fixed bilingual dialogues](external-memory-cases.md) in both
+   products. Inspect memory before and after each turn, the operation receipt
+   and the validity of any source. Test editor actions, conversation history,
+   local search, proof links, public search, documents, speech, media,
+   confirmed actions and cancellation on the same fixtures.
+4. For ICS keep one feed unchanged as a control. Publish a second revision of
+   the other feed with a moved occurrence, addition, edit and removal. Observe
+   a scheduled refresh, failure and recovery, then replace its URL, disconnect,
+   restart and restore. Check retained materials and the new secret requirement.
+   For CalDAV follow the provider drill below and the
+   [calendar evidence checklist](meetings-parity.md#приёмка-внешних-календарей).
+5. Record a case ID, build SHA and version, OS, architecture, WebView version,
+   provider, model or server version, safe profile alias, initial state,
+   expected and observed outcomes, request count, cost and sanitized evidence.
+   Use PASS, FAIL, BLOCKED or a justified NOT APPLICABLE. Keep service results
+   separate from local tests and from other providers.
+
 ### CalDAV write acceptance
 
 Run `npm test -- src/lib/calendar/caldav src/components/meeting-dialog.test.tsx src/components/meetings/dav-move.test.tsx src/components/calendar-settings.test.tsx` and `npm run rust:test -- --lib -- caldav subscriptions::accounts`. Use the full Rust suite for upgrades, backups, history and attachment integrity. The TLS fixtures exercise conditional headers, server normalization, missing proofs, narrower resource privileges, response loss, retry limits and projection. The Meetings desktop smoke exercises receipt fencing through Tauri by delivering a synthetic request after its check and again after restart. The calendar-wire smoke covers offline restored calendars. It does not certify remote writes on a real provider.

@@ -1165,6 +1165,92 @@ async fn retry_only_after_verified_absence_and_same_payload_over_tls() {
 
 #[cfg(any(windows, target_os = "macos"))]
 #[tokio::test]
+async fn accepted_create_with_unquoted_etag_is_not_replayed() {
+    use crate::subscriptions::{transport, wire};
+    let dir = tempfile::tempdir().unwrap();
+    let (state, ws) = wire::library(dir.path());
+    let mut created = None;
+    let (url, cert, thread) = wire::scripted(
+        vec![(200, String::new(), String::new()); 6],
+        "fixture.example.test",
+        move |raw, _| {
+            let (head, body) = raw.split_once("\r\n\r\n").unwrap();
+            let mut first = head.split_whitespace();
+            let method = first.next().unwrap();
+            let path = first.next().unwrap();
+            match method {
+                "PROPFIND" => {
+                    assert_eq!(path, "/");
+                    let props = r#"<d:resourcetype><c:calendar/></d:resourcetype><c:supported-calendar-component-set><c:comp name="VEVENT"/></c:supported-calendar-component-set><d:current-user-privilege-set><d:privilege><d:bind/></d:privilege></d:current-user-privilege-set>"#;
+                    (207, String::new(), xml(&response("/", props)))
+                }
+                "PUT" => {
+                    assert!(head.to_ascii_lowercase().contains("if-none-match: *"));
+                    assert!(!body.is_empty());
+                    assert!(created
+                        .replace((path.to_owned(), body.to_owned()))
+                        .is_none());
+                    (201, String::new(), String::new())
+                }
+                "GET" => {
+                    let (resource_path, resource_body) = created.as_ref().unwrap();
+                    assert_eq!(path, resource_path);
+                    (200, "ETag: 1798758186123\r\n".into(), resource_body.clone())
+                }
+                _ => panic!("unexpected fixture operation"),
+            }
+        },
+    );
+    let run = async {
+        let mut connection = secret();
+        connection.server = url;
+        connect(&state, &ws, connection, None).await.unwrap();
+        let settings = db::settings(&state.store().unwrap().db).unwrap();
+        let account = &settings["integrations"][0];
+        let request = uuid::Uuid::new_v4().to_string();
+        let mut intent: db::writes::Intent = serde_json::from_value(json!({
+            "requestId":request,"calendar":account["selectedCalendarIds"][0],"revision":account["revision"],
+            "scope":"instance","day":"2026-06-11","input":{"requestId":request,"date":"2026-06-11",
+            "endDate":"2026-06-11","startTime":"09:00","endTime":"10:00","allDay":false,"timeZone":"UTC",
+            "title":"Synthetic create"}
+        }))
+        .unwrap();
+        let unknown = json!({"phase":"unknown","problem":"validator","retryable":false});
+        assert_eq!(writer::submit(&state, &ws, &intent).await.unwrap(), unknown);
+        state
+            .store()
+            .unwrap()
+            .db
+            .execute("UPDATE dav_writes SET due=0 WHERE request=?", [&request])
+            .unwrap();
+        let job = db::writes::recovery(&mut state.store().unwrap().db, "CALDAV")
+            .unwrap()
+            .unwrap();
+        assert_eq!(job.attempts, 1);
+        assert_eq!(writer::run(&state, job, None).await.unwrap(), unknown);
+        intent.retry = true;
+        assert_eq!(writer::submit(&state, &ws, &intent).await.unwrap(), unknown);
+        assert_eq!(
+            state.store().unwrap().snapshot(&ws).unwrap()["events"],
+            json!([])
+        );
+    };
+    TEST_SECRETS
+        .scope(Default::default(), transport::TEST_ROOT.scope(cert, run))
+        .await;
+    let requests = thread.join().unwrap();
+    let methods: Vec<_> = requests
+        .iter()
+        .map(|r| r.split_whitespace().next().unwrap())
+        .collect();
+    assert_eq!(
+        methods,
+        ["PROPFIND", "PROPFIND", "PUT", "GET", "PROPFIND", "GET"]
+    );
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+#[tokio::test]
 async fn resource_guards_over_tls() {
     use crate::subscriptions::{transport, wire};
     let _guard = crate::ai::VAULT_TEST.lock().await;

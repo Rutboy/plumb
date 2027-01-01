@@ -746,6 +746,13 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
             {
                 String::new()
             } else {
+                let raw_text = if !evidence.memory.feedback.is_empty()
+                    && memory::mixed(&evidence.memory.request)
+                {
+                    super::answer::without_memory_proof_prefix(raw_text, &question)
+                } else {
+                    raw_text
+                };
                 memory::filtered(raw_text, &evidence.memory)
             };
             let text = filtered.as_str();

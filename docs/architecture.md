@@ -106,6 +106,27 @@ For a remote projection, resolve a calendar by stable source identity plus provi
 
 Typed commands belong in `src/model.ts` and `src/platform.ts`. Tauri owns user-initiated file selection and the native service boundary. Rust owns validation, credentials, transport and reconciliation. The Store owns transactional publication and backup compatibility. Introduce each type with its first real producer and consumer. Keep the existing local calendar and bounded file parser operational throughout the transition.
 
+## External request boundaries
+
+The editor, Chat and speech use the same selected connection, with distinct
+request formats. These are the configured profiles for the
+[external checks](build.md#external-integration-acceptance).
+
+| Connection | Editor | Chat and isolated web search | Speech |
+|---|---|---|---|
+| OpenAI | Responses, `gpt-6-luna` | Responses, `gpt-6-luna` | Multipart, `gpt-transcribe` |
+| OpenRouter | Chat Completions, `openai/gpt-6-luna-pro` | Responses, `openai/gpt-6-luna-pro` | JSON audio, `openai/gpt-transcribe` |
+
+The [editor transport](../src-tauri/src/ai/transport.rs) rechecks the
+connection before each attempt. A connection error or a classified 429 rate
+limit permits up to three attempts in total. After a successful HTTP status,
+the response reader owns the outcome, even if the stream fails before the
+first visible token. Count [Chat](../src-tauri/src/ai/chat/provider.rs)
+tool continuations, proof checks and search separately from retries. A
+failed vault write cannot authorize a different provider. The
+[credential regression](../src-tauri/src/ai/tests.rs) checks which native
+credential the next operation actually receives.
+
 ## Optional editor AI
 
 The editable note editor owns the prompt, scope, commands and diff. Opening a menu, typing a draft, selecting a provider, storing a key and returning from settings send no note content. Only a preset, submit or explicit retry resolves the selection to Markdown. Without a text selection the request contains the current note body. Continuation adds a unique cursor marker to that copy. Neither the title, other notes, attachment bytes nor private task and link identifiers are loaded as extra context. Markdown itself can contain sensitive data, links and attachment references.
@@ -280,6 +301,16 @@ The Chat decoder has a 20-minute budget for local work. It pauses accounting whi
 During a media tool, Send can append up to four instructions totaling 32,000 UTF-16 units, including a file-only follow-up. The snapshot for the turn holds up to ten files with at most three recordings. The next tool round can read newly admitted versions using the extended catalogue. Files stay grouped with their instructions. They cannot reopen a used search or add action types. Clearing the composer exposes Stop. The final synthesis receives all accepted instructions. Each summary pass uses a fixed question. A late instruction can require additional paid text stages within the same budget. Confirmed speech stays reusable. An explicit request to show the saved answer reads the most recent recording attempt from SQLite even after other conversation turns. Transcript tools return up to 6,000 units inline. Longer transcripts or explicit requests produce local MD or TXT downloads. A failed summary can still offer the confirmed transcript. Saving a response as a note excludes downloads.
 
 ### Memory V1
+
+When a memory operation and a separate task share a turn, the host renders
+the operation receipt. The [answer filter](../src-tauri/src/ai/chat/answer.rs)
+recognizes a leading fenced JSON envelope containing only internal source
+proofs, followed by a separate prose answer. It discards the envelope and
+routes the prose through the usual checks. It never trusts a quote from the
+discarded envelope. Requests for JSON, ordinary code samples and fences
+inside prose retain their content. The [model guide](../src-tauri/src/ai/chat/memory/guide.txt)
+requests complete evidence for a correction or a confirmed note read.
+Neither the guide nor the filter grants mutation authority.
 
 A confirmed standalone USER agreement can be acknowledged by its committed receipt. A memory search hit from the same year is not evidence that the new statement describes that older fact. The receipt guard checks that the saved quote covers the statement, with only agreement framing and final punctuation outside it. Automatic decisions still continue inference. A separate task, workspace reads, a failed operation, a skipped decision or a canonical-source extraction cannot acquire this shortcut. Follow-up admission resets the guard. Scope, revision, authorization, privacy checks and the explicit completion rule are unchanged.
 

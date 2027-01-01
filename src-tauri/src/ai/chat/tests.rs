@@ -418,7 +418,11 @@ fn observed_server(
                     json!([{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Found [source](#citation-c1)"}]}])
                 }
             };
-            events.push(json!({"type":"response.completed","response":{"status":"completed","output":output}}));
+            if output["type"] == "response.incomplete" {
+                events.push(output);
+            } else {
+                events.push(json!({"type":"response.completed","response":{"status":"completed","output":output}}));
+            }
             let body = events
                 .iter()
                 .map(|event| format!("data: {event}\r\n\r\n"))

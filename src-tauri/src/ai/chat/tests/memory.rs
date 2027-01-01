@@ -1151,6 +1151,45 @@ async fn skip_does_not_mutate_or_report_success() {
     assert!(!row["answer"].as_str().unwrap().contains("Запомнил"));
 }
 
+#[tokio::test]
+async fn incomplete_follow_up_after_skip_never_confirms_or_replays_a_save() {
+    let (dir, store) = library();
+    let p = Provider::OpenAI;
+    let ws = workspace(&store.db);
+    let run = create_run(
+        &store.db,
+        "We confirmed the new delivery date for Friday. Rephrase this.",
+        &ws,
+        p,
+    );
+    let store = Mutex::new(store);
+    let wire = scripted_run(
+        &store,
+        &configured(&dir, p).await,
+        run,
+        vec![
+            tool("decision", json!({"action":"skip"})),
+            json!({"type":"response.incomplete","response":{"status":"incomplete","output":[]}}),
+        ],
+    )
+    .await;
+    assert_eq!(wire.len(), 2);
+    assert_eq!(wire[0]["tool_choice"]["name"], "memory");
+    let db = &store.lock().unwrap().db;
+    let row = &rows(db, &run.to_string(), i64::MAX).unwrap()[0];
+    assert_eq!(row["status"], "failed");
+    assert_eq!(row["error"], "INVALID_RESPONSE");
+    assert_eq!(row["answer"], "");
+    assert_eq!(count(db, "memory_facts"), 0);
+    assert_eq!(count(db, "memory_operations"), 0);
+    assert_eq!(count(db, "chat_receipts"), 2);
+    assert!(db
+        .prepare("SELECT 1 FROM chat_receipts WHERE run=? AND step='round1' AND outcome='unknown'")
+        .unwrap()
+        .exists([run.to_string()])
+        .unwrap());
+}
+
 #[test]
 fn reindex_projects_only_surviving_facts_and_checks_live_space() {
     let (dir, store) = library();
@@ -2145,4 +2184,75 @@ fn deadline_locator_cannot_rename_a_subject_or_substitute_the_neighbour() {
     }
     assert!(db.prepare("SELECT 1 FROM memory_facts WHERE revision=2 AND attributes->>'subject'='перевод справочника' AND attributes->>'deadline'='2028-05-27'").unwrap().exists([]).unwrap());
     assert_eq!(count(db, "memory_changes"), 3);
+}
+
+#[tokio::test]
+async fn mixed_memory_reply_drops_only_internal_proof_prefix() {
+    let envelope = r#"{"blocks":[{"kind":"sourced","support":[{"citationId":"c1","quote":"Nina leads a different exhibit"}]}]}"#;
+    let fenced = format!("```json\n{envelope}\n```");
+    let ordinary = format!("```json\n{}\n```", r#"{"blocks":[{"text":"морось"}]}"#);
+    let code = "```js\nconsole.log('морось');\n```";
+    let prose = "«Drizzle» по-русски — «морось».";
+    for (task, draft, visible) in [
+        (
+            "translate “drizzle” into Russian",
+            format!("{fenced}\n\n{prose}"),
+            prose.to_owned(),
+        ),
+        (
+            "show the result as JSON and explain it",
+            format!("{fenced}\n\n{prose}"),
+            format!("{fenced}\n\n{prose}"),
+        ),
+        (
+            "translate “drizzle” into Russian",
+            format!("{ordinary}\n\n{prose}"),
+            format!("{ordinary}\n\n{prose}"),
+        ),
+        (
+            "translate “drizzle” into Russian",
+            format!("{code}\n\n{prose}"),
+            format!("{code}\n\n{prose}"),
+        ),
+        (
+            "translate “drizzle” into Russian",
+            format!("{prose}\n\n{fenced}"),
+            format!("{prose}\n\n{fenced}"),
+        ),
+    ] {
+        let (dir, store) = library();
+        let db = &store.db;
+        let run = create_run(
+            db,
+            &format!("Remember that Nina leads the monthly exhibit, and {task}."),
+            &workspace(db),
+            Provider::OpenAI,
+        );
+        let store = Mutex::new(store);
+        let wire = scripted_run(
+            &store,
+            &configured(&dir, Provider::OpenAI).await,
+            run,
+            vec![
+                tool(
+                    "save-exhibit",
+                    json!({"action":"save","quote":"Nina leads the monthly exhibit","finish":false}),
+                ),
+                assistant(&draft),
+            ],
+        )
+        .await;
+        assert_eq!(wire.len(), 2);
+        let db = &store.lock().unwrap().db;
+        let row = &rows(db, &run.to_string(), i64::MAX).unwrap()[0];
+        assert_eq!(row["status"], "completed");
+        assert_eq!(row["answer"], format!("{visible}\n\nRemembered."));
+        assert_eq!(count(db, "memory_facts"), 1);
+        assert!(db
+            .prepare("SELECT 1 FROM memory_operations WHERE run=? AND code='SAVED' AND status='SUCCEEDED'")
+            .unwrap()
+            .exists([run.to_string()])
+            .unwrap());
+        assert_eq!(row["sources"], json!([]));
+    }
 }
