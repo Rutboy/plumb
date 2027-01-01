@@ -70,13 +70,12 @@ KakDela separates proof selection in `lib/ai/chat/claim-support.ts` from
 memory receipts in `lib/ai/chat/memory-feedback.ts`. On desktop the Rust
 answer route can receive a proof envelope followed by the answer to an
 independent task. Version 0.19.1 filters that prefix before rendering the
-answer and receipt. There is still a difference for facts saved as plain
-text. KakDela can locate an old value with `previous` under a unique match.
-Plumb rejects an unverified preimage. A model-proposed substring alone
-cannot identify which field it represents.
+answer and receipt.
+For stage 5.1 the reference remains 3352679. Its `lib/memory/service.ts` (lines 363–390) searches for a single occurrence of a previous value. The native [replacement path](../src-tauri/src/ai/chat/memory/replacement.rs) additionally binds the value to the user's assignment label because model calls can omit the previous attribute or name the wrong field. [Clarification](../src-tauri/src/ai/chat/memory/clarification.rs) adapts `lib/memory/clarification.ts` to local revisions and the library stamp. The correction handles a single unambiguous token. It does not expose a general text editor.
 
-See the [acceptance record](release-validation.md#external-integrations-in-0190-and-0191)
-for the tested surfaces and outstanding provider checks.
+KakDela `lib/calendar/caldav/write-service.ts` and `write-policy.ts` require a strong tag when reading back a write. The [desktop writer](../src-tauri/src/subscriptions/accounts/writer.rs) can also verify a creation as read-only under the [restricted protocol](meetings-parity.md#запись-в-яндекс-календарь-и-caldav). The server may discard the client proof and add owner metadata. Only a verified first Yandex 201 with matching independent reads and supported fields can use the separate comparison. Existing-event mutations retain the original validator policy.
+
+See the [stage 5.1 evidence](release-validation.md#stage-51-external-integrations) and the original stage 5 record below it.
 
 ## Design system parity
 

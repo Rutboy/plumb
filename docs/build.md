@@ -412,6 +412,17 @@ enforced. Do not copy calendar names, addresses or credentials into logs.
    Use PASS, FAIL, BLOCKED or a justified NOT APPLICABLE. Keep service results
    separate from local tests and from other providers.
 
+#### Disposable independent HTTPS drill
+
+After the normal Rust and frontend setup, use Python 3.14 in an isolated virtual environment with OpenSSL on PATH (Git for Windows also works). Run from the repository root.
+
+```sh
+python -m pip install --only-binary=:all: radicale==3.9.4
+python scripts/calendar-drill.py
+```
+
+This optional test dependency is outside the application. The [drill](../scripts/calendar-drill.py) binds an ephemeral loopback port, uses a disposable CA and temporary Radicale storage and removes them on exit. The [native tests](../src-tauri/src/subscriptions/accounts/independent.rs) use a task-local certificate and synthetic DAV credentials. The secondary reader checks creation, time change and deletion. The driver checks the number and preconditions of writes. A second test reads a fixed control and a changing HTTPS feed with an outage, malformed version, moved instance and access denial. Run the normal app separately to verify scheduling, native credential persistence and lifecycle on both platforms. Keep any provider-specific test outside CI.
+
 ### CalDAV write acceptance
 
 Run `npm test -- src/lib/calendar/caldav src/components/meeting-dialog.test.tsx src/components/meetings/dav-move.test.tsx src/components/calendar-settings.test.tsx` and `npm run rust:test -- --lib -- caldav subscriptions::accounts`. Use the full Rust suite for upgrades, backups, history and attachment integrity. The TLS fixtures exercise conditional headers, server normalization, missing proofs, narrower resource privileges, response loss, retry limits and projection. The Meetings desktop smoke exercises receipt fencing through Tauri by delivering a synthetic request after its check and again after restart. The calendar-wire smoke covers offline restored calendars. It does not certify remote writes on a real provider.

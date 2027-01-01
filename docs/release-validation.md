@@ -1,5 +1,168 @@
 # Plumb · release validation
 
+## Stage 5.1 external integrations
+
+**NO-GO.** Plumb 0.19.1, schema 28. No release, migration or provider change.
+The original [stage 5 record](#external-integrations-in-0190-and-0191)
+remains below. The base is [9f45071](https://github.com/Rutboy/plumb/commit/9f450714303c6f3236e2b515909c26c82cd31af7).
+The reference is KakDela 3.1.1 at `3352679a0c42151764ebebb6d788dff994d4bc78`.
+The [audit](product-parity-audit.md) retains NOT VERIFIED for I07, R09 and M43–M45.
+
+### Memory and provider evidence
+
+Windows x64, 1 January 2027. The [case ledger](external-memory-observations.csv)
+records each submitted dialogue by product, language and sample. Join its case
+column to the [frozen inputs, starting states and expectations](external-memory-cases.md).
+All rows use the OpenAI Responses profile `gpt-6-luna`. POSTs include
+continuations. There were no remote calendar mutations in these runs.
+PASS and FAIL describe observations on the indicated probes. They do not
+certify the later revision. No user library was used.
+
+| Run | Input | Cached subset | Output | POSTs | Estimated USD | Result |
+|---|---:|---:|---:|---:|---:|---|
+| REF51, isolated PostgreSQL | 1,632,255 | 643,878 | 15,914 | 91 | 0.11323348 | 53 turns completed, 12 failed. Four R06 and four R07 corrections failed. |
+| OA51-1, Rust diagnosis | 374,184 | 345,041 | 5,209 | 25 | 0.00896921 | Seven of eight observations passed. R15 EN could not establish the source fact. |
+| OA51-2, fresh libraries | 383,319 | 367,352 | 5,491 | 26 | 0.00801572 | Same R15 failure. R02 RU stopped the run after an incomplete stream. |
+| Total | 2,389,758 | 1,356,271 | 26,614 | 142 | 0.13021841 | Actual invoice unknown. No OpenRouter traffic. |
+
+One separate model-list GET confirmed both requested model IDs. The estimates
+use [standard token prices](https://developers.openai.com/api/docs/models/gpt-6-luna)
+of USD 0.10, 0.01 and 0.50 per million uncached input, cached input and output
+tokens respectively. No separate cache-write breakdown was captured. Reasoning
+is already included. The USD 10 ceiling is a spending limit, not a charge.
+
+The SHA in the CSV is the source anchor. Instrumented test binaries also
+included request guards, fixture seeding and counters. OA51-1 used the work in
+progress on top of the base. OA51-2 used the Memory source of
+[f4de380](https://github.com/Rutboy/plumb/commit/f4de3800b1a305694a63d58c7f7c9c7d8fea62a5).
+Their SHA-256 digests in order were
+`5bcc65d12c366ab674a77fb13de67ad0395e05ef874f71157f7da5bd3ad6f43e` and
+`17a3b38042e6b4ea508bbe4f974f896a60654a2a84303265a07bfef69aa8e5b0`.
+Credentials were supplied to the outbound adapter in the test process.
+These checks cannot establish key persistence or renderer privacy.
+
+R06 had no typed old attribute, and model calls could omit the old value.
+The old path rejected the preimage or tried to add a field. R07 also lost
+the connection between the update and the short project reply. The
+[native correction](../src-tauri/src/ai/chat/memory/replacement.rs) takes
+the replacement from the user command and checks the assignment in the
+selected fact. It rejects ambiguous spans and competing structured fields.
+R06 and R07 each changed just the intended fact in both languages on two
+independent Plumb runs. The tests checked the UUID and revision, the other
+fact, an UPDATED receipt and the visible answer. In KakDela, three R07
+follow-ups failed with PROVIDER_INVALID_RESPONSE. The fourth returned
+UNSUPPORTED. Neither product gets credit for matching a failure.
+
+R09 returned the translation and receipt without an internal envelope.
+R15 RU invalidated the old citation after editing. R15 EN twice returned
+NO_EVIDENCE on the setup note, so the subsequent stale-link check was
+blocked. For R02 RU, the second HTTP 200 stream ended incomplete. The
+provider receipt was unknown and no fact or success receipt appeared.
+The harness stopped without replay. Review then reproduced two unsafe
+paths in the initial patch. A value could stand in for the project name,
+and a trailing cancellation could be mistaken for an independent task.
+[77b94ba](https://github.com/Rutboy/plumb/commit/77b94ba0bb418164e2d2015ea27191cdd6a383b2)
+requires an exact name and rejects conflicting instructions. The earlier
+R06/R07 results need live confirmation on this revision.
+
+The following matrix expands over **each** ID in each row, each language
+and every required repeat in the frozen corpus. For every cell absent from
+the ledger the result is BLOCKED, with zero submissions, mutations and cost.
+No score uses a blocked cell as a success.
+
+| Product and OS | Profile | IDs | Missing evidence |
+|---|---|---|---|
+| Plumb Windows | OpenAI | R01–R24 | Ledger covers R02 RU once and R06, R07, R09, R15 twice in RU and EN. Remaining cases stopped at R02. Final correction retest outstanding. |
+| KakDela Windows | OpenAI | R01–R24 | R12 and R15–R18, R21–R22, R24 lack a completed controlled setup. R12 needs a pre-dispatch privacy guard. R08 EN sample 2 removed the fact but the follow-up incorrectly denied the change. |
+| Both products Windows | OpenRouter | R01–R24 | No funded test profile. The configured model is `openai/gpt-6-luna-pro`. No substitution. |
+| Plumb macOS | Both profiles | R01–R24 | No isolated interactive macOS environment. |
+
+### Calendar evidence
+
+All live Yandex rows use one restricted collection, Windows x64, the
+personal Calendar service (server build undisclosed) and synthetic events
+without attendees. Only discovery, the authorized collection and the
+test objects were in scope. No scheduler ran against the personal account.
+Counts include the separate verification client. No invitations were sent.
+
+| ID | Input and expected result | Observed requests and mutations | Status |
+|---|---|---|---|
+| YA51-01 | Empty collection, discovery and independent check | 4 native reads and 1 independent read. One writable VEVENT collection. | PASS |
+| YA51-02 | First conditional create, 09:00 UTC, read back and confirm | 12 native requests including one PUT 201, 1 independent read. GET 200, no strong tag, changed body, unknown receipt. | FAIL |
+| YA51-03 | Verify first object and locate source of mismatch | Five checks of 3 native and 3 independent reads each. Same unquoted numeric tag in GET, PROPFIND and REPORT. UID, href, interval and title matched. The server added an owner and timezone and stripped X-PLUMB-OPERATION. | PASS for identification |
+| YA51-04 | Check the new comparator on the first resource | 4 native and 3 independent reads. The comparison with a reconstructed input and the REPORT check succeeded. | PASS for readback only |
+| YA51-05 | Second authorized, distinct event at 12:00 UTC, first verified as the only prior object | 13 native requests including one PUT 201 and 4 independent reads. GET 200 and REPORT 207. The independent client verified the new event. Plumb reported conflict and left the receipt unknown. | FAIL |
+| YA51-06 | Inspect two existing objects without resending either write | Two rounds of 9 native and 3 independent reads. In six counted responses the UID query returned both resources. Exactly one matched the UID, href and tag. DTSTAMP could change between reads. | PASS for diagnosis |
+| YA51-07 | [b8e1c25](https://github.com/Rutboy/plumb/commit/b8e1c253ae6436f8aaa39f2f5c87da24a208d8aa), recheck both existing resources without another write | 9 native and 3 independent reads, zero mutations. Both reconstructed inputs matched GET. All six UID REPORT comparisons passed. | PASS for live comparison only |
+| REF51-YA | Same service via the reference transport | Three discovery attempts stopped at peer verification before an authenticated read completed. No mutations. The reference code requires a strong tag. | BLOCKED |
+| DAV51 | [Disposable Radicale 3.9.4](../scripts/calendar-drill.py), empty calendar, create, repeat receipt, move, delete | 1 MKCALENDAR, 14 PROPFIND, 9 GET, 3 REPORT, 2 PUT, 1 DELETE per completed run. Independent GETs verified times, UID and absence. Local ID and linked note survived the move. The note survived deletion. | PASS for this cycle |
+| ICS51 | Same TLS server, two managed feeds, change and restore | 2 control GETs and 5 mutable GETs. The native reader handled 503, malformed data, recovery, changed membership, a moved instance with its original key and 403. No remote writes. | PASS for transport and expansion |
+
+YA51-01–03 used the diagnostic worker based on 9f45071 with the
+generic reconciliation patch in progress. YA51-04 exercised the
+[restricted comparison](https://github.com/Rutboy/plumb/commit/4bf7f597a01b51b3898f54bebf7b792083b3a23e).
+YA51-05–06 used the same production writer as 77b94ba with test counters
+and a dispatch guard. These are service observations, separate from a
+desktop profile. There are exactly two verified synthetic resources and
+two creation requests. Neither was replayed, edited or deleted. An
+unquoted tag is never a strong validator. The operator left both in the
+test calendar. No safe conditional update or deletion has been established.
+Further writes need a verified server contract or an explicit scope decision.
+
+In YA51-07 the reader parsed every returned resource and rejected duplicate
+UIDs and paths. It required one joint match and compared the unquoted tag
+as read evidence only. Successive reads of the same resource can have
+different valid UTC DTSTAMP values. The check tolerates this one field. An unrelated component,
+ambiguous identity, wrong time, changed title or changed tag cannot
+authorize the result. Server-generated fields are not copied from the
+response into the initial projection.
+
+The instrumented executables for YA51-05 and YA51-07 had SHA-256
+`154c6f40ae22d3a5a8b920499e01fcfd184b210fa694b24e6e7ef75c34a6dddf` and
+`2168cfc6204d872d76c1c348503bfb06f2287ec1d94877a26aca1ca0d6b3fa12`.
+The two original receipts remain unknown. No third event was created.
+The [TLS drill](../src-tauri/src/subscriptions/accounts/tests.rs)
+checks the path from submit through projection, duplicate submission,
+refresh and denial of further edits. A real first PUT on the final
+revision remains unverified.
+
+### Local verification
+
+The Windows x64 WebView2 checks on 77b94ba passed Chat, Meetings and
+calendar consent including restart. Settings could not save the selected
+provider before key entry. Staging a subscription failed at the native
+file boundary. The five serial credential probes gave two passes and
+three OS-store failures, including Win32 error 8. No existing credential
+was cleared. All 13 native failures on this revision matched the stage 5
+list. The four regressions from PR 27 passed, as did the nine opt-in
+media tests including duration and size limits. An earlier parallel
+failure on the process-wide connect lock was fixed by serializing
+the TLS fixtures. See the [build protocol](build.md#external-integration-acceptance).
+
+On b8e1c25 the isolated release-mode Tauri build and Chat smoke passed.
+The executable SHA-256 was
+`0ca990f77a157df7688c9e5c1a31a2d577907cc13a6434e683be9069e2090b8c`.
+The PR tracks the full checks for its exact head. Hosted native tests
+cannot establish interactive account use, WebView permissions or a paid
+profile on macOS.
+
+### Outstanding acceptance matrix
+
+Each row applies separately to the listed platforms, providers and cases.
+Use the [desktop protocol](build.md#external-integration-acceptance) and
+[calendar drill](meetings-parity.md#приёмка-внешних-календарей) for
+preconditions and expected results. Except for the observed subsets above
+there were zero new live requests, no mutations and no associated charges.
+
+| IDs | Platforms and providers | Outcome and missing proof |
+|---|---|---|
+| I07-01–05 | Windows and macOS, OpenAI and OpenRouter separately | BLOCKED for normal connect, restart, rotate, delete and failed replacement on a working profile. Windows preflight failed on all three OS vault probes. No interactive Mac or funded Router profile. |
+| I07-06–14 | Same four combinations | BLOCKED on the final candidate for editor, streaming, dialogue continuation, local tools and citations, hosted search, documents and media, speech, confirmed actions, error/cancel/retry. Earlier OpenAI results remain below. |
+| M43-01–12 | Windows and macOS, mutable and control subscriptions | BLOCKED for the full add, space sharing, scheduled poll, edit, recurrence, outage, invalid response, recovery, URL swap, revocation, restart and restore sequence. ICS51 used real loopback TLS and the native parser, without the desktop vault or polling schedule. |
+| M44–M45 RP01–08, RP10–13 | Each of Calendar, Yandex 360 and Radicale on Windows and macOS | BLOCKED for the complete drill. The Windows subsets above leave ACL changes, clock boundaries, recurrence, multiclient conflict, acknowledgement loss, reconnect, restore and material retention across the full sequence open. No 360 account. |
+| RP09 | All calendar combinations | NOT APPLICABLE to this run. No permission to deliver invitations. |
+| CHAT-01–08 | Both OSes, both AI profiles, each external calendar source | BLOCKED for live default denial, source and space isolation, citation accuracy, incomplete coverage, revocation, stale proof, no implicit regrant, and outbound privacy. No calendar data was sent to an AI service. |
+
 ## External integrations in 0.19.0 and 0.19.1
 
 **Decision: NO-GO for stage 6.** The five external
