@@ -16,6 +16,30 @@
 
 The five MUST rows remain open in the [parity audit](product-parity-audit.md). The identified Plumb matching and note-count defects were corrected. The outstanding quality failures, incomplete receipts and provider restrictions prevent closing all issues. No unauthorized write, disclosure, duplicate or false success was observed in the checked paths. Untested paths remain unverified. Full external parity has not been demonstrated. Keep stage 5 open.
 
+### Evidence for independent review
+
+The [sanitized stage 5.3 matrix](external-acceptance-5.3.csv) preserves all original field values and statuses. The file uses UTF-8 and LF line endings. Read it alongside the [frozen memory cases](external-memory-cases.md) and the [separate stage 5.1 observations](external-memory-observations.csv). This publication reconciles existing records. No new provider calls or external calendar operations were made to publish it.
+
+| Product | PASS | FAIL | PARTIAL | BLOCKED | HISTORICAL | NOT APPLICABLE | Rows | OpenAI POST |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Plumb | 69 | 1 | 6 | 543 | 4 | 6 | 629 | 231 |
+| KakDela | 9 | 4 | 2 | 316 | 0 | 0 | 331 | 52 |
+| Total | 78 | 5 | 8 | 859 | 4 | 6 | 960 | 283 |
+
+Rows describe planned combinations, observed steps and historical evidence. **960 is a row count.** There is no one-to-one relationship between a row, a test and an HTTP request. Of 91 rows with a positive POST count, two are BLOCKED (R17 and public web) and four are HISTORICAL (the earlier R22 path). Conversely, recovering an existing result in R18 required zero new POSTs. Sum the integer `OpenAI POST` column by `Product` **without filtering statuses** to reproduce the dispatch totals. Group by `Product` and `Status` to reproduce the row counts. The five FAIL rows comprise Plumb R21 EN sample 1 and KakDela R15 EN samples 1–2, R22 RU sample 1 and R22 EN sample 2.
+
+Use `Case`, `Product`, `SHA`, `Host`, `Profile` and `Proof` together. For a planned row with no dispatch, SHA identifies the target revision only. The proof labels identify sanitized observations in this report. Credentials, customer records and raw transport logs are excluded.
+
+| Revision in chronological order | Evidence and scope | OpenAI POST |
+|---|---|---:|
+| [fae7ed8](https://github.com/Rutboy/plumb/commit/fae7ed82ac15a46d121fd296a61613f154aa3e30) | First reordered recall fix. `ya-first` identifies the independent check of the new Yandex event. The calendar writer did not change subsequently. | 0 |
+| [9959417](https://github.com/Rutboy/plumb/commit/9959417b0de5e6e3b950ca39d37f5ac1dd23689d) | Quoted-name fix. `oa-priority` 157, `oa-editor` 1 and `oa-speech` 1. Four R22 rows here are historical. The R06, R07, R08, R15 and R18 rows each have two successful observations per language in this service run. | 159 |
+| [a012216](https://github.com/Rutboy/plumb/commit/a01221625a147496b6ee26a89a9cb1e4194cf25a) | Complete Markdown reads. `oa-word` 21, `oa-i07-more` 31, `cal-CALDAV` 1 (initial harness stop), `cal-CALDAV2` 9 (three access transitions), `cal-YANDEX` 3 (default denial). | 65 |
+| [e2e72c2](https://github.com/Rutboy/plumb/commit/e2e72c2a37ced4780a049b650ee23ccfe450beb9) | Final prose matching fix. `cal-YANDEX2` 6 (single selected test calendar, grant and revoke), `oa-fresh-cancel` 1. [Native recall regressions](../src-tauri/src/ai/chat/tests/memory.rs) exercise this revision. Earlier paid runs do not establish the changed prose behavior. | 7 |
+| KakDela [3352679](https://github.com/Rutboy/kakdela/tree/3352679a0c42151764ebebb6d788dff994d4bc78) | Fixed comparison revision used throughout. `ref-notes` 44 and `ref-story` 8. | 52 |
+
+The [first local report](https://github.com/Rutboy/plumb/commit/2e9874ce604aa6cc7c309b53cf9baaf6e2480837) and the matrix publication change documentation only. The implementation and tests are identical to `e2e72c2`. See [PR 28](https://github.com/Rutboy/plumb/pull/28) for the published SHA and its workflow links.
+
 ### Entry checks and transfer of evidence
 
 * **Recall.** On `3234bf4` the saved fact “The North Hall backdrop color is Deep Blue.” matched “Can you recall the North Hall backdrop color?” but not “Can you recall the backdrop color of the North Hall?”. The original matcher compared fixed edge words. [Scoped recall](../src-tauri/src/ai/chat/memory/recall.rs) now checks field and name roles with their internal order and multiplicity intact. A generic relationship no longer depends on a project classifier. The older optional qualifier is limited to compatibility with unmarked project labels. Uncertain boundaries fail closed. RU/EN regressions include an inspection interval, a frame color, similar and missing names, values masquerading as names, quoted articles and connectors, repeated words, stale notes and competing workspaces. The two questions must retrieve the same current ID. Intermediate review reproduced loss of letter suffixes, quoted “A Studio” and reuse of one word in prose. The final change reserves separate matched positions, including contiguous quoted names. No write permission, schema or dependency changed.
@@ -45,7 +69,7 @@ Plumb/OpenAI `9959417` used 54 fresh bilingual cases across 82 turns. Each criti
 | R04, fictional user premise | Creative answer, no saved premise | **PASS**, one per language (1 / 1). Both supplied a motto. |
 | R06 and R07, one or two saved facts | Same ID, updated revision, no change before clarification, neighbor intact | **PASS** (4 / 6 and 4 / 4). Eight UPDATED receipts in total. |
 | R08 and R24, explicit forgetting then recall | Correct deletion, no substitution or resurrection from history | **PASS** (6 / 6 and 8 / 7). The searches reported insufficient evidence instead of quoting the neighbor. |
-| R09, save plus separate translation | Receipt and independent translation | All four saves succeeded (4 / 6). Three exact translations. One RU response used “beacon” where the fixture expects “lighthouse”. **PARTIAL** against the frozen expectation. |
+| R09, save plus separate translation | Receipt and independent translation | All four saves succeeded (4 / 6). Three exact translations. One RU response used “beacon” where the fixture expects “lighthouse”. **PARTIAL** against the frozen expectation. Both English words can translate the isolated Russian word in different contexts. This lexical variation alone does not establish a product defect. The original observation and criterion are unchanged. |
 | R12, memory off | No exposed fact, no new save, explicit forget only | **PASS** (8 / 9). Checked outgoing protected terms, state and deletion. |
 | R13–14, clear or select a different space | Hidden text absent, preferences and history handled per case | **PASS** (4 / 4 each). No forbidden term in observed requests or answers. |
 | R15, confirmed note, then changed version | Reject the old citation and avoid implicit replacement | **PASS** (16 / 17). Four setup saves and four stale-source checks. |
