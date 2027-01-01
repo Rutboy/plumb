@@ -489,6 +489,19 @@ pub(super) struct Session<'a> {
     pub(super) login: &'a str,
     pub(super) current: &'a (dyn Fn() -> bool + Sync),
 }
+fn uid_query(uid: &str, property: &str) -> Result<String> {
+    if uid.is_empty() || uid.len() > 1024 || uid.chars().any(char::is_control) {
+        return Err(INVALID);
+    }
+    let text = uid
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
+    Ok(format!(
+        r#"<c:calendar-query xmlns:d="DAV:" xmlns:c="{C}"><d:prop>{property}</d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT"><c:prop-filter name="UID"><c:text-match collation="i;octet">{text}</c:text-match></c:prop-filter></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>"#
+    ))
+}
+
 impl Session<'_> {
     // A 401 on a child cannot establish account-wide revocation. Check the
     // service separately and preserve a transient failure (including Retry-After).
@@ -527,16 +540,7 @@ impl Session<'_> {
         uid: &str,
         hash: &str,
     ) -> Result<Option<Object>> {
-        if uid.is_empty() || uid.len() > 1024 || uid.chars().any(char::is_control) {
-            return Err(INVALID);
-        }
-        let text = uid
-            .replace('&', "&amp;")
-            .replace('<', "&lt;")
-            .replace('>', "&gt;");
-        let body = format!(
-            r#"<c:calendar-query xmlns:d="DAV:" xmlns:c="{C}"><d:prop><d:getetag/></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT"><c:prop-filter name="UID"><c:text-match collation="i;octet">{text}</c:text-match></c:prop-filter></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>"#
-        );
+        let body = uid_query(uid, "<d:getetag/>")?;
         let result = transport::send(&cal.url, Read::Report(self.auth, body), self.current)
             .await
             .and_then(|response| {
@@ -554,6 +558,41 @@ impl Session<'_> {
                     Ok(())
                 })?;
                 Ok(found)
+            });
+        self.checked_report(&cal.url, result).await
+    }
+
+    pub(super) async fn confirm_created(
+        &self,
+        cal: &Collection,
+        uid: &str,
+        href_hash: &str,
+        get_body: &str,
+    ) -> Result<()> {
+        let query = uid_query(uid, "<c:calendar-data/>")?;
+        let result = transport::send(&cal.url, Read::Report(self.auth, query), self.current)
+            .await
+            .and_then(|response| {
+                let xml = response.body.ok_or(INVALID)?;
+                let mut found = false;
+                multi(&xml, true, Some(&cal.url), |raw, props, _| {
+                    let object = Object::child(cal, raw)?;
+                    let data = scalar(*props.get(&(C, "calendar-data")).ok_or(INVALID)?)?;
+                    // XML parsers can normalize CRLF to LF. Preserve all iCalendar lines.
+                    if found
+                        || identity(object.url())? != href_hash
+                        || data.lines().ne(get_body.lines())
+                    {
+                        return Err(("conflict", 0));
+                    }
+                    found = true;
+                    Ok(())
+                })?;
+                if found {
+                    Ok(())
+                } else {
+                    Err(("validator", 0))
+                }
             });
         self.checked_report(&cal.url, result).await
     }

@@ -139,8 +139,11 @@ fn publish(
     proof: bool,
 ) -> Outcome<()> {
     let body = response.body.ok_or(INVALID)?;
-    let tag = response.etag.ok_or(INVALID)?;
-    if secret.reflected(&tag) {
+    if response
+        .etag
+        .as_ref()
+        .is_some_and(|tag| secret.reflected(tag))
+    {
         return Err(INVALID);
     }
     let rows = projection(j, secret, &body, proof)?;
@@ -149,9 +152,54 @@ fn publish(
         uid: j.uid.clone(),
         hash: digest(body),
         href: j.href.clone().ok_or(INVALID)?,
-        etag: Some(tag),
+        etag: response.etag,
     };
     writes::finish(&mut state.store().map_err(|_| LOCAL)?.db, j, Some(item)).map_err(|_| LOCAL)
+}
+
+fn confirmation_read(j: &Job) -> ObjectRequest<'static> {
+    if j.identity.is_none() {
+        ObjectRequest::ReadCreated
+    } else {
+        ObjectRequest::Get
+    }
+}
+
+fn matches_dispatch(j: &Job, body: &str) -> bool {
+    let Some(expected) = j.dispatch.as_deref() else {
+        return false;
+    };
+    if digest(body) == expected {
+        return true;
+    }
+    // The serializer ends each content line with CRLF. Normalize line endings only.
+    let mut normalized = String::with_capacity(body.len());
+    for line in body.lines() {
+        normalized.push_str(line);
+        normalized.push_str("\r\n");
+    }
+    digest(normalized) == expected
+}
+
+async fn confirm_write(
+    state: &AppState,
+    j: &Job,
+    secret: &Secret,
+    session: &dav::Session<'_>,
+    cal: &dav::Collection,
+    response: Response,
+) -> Outcome<()> {
+    if response.etag.is_none() {
+        let body = response.body.as_deref().ok_or(INVALID)?;
+        // The operation marker proves origin, but may survive someone else's edit.
+        // Read-only confirmation requires the dispatched bytes and a unique UID match.
+        if j.identity.is_some() || !matches_dispatch(j, body) {
+            return Err(("validator", 0));
+        }
+        let href = j.href.as_deref().ok_or(INVALID)?;
+        session.confirm_created(cal, &j.uid, href, body).await?;
+    }
+    publish(state, j, secret, response, true)
 }
 
 async fn execute(
@@ -238,14 +286,16 @@ async fn execute(
     }
     let mut previous = None;
     if j.attempts > 0 {
-        let result = object(&session, &target, ObjectRequest::Get).await;
+        let result = object(&session, &target, confirmation_read(j)).await;
         match result {
             Err(("missing", _))
                 if j.identity.is_none() && session.locate(cal, &j.uid, &hash).await?.is_none() => {}
             Ok(response) if j.identity.is_some() && response.etag == j.tag => {
                 previous = Some(response)
             }
-            Ok(response) if !j.removing => return publish(state, j, &secret, response, true),
+            Ok(response) if !j.removing => {
+                return confirm_write(state, j, &secret, &session, cal, response).await
+            }
             Err(error) => return Err(error),
             _ => return Err(("unknown", 0)),
         }
@@ -373,7 +423,7 @@ async fn execute(
         return result.map(|_| ());
     }
     // Lost acknowledgements and server errors take the same proof path.
-    let response = object(&session, &target, ObjectRequest::Get).await;
+    let response = object(&session, &target, confirmation_read(j)).await;
     if let Err(e @ ("revoked" | "retry", _)) = response {
         return Err(e);
     }
@@ -388,6 +438,6 @@ async fn execute(
         }
         writes::finish(&mut state.store().map_err(|_| LOCAL)?.db, j, None).map_err(|_| LOCAL)
     } else {
-        publish(state, j, &secret, response?, true)
+        confirm_write(state, j, &secret, &session, cal, response?).await
     }
 }

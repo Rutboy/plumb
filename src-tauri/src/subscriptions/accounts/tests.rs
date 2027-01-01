@@ -1166,12 +1166,62 @@ async fn retry_only_after_verified_absence_and_same_payload_over_tls() {
 #[cfg(any(windows, target_os = "macos"))]
 #[tokio::test]
 async fn accepted_create_with_unquoted_etag_is_not_replayed() {
+    check_create_without_strong_etag("ETag: 1798758186123\r\n", "absent", None).await;
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+#[tokio::test]
+async fn create_reconciliation_does_not_grant_write_without_strong_etag() {
+    for tag in ["ETag: 1798758186123\r\n", "ETag: W/\"weak\"\r\n", ""] {
+        check_create_without_strong_etag(tag, "match", None).await;
+    }
+    check_create_without_strong_etag("", "line-endings", None).await;
+    // The PUT was applied and the response was lost. Reconcile after restoring.
+    check_create_without_strong_etag("", "match", Some(503)).await;
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+#[tokio::test]
+async fn create_reconciliation_requires_unique_unchanged_resource() {
+    for evidence in [
+        "changed",
+        "partial",
+        "different-href",
+        "duplicate-uid",
+        "duplicate-href",
+        "denied",
+    ] {
+        check_create_without_strong_etag("ETag: 1798758186123\r\n", evidence, None).await;
+    }
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+async fn check_create_without_strong_etag(
+    headers: &'static str,
+    evidence: &'static str,
+    first_read_error: Option<u16>,
+) {
     use crate::subscriptions::{transport, wire};
     let dir = tempfile::tempdir().unwrap();
     let (state, ws) = wire::library(dir.path());
     let mut created = None;
+    let mut get_error = first_read_error;
+    let confirmed = matches!(evidence, "match" | "line-endings");
+    let mismatch = evidence == "changed";
+    let restored = first_read_error.is_some();
+    let recovers = restored || !confirmed;
+    let requests = 4
+        + usize::from(first_read_error.is_none() && !mismatch)
+        + if recovers {
+            2 + usize::from(!mismatch)
+        } else {
+            0
+        }
+        + if evidence == "denied" { 2 } else { 0 }
+        + usize::from(restored)
+        + usize::from(confirmed);
     let (url, cert, thread) = wire::scripted(
-        vec![(200, String::new(), String::new()); 6],
+        vec![(200, String::new(), String::new()); requests],
         "fixture.example.test",
         move |raw, _| {
             let (head, body) = raw.split_once("\r\n\r\n").unwrap();
@@ -1181,7 +1231,7 @@ async fn accepted_create_with_unquoted_etag_is_not_replayed() {
             match method {
                 "PROPFIND" => {
                     assert_eq!(path, "/");
-                    let props = r#"<d:resourcetype><c:calendar/></d:resourcetype><c:supported-calendar-component-set><c:comp name="VEVENT"/></c:supported-calendar-component-set><d:current-user-privilege-set><d:privilege><d:bind/></d:privilege></d:current-user-privilege-set>"#;
+                    let props = r#"<d:resourcetype><c:calendar/></d:resourcetype><c:supported-calendar-component-set><c:comp name="VEVENT"/></c:supported-calendar-component-set><d:current-user-privilege-set><d:privilege><d:all/></d:privilege></d:current-user-privilege-set>"#;
                     (207, String::new(), xml(&response("/", props)))
                 }
                 "PUT" => {
@@ -1190,12 +1240,58 @@ async fn accepted_create_with_unquoted_etag_is_not_replayed() {
                     assert!(created
                         .replace((path.to_owned(), body.to_owned()))
                         .is_none());
-                    (201, String::new(), String::new())
+                    (
+                        if first_read_error.is_some() { 2 } else { 201 },
+                        String::new(),
+                        String::new(),
+                    )
                 }
                 "GET" => {
                     let (resource_path, resource_body) = created.as_ref().unwrap();
                     assert_eq!(path, resource_path);
-                    (200, "ETag: 1798758186123\r\n".into(), resource_body.clone())
+                    if let Some(code) = get_error.take() {
+                        return (code, String::new(), String::new());
+                    }
+                    let text = match evidence {
+                        "changed" => resource_body
+                            .replace("SUMMARY:Synthetic create", "SUMMARY:Edited elsewhere"),
+                        "line-endings" => resource_body
+                            .strip_suffix("\r\n")
+                            .unwrap()
+                            .replace("\r\n", "\n"),
+                        _ => resource_body.clone(),
+                    };
+                    (200, headers.into(), text)
+                }
+                "REPORT" => {
+                    if evidence == "denied" {
+                        return (403, String::new(), String::new());
+                    }
+                    assert_eq!(path, "/");
+                    let (resource_path, resource_body) = created.as_ref().unwrap();
+                    let uid = resource_body
+                        .lines()
+                        .find_map(|line| line.strip_prefix("UID:"))
+                        .unwrap();
+                    if body.contains("<c:prop-filter") {
+                        assert!(body.contains(uid));
+                    } else {
+                        assert!(confirmed && body.contains("time-range"));
+                    }
+                    assert!(body.contains("<c:calendar-data"));
+                    let props =
+                        format!("<c:calendar-data><![CDATA[{resource_body}]]></c:calendar-data>");
+                    let matched = response(resource_path, &props);
+                    let other = response("/another.ics", &props);
+                    let objects = match evidence {
+                        "absent" => String::new(),
+                        "partial" => matched.replace("200 OK", "404 Not Found"),
+                        "different-href" => other,
+                        "duplicate-uid" => format!("{matched}{other}"),
+                        "duplicate-href" => format!("{matched}{matched}"),
+                        _ => matched,
+                    };
+                    (207, String::new(), xml(&objects))
                 }
                 _ => panic!("unexpected fixture operation"),
             }
@@ -1203,7 +1299,7 @@ async fn accepted_create_with_unquoted_etag_is_not_replayed() {
     );
     let run = async {
         let mut connection = secret();
-        connection.server = url;
+        connection.server = url.clone();
         connect(&state, &ws, connection, None).await.unwrap();
         let settings = db::settings(&state.store().unwrap().db).unwrap();
         let account = &settings["integrations"][0];
@@ -1215,38 +1311,94 @@ async fn accepted_create_with_unquoted_etag_is_not_replayed() {
             "title":"Synthetic create"}
         }))
         .unwrap();
-        let unknown = json!({"phase":"unknown","problem":"validator","retryable":false});
-        assert_eq!(writer::submit(&state, &ws, &intent).await.unwrap(), unknown);
-        state
-            .store()
-            .unwrap()
-            .db
-            .execute("UPDATE dav_writes SET due=0 WHERE request=?", [&request])
-            .unwrap();
-        let job = db::writes::recovery(&mut state.store().unwrap().db, "CALDAV")
-            .unwrap()
-            .unwrap();
-        assert_eq!(job.attempts, 1);
-        assert_eq!(writer::run(&state, job, None).await.unwrap(), unknown);
+        let mut result = writer::submit(&state, &ws, &intent).await.unwrap();
+        if recovers {
+            assert_eq!(result["phase"], "unknown", "{result}");
+            if restored {
+                let rev = {
+                    let mut store = state.store().unwrap();
+                    let backup = store.backup(dir.path()).unwrap();
+                    store.restore(&backup).unwrap();
+                    db::revision(&store.db, "CALDAV").unwrap().unwrap()
+                };
+                let mut connection = secret();
+                connection.server = url;
+                connect(&state, &ws, connection, Some(&rev)).await.unwrap();
+            }
+            state
+                .store()
+                .unwrap()
+                .db
+                .execute("UPDATE dav_writes SET due=0 WHERE request=?", [&request])
+                .unwrap();
+            let job = db::writes::recovery(&mut state.store().unwrap().db, "CALDAV")
+                .unwrap()
+                .unwrap();
+            assert_eq!(job.attempts, 1);
+            result = writer::run(&state, job, None).await.unwrap();
+        }
         intent.retry = true;
-        assert_eq!(writer::submit(&state, &ws, &intent).await.unwrap(), unknown);
-        assert_eq!(
-            state.store().unwrap().snapshot(&ws).unwrap()["events"],
-            json!([])
-        );
+        assert_eq!(writer::submit(&state, &ws, &intent).await.unwrap(), result);
+        let events = || state.store().unwrap().snapshot(&ws).unwrap()["events"].clone();
+        if confirmed {
+            assert_eq!(result["phase"], "confirmed", "{result}");
+            let first = events();
+            if restored {
+                assert_eq!(first, json!([]));
+            } else {
+                assert_eq!(first.as_array().unwrap().len(), 1);
+                assert_eq!(first[0]["title"], "Synthetic create");
+                assert_eq!(first[0]["davWrite"], Value::Null);
+            }
+            let mut poll = db::due(&state.store().unwrap().db, "CALDAV")
+                .unwrap()
+                .unwrap();
+            poll.from = "2026-06-01".into();
+            poll.to = "2026-07-01".into();
+            state
+                .store()
+                .unwrap()
+                .db
+                .execute(
+                    "INSERT OR IGNORE INTO dav_windows(calendar_id,first,until_day) VALUES(?,?,?)",
+                    [&poll.cal, &poll.from, &poll.to],
+                )
+                .unwrap();
+            sync(&state, "CALDAV", &poll).await.unwrap();
+            let refreshed = events();
+            assert_eq!(refreshed.as_array().unwrap().len(), 1);
+            if !restored {
+                assert_eq!(refreshed[0]["id"], first[0]["id"]);
+            }
+            assert_eq!(refreshed[0]["title"], "Synthetic create");
+            assert_eq!(refreshed[0]["davWrite"], Value::Null);
+            intent.retry = false;
+            intent.revision = poll.revision;
+            intent.event = Some(refreshed[0]["id"].as_str().unwrap().into());
+            for input in [
+                json!({"action":"move","title":"Change"}),
+                json!({"action":"delete","acknowledgeGuests":false}),
+            ] {
+                intent.request_id = uuid::Uuid::new_v4().to_string();
+                intent.input = input;
+                assert!(writer::submit(&state, &ws, &intent).await.is_err());
+                intent.expected_etag = Some("\"1798758186123\"".into());
+                let denied = writer::submit(&state, &ws, &intent).await.unwrap();
+                assert_eq!(denied, json!({"problem":"conflict"}));
+                intent.expected_etag = None;
+            }
+        } else {
+            assert_eq!(result["phase"], "unknown", "{result}");
+            assert_eq!(result["retryable"], false);
+            assert_eq!(events(), json!([]));
+        }
     };
     TEST_SECRETS
         .scope(Default::default(), transport::TEST_ROOT.scope(cert, run))
         .await;
     let requests = thread.join().unwrap();
-    let methods: Vec<_> = requests
-        .iter()
-        .map(|r| r.split_whitespace().next().unwrap())
-        .collect();
-    assert_eq!(
-        methods,
-        ["PROPFIND", "PROPFIND", "PUT", "GET", "PROPFIND", "GET"]
-    );
+    assert_eq!(requests.iter().filter(|r| r.starts_with("PUT")).count(), 1);
+    assert!(!requests.iter().any(|r| r.starts_with("DELETE")));
 }
 
 #[cfg(any(windows, target_os = "macos"))]

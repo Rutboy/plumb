@@ -17,6 +17,7 @@ pub(crate) fn strong(tag: &str) -> bool {
 }
 pub(super) enum ObjectRequest<'a> {
     Get,
+    ReadCreated,
     Create(String),
     Update(&'a str, String),
     Delete(&'a str),
@@ -219,7 +220,8 @@ pub(super) async fn send(
         let report = matches!(read, Read::Report(..));
         let depth_one = report || matches!(read, Read::Properties(_, true, _));
         let object = matches!(read, Read::Object(..));
-        let get = matches!(read, Read::Object(_, _, ObjectRequest::Get));
+        let strict_get = matches!(read, Read::Object(_, _, ObjectRequest::Get));
+        let read_created = matches!(read, Read::Object(_, _, ObjectRequest::ReadCreated));
         let body = match read {
             Read::Object(auth, target, op) => {
                 if target.url() != url {
@@ -230,7 +232,7 @@ pub(super) async fn send(
                 value.set_sensitive(true);
                 builder = builder.header("authorization", value);
                 let body = match op {
-                    ObjectRequest::Get => String::new(),
+                    ObjectRequest::Get | ObjectRequest::ReadCreated => String::new(),
                     ObjectRequest::Create(body) => {
                         builder = builder.method("PUT").header("if-none-match", "*");
                         body
@@ -287,7 +289,7 @@ pub(super) async fn send(
             .map(reqwest::Body::wrap)
             .into();
         if object {
-            receive_object(response, get).await
+            receive_object(response, strict_get, read_created).await
         } else if dav {
             receive_dav(response).await
         } else {
@@ -296,7 +298,12 @@ pub(super) async fn send(
     })
     .await
 }
-async fn receive_object(mut res: reqwest::Response, get: bool) -> Result<Response, Failure> {
+async fn receive_object(
+    mut res: reqwest::Response,
+    strict_get: bool,
+    read_created: bool,
+) -> Result<Response, Failure> {
+    let get = strict_get || read_created;
     let h = res.headers();
     if h.contains_key("content-range")
         || h.get_all("content-encoding")
@@ -325,14 +332,15 @@ async fn receive_object(mut res: reqwest::Response, get: bool) -> Result<Respons
         _ => return Err(NETWORK),
     }
     let etag = if get {
-        if h.get_all("etag").iter().count() != 1 {
+        let count = h.get_all("etag").iter().count();
+        if count > 1 {
             return Err(("validator", 0));
         }
-        Some(
-            header(h, "etag")
-                .filter(|s| strong(s))
-                .ok_or(("validator", 0))?,
-        )
+        let tag = header(h, "etag").filter(|s| strong(s));
+        if strict_get && tag.is_none() {
+            return Err(("validator", 0));
+        }
+        tag
     } else {
         None
     };
