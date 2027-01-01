@@ -58,16 +58,15 @@ pub(super) async fn cleanup_storage(
         })?;
         let window = app.get_webview_window("main").ok_or(Error::Conflict)?;
         let (count, bytes) = plan.size();
-        let size = format!("{:.2} {}", bytes as f64 / (1024.0 * 1024.0), if russian { "МиБ" } else { "MiB" });
         let (title, keep, remove, cancel, message) = if russian {
             (
                 "Очистка хранилища Plumb", "Сохранить файлы", "Удалить файлы", "Отмена",
-                format!("Файлов к удалению: до {count}. Размер: до {size} ({bytes} байт).\n\nУдаление необратимо. Продолжить?"),
+                format!("После повторной проверки будет удалено до {count} файлов ({bytes} байт).\n\nУдаление необратимо. Продолжить?"),
             )
         } else {
             (
                 "Clean up Plumb storage", "Keep files", "Remove files", "Cancel",
-                format!("Up to {count} unused files, totaling up to {size} ({bytes} bytes), will be permanently removed.\n\nContinue?"),
+                format!("Plumb will verify and permanently remove up to {count} unused {} ({bytes} bytes).\n\nContinue?", if count == 1 { "file" } else { "files" }),
             )
         };
         let selection = app.dialog().message(message)
