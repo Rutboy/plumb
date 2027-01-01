@@ -755,7 +755,7 @@ fn native_file_drop_routes_main_window_coordinates_and_consumes_an_opaque_ticket
     ));
 }
 
-fn silence_wav() -> Vec<u8> {
+pub(crate) fn silence_wav() -> Vec<u8> {
     let samples = 16000u32;
     let mut wav = b"RIFF".to_vec();
     wav.extend((36 + samples * 2).to_le_bytes());

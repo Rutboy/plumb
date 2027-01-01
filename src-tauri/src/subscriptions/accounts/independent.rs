@@ -262,6 +262,25 @@ async fn radicale_calendar() {
         state.store().unwrap().mutate(&ws,serde_json::from_value(json!({
             "kind":"linkMeetingNote","noteId":material,"id":first["id"],"title":"Series materials","audio":true
         })).unwrap()).unwrap();
+        let audio = crate::tests::silence_wav();
+        let file = state
+            .store()
+            .unwrap()
+            .import_bytes("series.wav", &audio)
+            .unwrap();
+        let minutes = format!("Series minutes /api/note-files/{}", file.id);
+        state
+            .store()
+            .unwrap()
+            .mutate(
+                &ws,
+                serde_json::from_value(json!({
+                    "kind":"saveNote","id":material,"revision":0,"title":"Series materials",
+                    "markdown":minutes,"tags":[],"links":[]
+                }))
+                .unwrap(),
+            )
+            .unwrap();
         intent.event = Some(first["id"].as_str().unwrap().into());
         intent.scope = "series".into();
         intent.request_id = fresh();
@@ -356,21 +375,37 @@ async fn radicale_calendar() {
         assert_eq!(writer::submit(&state, &ws, &intent).await.unwrap(), removed);
         assert_eq!(read_series().await.unwrap().status().as_u16(), 404);
         assert_eq!(events(), json!([]));
-        let store = state.store().unwrap();
-        for retained in [material, note] {
+        let verify_materials = |store: &crate::Store| {
             assert!(store
                 .db
-                .prepare("SELECT 1 FROM notes WHERE id=? AND deleted_at IS NULL")
+                .prepare("SELECT 1 FROM notes WHERE id=? AND deleted_at IS NULL AND markdown=?")
                 .unwrap()
-                .exists([&retained])
+                .exists(rusqlite::params![material, minutes])
                 .unwrap());
             assert!(store
                 .db
                 .prepare("SELECT 1 FROM pending_audio_entries WHERE note_id=?")
                 .unwrap()
-                .exists([&retained])
+                .exists([&note])
                 .unwrap());
-        }
+            let attachment = store.attachment(&file.id).unwrap();
+            assert_eq!(
+                std::fs::read(store.root.join("media").join(attachment.filename)).unwrap(),
+                audio
+            );
+        };
+        verify_materials(&state.store().unwrap());
+        let backup = state.store().unwrap().backup(dir.path()).unwrap();
+        drop(state);
+        let reopened = crate::Store::open(dir.path().join("library")).unwrap();
+        verify_materials(&reopened);
+        let mut restored = crate::Store::open(dir.path().join("restored")).unwrap();
+        restored.restore(&backup).unwrap();
+        verify_materials(&restored);
+        assert!(restored.snapshot(&ws).unwrap()["events"]
+            .as_array()
+            .unwrap()
+            .is_empty());
     };
     TEST_SECRETS
         .scope(
