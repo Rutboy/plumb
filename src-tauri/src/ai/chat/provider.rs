@@ -767,7 +767,7 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
                 && fresh.is_empty();
             let count = if !attempted && !clarification && fresh.is_empty() && !evidence.web_history
             {
-                evidence.note_word_count(run, &scope, &question)?
+                evidence.note_word_count(run, &scope, &question, text)?
             } else {
                 None
             };
@@ -890,7 +890,7 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
                                     raw,
                                     &evidence.records,
                                     &fresh,
-                                    matches!(route, super::answer::Route::DocumentRetelling),
+                                    matches!(route, super::answer::Route::DocumentProse),
                                 );
                             }
                         }
@@ -1512,7 +1512,7 @@ fn verify_blocks(
     raw: &str,
     records: &[Value],
     web: &[Value],
-    document_summary: bool,
+    document_prose: bool,
 ) -> (String, bool) {
     let Some(data) = super::structured_proof::unique_json(raw) else {
         return Default::default();
@@ -1554,8 +1554,20 @@ fn verify_blocks(
             continue;
         }
         let mut rendered = web::without_citations(block);
+        // A standalone scalar is factual. Prose review may quote a
+        // source value, but cannot certify a new calculation.
+        let scalar = rendered.trim();
+        if scalar.parse::<f64>().is_ok()
+            && !proofs.iter().any(|p| {
+                p["quote"]
+                    .as_str()
+                    .is_some_and(|q| q.split_whitespace().any(|part| part == scalar))
+            })
+        {
+            continue;
+        }
         match v["status"].as_str() {
-            Some("non_factual") if proofs.is_empty() && !document_summary => {}
+            Some("non_factual") if proofs.is_empty() && !document_prose => {}
             Some("supported") if !proofs.is_empty() => {
                 let mut ids = Vec::new();
                 let valid = proofs.iter().all(|proof| {
@@ -1593,7 +1605,7 @@ fn verify_blocks(
                         })
                     })
                 };
-                if !valid || (document_summary && !document_support()) {
+                if !valid || (document_prose && !document_support()) {
                     continue;
                 }
                 if rendered.contains(['×', '*', '=', '÷', '+'])
@@ -1802,4 +1814,24 @@ fn document_summary_requires_a_quote_from_a_read_section() {
         verify_blocks(&claim, &other.to_string(), &[record], &[], true),
         Default::default()
     );
+}
+
+#[test]
+fn reviewer_cannot_attest_an_invented_note_total() {
+    let claim = ["999 [source](#citation-c33)"];
+    let record = json!({"citationId":"c33","kind":"note","text":"The signal"});
+    for v in [
+        json!({"blockIndex":0,"status":"non_factual","support":[]}),
+        json!({"blockIndex":0,"status":"supported","support":[{"citationId":"c33","quote":"signal"}]}),
+    ] {
+        assert_eq!(
+            verify(
+                &claim,
+                &json!({"verdicts":[v]}).to_string(),
+                std::slice::from_ref(&record),
+                &[]
+            ),
+            Default::default()
+        );
+    }
 }

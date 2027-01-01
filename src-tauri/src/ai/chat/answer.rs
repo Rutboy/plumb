@@ -10,6 +10,10 @@ enum Claim {
     Sourced {
         support: Vec<Proof>,
     },
+    WordCount {
+        #[serde(rename = "citationId")]
+        id: String,
+    },
     Sum {
         #[serde(rename = "citationId")]
         id: String,
@@ -345,17 +349,40 @@ fn document_excerpt(record: &Value, ru: bool) -> Option<String> {
     ))
 }
 
-pub(super) fn selections(text: &str, e: &Evidence, ru: bool) -> Option<String> {
+fn envelope(text: &str) -> &str {
     // Normalize only an envelope around the entire response. Never
     // splice a JSON fragment out of arbitrary prose or trust its Markdown.
     let text = text.trim();
-    let candidate = text
-        .strip_prefix("```")
+    text.strip_prefix("```")
         .and_then(|s| s.split_once('\n'))
         .filter(|(label, _)| label.trim().is_empty() || label.trim().eq_ignore_ascii_case("json"))
         .and_then(|(_, body)| body.strip_suffix("```"))
         .unwrap_or(text)
-        .trim();
+        .trim()
+}
+
+// Like a sum, this selects a computation on issued evidence. A proposed
+// answer or a number in the envelope cannot supply the result.
+pub(super) fn word_count_source(text: &str) -> Option<String> {
+    if !text.contains("word_count") {
+        return None;
+    }
+    let mut data = super::structured_proof::unique_json(envelope(text))?;
+    if data.as_object()?.len() != 1 {
+        return None;
+    }
+    let [block] = data["blocks"].as_array_mut()?.as_mut_slice() else {
+        return None;
+    };
+    block.as_object_mut()?.remove("markdown");
+    let Claim::WordCount { id } = serde_json::from_value(block.take()).ok()? else {
+        return None;
+    };
+    Some(id)
+}
+
+pub(super) fn selections(text: &str, e: &Evidence, ru: bool) -> Option<String> {
+    let candidate = envelope(text);
     let data = super::structured_proof::unique_json(candidate);
     let Some(claims) = data
         .as_ref()
@@ -522,52 +549,17 @@ pub(super) enum Route {
     Research,
     Authorization,
     BindProse,
-    DocumentRetelling,
+    DocumentProse,
 }
 impl Route {
     pub fn purpose(&self) -> &'static str {
         match self {
             Self::Research => "private_research",
             Self::Authorization => "action_authorization",
-            Self::BindProse | Self::DocumentRetelling => "bind_unverified_prose",
+            Self::BindProse | Self::DocumentProse => "bind_unverified_prose",
             Self::Local(_) => unreachable!(),
         }
     }
-}
-
-fn document_retelling(e: &Evidence) -> bool {
-    let task = e.memory.request.trim().to_lowercase();
-    let task = task
-        .strip_prefix("please ")
-        .or_else(|| task.strip_prefix("пожалуйста, "))
-        .unwrap_or(&task);
-    let explicit = [
-        "summarize ",
-        "summarise ",
-        "retell ",
-        "give me a summary of ",
-        "give a summary of ",
-        "перескажи ",
-        "перескажите ",
-        "кратко перескажи ",
-        "кратко изложи ",
-    ]
-    .iter()
-    .any(|prefix| task.starts_with(prefix));
-    explicit
-        && e.records.iter().any(|r| {
-            r["section"].as_u64().is_some()
-                && r["text"]
-                    .as_str()
-                    .is_some_and(|text| !text.trim().is_empty())
-                && r["citationId"]
-                    .as_str()
-                    .and_then(|id| id.strip_prefix('c'))
-                    .and_then(|id| id.parse::<usize>().ok())
-                    .and_then(|id| id.checked_sub(33))
-                    .and_then(|index| e.sources.get(index))
-                    .is_some_and(|source| source["kind"] == "document")
-        })
 }
 
 pub(super) fn route(
@@ -592,9 +584,9 @@ pub(super) fn route(
     {
         return Route::Local(
             if ru {
-                "По доступным записям памяти не удалось подтвердить код этого проекта."
+                "В доступных записях памяти не удалось подтвердить запрошенный факт."
             } else {
-                "I couldn’t confirm this project’s code from the available memory records."
+                "I couldn’t confirm the requested fact from the available memory records."
             }
             .into(),
         );
@@ -610,8 +602,17 @@ pub(super) fn route(
     if e.research_review(web_enabled) {
         return Route::Research;
     }
-    if document_retelling(e) {
-        return Route::DocumentRetelling;
+    // Source selections above are extractive. Original prose over a read
+    // document needs binding regardless of the user's language or word order.
+    if e.records
+        .iter()
+        .any(|r| r["section"].is_u64() && r["text"].is_string())
+        && !e.records.iter().any(|r| r["rows"].is_array())
+        && e.reads.is_empty()
+        && e.media.is_empty()
+        && !e.web_planned
+    {
+        return Route::DocumentProse;
     }
     if !web_enabled
         && e.media.is_empty()

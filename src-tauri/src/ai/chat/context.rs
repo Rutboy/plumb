@@ -563,38 +563,15 @@ pub fn meeting_source(db: &Connection, run: &str, source: &Value) -> Result<Valu
 
 // Count only plain words in an explicitly named note, never model-proposed
 // text, a search snippet or a single page of a longer note.
-fn word_count_request(question: &str) -> Option<(bool, String)> {
-    let lower = question.trim().trim_end_matches(['?', '.']).to_lowercase();
-    let (ru, title) = if let Some(s) = lower.strip_prefix("сколько слов в заметке ")
-    {
-        (true, s)
-    } else {
-        (
-            false,
-            lower.strip_prefix("how many words are in the note ")?,
-        )
-    };
-    let title = [('"', '"'), ('«', '»'), ('“', '”')]
-        .into_iter()
-        .find_map(|(open, close)| title.strip_prefix(open)?.strip_suffix(close))?;
-    if title.is_empty()
-        || title.len() > 200
-        || title.trim() != title
-        || title.contains(['"', '«', '»', '“', '”', '\n', '\r', '\0'])
-    {
-        return None;
-    }
-    Some((ru, title.to_owned()))
-}
-
 impl Evidence {
     pub(super) fn note_word_count(
         &mut self,
         run: &Run<'_>,
         scope: &Scope,
         question: &str,
+        draft: &str,
     ) -> Result<Option<String>> {
-        let Some((ru, title)) = word_count_request(question) else {
+        let Some(id) = super::answer::word_count_source(draft) else {
             return Ok(None);
         };
         if !self.prepared.plans.is_empty()
@@ -606,6 +583,23 @@ impl Evidence {
         {
             return Ok(None);
         }
+        // The title comes from the issued record, never the draft. It
+        // must be the sole quoted name in the original user request.
+        let mut quotes = question.match_indices(['"', '«', '»', '“', '”']);
+        let open = quotes.next();
+        let close = quotes.next();
+        let (name, ru) = match (open, close, quotes.next()) {
+            (Some((i, left)), Some((j, right)), None)
+                if matches!((left, right), ("\"", "\"") | ("«", "»") | ("“", "”")) =>
+            {
+                let ru = question[..i]
+                    .chars()
+                    .chain(question[j..].chars())
+                    .any(|c| ('А'..='я').contains(&c));
+                (&question[i + left.len()..j], ru)
+            }
+            _ => ("", question.chars().any(|c| ('А'..='я').contains(&c))),
+        };
         let incomplete = || {
             Some(
                 if ru {
@@ -616,15 +610,20 @@ impl Evidence {
                 .to_owned(),
             )
         };
-        if self.workspace_source_limit || self.unavailable_workspace_read {
+        let title = name.to_lowercase();
+        if self.workspace_source_limit
+            || self.unavailable_workspace_read
+            || title.is_empty()
+            || title.len() > 200
+            || title.trim() != title
+            || title.contains(['\n', '\r', '\0'])
+            || !self.whole_notes.contains(&id)
+        {
             return Ok(incomplete());
         }
         let Some(note) = self.records.iter().find(|note| {
             note["kind"] == "note"
-                && self
-                    .whole_notes
-                    .iter()
-                    .any(|id| note["citationId"] == id.as_str())
+                && note["citationId"] == id
                 && note["title"]
                     .as_str()
                     .is_some_and(|s| s.to_lowercase() == title)
@@ -683,7 +682,6 @@ impl Evidence {
         self.reads
             .push((query, crate::ai::jobs::digest(result.to_string())));
         let label = if ru { "Слов" } else { "Word count" };
-        let id = note["citationId"].as_str().ok_or(Error::Changed)?;
         Ok(Some(format!(
             "{label}: {} [source](#citation-{id})",
             text.split_whitespace().count()

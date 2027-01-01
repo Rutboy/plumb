@@ -1081,6 +1081,20 @@ async fn qa_answer_document_retelling_checks_prose_before_using_a_cited_excerpt(
     let service = configured(&dir, p).await;
     let cases = [
         (
+            "In two sentences, what happened?",
+            "The wind revealed the kite. [scene](#citation-c33)",
+            "c33",
+            "A gust revealed it at dawn.",
+            true,
+        ),
+        (
+            "Как развивается действие в этом отрывке?",
+            "Ветер обнаружил воздушного змея. [сцена](#citation-c33)",
+            "c33",
+            "A gust revealed it at dawn.",
+            true,
+        ),
+        (
             "Summarize the attachment.",
             "[Scene] Nora lost the boat.",
             "",
