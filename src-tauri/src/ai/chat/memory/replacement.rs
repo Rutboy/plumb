@@ -39,13 +39,115 @@ pub(super) fn parse(request: &str) -> Option<Replacement<'_>> {
     {
         return None;
     }
-    let mut clause = request.trim().trim_end_matches(['.', '!']);
+    if let Some((replacement, tail)) = with_trailing_task(request) {
+        return independent_task(tail).then_some(replacement);
+    }
+    parse_command(request)
+}
+
+fn with_trailing_task(request: &str) -> Option<(Replacement<'_>, &str)> {
     let separators = [". ", "; ", ", и ", ", and ", " и ", " and "];
-    if let Some((head, _)) = separators.iter().find_map(|sep| {
-        let (head, tail) = clause.split_once(sep)?;
-        super::mixed(tail).then_some((head, tail))
-    }) {
-        clause = head;
+    separators.iter().find_map(|sep| {
+        let (head, tail) = request.split_once(sep)?;
+        Some((parse_command(head)?, tail))
+    })
+}
+
+// Isolate a second task only when its wording is affirmative. A negative,
+// exclusive or conditional tail can revoke the earlier write.
+fn independent_task(tail: &str) -> bool {
+    let tail = norm(tail).replace("n't", " not").replace("n’t", " not");
+    let unquoted = super::unquoted(&tail);
+    let unquoted = unquoted.trim().trim_end_matches(['.', '!', '?']);
+    if unquoted.contains(['.', '!', '?', ';']) {
+        return false;
+    }
+    let mut words = unquoted
+        .split(|c: char| !c.is_alphabetic())
+        .filter(|w| !w.is_empty());
+    let verb = match words.next() {
+        Some("then" | "also" | "затем" | "потом" | "также") => words.next(),
+        first => first,
+    };
+    matches!(
+        verb,
+        Some(
+            "translate"
+                | "summarize"
+                | "rewrite"
+                | "write"
+                | "explain"
+                | "compare"
+                | "find"
+                | "переведи"
+                | "перескажи"
+                | "перепиши"
+                | "напиши"
+                | "объясни"
+                | "сравни"
+                | "найди"
+                | "составь"
+                | "сформулируй"
+                | "подготовь"
+                | "ответь"
+                | "проверь"
+        )
+    ) && !words.any(|word| {
+        matches!(
+            word,
+            "not"
+                | "no"
+                | "never"
+                | "cancel"
+                | "stop"
+                | "abort"
+                | "wait"
+                | "only"
+                | "just"
+                | "unless"
+                | "if"
+                | "or"
+                | "except"
+                | "instead"
+                | "unchanged"
+                | "leave"
+                | "undo"
+                | "revert"
+                | "keep"
+                | "rather"
+                | "skip"
+                | "не"
+                | "нет"
+                | "отмени"
+                | "отмените"
+                | "отмена"
+                | "отбой"
+                | "стоп"
+                | "стой"
+                | "подожди"
+                | "только"
+                | "лишь"
+                | "если"
+                | "или"
+                | "либо"
+                | "кроме"
+                | "вместо"
+                | "оставь"
+                | "сохрани"
+                | "верни"
+                | "пропусти"
+        )
+    })
+}
+
+pub(super) fn conflicting_tail(request: &str) -> bool {
+    with_trailing_task(request).is_some_and(|(_, tail)| !independent_task(tail))
+}
+
+fn parse_command(clause: &str) -> Option<Replacement<'_>> {
+    let clause = clause.trim().trim_end_matches(['.', '!']);
+    if clause.chars().take(501).count() > 500 {
+        return None;
     }
     let normalized = norm(clause);
     let words = normalized.split_whitespace().collect::<Vec<_>>();
@@ -157,6 +259,16 @@ fn assignment(text: &str) -> Option<(&str, &str)> {
     None
 }
 
+fn project_name(subject: &str, russian: bool) -> Option<&str> {
+    let name = if russian {
+        subject.strip_prefix("код проекта ")?
+    } else {
+        let label = subject.strip_suffix(" project code")?;
+        label.strip_prefix("the ").unwrap_or(label)
+    };
+    value_token(name).then_some(name)
+}
+
 impl Replacement<'_> {
     pub(super) fn requires_choice(&self) -> bool {
         matches!(&self.target, Target::ProjectCodeChoice)
@@ -178,18 +290,34 @@ impl Replacement<'_> {
             Target::Named { label, .. } => {
                 subject.strip_prefix("the ").unwrap_or(&subject) == label
             }
-            Target::ProjectCodeChoice => {
-                if self.russian {
-                    subject
-                        .strip_prefix("код проекта ")
-                        .is_some_and(value_token)
-                } else {
-                    subject
-                        .strip_suffix(" project code")
-                        .is_some_and(|name| value_token(name.strip_prefix("the ").unwrap_or(name)))
-                }
-            }
+            Target::ProjectCodeChoice => project_name(&subject, self.russian).is_some(),
         }
+    }
+
+    pub(super) fn matches_project_reply(&self, fact: &Value, reply: &str) -> bool {
+        if !self.requires_choice() || !fact["preference"].is_null() {
+            return false;
+        }
+        let reply = norm(reply.trim().trim_end_matches(['.', '!']));
+        if matches!(
+            reply.as_str(),
+            "no" | "not" | "cancel" | "stop" | "нет" | "не" | "отмена" | "отмени" | "стоп"
+        ) {
+            return false;
+        }
+        let qualifiers = if self.russian {
+            &["у проекта ", "проекта ", "проект "][..]
+        } else {
+            &["for the project ", "for project ", "for ", "project "][..]
+        };
+        let selector = qualifiers
+            .iter()
+            .find_map(|p| reply.strip_prefix(p))
+            .unwrap_or(&reply);
+        let Some((subject, _)) = assignment(string(fact, "text")) else {
+            return false;
+        };
+        project_name(&norm(subject), self.russian) == Some(selector)
     }
 
     pub(super) fn apply(&self, fact: &Value, args: &Value) -> Option<String> {

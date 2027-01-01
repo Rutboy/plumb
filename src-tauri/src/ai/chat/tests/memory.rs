@@ -1207,6 +1207,134 @@ async fn literal_memory_correction_continues_after_named_project_reply() {
         assert_eq!(unchanged, g);
     }
 }
+#[tokio::test]
+async fn literal_memory_review_requires_the_full_project_name() {
+    for (first_fact, second_fact, prompt, question, reply, ambiguous) in [
+        (
+            "the Lotus project code is Sapphire",
+            "the Maple project code is Amber",
+            "Change one of the two project codes to Opal.",
+            "Which project?",
+            "For Sapphire.",
+            false,
+        ),
+        (
+            "код проекта Лотос — Сапфир",
+            "код проекта Клён — Янтарь",
+            "Замени один из двух кодов проектов на Опал.",
+            "Какой проект?",
+            "У проекта Сапфир.",
+            false,
+        ),
+        (
+            "the Lotus project code is Sapphire",
+            "the Maple project code is Amber",
+            "Change one of the two project codes to Opal.",
+            "Which project?",
+            "For Sandbox.",
+            false,
+        ),
+        (
+            "the Lotus project code is Sapphire",
+            "the Maple project code is Amber",
+            "Change one of the two project codes to Opal.",
+            "Which project?",
+            "For Lot.",
+            false,
+        ),
+        (
+            "the Lotus-Lab project code is Sapphire",
+            "the Maple project code is Amber",
+            "Change one of the two project codes to Opal.",
+            "Which project?",
+            "For Lotus.",
+            false,
+        ),
+        (
+            "the Lotus project code is Sapphire",
+            "the Lotus project code is Amber",
+            "Change one of the two project codes to Opal.",
+            "Which project?",
+            "For Lotus.",
+            true,
+        ),
+    ] {
+        let (dir, live) = library();
+        let p = Provider::OpenAI;
+        let service = configured(&dir, p).await;
+        let ws = workspace(&live.db);
+        live.db
+            .execute("UPDATE workspaces SET name='Sandbox' WHERE id=?", [&ws])
+            .unwrap();
+        let sibling = Uuid::new_v4().to_string();
+        live.db
+            .execute("INSERT INTO workspaces VALUES(?,'Control')", [&sibling])
+            .unwrap();
+        save(&live.db, first_fact, &ws);
+        save(
+            &live.db,
+            second_fact,
+            if ambiguous { &ws } else { &sibling },
+        );
+        let first = create_run(&live.db, prompt, "ALL_SPACES", p);
+        let store = Mutex::new(live);
+        scripted_run(&store, &service, first, vec![assistant(question)]).await;
+        let next = Uuid::new_v4();
+        {
+            let db = &store.lock().unwrap().db;
+            let mut initial = db
+                .prepare("SELECT choices FROM memory_runs WHERE run=?")
+                .unwrap();
+            let raw: String = initial
+                .query_row([first.to_string()], |r| r.get(0))
+                .unwrap();
+            assert_eq!(serde_json::from_str::<Vec<Value>>(&raw).unwrap().len(), 2);
+            admit(db, next_turn(first, first, next, reply, false), p).unwrap();
+        }
+        let wire = scripted_run(
+            &store,
+            &service,
+            next,
+            vec![
+                tool("patch", json!({"action":"save","targetCitation":"c33"})),
+                assistant("Please name the project."),
+            ],
+        )
+        .await;
+        let db = &store.lock().unwrap().db;
+        assert_eq!(count(db, "memory_changes"), 2, "{reply}");
+        assert!(
+            !wire[0].to_string().contains("resolved_memory_request"),
+            "{reply}"
+        );
+    }
+}
+
+#[test]
+fn literal_memory_review_respects_later_cancellation_in_both_languages() {
+    for (fact, update) in [
+        ("the Lotus project code is Sapphire", "Update the Lotus project code in memory from Sapphire to Opal. Do not change it, just translate the sentence."),
+        ("код проекта Лотос — Сапфир", "Обнови в памяти код проекта Лотос с Сапфира на Опал. Не меняй его, только переведи предложение."),
+        ("the Lotus project code is Sapphire", "Update the Lotus project code in memory from Sapphire to Opal. Cancel that and translate the sentence."),
+        ("код проекта Лотос — Сапфир", "Обнови в памяти код проекта Лотос с Сапфира на Опал. Отмени это и переведи предложение."),
+        ("the Lotus project code is Sapphire", "Update the Lotus project code in memory from Sapphire to Opal. Translate the sentence only, and leave it unchanged."),
+        ("код проекта Лотос — Сапфир", "Обнови в памяти код проекта Лотос с Сапфира на Опал. Переведи предложение и оставь всё как есть."),
+        ("the Lotus project code is Sapphire", "Update the Lotus project code in memory from Sapphire to Opal. Translate the sentence. Scratch that."),
+        ("код проекта Лотос — Сапфир", "Обнови в памяти код проекта Лотос с Сапфира на Опал. Переведи предложение или объясни замену."),
+    ] {
+        let (_dir, store) = library();
+        let db = &store.db;
+        let ws = workspace(db);
+        save(db, fact, &ws);
+        let mut edit = begin_memory(db, update, &ws);
+        let saved = op(db, &mut edit, "patch", json!({"action":"save","targetCitation":"c33"}));
+        assert_eq!(saved["status"], "FAILED", "{update}: {saved}");
+        assert_eq!(count(db, "memory_changes"), 1);
+        let body: String = db.query_row("SELECT body FROM memory_facts", [], |r| r.get(0)).unwrap();
+        assert_eq!(body, fact);
+    }
+}
+
 #[test]
 fn bounded_fts_and_no_cross_scope_history() {
     let (_dir, store) = library();

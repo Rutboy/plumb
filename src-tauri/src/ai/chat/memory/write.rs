@@ -670,6 +670,9 @@ fn mutate(db: &Connection, e: &Evidence, a: &Value, action: &str) -> Result<Outc
     if !enabled || m.intent == "forget" {
         return failed("DISABLED");
     }
+    if action == "save" && replacement::conflicting_tail(&m.request) {
+        return failed("UNSUPPORTED");
+    }
     let explicit = m.intent == "save";
     let mut markers = vec![db
         .query_row("SELECT turn FROM chat_runs WHERE id=?", [&m.run], |r| {

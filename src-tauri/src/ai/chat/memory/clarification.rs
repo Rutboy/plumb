@@ -32,9 +32,7 @@ fn identity(s: &str) -> String {
             "об ",
             "по ",
             "насчет ",
-            "у проекта ",
             "the one about ",
-            "for ",
             "only ",
             "about ",
         ]
@@ -235,7 +233,8 @@ pub(super) fn resolve(db: &Connection, run: &str, reply: &str) -> Result<Option<
     if refs.is_empty() || refs.len() > 12 || validate(db, run, &refs).is_err() {
         return Ok(None);
     }
-    if replacement::parse(&prompt).is_some() {
+    let literal = replacement::parse(&prompt);
+    if literal.is_some() {
         let stamp: String = db.query_row("SELECT stamp FROM memory_state", [], |r| r.get(0))?;
         if refs
             .iter()
@@ -243,6 +242,30 @@ pub(super) fn resolve(db: &Connection, run: &str, reply: &str) -> Result<Option<
         {
             return Ok(None);
         }
+    }
+    if let Some(replacement) = literal.filter(|request| request.requires_choice()) {
+        // The value and workspace name never identify a project. Require
+        // exactly one live assignment with the requested name on its left.
+        if ordinal(&norm(reply.trim().trim_end_matches(['.', '!']))).is_some() {
+            return Ok(None);
+        }
+        let spaces = context::load(db, run)?.spaces;
+        let mut selected = None;
+        for item in &refs {
+            let Some(candidate) = fact(db, string(item, "id"), &spaces)? else {
+                return Ok(None);
+            };
+            if replacement.matches_project_reply(&candidate, reply)
+                && selected.replace(candidate).is_some()
+            {
+                return Ok(None);
+            }
+        }
+        return Ok(selected.map(|target| Bound {
+            prompt,
+            target,
+            date: None,
+        }));
     }
     // As in loadMemoryClarification, bind a parameter reply to the
     // preceding intent. Keep the date literal for independent patch proof.
