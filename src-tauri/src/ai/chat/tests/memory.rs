@@ -1400,6 +1400,112 @@ fn literal_memory_review_checks_cancellation_around_apostrophes_and_quotes() {
 }
 
 #[test]
+fn qa_answer_named_project_code_recall_excludes_the_remaining_project_after_forget() {
+    let (_dir, store) = library();
+    let db = &store.db;
+    let ws = workspace(db);
+    save(db, "код проекта Фрегат — Лазурь", &ws);
+    save(db, "код проекта Сирень — Янтарь", &ws);
+    let mut recall = begin_memory(db, "Что ты помнишь о коде Фрегата?", &ws);
+    assert_eq!(recall.memory.candidates.len(), 1);
+    assert_eq!(
+        recall.memory.candidates[0]["text"],
+        "код проекта Фрегат — Лазурь"
+    );
+    let frame = memory::search(db, &mut recall, "код проекта Сирень", false).unwrap();
+    assert!(!frame.to_string().contains("Сирень"));
+    let mut forget = begin_memory(db, "Забудь код проекта Фрегат.", &ws);
+    let handle = forget
+        .memory
+        .candidates
+        .iter()
+        .find(|f| f["text"] == "код проекта Фрегат — Лазурь")
+        .unwrap()["frame"]["citationId"]
+        .clone();
+    assert_eq!(
+        op(
+            db,
+            &mut forget,
+            "forget",
+            json!({"action":"forget","targetCitation":handle})
+        )["code"],
+        "FORGOTTEN"
+    );
+    // The requested name can appear in the value of an unrelated project.
+    save(db, "код проекта Тополь — Фрегат", &ws);
+    let mut after = begin_memory(db, "Что ты помнишь о коде Фрегата?", &ws);
+    assert!(after.memory.candidates.is_empty());
+    assert!(
+        memory::search(db, &mut after, "Лазурь Сирень Тополь код", false).unwrap()["items"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    let route = answer::route(&after, "Код проекта Сирень — Фрегат.", true, false, false);
+    let answer::Route::Local(reply) = route else {
+        panic!("expected a qualified local response")
+    };
+    assert!(reply.contains("не удалось подтвердить"), "{reply}");
+    assert!(!reply.contains("Сирень"));
+    assert_eq!(count(db, "memory_facts"), 2);
+}
+
+#[tokio::test]
+async fn qa_answer_hypothetical_motto_uses_the_user_premise_without_a_memory_write() {
+    let (dir, live) = library();
+    let p = Provider::OpenAI;
+    let run = create_run(
+        &live.db,
+        "If the village emblem were a plain paper kite, what might its motto sound like?",
+        "ALL_SPACES",
+        p,
+    );
+    let store = Mutex::new(live);
+    let motto = "From a simple string, we rise.";
+    let wire = scripted_run(
+        &store,
+        &configured(&dir, p).await,
+        run,
+        vec![assistant(motto)],
+    )
+    .await;
+    assert_eq!(wire.len(), 1);
+    assert!(wire[0]["instructions"]
+        .as_str()
+        .unwrap()
+        .contains("A fictional premise alone does not call for a memory or workspace search."));
+    let db = &store.lock().unwrap().db;
+    let row = &rows(db, &run.to_string(), i64::MAX).unwrap()[0];
+    assert_eq!(row["answer"], motto);
+    assert_eq!(count(db, "memory_facts"), 0);
+    assert_eq!(count(db, "memory_operations"), 0);
+}
+
+#[test]
+fn qa_answer_project_code_recall_keeps_names_and_workspaces_distinct() {
+    let (_dir, store) = library();
+    let db = &store.db;
+    let ws = workspace(db);
+    let other = Uuid::new_v4().to_string();
+    db.execute("INSERT INTO workspaces VALUES(?,'Second')", [&other])
+        .unwrap();
+    save(db, "the Harbor project code is Jade", &ws);
+    save(db, "the Harbor-Lab project code is Jade", &ws);
+    save(db, "the Harbor project code is Coral", &other);
+    let prompt = "What do you remember about the Harbor code?";
+    let current = begin_memory(db, prompt, &ws);
+    assert_eq!(current.memory.candidates.len(), 1);
+    assert_eq!(
+        current.memory.candidates[0]["text"],
+        "the Harbor project code is Jade"
+    );
+    assert!(begin_memory(db, prompt, "ALL_SPACES")
+        .memory
+        .candidates
+        .is_empty());
+}
+
+#[test]
 fn bounded_fts_and_no_cross_scope_history() {
     let (_dir, store) = library();
     let db = &store.db;

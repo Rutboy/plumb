@@ -3,6 +3,7 @@ mod clarification;
 mod intent;
 #[cfg(test)]
 mod intent_cases;
+mod project_recall;
 mod replacement;
 mod store;
 mod write;
@@ -109,6 +110,10 @@ impl Session {
                 .candidates
                 .iter()
                 .any(|f| f["frame"]["kind"] == "memory" && score(f, answer) > 0)
+    }
+
+    pub(super) fn named_code_recall(&self) -> bool {
+        project_recall::Query::parse(&self.request).is_some()
     }
 }
 
@@ -263,6 +268,7 @@ pub fn search(db: &Connection, e: &mut Evidence, q: &str, initial: bool) -> Resu
         let spaces = context::load(db, &m.run)?.spaces;
         let ask = preference_question(&norm(&m.request));
         let recall = m.recall();
+        let project = project_recall::Query::parse(&m.request);
         m.searched |= !initial && !forget;
         let mut ids = Vec::new();
         if initial || ask || forget {
@@ -287,20 +293,45 @@ pub fn search(db: &Connection, e: &mut Evidence, q: &str, initial: bool) -> Resu
                 ],
             )
         {
+            let query = project
+                .as_ref()
+                .map(project_recall::Query::term)
+                .filter(|name| !terms(name).is_empty())
+                .unwrap_or(if forget || project.is_some() {
+                    &m.request
+                } else {
+                    q
+                });
             ids.extend(ranked(
                 db,
                 &spaces,
-                if forget { &m.request } else { q },
-                recall && !forget,
+                query,
+                recall && !forget && project.is_none(),
             )?)
         }
         if ids.len() > 12 && forget {
             m.truncated = true
         }
+        let mut facts = Vec::new();
         for id in ids {
-            let Some(f) = fact(db, &id, &spaces)? else {
+            if let Some(f) = fact(db, &id, &spaces)? {
+                facts.push((id, f));
+            }
+        }
+        let project_fact = project.as_ref().and_then(|query| {
+            let mut matches = facts
+                .iter()
+                .filter(|(_, f)| query.matches(string(f, "text")));
+            let (id, _) = matches.next()?;
+            // Inflection and identical names across workspaces cannot
+            // distinguish competing code assignments.
+            matches.next().is_none().then(|| id.clone())
+        });
+        for (id, f) in facts {
+            if project.is_some() && f["preference"].is_null() && project_fact.as_ref() != Some(&id)
+            {
                 continue;
-            };
+            }
             if forget && m.selected.is_none() && score(&f, &m.request) == 0 {
                 continue;
             }

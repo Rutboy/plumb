@@ -270,6 +270,14 @@ fn project_name(subject: &str, russian: bool) -> Option<&str> {
     value_token(name).then_some(name)
 }
 
+pub(super) fn project_code_name(text: &str) -> Option<String> {
+    let (subject, _) = assignment(text)?;
+    let subject = norm(subject);
+    project_name(&subject, true)
+        .or_else(|| project_name(&subject, false))
+        .map(str::to_owned)
+}
+
 impl Replacement<'_> {
     pub(super) fn requires_choice(&self) -> bool {
         matches!(&self.target, Target::ProjectCodeChoice)

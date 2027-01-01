@@ -534,6 +534,43 @@ impl Route {
     }
 }
 
+pub(super) fn document_retelling(e: &Evidence, draft: &str) -> bool {
+    let task = e.memory.request.trim().to_lowercase();
+    let task = task
+        .strip_prefix("please ")
+        .or_else(|| task.strip_prefix("пожалуйста, "))
+        .unwrap_or(&task);
+    let explicit = [
+        "summarize ",
+        "summarise ",
+        "retell ",
+        "give me a summary of ",
+        "give a summary of ",
+        "перескажи ",
+        "перескажите ",
+        "кратко перескажи ",
+        "кратко изложи ",
+    ]
+    .iter()
+    .any(|prefix| task.starts_with(prefix));
+    explicit
+        && !draft.trim_start().starts_with(['{', '['])
+        && !draft.trim_start().starts_with("```")
+        && e.records.iter().any(|r| {
+            r["section"].as_u64().is_some()
+                && r["text"]
+                    .as_str()
+                    .is_some_and(|text| !text.trim().is_empty())
+                && r["citationId"]
+                    .as_str()
+                    .and_then(|id| id.strip_prefix('c'))
+                    .and_then(|id| id.parse::<usize>().ok())
+                    .and_then(|id| id.checked_sub(33))
+                    .and_then(|index| e.sources.get(index))
+                    .is_some_and(|source| source["kind"] == "document")
+        })
+}
+
 pub(super) fn route(
     e: &Evidence,
     text: &str,
@@ -547,6 +584,21 @@ pub(super) fn route(
     if clarification {
         return Route::Local(super::provider::unverified_answer(&e.memory.request, true).into());
     }
+    if !web_enabled
+        && !e.private()
+        && e.records.is_empty()
+        && e.media.is_empty()
+        && e.memory.named_code_recall()
+    {
+        return Route::Local(
+            if ru {
+                "По доступным записям памяти не удалось подтвердить код этого проекта."
+            } else {
+                "I couldn’t confirm this project’s code from the available memory records."
+            }
+            .into(),
+        );
+    }
     if text.trim().is_empty() {
         return Route::Local(String::new());
     }
@@ -557,6 +609,9 @@ pub(super) fn route(
     }
     if e.research_review(web_enabled) {
         return Route::Research;
+    }
+    if document_retelling(e, text) {
+        return Route::BindProse;
     }
     if !web_enabled
         && e.media.is_empty()
