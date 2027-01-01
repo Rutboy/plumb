@@ -14,7 +14,14 @@ import {
   noteListReturnTarget,
   type AppView,
 } from "./lib/app-view";
+import { SpaceNameConflictError } from "./lib/space-errors";
 import { parseSpaceId, type SpaceSummary } from "./lib/space";
+import {
+  NoteMediaStage,
+  NoteMediaSlot,
+  BackgroundMediaStatus,
+  mediaSourcesActive,
+} from "./lib/editor/background-media";
 import { Toaster } from "./components/ui/sonner";
 import { noteProjections } from "./autosave";
 import { MeetingsSessionProvider } from "./components/meetings/meetings-session";
@@ -25,7 +32,7 @@ import { eventsOnDay } from "./lib/meetings/materialize";
 import { Button } from "./components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogFooter } from "./components/ui/dialog";
 import { Textarea } from "./components/ui/textarea";
-import { readRecovery, forgetRecovery } from "./recovery";
+import { readRecovery, forgetRecovery, hasPendingRecovery } from "./recovery";
 import { localizedError, setLanguage, tFor } from "./i18n";
 import { JournalMeetings } from "./journal-meetings";
 
@@ -86,7 +93,7 @@ export function App() {
   const [recovery, setRecovery] = useState<ReturnType<typeof readRecovery>>();
   const [recoveryError, setRecoveryError] = useState(false);
   const libraryBusy = useRef(false);
-  const guard = useRef<(() => Promise<boolean>) | undefined>(undefined);
+  const guard = useRef<((purpose?: "navigation") => Promise<boolean>) | undefined>(undefined);
   const dropFiles = useRef<((drop: NativeFileDrop) => void) | undefined>(undefined);
   const dataEpoch = useRef(0);
   const saveEpoch = useRef(0);
@@ -163,27 +170,42 @@ export function App() {
     setFailure(undefined);
     try {
       const state = await local.bootstrap();
-      const pendingWorkspace = state.workspaces.find((space) => readRecovery(space.id));
-      const id = pendingWorkspace?.id ?? (afterWorkspaceDeletion ? state.systemWorkspaceId : state.defaultWorkspaceId);
-      const snapshot = await local.snapshot(id);
+      let id = afterWorkspaceDeletion ? state.systemWorkspaceId : state.defaultWorkspaceId;
+      let loaded: Snapshot | undefined;
+      let pending: ReturnType<typeof readRecovery>;
+      for (const space of state.workspaces) {
+        pending = readRecovery(space.id);
+        if (!pending) continue;
+        const snapshot = await local.snapshot(space.id);
+        if (scope.current.generation !== generation) return false;
+        while (
+          pending &&
+          snapshot.notes.some(
+            (note) =>
+              (note.id === pending?.id || note.id === pending?.copyId) &&
+              note.title === pending?.title &&
+              note.markdown === pending?.markdown &&
+              !note.deletedAt,
+          )
+        ) {
+          forgetRecovery(space.id, pending.copyId);
+          const next = readRecovery(space.id);
+          if (next?.copyId === pending.copyId) break;
+          pending = next;
+        }
+        if (pending) {
+          id = space.id;
+          loaded = snapshot;
+          break;
+        }
+      }
+      const snapshot = loaded ?? (await local.snapshot(id));
       navigationEpoch.current++;
       dataEpoch.current++;
       if (scope.current.generation !== generation) return false;
       scope.current = { id, generation };
-      const pending = readRecovery(id);
-      if (
-        pending &&
-        snapshot.notes.some(
-          (note) =>
-            (note.id === pending.id || note.id === pending.copyId) &&
-            note.title === pending.title &&
-            note.markdown === pending.markdown &&
-            !note.deletedAt,
-        )
-      ) {
-        forgetRecovery(id, pending.copyId);
-        setRecovery(undefined);
-      } else setRecovery(pending);
+      setRecoveryError(false);
+      setRecovery(pending);
       let collapsed = false;
       try {
         collapsed = localStorage.getItem(journalMeetingPreference(state.systemWorkspaceId)) === "true";
@@ -231,9 +253,10 @@ export function App() {
     void local
       .onClose(() => {
         if (libraryBusy.current) return;
+        if (mediaSourcesActive()) return actions.current?.error("busy_media");
         void Promise.resolve(guard.current?.() ?? true)
           .then((ok) => {
-            if (ok) return local.close(false);
+            if (ok && !libraryBusy.current && !mediaSourcesActive()) return local.close(false);
           })
           .catch((error) => actions.current?.error(error));
       })
@@ -290,9 +313,15 @@ export function App() {
     };
   }, []);
 
-  async function canLeave() {
-    if (libraryBusy.current || recovery) return false;
-    return guard.current?.() ?? true;
+  function pendingMedia() {
+    if (!mediaSourcesActive()) return false;
+    report("busy_media");
+    return true;
+  }
+  async function canLeave(purpose?: "navigation") {
+    if (libraryBusy.current || recovery || (!purpose && pendingMedia())) return false;
+    const saved = await (guard.current?.(purpose) ?? true);
+    return saved && !libraryBusy.current && (purpose === "navigation" || !pendingMedia());
   }
 
   const mountedNote = useRef(active);
@@ -308,8 +337,16 @@ export function App() {
     if (ownsWorkspace() && epoch === dataEpoch.current) setData(next);
   }, [workspace, generation]);
   useEffect(() => {
+    function saved(event: Event) {
+      if ((event as CustomEvent).detail?.workspace === workspace) {
+        saveEpoch.current++;
+        void reload().catch(report);
+      }
+    }
+    window.addEventListener("plumb-media-saved", saved);
     const listener = local.onCalendars(() => void reload().catch(() => report("database"))).catch(() => undefined);
     return () => {
+      window.removeEventListener("plumb-media-saved", saved);
       void listener.then((stop) => stop?.());
     };
   }, [reload]);
@@ -326,7 +363,7 @@ export function App() {
     const target = next.kind === "chat" ? new URLSearchParams(href.split("?")[1]).get("spaceId") : null;
     const id = next.spaceId ?? (target && bootstrap?.workspaces.some((w) => w.id === target) ? target : workspace);
     if (explicit && !bootstrap?.workspaces.some((w) => w.id === id)) return report("broken_link");
-    if (!(await canLeave()) || epoch !== navigationEpoch.current) return;
+    if (!(await canLeave("navigation")) || epoch !== navigationEpoch.current) return;
     let current = data;
     if (id !== workspace || explicit) {
       // Read again if input committed while resolving a same-space link.
@@ -340,8 +377,8 @@ export function App() {
           return;
         }
         if (epoch !== navigationEpoch.current) return;
-        if (!(await canLeave()) || epoch !== navigationEpoch.current) return;
-      } while (id === workspace && before !== saveEpoch.current);
+        if (!(await canLeave("navigation")) || epoch !== navigationEpoch.current) return;
+      } while (before !== saveEpoch.current);
     }
     if (
       explicit &&
@@ -408,7 +445,7 @@ export function App() {
     try {
       await local.mutate(workspace, { kind: "workspace", id: space.id, name: space.name });
     } catch (e) {
-      if (e === "conflict") throw Object.assign(new Error(), { code: "SPACE_NAME_CONFLICT" });
+      if (e === "space_name_conflict" || e === "conflict") throw new SpaceNameConflictError();
       throw e;
     }
     setBootstrap(await local.bootstrap());
@@ -455,7 +492,7 @@ export function App() {
   }
 
   async function applySettings(patch: Partial<Settings>) {
-    if (!bootstrap || !(await (guard.current?.() ?? true))) return;
+    if (!bootstrap || !(await canLeave())) return;
     const settings = { ...bootstrap.settings, ...patch };
     try {
       await local.mutate(workspace, { kind: "settings", ...settings });
@@ -491,8 +528,19 @@ export function App() {
     }
   }
 
+  async function cleanupStorage(token: string) {
+    if (libraryBusy.current || recovery || mediaSourcesActive()) throw "busy";
+    libraryBusy.current = true;
+    try {
+      if (!(await (guard.current?.() ?? true)) || mediaSourcesActive() || hasPendingRecovery()) throw "busy";
+      return await local.cleanupStorage(token);
+    } finally {
+      libraryBusy.current = false;
+    }
+  }
+
   async function libraryOperation(restore: boolean, preferenceDirty: boolean) {
-    if (libraryBusy.current || recovery) return;
+    if (libraryBusy.current || recovery || pendingMedia()) return;
     libraryBusy.current = true;
     try {
       if (
@@ -505,7 +553,7 @@ export function App() {
         ))
       )
         return;
-      if (!(await (guard.current?.() ?? true))) {
+      if (!(await (guard.current?.() ?? true)) || pendingMedia()) {
         if (!preferenceDirty) setSettingsOpen(false);
         setNotice(t("Could not save your changes"));
         return;
@@ -523,6 +571,11 @@ export function App() {
     }
   }
 
+  async function finishRecovery(copyId: string) {
+    forgetRecovery(workspace, copyId);
+    if (bootstrap?.workspaces.some((space) => readRecovery(space.id))) await initialize();
+    else setRecovery(undefined);
+  }
   async function recoverCopy() {
     if (!recovery || libraryBusy.current) return;
     libraryBusy.current = true;
@@ -531,9 +584,8 @@ export function App() {
       await local.recoverCopy(workspace, id, { title, markdown });
       const next = await local.snapshot(workspace);
       setData(next);
-      forgetRecovery(workspace, id);
-      setRecovery(undefined);
       setPath(notePathForId(id, workspace, path));
+      await finishRecovery(id);
     } catch {
       setRecoveryError(true);
     } finally {
@@ -546,99 +598,110 @@ export function App() {
     if (!current) return null;
     const back = noteListReturnTarget(new URLSearchParams(path.split("?")[1]).get("returnTo"), workspace);
     return (
-      <Suspense
-        fallback={
-          <div className="empty" role="status">
-            {t("Loading Plumb…")}
-          </div>
-        }
+      <NoteMediaSlot
+        source={{ workspace, workspaceName: activeSpace?.name, id: current.id, day: current.day, title: current.title }}
       >
-        <NoteView
-          key={
-            (route === "journal" ? workspace + ":" + dayDraft.id : current.id) + ":" + editorGeneration + ":" + language
-          }
-          note={current}
-          draft={!active && route === "journal"}
-          ensureNote={!active && route === "journal" ? ensureDayNote : undefined}
-          language={language}
-          workspace={workspace}
-          notes={data.notes}
-          folders={data.folders}
-          references={data.references}
-          referenceToFocus={referenceToFocus?.id === current.id ? referenceToFocus : undefined}
-          guard={guard}
-          dropFiles={dropFiles}
-          onRecovered={(copy, next) => {
-            dataEpoch.current++;
-            setData(next);
-            setPath(notePathForId(copy.id, workspace));
-          }}
-          onOpen={openNote}
-          onOpenDay={(date) => void visitDay(date)}
-          onCreateWikiNote={createWiki}
-          audioEntry={path.endsWith("?audio=1")}
-          focusTask={new URLSearchParams(path.split("?")[1]).get("task")}
-          onTaskChanged={async () => {
-            const epoch = navigationEpoch.current;
-            const next = await local.snapshot(workspace);
-            if (
-              !ownsWorkspace() ||
-              epoch !== navigationEpoch.current ||
-              !(await canLeave()) ||
-              epoch !== navigationEpoch.current
-            )
-              return;
-            dataEpoch.current++;
-            setData(next);
-            setEditorGeneration((v) => v + 1);
-          }}
-          focusTitle={focus}
-          onTitleFocusConsumed={consumed}
-          onSymbol={symbolSearch}
-          onInternalLink={followInternalLink}
-          onAction={async (kind) => {
-            if (kind !== "trash") return false;
-            const ok = await trash(current);
-            if (ok) onDeleted?.();
-            return ok;
-          }}
-          onBack={
-            route === "notes" && !onDeleted && back
-              ? () => router.push(back?.href ?? notesRootPath({ id: workspace }))
-              : undefined
-          }
-          journalOverview={
-            route === "journal" && (
-              <>
-                <JournalMeetings
-                  key={day}
-                  date={day}
-                  events={eventsOnDay(data.events, day)}
-                  recurringIds={recurringIds}
-                  language={language}
-                  open={journalMeetingsOpen}
-                  onOpenChange={(open) => {
-                    try {
-                      if (bootstrap)
-                        localStorage.setItem(journalMeetingPreference(bootstrap.systemWorkspaceId), String(!open));
-                      setJournalMeetingsOpen(open);
-                    } catch (error) {
-                      report(error);
-                    }
-                  }}
-                  onOpenCalendar={() => openCalendar(day)}
-                  onCreate={() => void createJournalMeeting()}
-                  onOpenNote={openNote}
-                  onEdit={(event, mode) => setJournalMeeting({ calendarId: event.calendarId, event, mode })}
-                />
-                {activeSpace && <JournalLinkedTasks date={day} space={activeSpace} />}
-              </>
-            )
-          }
-          onError={report}
-          onSaved={onSaved}
-        />
-      </Suspense>
+        {(paused) => (
+          <Suspense
+            fallback={
+              <div className="empty" role="status">
+                {t("Loading Plumb…")}
+              </div>
+            }
+          >
+            <NoteView
+              key={
+                (route === "journal" ? workspace + ":" + day + ":" + dayDraftVersion : current.id) +
+                ":" +
+                editorGeneration +
+                ":" +
+                language
+              }
+              paused={paused}
+              note={current}
+              draft={!active && route === "journal"}
+              ensureNote={!active && route === "journal" ? ensureDayNote : undefined}
+              language={language}
+              workspace={workspace}
+              notes={data.notes}
+              folders={data.folders}
+              references={data.references}
+              referenceToFocus={referenceToFocus?.id === current.id ? referenceToFocus : undefined}
+              guard={guard}
+              dropFiles={dropFiles}
+              onRecovered={(copy, next) => {
+                dataEpoch.current++;
+                setData(next);
+                setPath(notePathForId(copy.id, workspace));
+              }}
+              onOpen={openNote}
+              onOpenDay={(date) => void visitDay(date)}
+              onCreateWikiNote={createWiki}
+              audioEntry={path.endsWith("?audio=1")}
+              focusTask={new URLSearchParams(path.split("?")[1]).get("task")}
+              onTaskChanged={async () => {
+                const epoch = navigationEpoch.current;
+                const next = await local.snapshot(workspace);
+                if (
+                  !ownsWorkspace() ||
+                  epoch !== navigationEpoch.current ||
+                  !(await canLeave()) ||
+                  epoch !== navigationEpoch.current
+                )
+                  return;
+                dataEpoch.current++;
+                setData(next);
+                setEditorGeneration((v) => v + 1);
+              }}
+              focusTitle={focus}
+              onTitleFocusConsumed={consumed}
+              onSymbol={symbolSearch}
+              onInternalLink={followInternalLink}
+              onAction={async (kind) => {
+                if (kind !== "trash") return false;
+                const ok = await trash(current);
+                if (ok) onDeleted?.();
+                return ok;
+              }}
+              onBack={
+                route === "notes" && !onDeleted && back
+                  ? () => router.push(back?.href ?? notesRootPath({ id: workspace }))
+                  : undefined
+              }
+              journalOverview={
+                route === "journal" && (
+                  <>
+                    <JournalMeetings
+                      key={day}
+                      date={day}
+                      events={eventsOnDay(data.events, day)}
+                      recurringIds={recurringIds}
+                      language={language}
+                      open={journalMeetingsOpen}
+                      onOpenChange={(open) => {
+                        try {
+                          if (bootstrap)
+                            localStorage.setItem(journalMeetingPreference(bootstrap.systemWorkspaceId), String(!open));
+                          setJournalMeetingsOpen(open);
+                        } catch (error) {
+                          report(error);
+                        }
+                      }}
+                      onOpenCalendar={() => openCalendar(day)}
+                      onCreate={() => void createJournalMeeting()}
+                      onOpenNote={openNote}
+                      onEdit={(event, mode) => setJournalMeeting({ calendarId: event.calendarId, event, mode })}
+                    />
+                    {activeSpace && <JournalLinkedTasks date={day} space={activeSpace} />}
+                  </>
+                )
+              }
+              onError={report}
+              onSaved={onSaved}
+            />
+          </Suspense>
+        )}
+      </NoteMediaSlot>
     );
   }
   useEffect(() => {
@@ -718,14 +781,36 @@ export function App() {
       <JournalNavigationProvider>
         <ChatSession guard={guard}>
           <MeetingsSessionProvider>
-            <DesktopJournal>
-              {activeNote &&
-                !activeNote.deletedAt &&
-                renderNote(activeNote.id, undefined, activeNote.id === focusTitle, () => focusAfterCreate(""))}
-              {view.kind === "chat" && <ChatPage key={view.conversationId ?? "home"} />}
-              {view.kind === "tasks" && <TasksPage key={workspace + ":" + view.filter} filter={view.filter} />}
-              {view.kind === "meetings" && <MeetingsPage />}
-            </DesktopJournal>
+            <NoteMediaStage>
+              <div className="flex h-dvh flex-col">
+                <BackgroundMediaStatus
+                  language={language}
+                  canNavigate={(source) =>
+                    spaces.some((s) => s.id === source.workspace) &&
+                    (source.workspace !== workspace ||
+                      Boolean(source.day) ||
+                      data.notes.some((n) => n.id === source.id && !n.deletedAt))
+                  }
+                  navigate={(source) =>
+                    void navigate(
+                      source.day
+                        ? dayPath({ id: source.workspace }, source.day)
+                        : notePathForId(source.id, source.workspace),
+                      undefined,
+                      true,
+                    ).catch(report)
+                  }
+                />
+                <DesktopJournal>
+                  {activeNote &&
+                    !activeNote.deletedAt &&
+                    renderNote(activeNote.id, undefined, activeNote.id === focusTitle, () => focusAfterCreate(""))}
+                  {view.kind === "chat" && <ChatPage key={view.conversationId ?? "home"} />}
+                  {view.kind === "tasks" && <TasksPage key={workspace + ":" + view.filter} filter={view.filter} />}
+                  {view.kind === "meetings" && <MeetingsPage />}
+                </DesktopJournal>
+              </div>
+            </NoteMediaStage>
             {settingsOpen && (
               <SettingsDialog
                 initialSection={settingsOpen === true ? undefined : settingsOpen}
@@ -737,7 +822,8 @@ export function App() {
                 onClose={() => {
                   if (!libraryBusy.current) setSettingsOpen(false);
                 }}
-                onRestore={(dirty) => void libraryOperation(true, dirty)}
+                onCleanup={cleanupStorage}
+                onRestore={(dirty) => libraryOperation(true, dirty)}
                 transfer={{
                   flush: canLeave,
                   refresh: async () => {
@@ -745,7 +831,7 @@ export function App() {
                     await reload();
                   },
                 }}
-                onBackup={(dirty) => void libraryOperation(false, dirty)}
+                onBackup={(dirty) => libraryOperation(false, dirty)}
               />
             )}
             {route === "journal" && journalMeeting && (
@@ -786,8 +872,7 @@ export function App() {
                         )
                           return;
                         if (libraryBusy.current || !ownsWorkspace()) return;
-                        forgetRecovery(workspace, recovery.copyId);
-                        setRecovery(undefined);
+                        await finishRecovery(recovery.copyId);
                       }}
                     >
                       {t("Discard")}

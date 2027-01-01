@@ -13,9 +13,11 @@ import styles from "./settings.module.css";
 // DialogContent mounts this navigation while open; ordinary reopening starts at the default.
 function SettingsNavigation({
   initialSection,
+  navigationDisabled,
   children,
 }: {
   initialSection?: SettingsSectionId;
+  navigationDisabled?: boolean;
 
   children(section: SettingsSectionId | null): ReactNode;
 }) {
@@ -33,7 +35,7 @@ function SettingsNavigation({
   const scroller = useRef<HTMLDivElement>(null);
   const navigationButtons = useRef<Partial<Record<SettingsSectionId, HTMLButtonElement | null>>>({});
   const focusDestination = useRef<"heading" | "navigation" | null>(null);
-  const showDetail = !isMobile || navigation.detail;
+  const showDetail = !isMobile || navigation.detail || Boolean(navigationDisabled);
   const activeSection = showDetail ? navigation.section : null;
   const title = sections.find((section) => section.id === navigation.section)?.title ?? editorText("Основные");
 
@@ -51,11 +53,12 @@ function SettingsNavigation({
 
   return (
     <>
-      {isMobile && navigation.detail && (
+      {isMobile && showDetail && (
         <div className="shrink-0 border-b px-4 py-2">
           <Button
             variant="ghost"
             className="px-3"
+            disabled={navigationDisabled}
             onClick={() => {
               focusDestination.current = "navigation";
               setNavigation((current) => ({ ...current, detail: false }));
@@ -67,7 +70,7 @@ function SettingsNavigation({
         </div>
       )}
       <div className="flex min-h-0 flex-1">
-        {(!isMobile || !navigation.detail) && (
+        {(!isMobile || !showDetail) && (
           <nav
             aria-label={editorText("Разделы настроек")}
             className={cn(
@@ -79,6 +82,7 @@ function SettingsNavigation({
               {sections.map((section) => (
                 <Button
                   key={section.id}
+                  disabled={navigationDisabled}
                   ref={(element) => {
                     navigationButtons.current[section.id] = element;
                   }}
@@ -134,11 +138,13 @@ function SettingsNavigation({
 
 export function SettingsShell({
   initialSection,
+  navigationDisabled,
   closingDisabled,
   children,
   onCloseAutoFocus,
 }: {
   initialSection?: SettingsSectionId;
+  navigationDisabled?: boolean;
 
   closingDisabled: boolean;
   children(section: SettingsSectionId | null): ReactNode;
@@ -172,7 +178,9 @@ export function SettingsShell({
           </Button>
         </DialogClose>
       </DialogHeader>
-      <SettingsNavigation initialSection={initialSection}>{children}</SettingsNavigation>
+      <SettingsNavigation initialSection={initialSection} navigationDisabled={navigationDisabled}>
+        {children}
+      </SettingsNavigation>
     </DialogContent>
   );
 }

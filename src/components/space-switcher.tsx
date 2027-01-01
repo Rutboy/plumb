@@ -20,9 +20,9 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { spaceNameSchema, type SpaceSummary } from "@/lib/space";
+import { spaceNameTaken, spaceNameSchema, type SpaceSummary } from "@/lib/space";
 import { Check, Layers2, LoaderCircle, Plus, Settings2 } from "lucide-react";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 
 function createErrorMessage(error: unknown): string {
   const code = (error as Error & { code?: string }).code;
@@ -55,7 +55,11 @@ export function SpaceSwitcher({
   const [settingsTarget, setSettingsTarget] = useState<SpaceSummary | null>(null);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const [submittedError, setError] = useState<string | null>(null);
+
+  const taken = spaceNameTaken(spaces, name);
+  const error = submittedError ?? (taken ? editorText("Пространство с таким названием уже существует.") : null);
 
   function openCreate() {
     setName("");
@@ -65,7 +69,7 @@ export function SpaceSwitcher({
 
   async function create(event: FormEvent) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || taken) return;
     const parsed = spaceNameSchema.safeParse(name);
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message ?? editorText("Введите название пространства."));
@@ -78,6 +82,7 @@ export function SpaceSwitcher({
       setCreateOpen(false);
     } catch (caught) {
       setError(createErrorMessage(caught));
+      nameRef.current?.focus();
     } finally {
       setBusy(false);
     }
@@ -153,6 +158,8 @@ export function SpaceSwitcher({
             <div className="space-y-2">
               <Label htmlFor="new-space-name">{editorText("Название")}</Label>
               <Input
+                ref={nameRef}
+                readOnly={busy}
                 id="new-space-name"
                 value={name}
                 onChange={(event) => {
@@ -174,7 +181,7 @@ export function SpaceSwitcher({
               <Button type="button" variant="ghost" onClick={() => setCreateOpen(false)} disabled={busy}>
                 {editorText("Отмена")}
               </Button>
-              <Button type="submit" disabled={busy || !name.trim()}>
+              <Button type="submit" disabled={busy || taken || !name.trim()}>
                 {busy && <LoaderCircle className="animate-spin" aria-hidden="true" />}
                 {busy ? editorText("Создаём…") : editorText("Создать")}
               </Button>
@@ -186,6 +193,7 @@ export function SpaceSwitcher({
       {settingsTarget && (
         <SpaceSettingsDialog
           key={settingsTarget.id}
+          spaces={spaces}
           space={settingsTarget}
           onOpenChange={(open) => {
             if (!open) setSettingsTarget(null);

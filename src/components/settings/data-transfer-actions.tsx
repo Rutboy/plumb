@@ -28,6 +28,7 @@ import {
 } from "@/lib/transfer";
 
 type Props = {
+  disabled?: boolean;
   language: Language;
   spaces: readonly Named[];
   workspace: string;
@@ -49,13 +50,23 @@ export function DataTransferActions(props: Props) {
       </p>
       <ItemGroup className="gap-2">
         <Item className="p-0">
-          <Button variant="ghost" className="w-full justify-start px-3 md:w-fit" onClick={() => setMode("import")}>
+          <Button
+            variant="ghost"
+            className="w-full justify-start px-3 md:w-fit"
+            disabled={props.disabled}
+            onClick={() => setMode("import")}
+          >
             <Upload aria-hidden="true" />
             {ru ? "Импортировать заметки" : "Import notes"}
           </Button>
         </Item>
         <Item className="p-0">
-          <Button variant="ghost" className="w-full justify-start px-3 md:w-fit" onClick={() => setMode("export")}>
+          <Button
+            variant="ghost"
+            className="w-full justify-start px-3 md:w-fit"
+            disabled={props.disabled}
+            onClick={() => setMode("export")}
+          >
             <Download aria-hidden="true" />
             {ru ? "Экспортировать заметки" : "Export notes"}
           </Button>
