@@ -3,6 +3,7 @@ use super::{
     replacement, risky, string, terms, unquoted,
 };
 use serde_json::Value;
+use std::ops::Range;
 
 pub(super) struct Query {
     anchor: String,
@@ -24,55 +25,123 @@ enum Link {
 struct Phrase {
     words: Vec<String>,
     capitals: Vec<bool>,
+    literals: Vec<Range<usize>>,
     link: Link,
 }
 
 type Roles<'a> = (&'a [String], &'a [String]);
 
+// Keep quote boundaries until role parsing has finished. The ordinary
+// word tokenizer deliberately discards punctuation and cannot do this.
+fn quote_parts(text: &str) -> Option<Vec<(bool, &str)>> {
+    let mut parts = Vec::new();
+    let mut chars = text.char_indices().peekable();
+    let mut previous = None;
+    let mut closing = None;
+    let mut start = 0;
+    let is_word = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_');
+    while let Some((index, c)) = chars.next() {
+        let next = chars.peek().map(|(_, next)| *next);
+        let apostrophe =
+            matches!(c, '\'' | '’') && previous.is_some_and(is_word) && next.is_some_and(is_word);
+        let opener = match c {
+            '«' => Some('»'),
+            '“' => Some('”'),
+            '‘' => Some('’'),
+            '"' | '\'' | '`' => Some(c),
+            _ => None,
+        };
+        if !apostrophe && (opener.is_some() || matches!(c, '»' | '”' | '’')) {
+            if previous == Some('\\') {
+                return None;
+            }
+            if let Some(expected) = closing {
+                if c != expected || next.is_some_and(is_word) {
+                    return None;
+                }
+                parts.push((true, &text[start..index]));
+                closing = None;
+            } else {
+                if previous.is_some_and(is_word) {
+                    return None;
+                }
+                closing = Some(opener?);
+                parts.push((false, &text[start..index]));
+            }
+            start = index + c.len_utf8();
+        }
+        previous = Some(c);
+    }
+    if closing.is_some() {
+        return None;
+    }
+    parts.push((false, &text[start..]));
+    Some(parts)
+}
+
 impl Phrase {
     fn new(text: &str) -> Self {
+        let Some(parts) = quote_parts(text) else {
+            return Self {
+                words: vec![],
+                capitals: vec![],
+                literals: vec![],
+                link: Link::Ambiguous,
+            };
+        };
         let mut words = Vec::new();
         let mut capitals = Vec::new();
+        let mut literals = Vec::new();
         let mut link = Link::Plain;
         let mut determiner = false;
-        for raw in binding::words(text) {
-            let word = norm(raw);
-            let order = match word.as_str() {
-                "of" => Some(CompoundOrder::NameFirst),
-                "у" | "для" => Some(CompoundOrder::FieldFirst),
-                _ => None,
-            };
-            if let Some(order) = order {
-                // A leading preposition performs no role inversion.
-                if !words.is_empty() {
-                    link = if matches!(link, Link::Plain) {
-                        Link::Explicit {
-                            split: words.len(),
-                            order,
-                        }
-                    } else {
-                        Link::Ambiguous
-                    };
-                    determiner = false;
-                }
-                continue;
-            }
-            let linked_start = matches!(link, Link::Explicit { split, .. } if words.len() == split);
-            if (words.is_empty() || linked_start) && !determiner {
-                if matches!(word.as_str(), "the" | "a" | "an") {
-                    determiner = true;
+        for (literal, part) in parts {
+            let start = words.len();
+            for raw in binding::words(part) {
+                let word = norm(raw);
+                let order = match (literal, word.as_str()) {
+                    (false, "of") => Some(CompoundOrder::NameFirst),
+                    (false, "у" | "для") => Some(CompoundOrder::FieldFirst),
+                    _ => None,
+                };
+                if let Some(order) = order {
+                    // A leading preposition performs no role inversion.
+                    if !words.is_empty() {
+                        link = if matches!(link, Link::Plain) {
+                            Link::Explicit {
+                                split: words.len(),
+                                order,
+                            }
+                        } else {
+                            Link::Ambiguous
+                        };
+                        determiner = false;
+                    }
                     continue;
                 }
-                if words.is_empty()
-                    && (framing(&word)
-                        || matches!(word.as_str(), "о" | "в" | "к" | "с")
-                        || word.chars().count() > 2 && terms(&word).is_empty())
-                {
-                    continue;
+                let linked_start =
+                    matches!(link, Link::Explicit { split, .. } if words.len() == split);
+                if !literal && (words.is_empty() || linked_start) && !determiner {
+                    if matches!(word.as_str(), "the" | "a" | "an") {
+                        determiner = true;
+                        continue;
+                    }
+                    if words.is_empty()
+                        && (framing(&word)
+                            || matches!(word.as_str(), "о" | "в" | "к" | "с")
+                            || word.chars().count() > 2 && terms(&word).is_empty())
+                    {
+                        continue;
+                    }
                 }
+                capitals.push(raw.starts_with(char::is_uppercase));
+                words.push(word);
             }
-            capitals.push(raw.starts_with(char::is_uppercase));
-            words.push(word);
+            if literal {
+                if start == words.len() {
+                    link = Link::Ambiguous;
+                }
+                literals.push(start..words.len());
+            }
         }
         if matches!(link, Link::Explicit { split, .. } if split == words.len()) {
             link = Link::Ambiguous;
@@ -80,6 +149,7 @@ impl Phrase {
         Self {
             words,
             capitals,
+            literals,
             link,
         }
     }
@@ -106,10 +176,29 @@ impl Phrase {
             CompoundOrder::NameFirst => name.len(),
             CompoundOrder::FieldFirst => field.len(),
         };
+        if self
+            .literals
+            .iter()
+            .any(|span| span.start < split && split < span.end)
+        {
+            return None;
+        }
         if require_boundary {
             // An unmarked stored compound needs independent evidence of
             // its name boundary. The spelling in the question is immaterial.
-            let boundary = match order {
+            let quoted_boundary = match order {
+                CompoundOrder::NameFirst => self
+                    .literals
+                    .iter()
+                    .find(|span| span.start == 0)
+                    .map(|span| span.end),
+                CompoundOrder::FieldFirst => self
+                    .literals
+                    .iter()
+                    .find(|span| span.end == self.words.len())
+                    .map(|span| span.start),
+            };
+            let boundary = quoted_boundary.unwrap_or_else(|| match order {
                 CompoundOrder::NameFirst => {
                     self.capitals.iter().take_while(|&&upper| upper).count()
                 }
@@ -120,7 +209,7 @@ impl Phrase {
                     .skip(1)
                     .find_map(|(i, &upper)| upper.then_some(i))
                     .unwrap_or(0),
-            };
+            });
             if boundary != split {
                 return None;
             }
@@ -171,15 +260,27 @@ fn framing(word: &str) -> bool {
         )
 }
 
+fn recall_outside_quotes(text: &str) -> bool {
+    let has_verb = |part: &str| {
+        binding::words(part)
+            .map(norm)
+            .any(|word| recall_verb(&word))
+    };
+    quote_parts(text).map_or_else(
+        || has_verb(&unquoted(text)),
+        |parts| {
+            parts
+                .into_iter()
+                .any(|(literal, part)| !literal && has_verb(part))
+        },
+    )
+}
+
 fn question_body(question: &str) -> &str {
     let Some((head, tail)) = question.rsplit_once(char::is_whitespace) else {
         return question;
     };
-    if !recall_verb(&norm(tail))
-        || binding::words(&unquoted(head))
-            .map(norm)
-            .any(|word| recall_verb(&word))
-    {
+    if !recall_verb(&norm(tail)) || recall_outside_quotes(head) {
         return question;
     }
     // A final recall verb can frame a question (e.g. «… ты помнишь?»).
@@ -222,17 +323,23 @@ impl Query {
     pub(super) fn parse(text: &str) -> Option<Self> {
         let question = text.trim().trim_end_matches(['?', '.', '!']).trim_end();
         if question.chars().take(501).count() > 500
-            || question.contains(['\n', '\r', '?', '!', ';', '`'])
+            || question.contains(['\n', '\r', '?', '!', ';'])
             || risky(text)
             || !command(text).is_empty()
             || mixed(question)
-            || !binding::words(&unquoted(question))
-                .map(norm)
-                .any(|word| recall_verb(&word))
+            || !recall_outside_quotes(question)
         {
             return None;
         }
         let phrase = Phrase::new(question_body(question));
+        if matches!(phrase.link, Link::Ambiguous) {
+            // Decline malformed roles/quotes as scoped requests instead
+            // of falling back to an ordinary (potentially wider) lookup.
+            return Some(Self {
+                anchor: String::new(),
+                phrase,
+            });
+        }
         let linked = !matches!(phrase.link, Link::Plain);
         let (anchor, named) = phrase
             .explicit()
@@ -256,7 +363,11 @@ impl Query {
     }
 
     pub(super) fn prefixes(&self) -> Vec<String> {
-        binding::prefixes(&self.anchor)
+        if self.anchor.is_empty() {
+            vec![]
+        } else {
+            binding::prefixes(&self.anchor)
+        }
     }
 
     pub(super) fn matches(&self, fact: &Value) -> bool {
@@ -321,10 +432,15 @@ impl Query {
         // omitted. This compatibility rule never changes the role split.
         let mut wanted = supplied.iter();
         let mut next = wanted.next();
-        for word in middle {
+        for (index, word) in middle.iter().enumerate() {
             if next.is_some_and(|query| binding::matches_word(word, query)) {
                 next = wanted.next();
-            } else if !project_qualifier(word) {
+            } else if !project_qualifier(word)
+                || stored
+                    .literals
+                    .iter()
+                    .any(|span| span.contains(&(index + 1)))
+            {
                 return false;
             }
         }

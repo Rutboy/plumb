@@ -2073,11 +2073,45 @@ fn stage53_recall_retains_letter_suffixes_in_both_roles() {
             "Что ты помнишь о цвете рамы у Северного зала?",
             "Что ты помнишь о цвете рамы у Северного зала В?",
         ),
+        (
+            "The Studio backdrop color is Deep Blue.",
+            "Can you recall the backdrop color of «Studio»?",
+            "Can you recall the backdrop color of «A Studio»?",
+        ),
+        (
+            "«A Studio» backdrop color is Deep Blue.",
+            "Can you recall the backdrop color of “a studio”?",
+            "Can you recall the backdrop color of the Studio?",
+        ),
+        (
+            "«The Gallery» backdrop color is Deep Blue.",
+            "Can you recall the backdrop color of «The Gallery»?",
+            "Can you recall the backdrop color of the Gallery?",
+        ),
+        (
+            "The Gallery backdrop color is Deep Blue.",
+            "Can you recall the backdrop color of the Gallery?",
+            "Can you recall the backdrop color of «The Gallery»?",
+        ),
+        (
+            "«hall of mirrors» backdrop color is Deep Blue.",
+            "Can you recall the backdrop color of «Hall of Mirrors»?",
+            "Can you recall the backdrop color of «Hall Mirrors»?",
+        ),
     ] {
         let (_dir, live) = library();
         let db = &live.db;
         let ws = workspace(db);
-        let held = save(db, body, &ws);
+        let held = save(db, &body.replace(['«', '»'], ""), &ws);
+        if body.contains('«') {
+            // Exercise a literal label already in storage. Read-side
+            // quote handling must not confer new write permissions.
+            db.execute(
+                "UPDATE memory_facts SET body=? WHERE id=?",
+                params![body, held["fact"].as_str()],
+            )
+            .unwrap();
+        }
         let e = begin_memory(db, exact, &ws);
         assert_eq!(e.memory.candidates.len(), 1, "{exact}");
         assert_eq!(e.memory.candidates[0]["id"], held["fact"]);
@@ -2086,6 +2120,34 @@ fn stage53_recall_retains_letter_suffixes_in_both_roles() {
             "{wrong}"
         );
     }
+}
+
+#[test]
+fn stage53_recall_rejects_malformed_or_split_literal_names() {
+    let (_dir, live) = library();
+    let db = &live.db;
+    let ws = workspace(db);
+    let held = save(db, "The Studio backdrop color is Deep Blue.", &ws);
+    for question in [
+        "Can you recall the backdrop color of «Studio?",
+        "Can you recall the backdrop color of Studio»?",
+        "Can you recall the backdrop color of «A»Studio?",
+        "Can you recall the backdrop color of «“Studio”»?",
+    ] {
+        let e = begin_memory(db, question, &ws);
+        assert!(e.memory.scoped_recall(), "{question}");
+        assert!(e.memory.candidates.is_empty(), "{question}");
+    }
+    db.execute(
+        "UPDATE memory_facts SET body='«Studio backdrop» color is Deep Blue.' WHERE id=?",
+        [held["fact"].as_str()],
+    )
+    .unwrap();
+    let wrong = begin_memory(db, "Can you recall the backdrop color of Studio?", &ws);
+    assert!(wrong.memory.candidates.is_empty());
+    let exact = begin_memory(db, "Can you recall the color of «Studio backdrop»?", &ws);
+    assert_eq!(exact.memory.candidates.len(), 1);
+    assert_eq!(exact.memory.candidates[0]["id"], held["fact"]);
 }
 
 #[test]
