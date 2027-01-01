@@ -606,7 +606,9 @@ fn workspace_name_key(value: &str) -> String {
 fn set_workspace_name(tx: &Transaction<'_>, id: &str, value: &str) -> Result<()> {
     valid_workspace_id(id)?;
     let value = trim_workspace_name(value);
-    if value.is_empty() || value.contains('\0') || value.encode_utf16().count() > 100 {
+    // Interactive UI validates its 100-unit limit. Portable imports already
+    // support names up to 200 units and use this same storage path.
+    if value.is_empty() || value.contains('\0') {
         return Err(Error::Invalid);
     }
     let previous: Option<String> = tx

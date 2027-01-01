@@ -211,6 +211,38 @@ fn old_previews_cannot_replace_newer_ones_and_restore_disables_cleanup() {
 }
 
 #[test]
+fn estimate_reports_all_candidates_and_cleanup_can_reclaim_the_next_batch() {
+    let (_dir, store, _) = open();
+    let size = 6;
+    for _ in 0..MAX_CANDIDATES + 1 {
+        upload(&store, b"excess");
+    }
+    let mut store = reopen(store);
+    let preview = report(&mut store).cleanup;
+    assert_eq!(preview.total_count, Some(MAX_CANDIDATES + 1));
+    assert_eq!(
+        preview.total_bytes,
+        Some((MAX_CANDIDATES as u64 + 1) * size)
+    );
+    assert_eq!(preview.file_count, MAX_CANDIDATES);
+    assert_eq!(preview.bytes, Some(MAX_CANDIDATES as u64 * size));
+    let batch = store
+        .storage
+        .take(&preview.token.unwrap().to_string())
+        .unwrap();
+    assert_eq!(store.reclaim(batch).unwrap().removed_files, MAX_CANDIDATES);
+    let preview = report(&mut store).cleanup;
+    assert_eq!(preview.total_count, Some(1));
+    assert_eq!(preview.total_bytes, Some(size));
+    let batch = store
+        .storage
+        .take(&preview.token.unwrap().to_string())
+        .unwrap();
+    assert_eq!(store.reclaim(batch).unwrap().removed_files, 1);
+    assert_eq!(report(&mut store).cleanup.total_count, Some(0));
+}
+
+#[test]
 fn hard_link_never_becomes_a_delete_target() {
     let (dir, store, _) = open();
     let asset = upload(&store, b"must stay");
@@ -310,6 +342,14 @@ fn workspace_names_match_normalized_reference_and_preserve_legacy_collisions() {
     store
         .mutate(&original, name(&original, "Different"))
         .unwrap();
+    let imported_label = "A".repeat(150);
+    store
+        .mutate(&original, name(&original, &imported_label))
+        .unwrap();
+    assert!(matches!(
+        store.mutate(&original, name(&next, &imported_label.to_ascii_lowercase())),
+        Err(Error::SpaceNameConflict)
+    ));
 }
 
 #[test]

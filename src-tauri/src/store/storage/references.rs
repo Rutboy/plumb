@@ -28,6 +28,12 @@ pub(super) fn scan(
         .prepare("SELECT id,workspace_id FROM notes")?
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
+    let mut calendar_spaces = HashMap::<String, Vec<String>>::new();
+    let mut calendars = db.prepare("SELECT calendar_id,workspace_id FROM calendar_spaces")?;
+    for membership in calendars.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))? {
+        let (calendar, space) = membership?;
+        calendar_spaces.entry(calendar).or_default().push(space);
+    }
     let mut schema = db.prepare(
         "SELECT name FROM pragma_table_list WHERE schema='main' AND type='table'
          AND name NOT GLOB 'sqlite_*' AND name<>'attachments'",
@@ -43,6 +49,11 @@ pub(super) fn scan(
             .ok()
             .or_else(|| table.column_index("space").ok());
         let note_column = table.column_index("note_id").ok();
+        let calendar_column = table.column_index("calendar_id").ok().or_else(|| {
+            (name == "calendars")
+                .then(|| table.column_index("id").ok())
+                .flatten()
+        });
         let mut rows = table.query([])?;
         while let Some(row) = rows.next()? {
             let space = space_column
@@ -52,12 +63,19 @@ pub(super) fn scan(
                     let note = row.get_ref(note_column?).ok()?.as_str().ok()?;
                     note_spaces.get(note).map(String::as_str)
                 });
+            let calendar = calendar_column
+                .and_then(|i| row.get_ref(i).ok()?.as_str().ok())
+                .and_then(|id| calendar_spaces.get(id));
             let mut retain = |id| {
                 if ids.contains(&id) {
                     let use_ = found.entry(id).or_default();
                     if let Some(space) = space {
                         use_.spaces.insert(space.to_owned());
-                    } else {
+                    }
+                    if let Some(calendar) = calendar {
+                        use_.spaces.extend(calendar.iter().cloned());
+                    }
+                    if space.is_none() && calendar.is_none() {
                         use_.unassigned = true;
                     }
                 }
@@ -113,7 +131,12 @@ fn scan_json(text: &str, depth: usize, retain: &mut impl FnMut(Uuid)) -> Result<
     let mut stack = vec![&data];
     while let Some(value) = stack.pop() {
         match value {
-            serde_json::Value::Object(fields) => stack.extend(fields.values()),
+            serde_json::Value::Object(fields) => {
+                for (key, value) in fields {
+                    scan_forms(key, retain)?;
+                    stack.push(value);
+                }
+            }
             serde_json::Value::Array(items) => stack.extend(items),
             serde_json::Value::String(text) => {
                 scan_forms(text, retain)?;
@@ -153,7 +176,7 @@ fn scan_forms(value: &str, retain: &mut impl FnMut(Uuid)) -> Result<()> {
                 continue;
             }
             if symbol == b'&' {
-                if let Some((character, tail)) = numeric_entity(cursor) {
+                if let Some((character, tail)) = decode_entity(cursor) {
                     normalized.push(character);
                     cursor = tail;
                     continue;
@@ -182,7 +205,17 @@ fn scan_forms(value: &str, retain: &mut impl FnMut(Uuid)) -> Result<()> {
     Err(Error::Database)
 }
 
-fn numeric_entity(tail: &str) -> Option<(char, &str)> {
+fn decode_entity(tail: &str) -> Option<(char, &str)> {
+    for (name, character) in [
+        ("amp;", '&'),
+        ("bsol;", '\\'),
+        ("percnt;", '%'),
+        ("sol;", '/'),
+    ] {
+        if let Some(rest) = tail.strip_prefix(name) {
+            return Some((character, rest));
+        }
+    }
     let entity = tail.strip_prefix('#')?;
     let end = entity.as_bytes().iter().take(10).position(|b| *b == b';')?;
     let value = &entity[..end];

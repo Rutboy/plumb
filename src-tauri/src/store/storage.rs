@@ -121,6 +121,8 @@ struct Preview {
     token: Option<Uuid>,
     bytes: Option<u64>,
     file_count: usize,
+    total_bytes: Option<u64>,
+    total_count: Option<usize>,
     blocked: Option<&'static str>,
 }
 
@@ -217,15 +219,17 @@ impl Session {
             analysis
                 .candidates
                 .retain(|c| !self.opened.borrow().contains(&c.managed.id));
-            // Bound open file handles and durable recovery records in one
-            // confirmation. Subsequent previews can reclaim another batch.
-            analysis.candidates.truncate(MAX_CANDIDATES);
             if let Some(bytes) = analysis
                 .candidates
                 .iter()
                 .try_fold(0u64, |sum, c| sum.checked_add(c.managed.size))
             {
-                preview.bytes = Some(bytes);
+                preview.total_bytes = Some(bytes);
+                preview.total_count = Some(analysis.candidates.len());
+                // Bound open file handles and durable recovery records in one
+                // confirmation. Subsequent previews can reclaim another batch.
+                analysis.candidates.truncate(MAX_CANDIDATES);
+                preview.bytes = Some(analysis.candidates.iter().map(|c| c.managed.size).sum());
                 preview.file_count = analysis.candidates.len();
                 if preview.file_count > 0 {
                     let token = Uuid::new_v4();
@@ -537,9 +541,27 @@ fn recover(root: &Path, db: &Connection) -> Result<()> {
     let mut retired = Vec::new();
     for entry in fs::read_dir(path)? {
         let name = entry?.file_name();
-        let Some(name) = name.to_str().filter(|name| name.ends_with(".json")) else {
+        let Some(name) = name.to_str() else {
             continue;
         };
+        if name
+            .strip_prefix(".stage-")
+            .and_then(|stage| stage.strip_suffix(".partial"))
+            .is_some_and(|id| super::valid_id(id).is_ok())
+        {
+            // Staging is never consulted by the transaction. A process can
+            // leave this name before the durable marker was published.
+            let file = journal.open_file(name)?;
+            let metadata = file.metadata()?;
+            if metadata.len() > 4096 {
+                return Err(Error::File);
+            }
+            journal.remove(name, file, metadata.len(), metadata.modified()?)?;
+            continue;
+        }
+        if !name.ends_with(".json") {
+            continue;
+        }
         let file = journal.open_file(name)?;
         let metadata = file.metadata()?;
         if metadata.len() > 4096 || retired.len() >= MAX_CANDIDATES {

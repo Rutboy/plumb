@@ -97,7 +97,11 @@ mod platform {
         }
 
         pub(in super::super) fn write_marker(&self, name: &str, bytes: &[u8]) -> Result<()> {
-            let mut staged = tempfile::NamedTempFile::new_in(&self.path)?;
+            let stage = format!(".stage-{}.partial", uuid::Uuid::new_v4());
+            let mut staged = tempfile::Builder::new()
+                .prefix(&stage)
+                .rand_bytes(0)
+                .tempfile_in(&self.path)?;
             staged.write_all(bytes)?;
             staged.as_file().sync_all()?;
             staged
@@ -292,7 +296,7 @@ mod platform {
         }
 
         pub(in super::super) fn write_marker(&self, name: &str, bytes: &[u8]) -> Result<()> {
-            let stage = CString::new(format!(".{}.partial", uuid::Uuid::new_v4()))
+            let stage = CString::new(format!(".stage-{}.partial", uuid::Uuid::new_v4()))
                 .map_err(|_| Error::File)?;
             let name = CString::new(name).map_err(|_| Error::File)?;
             let parent = self.0.as_raw_fd();
@@ -433,8 +437,7 @@ mod platform {
             return None;
         }
         let stats = unsafe { stats.assume_init() };
-        let available: u64 = stats.f_bavail.into();
-        let fragment: u64 = stats.f_frsize.into();
-        available.checked_mul(fragment)
+        let bytes = u128::from(stats.f_bavail) * u128::from(stats.f_frsize);
+        u64::try_from(bytes).ok()
     }
 }
