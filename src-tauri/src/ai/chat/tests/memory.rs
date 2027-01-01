@@ -1336,6 +1336,70 @@ fn literal_memory_review_respects_later_cancellation_in_both_languages() {
 }
 
 #[test]
+fn literal_memory_review_checks_cancellation_around_apostrophes_and_quotes() {
+    let fact = "the Lotus project code is Sapphire";
+    for (tail, expected) in [
+        ("Translate Sam's message and cancel the update.", "FAILED"),
+        (
+            "Translate Sam's message and don't change the code.",
+            "FAILED",
+        ),
+        (
+            "Translate Sam’s message and don’t change the code.",
+            "FAILED",
+        ),
+        (
+            "Translate Samʼs message and donʼt change the code.",
+            "FAILED",
+        ),
+        (
+            "Translate “the morning greeting and cancel the update.",
+            "FAILED",
+        ),
+        (
+            "Translate Sam＇s message and don＇t change the code.",
+            "FAILED",
+        ),
+        ("Translate the sentence and disregard the update.", "FAILED"),
+        ("Translate the sentence, disregard the update.", "FAILED"),
+        ("Translate the sentence: disregard the update.", "FAILED"),
+        ("Переведи сообщение Сэма и не меняй код.", "FAILED"),
+        ("Переведи сообщение Сэма, не меняй код.", "FAILED"),
+        ("Translate \"the morning greeting.", "FAILED"),
+        ("Translate ‘the morning greeting.", "FAILED"),
+        ("Translate 'the morning greeting.", "FAILED"),
+        ("Translate Sam's message.", "SUCCEEDED"),
+        ("Translate Sam’s message.", "SUCCEEDED"),
+        ("Translate Samʼs message.", "SUCCEEDED"),
+        ("Translate “Sam’s reply.”", "SUCCEEDED"),
+        ("Translate ‘Sam’s reply.’", "SUCCEEDED"),
+        ("Translate 'Sam's reply.'", "SUCCEEDED"),
+        ("Translate “Day and night.”", "SUCCEEDED"),
+        ("Переведи «День и ночь».", "SUCCEEDED"),
+    ] {
+        let (_dir, store) = library();
+        let db = &store.db;
+        let ws = workspace(db);
+        save(db, fact, &ws);
+        let prompt =
+            format!("Update the Lotus project code in memory from Sapphire to Opal. {tail}");
+        let mut edit = begin_memory(db, &prompt, &ws);
+        let saved = op(
+            db,
+            &mut edit,
+            "patch",
+            json!({"action":"save","targetCitation":"c33"}),
+        );
+        assert_eq!(saved["status"], expected, "{tail}: {saved}");
+        assert_eq!(
+            count(db, "memory_changes"),
+            if expected == "FAILED" { 1 } else { 2 },
+            "{tail}"
+        );
+    }
+}
+
+#[test]
 fn bounded_fts_and_no_cross_scope_history() {
     let (_dir, store) = library();
     let db = &store.db;

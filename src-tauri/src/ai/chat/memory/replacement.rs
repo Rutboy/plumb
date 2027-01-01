@@ -53,15 +53,74 @@ fn with_trailing_task(request: &str) -> Option<(Replacement<'_>, &str)> {
     })
 }
 
-// Isolate a second task only when its wording is affirmative. A negative,
-// exclusive or conditional tail can revoke the earlier write.
+const APOSTROPHES: [char; 7] = ['\'', '’', '‘', 'ʼ', 'ʻ', '＇', '′'];
+
+// Preserve apostrophes inside words and require an explicit closing delimiter
+// for every outer quotation before discarding its contents.
+fn task_outside_quotes(tail: &str) -> Option<String> {
+    let mut outside = String::new();
+    let mut closing = None;
+    let mut previous_is_word = false;
+    let mut chars = tail
+        .trim()
+        .trim_end_matches(['.', '!', '?'])
+        .chars()
+        .peekable();
+    while let Some(c) = chars.next() {
+        let in_word = APOSTROPHES.contains(&c)
+            && previous_is_word
+            && chars.peek().is_some_and(|next| next.is_alphanumeric());
+        previous_is_word = c.is_alphanumeric();
+        if in_word {
+            if closing.is_none() {
+                outside.push(c);
+            }
+            continue;
+        }
+        if let Some(expected) = closing {
+            if c == expected {
+                closing = None;
+            }
+            continue;
+        }
+        closing = match c {
+            '"' | '\'' | '＇' => Some(c),
+            '‘' => Some('’'),
+            '“' => Some('”'),
+            '«' => Some('»'),
+            '’' | '”' | '»' | 'ʼ' | 'ʻ' | '′' | '`' | '.' | '!' | '?' | ';' | ',' | ':' | '—'
+            | '–' | '&' | '/' | '|' | '\r' | '\n' => return None,
+            _ => {
+                outside.push(c);
+                continue;
+            }
+        };
+        outside.push(' ');
+    }
+    closing.is_none().then_some(outside)
+}
+
+// Check the complete suffix before removing any quoted text. Once intent is
+// clear, accept only one independent task after the memory correction.
 fn independent_task(tail: &str) -> bool {
-    let tail = norm(tail).replace("n't", " not").replace("n’t", " not");
-    let unquoted = super::unquoted(&tail);
-    let unquoted = unquoted.trim().trim_end_matches(['.', '!', '?']);
-    if unquoted.contains(['.', '!', '?', ';']) {
+    const CONFLICTS: &str = concat!(
+        "not no never cancel disregard stop abort wait only just unless if or except instead unchanged leave undo revert keep rather skip ",
+        "не нет отмени отмените отмена отбой стоп стой подожди только лишь если или либо кроме вместо оставь сохрани верни пропусти"
+    );
+    if tail.contains(['\n', '\r', '\0']) {
         return false;
     }
+    let tail = norm(tail);
+    let literal = tail.replace(APOSTROPHES, "'").replace("n't", " not");
+    if literal
+        .split(|c: char| !c.is_alphabetic())
+        .any(|word| !word.is_empty() && CONFLICTS.split_whitespace().any(|marker| marker == word))
+    {
+        return false;
+    }
+    let Some(unquoted) = task_outside_quotes(&tail) else {
+        return false;
+    };
     let mut words = unquoted
         .split(|c: char| !c.is_alphabetic())
         .filter(|w| !w.is_empty());
@@ -69,75 +128,17 @@ fn independent_task(tail: &str) -> bool {
         Some("then" | "also" | "затем" | "потом" | "также") => words.next(),
         first => first,
     };
-    matches!(
-        verb,
-        Some(
-            "translate"
-                | "summarize"
-                | "rewrite"
-                | "write"
-                | "explain"
-                | "compare"
-                | "find"
-                | "переведи"
-                | "перескажи"
-                | "перепиши"
-                | "напиши"
-                | "объясни"
-                | "сравни"
-                | "найди"
-                | "составь"
-                | "сформулируй"
-                | "подготовь"
-                | "ответь"
-                | "проверь"
-        )
-    ) && !words.any(|word| {
-        matches!(
-            word,
-            "not"
-                | "no"
-                | "never"
-                | "cancel"
-                | "stop"
-                | "abort"
-                | "wait"
-                | "only"
-                | "just"
-                | "unless"
-                | "if"
-                | "or"
-                | "except"
-                | "instead"
-                | "unchanged"
-                | "leave"
-                | "undo"
-                | "revert"
-                | "keep"
-                | "rather"
-                | "skip"
-                | "не"
-                | "нет"
-                | "отмени"
-                | "отмените"
-                | "отмена"
-                | "отбой"
-                | "стоп"
-                | "стой"
-                | "подожди"
-                | "только"
-                | "лишь"
-                | "если"
-                | "или"
-                | "либо"
-                | "кроме"
-                | "вместо"
-                | "оставь"
-                | "сохрани"
-                | "верни"
-                | "пропусти"
-        )
-    })
+    const VERBS: &str = concat!(
+        "translate summarize rewrite write explain compare find ",
+        "переведи перескажи перепиши напиши объясни сравни найди составь сформулируй подготовь ответь проверь"
+    );
+    verb.is_some_and(|word| VERBS.split_whitespace().any(|known| known == word))
+        && !words.any(|word| {
+            matches!(
+                word,
+                "and" | "then" | "also" | "и" | "затем" | "потом" | "также"
+            )
+        })
 }
 
 pub(super) fn conflicting_tail(request: &str) -> bool {
