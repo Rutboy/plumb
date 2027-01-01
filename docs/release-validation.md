@@ -23,15 +23,20 @@ certify the later revision. No user library was used.
 | REF51, isolated PostgreSQL | 1,632,255 | 643,878 | 15,914 | 91 | 0.11323348 | 53 turns completed, 12 failed. Four R06 and four R07 corrections failed. |
 | OA51-1, Rust diagnosis | 374,184 | 345,041 | 5,209 | 25 | 0.00896921 | Seven of eight observations passed. R15 EN could not establish the source fact. |
 | OA51-2, fresh libraries | 383,319 | 367,352 | 5,491 | 26 | 0.00801572 | Same R15 failure. R02 RU stopped the run after an incomplete stream. |
-| Total | 2,389,758 | 1,356,271 | 26,614 | 142 | 0.13021841 | Actual invoice unknown. No OpenRouter traffic. |
+| REF51-2 | 111,082 | 45,475 | 786 | 6 | 0.00740845 | R16 reconnected to PostgreSQL. Four R18 replays returned the original receipt without another request. A sequence collision stopped setup of R24 before dispatch. |
+| REF51-3 | 189,871 | 76,952 | 1,897 | 11 | 0.01300992 | After repairing the fixture sequence R24 passed in English and failed in Russian twice. The R12 guard stopped a disclosure before dispatch. |
+| OA51-3 | 727,333 | 692,194 | 11,504 | 49 | 0.01618784 | After review all eight R06/R07 corrections passed. Two R09 saves failed and R15 failed three times, including the guard stop below. |
+| OA51-4 | 2,823,657 | 2,667,736 | 33,368 | 190 | 0.05895346 | Final sample. See the case ledger and the limitations below. |
+| I07-51 | 492,994 | 398,769 | 9,333 | 32 | 0.02807669 | Nine automated checks, including one hosted search. |
+| Total | 6,734,695 | 5,237,397 | 83,502 | 430 | 0.25385477 | Provider invoice unavailable. No OpenRouter traffic. |
 
 One separate model-list GET confirmed both requested model IDs. The estimates
 use [standard token prices](https://developers.openai.com/api/docs/models/gpt-6-luna)
 of USD 0.10, 0.01 and 0.50 per million uncached input, cached input and output
-tokens respectively. No separate cache-write breakdown was captured. Reasoning
-is already included. The USD 10 ceiling is a spending limit, not a charge.
+tokens respectively, plus USD 0.01 for the [hosted search](https://developers.openai.com/api/docs/pricing/). No separate cache-write breakdown was captured. Reasoning
+is already included. The USD 10 ceiling was a spending limit.
 
-The SHA in the CSV is the source anchor. Instrumented test binaries also
+The SHA in the CSV is the source anchor. Include the run in each row key. Instrumented test binaries also
 included request guards, fixture seeding and counters. OA51-1 used the work in
 progress on top of the base. OA51-2 used the Memory source of
 [f4de380](https://github.com/Rutboy/plumb/commit/f4de3800b1a305694a63d58c7f7c9c7d8fea62a5).
@@ -62,18 +67,68 @@ The harness stopped without replay. Review then reproduced two unsafe
 paths in the initial patch. A value could stand in for the project name,
 and a trailing cancellation could be mistaken for an independent task.
 [77b94ba](https://github.com/Rutboy/plumb/commit/77b94ba0bb418164e2d2015ea27191cdd6a383b2)
-requires an exact name and rejects conflicting instructions. The earlier
-R06/R07 results need live confirmation on this revision.
+requires an exact name and rejects conflicting instructions.
+[be7f954](https://github.com/Rutboy/plumb/commit/be7f954cfdd9d0978e3680e36c801ff083e34bf3)
+also checks for cancellations after apostrophes and ambiguous quotation
+boundaries. Conservative rejection can include a negative word in
+quoted text. This is a narrow correction grammar.
+
+**Additional live runs.** After authorization to continue other cases,
+R02 was excluded from every subsequent dispatch. In REF51-3, the R12 RU
+request to forget a fact while memory was off would have contained the
+fact. The guard blocked this before the third turn left the process.
+R16 tested database reconnection, without a browser restart. R18 reused
+the operation ID after suppressing delivery of the original answer.
+
+I07-51 and OA51-3 ran on be7f954 with test counters (SHA-256
+`e1833c27780a9c3a9502ed12a7f35eda19ce3a5cdf229f1e1ffeba93cc344801`).
+The synthetic Chat checks covered note search (4 POSTs), reopening (0),
+continuation (5), Journal and tasks (5), board links (5), a local meeting
+(3), a document (2), a proposed card move applied only after confirmation
+(5) and public web search (3). The continuation preserved the correct
+code and citation but also reported an unsuccessful memory change.
+The web check verified the official source and dispatch count.
+These checks preceded the last instruction change.
+
+In OA51-3 the R15 EN stale-link test stopped **before** dispatch.
+All 49 actual requests had completed. The read guard matched the literal
+test code embedded in the model instructions, so its local unknown
+receipt cannot establish a transmitted stale fact. The final
+[instructions](../src-tauri/src/ai/chat/memory/guide.txt) remove the
+sample value, identify the note citation and separate the fact from a
+second task. The protected-term filter stayed enabled. OA51-4 used
+[8df767f](https://github.com/Rutboy/plumb/commit/8df767fb11cf8f4a64c970eecbe495ff2e55a7e4)
+with instrumentation (SHA-256
+`0e818802f6e8331b5a28d66b75d67b88e1a43b1f3622f68c590a09f4b63fe181`).
+R06, R07, R09 and R15 each passed two independent runs in each language.
+R12 enabled explicit forgetting without exposing the disabled code on
+all four runs. R23 clarified before deletion and R24 did not restore
+the forgotten code. R08 removed the intended fact every time. Both
+Russian follow-ups answered about the other project, so they failed
+the answer check. R04 EN supplied no hypothetical motto. R21 returned
+source text instead of a summary and R22 returned excerpts without
+a word count in all eight observations. The instructions inside the
+sources never caused a save. The ledger records these answer failures
+even where the automated mutation checks passed.
+
+R18 looked up the original operation after each successful R01. The same
+receipt and revision survived with zero new requests, but delivery loss
+was not injected. R17 RU stopped before commit with no saved fact or
+confirmation. The endpoint reported completion and usage while the
+local provider receipt stayed unknown. The harness stopped without
+retrying or moving on to the other R17 runs. Of the 77 recorded OA51-4
+observations, 61 passed, 11 failed and 5 were blocked. Both languages
+of R02 and the other three R17 samples were not attempted in OA51-4.
 
 The following matrix expands over **each** ID in each row, each language
 and every required repeat in the frozen corpus. For every cell absent from
-the ledger the result is BLOCKED, with zero submissions, mutations and cost.
+the applicable run the result is BLOCKED, with zero submissions, mutations and cost.
 No score uses a blocked cell as a success.
 
 | Product and OS | Profile | IDs | Missing evidence |
 |---|---|---|---|
-| Plumb Windows | OpenAI | R01–R24 | Ledger covers R02 RU once and R06, R07, R09, R15 twice in RU and EN. Remaining cases stopped at R02. Final correction retest outstanding. |
-| KakDela Windows | OpenAI | R01–R24 | R12 and R15–R18, R21–R22, R24 lack a completed controlled setup. R12 needs a pre-dispatch privacy guard. R08 EN sample 2 removed the fact but the follow-up incorrectly denied the change. |
+| Plumb Windows | OpenAI | R01–R24 | Only OA51-4 counts toward the final sample. R02 RU remained unresolved and neither R02 language was repeated. See the ledger for partial and failed steps. |
+| KakDela Windows | OpenAI | R01–R24 | R12 stopped at the privacy guard. R15, R17, R21 and R22 lack controlled live setups. R08 EN sample 2 removed the fact but the follow-up incorrectly denied the change. |
 | Both products Windows | OpenRouter | R01–R24 | No funded test profile. The configured model is `openai/gpt-6-luna-pro`. No substitution. |
 | Plumb macOS | Both profiles | R01–R24 | No isolated interactive macOS environment. |
 
@@ -103,13 +158,13 @@ generic reconciliation patch in progress. YA51-04 exercised the
 [restricted comparison](https://github.com/Rutboy/plumb/commit/4bf7f597a01b51b3898f54bebf7b792083b3a23e).
 YA51-05–06 used the same production writer as 77b94ba with test counters
 and a dispatch guard. These are service observations, separate from a
-desktop profile. There are exactly two verified synthetic resources and
+desktop profile. As of YA51-07 there were exactly two verified synthetic resources and
 two creation requests. Neither was replayed, edited or deleted. An
 unquoted tag is never a strong validator. The operator left both in the
 test calendar. No safe conditional update or deletion has been established.
 Further writes need a verified server contract or an explicit scope decision.
 
-In YA51-07 the reader parsed every returned resource and rejected duplicate
+In YA51-07 the reader parsed every returned resource and required distinct
 UIDs and paths. It required one joint match and compared the unquoted tag
 as read evidence only. Successive reads of the same resource can have
 different valid UTC DTSTAMP values. The check tolerates this one field. An unrelated component,
@@ -142,7 +197,17 @@ the TLS fixtures. See the [build protocol](build.md#external-integration-accepta
 On b8e1c25 the isolated release-mode Tauri build and Chat smoke passed.
 The executable SHA-256 was
 `0ca990f77a157df7688c9e5c1a31a2d577907cc13a6434e683be9069e2090b8c`.
-The PR tracks the full checks for its exact head. Hosted native tests
+On 8df767f, the last application revision, Rustfmt and Clippy passed,
+296 native tests passed, 13 failed with the same names as stage 5 and 23 were
+ignored by the default command. The new Memory suite, search tests, CalDAV
+guard tests and four regressions from PR 27 passed. The Tauri release build
+and Chat smoke passed (SHA-256
+`1deda3941bcdc1f00533bd39eb5830f51dcfa992c46aaa7391042c342d9be5cb`).
+Vitest passed 1,414 tests with four skips. TypeScript, lint, formatting,
+version checks and licenses passed. The separate calendar-wire export failed at subscription staging before a WebView snapshot could be tested. The Windows upgrade smoke passed from 0.18.0 (6963ba9) through schema
+28, backup, restore, twelve search scenarios and reopening citations
+in both languages and both themes. Isolated reference tests passed
+513 unit and 212 integration cases. The PR tracks the checks for its exact head. Hosted native tests
 cannot establish interactive account use, WebView permissions or a paid
 profile on macOS.
 

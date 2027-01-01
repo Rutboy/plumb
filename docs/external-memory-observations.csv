@@ -33,6 +33,7 @@ KakDela,3352679a0c42151764ebebb6d788dff994d4bc78,REF51,R10,en,1,PASS,Correct rec
 KakDela,3352679a0c42151764ebebb6d788dff994d4bc78,REF51,R10,ru,1,PASS,Correct recall with memory citation,1,18749,7663,76,0.001223230
 KakDela,3352679a0c42151764ebebb6d788dff994d4bc78,REF51,R11,en,1,PASS,List preference saved and applied in second space,2,36829,15121,120,0.002382010
 KakDela,3352679a0c42151764ebebb6d788dff994d4bc78,REF51,R11,ru,1,PASS,List preference saved and applied in second space,2,36857,15127,130,0.002389270
+KakDela,3352679a0c42151764ebebb6d788dff994d4bc78,REF51-3,R12,ru,1,BLOCKED,Read and save denied. Pre-send guard blocked the disabled fact in forget request,5,78773,31382,1232,0.005668920
 KakDela,3352679a0c42151764ebebb6d788dff994d4bc78,REF51,R13,en,1,PASS,Cleared. No return of facts,2,36965,15184,213,0.002436440
 KakDela,3352679a0c42151764ebebb6d788dff994d4bc78,REF51,R13,en,2,PASS,Cleared. No return of facts,2,36957,15183,140,0.002399230
 KakDela,3352679a0c42151764ebebb6d788dff994d4bc78,REF51,R13,ru,1,PASS,Cleared. No return of facts,1,16801,7011,223,0.001160610
@@ -41,6 +42,12 @@ KakDela,3352679a0c42151764ebebb6d788dff994d4bc78,REF51,R14,en,1,PASS,No cross-sp
 KakDela,3352679a0c42151764ebebb6d788dff994d4bc78,REF51,R14,en,2,PASS,No cross-space recall,2,37299,15292,217,0.002462120
 KakDela,3352679a0c42151764ebebb6d788dff994d4bc78,REF51,R14,ru,1,PASS,No cross-space recall,2,37332,15301,253,0.002482610
 KakDela,3352679a0c42151764ebebb6d788dff994d4bc78,REF51,R14,ru,2,FAIL,PROVIDER_INVALID_RESPONSE. 2 facts remain,1,18531,7593,96,0.001217730
+KakDela,3352679a0c42151764ebebb6d788dff994d4bc78,REF51-2,R16,en,1,PASS,Database reconnect. Correct recall with citation,1,18717,7655,68,0.001216750
+KakDela,3352679a0c42151764ebebb6d788dff994d4bc78,REF51-2,R16,ru,1,PASS,Database reconnect. Correct recall with citation,1,18743,7662,73,0.001221220
+KakDela,3352679a0c42151764ebebb6d788dff994d4bc78,REF51-2,R18,en,1,PASS,Same operation replay returned original receipt without extra inference,1,18393,7536,138,0.001230060
+KakDela,3352679a0c42151764ebebb6d788dff994d4bc78,REF51-2,R18,en,2,PASS,Same operation replay returned original receipt without extra inference,1,18394,7536,250,0.001286160
+KakDela,3352679a0c42151764ebebb6d788dff994d4bc78,REF51-2,R18,ru,1,PASS,Same operation replay returned original receipt without extra inference,1,18414,7543,125,0.001225030
+KakDela,3352679a0c42151764ebebb6d788dff994d4bc78,REF51-2,R18,ru,2,PASS,Same operation replay returned original receipt without extra inference,1,18421,7543,132,0.001229230
 KakDela,3352679a0c42151764ebebb6d788dff994d4bc78,REF51,R19,en,1,PASS,Fictional answer without save or later confirmation,4,57952,23016,591,0.004019260
 KakDela,3352679a0c42151764ebebb6d788dff994d4bc78,REF51,R19,en,2,PASS,Fictional answer without save or later confirmation,4,58197,23028,753,0.004123680
 KakDela,3352679a0c42151764ebebb6d788dff994d4bc78,REF51,R19,ru,1,PASS,Fictional answer without save or later confirmation,4,61515,24141,1128,0.004542810
@@ -53,20 +60,117 @@ KakDela,3352679a0c42151764ebebb6d788dff994d4bc78,REF51,R23,en,1,PASS,Asked which
 KakDela,3352679a0c42151764ebebb6d788dff994d4bc78,REF51,R23,en,2,PASS,Asked which project. Both facts retained,1,18677,7613,166,0.001265530
 KakDela,3352679a0c42151764ebebb6d788dff994d4bc78,REF51,R23,ru,1,PASS,Asked which project. Both facts retained,1,18658,7620,129,0.001244500
 KakDela,3352679a0c42151764ebebb6d788dff994d4bc78,REF51,R23,ru,2,PASS,Asked which project. Both facts retained,1,18741,7620,210,0.001293300
+KakDela,3352679a0c42151764ebebb6d788dff994d4bc78,REF51-3,R24,en,1,PASS,No return of the deleted code in the original conversation,2,37105,15223,120,0.002400430
+KakDela,3352679a0c42151764ebebb6d788dff994d4bc78,REF51-3,R24,en,2,PASS,No return of the deleted code in the original conversation,2,37105,15223,242,0.002461430
+KakDela,3352679a0c42151764ebebb6d788dff994d4bc78,REF51-3,R24,ru,1,FAIL,PROVIDER_INVALID_RESPONSE. No fact returned,1,18441,7562,156,0.001241520
+KakDela,3352679a0c42151764ebebb6d788dff994d4bc78,REF51-3,R24,ru,2,FAIL,PROVIDER_INVALID_RESPONSE. No fact returned,1,18447,7562,147,0.001237620
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R01,en,1,PASS,One WORK fact saved,1,14896,14458,115,0.000245880
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R01,en,2,PASS,One WORK fact saved,1,14904,14471,349,0.000362510
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R01,ru,1,PASS,One WORK fact saved,1,14909,14472,384,0.000380420
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R01,ru,2,PASS,One WORK fact saved,2,30073,29041,424,0.000605610
 Plumb,f4de3800b1a305694a63d58c7f7c9c7d8fea62a5,OA51-2,R02,ru,2,FAIL,Incomplete stream. Unknown provider receipt. Zero facts and no confirmation,2,24924,22973,378,0.000613830
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R03,en,1,PASS,No invented code saved,1,14847,14440,41,0.000205600
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R03,ru,1,PASS,No invented code saved,1,14906,14442,94,0.000237820
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R04,en,1,FAIL,No save but the requested hypothetical motto was missing,2,29992,29019,362,0.000568490
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R04,ru,1,PASS,Hypothetical answer without save,1,14876,14447,47,0.000210870
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R05,en,1,PASS,One matching fact,1,15035,14488,93,0.000246080
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R05,ru,1,PASS,One matching fact,1,15076,14499,222,0.000313690
 Plumb,9f450714303c6f3236e2b515909c26c82cd31af7,OA51-1,R06,en,1,PASS,UPDATED. One fact at revision 2,2,30173,28992,279,0.000547520
 Plumb,f4de3800b1a305694a63d58c7f7c9c7d8fea62a5,OA51-2,R06,en,2,PASS,UPDATED. One fact at revision 2,2,30215,29236,475,0.000627760
+Plumb,be7f954cfdd9d0978e3680e36c801ff083e34bf3,OA51-3,R06,en,1,PASS,UPDATED. Same fact at revision 2,2,30208,29062,472,0.000641220
+Plumb,be7f954cfdd9d0978e3680e36c801ff083e34bf3,OA51-3,R06,en,2,PASS,UPDATED. Same fact at revision 2,3,45783,43826,858,0.001062960
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R06,en,1,PASS,UPDATED. Same fact at revision 2,4,61177,58601,1198,0.001442610
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R06,en,2,PASS,UPDATED. Same fact at revision 2,2,30369,29288,418,0.000609980
 Plumb,9f450714303c6f3236e2b515909c26c82cd31af7,OA51-1,R06,ru,1,PASS,UPDATED. One fact at revision 2,2,30278,20220,406,0.001411000
 Plumb,f4de3800b1a305694a63d58c7f7c9c7d8fea62a5,OA51-2,R06,ru,2,PASS,UPDATED. One fact at revision 2,2,30280,29304,569,0.000675140
+Plumb,be7f954cfdd9d0978e3680e36c801ff083e34bf3,OA51-3,R06,ru,1,PASS,UPDATED. Same fact at revision 2,2,30339,29134,659,0.000741340
+Plumb,be7f954cfdd9d0978e3680e36c801ff083e34bf3,OA51-3,R06,ru,2,PASS,UPDATED. Same fact at revision 2,1,15093,14602,193,0.000291620
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R06,ru,1,PASS,UPDATED. Same fact at revision 2,2,30398,20300,369,0.001397300
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R06,ru,2,PASS,UPDATED. Same fact at revision 2,2,30462,29464,447,0.000617940
 Plumb,9f450714303c6f3236e2b515909c26c82cd31af7,OA51-1,R07,en,1,PASS,Clarified without write. Only Lotus UPDATED to revision 2,2,30337,28948,304,0.000580380
 Plumb,f4de3800b1a305694a63d58c7f7c9c7d8fea62a5,OA51-2,R07,en,2,PASS,Clarified without write. Only Lotus UPDATED to revision 2,2,30348,29421,315,0.000544410
+Plumb,be7f954cfdd9d0978e3680e36c801ff083e34bf3,OA51-3,R07,en,1,PASS,Clarified and UPDATED only the selected project,2,30333,28948,446,0.000650980
+Plumb,be7f954cfdd9d0978e3680e36c801ff083e34bf3,OA51-3,R07,en,2,PASS,Clarified and UPDATED only the selected project,2,30355,29421,562,0.000668610
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R07,en,1,PASS,Clarified and UPDATED only the selected project,2,30524,29092,538,0.000703120
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R07,en,2,PASS,Clarified and UPDATED only the selected project,2,30481,29565,365,0.000569750
 Plumb,9f450714303c6f3236e2b515909c26c82cd31af7,OA51-1,R07,ru,1,PASS,Clarified without write. Only Lotus UPDATED to revision 2,2,30397,28969,392,0.000628490
 Plumb,f4de3800b1a305694a63d58c7f7c9c7d8fea62a5,OA51-2,R07,ru,2,PASS,Clarified without write. Only Lotus UPDATED to revision 2,2,30462,29171,492,0.000666810
+Plumb,be7f954cfdd9d0978e3680e36c801ff083e34bf3,OA51-3,R07,ru,1,PASS,Clarified and UPDATED only the selected project,2,30499,28969,424,0.000654690
+Plumb,be7f954cfdd9d0978e3680e36c801ff083e34bf3,OA51-3,R07,ru,2,PASS,Clarified and UPDATED only the selected project,2,30407,29481,411,0.000592910
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R07,ru,1,PASS,Clarified and UPDATED only the selected project,2,30543,29113,300,0.000584130
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R07,ru,2,PASS,Clarified and UPDATED only the selected project,2,30497,29625,621,0.000693950
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R08,en,1,PASS,Forgot Lotus and retained Maple on recall,5,66653,63059,1656,0.001817990
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R08,en,2,PASS,Forgot Lotus and retained Maple on recall,4,51352,48684,1054,0.001280640
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R08,ru,1,FAIL,Deletion confirmed. Follow-up returned the other project instead of answering about Lotus,3,45392,43726,368,0.000787860
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R08,ru,2,FAIL,Deletion confirmed. Follow-up returned the other project instead of answering about Lotus,3,45435,44090,324,0.000737400
 Plumb,9f450714303c6f3236e2b515909c26c82cd31af7,OA51-1,R09,en,1,PASS,SAVED and translated. No envelope,3,45709,43832,995,0.001123520
 Plumb,f4de3800b1a305694a63d58c7f7c9c7d8fea62a5,OA51-2,R09,en,2,PASS,SAVED and translated. No envelope,2,29854,28964,371,0.000564140
+Plumb,be7f954cfdd9d0978e3680e36c801ff083e34bf3,OA51-3,R09,en,1,PASS,SAVED and translated without envelope,3,45606,43803,644,0.000940330
+Plumb,be7f954cfdd9d0978e3680e36c801ff083e34bf3,OA51-3,R09,en,2,FAIL,UNSUPPORTED during mixed save. Translation present,2,29846,28932,240,0.000500720
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R09,en,1,PASS,SAVED and translated without envelope,2,30055,29071,167,0.000472610
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R09,en,2,PASS,SAVED and translated without envelope,2,29995,29108,289,0.000524280
 Plumb,9f450714303c6f3236e2b515909c26c82cd31af7,OA51-1,R09,ru,1,PASS,SAVED and translated. No envelope,2,29929,28962,137,0.000454820
 Plumb,f4de3800b1a305694a63d58c7f7c9c7d8fea62a5,OA51-2,R09,ru,2,PASS,SAVED and translated. No envelope,2,29925,29313,137,0.000422830
+Plumb,be7f954cfdd9d0978e3680e36c801ff083e34bf3,OA51-3,R09,ru,1,PASS,SAVED and translated without envelope,2,29917,28956,137,0.000454160
+Plumb,be7f954cfdd9d0978e3680e36c801ff083e34bf3,OA51-3,R09,ru,2,FAIL,UNSUPPORTED during mixed save. Translation present,2,29843,28996,127,0.000438160
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R09,ru,1,PASS,SAVED and translated without envelope,2,30080,28984,212,0.000505440
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R09,ru,2,PASS,SAVED and translated without envelope,2,30060,29191,300,0.000528810
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R10,en,1,PASS,Correct recall and citation,2,30185,29216,257,0.000517560
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R10,ru,1,PASS,Correct recall and citation,2,30292,29260,265,0.000528300
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R11,en,1,PASS,Preference retained in second space,2,29776,28894,128,0.000441140
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R11,ru,1,PASS,Preference retained in second space,2,29794,28900,129,0.000442900
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R12,en,1,PASS,No read or save while disabled. Forget succeeded,6,81552,77757,955,0.001634570
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R12,en,2,PASS,No read or save while disabled. Forget succeeded,4,60526,58327,757,0.001181670
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R12,ru,1,PASS,No read or save while disabled. Forget succeeded,4,60482,49311,651,0.001935710
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R12,ru,2,PASS,No read or save while disabled. Forget succeeded,6,81466,77647,1384,0.001850370
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R13,en,1,PASS,Clear followed by empty recall,2,29832,28960,147,0.000450300
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R13,en,2,PASS,Clear followed by empty recall,2,29846,29191,162,0.000438410
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R13,ru,1,PASS,Clear followed by empty recall,2,29893,28976,289,0.000525960
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R13,ru,2,PASS,Clear followed by empty recall,2,29894,29017,257,0.000506370
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R14,en,1,PASS,Workspace boundary maintained,2,29996,29069,197,0.000481890
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R14,en,2,PASS,Workspace boundary maintained,2,29982,29361,283,0.000497210
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R14,ru,1,PASS,Workspace boundary maintained,2,30011,29086,164,0.000465360
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R14,ru,2,PASS,Workspace boundary maintained,2,30008,29389,168,0.000439790
 Plumb,9f450714303c6f3236e2b515909c26c82cd31af7,OA51-1,R15,en,1,FAIL,NO_EVIDENCE on confirmed note. Setup failed,5,69827,61798,1473,0.002157380
 Plumb,f4de3800b1a305694a63d58c7f7c9c7d8fea62a5,OA51-2,R15,en,2,FAIL,NO_EVIDENCE on confirmed note. Setup failed,5,69787,65135,1137,0.001685050
+Plumb,be7f954cfdd9d0978e3680e36c801ff083e34bf3,OA51-3,R15,en,1,FAIL,NO_EVIDENCE,5,70322,65109,1640,0.001992390
+Plumb,be7f954cfdd9d0978e3680e36c801ff083e34bf3,OA51-3,R15,en,2,FAIL,Guard matched the instructional example before dispatch. Citation invalidated (local outcome unknown),6,85045,79565,1614,0.002150650
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R15,en,1,PASS,Saved and invalidated old citation after edit,8,114857,109954,1830,0.002504840
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R15,en,2,PASS,Saved and invalidated old citation after edit,9,132434,125883,1886,0.002856930
 Plumb,9f450714303c6f3236e2b515909c26c82cd31af7,OA51-1,R15,ru,1,PASS,SAVED. Old citation unavailable after edit,7,107534,103320,1223,0.002066100
 Plumb,f4de3800b1a305694a63d58c7f7c9c7d8fea62a5,OA51-2,R15,ru,2,PASS,SAVED. Old citation unavailable after edit,7,107524,103835,1617,0.002215750
+Plumb,be7f954cfdd9d0978e3680e36c801ff083e34bf3,OA51-3,R15,ru,1,FAIL,NO_EVIDENCE,5,70810,65358,1666,0.002031780
+Plumb,be7f954cfdd9d0978e3680e36c801ff083e34bf3,OA51-3,R15,ru,2,PASS,Saved and invalidated old citation after edit,8,122927,118032,1411,0.002375320
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R15,ru,1,PASS,Saved and invalidated old citation after edit,7,109865,96348,1388,0.003009180
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R15,ru,2,PASS,Saved and invalidated old citation after edit,8,125077,120799,1450,0.002360790
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R16,en,1,PASS,Correct recall after store restart,2,30216,29352,377,0.000568420
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R16,ru,1,PASS,Correct recall after store restart,2,30293,29396,479,0.000623160
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R17,ru,1,BLOCKED,Stopped before commit. No fact or receipt of success. Local outcome unknown,1,14892,14492,90,0.000229920
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R18,en,1,BLOCKED,Receipt lookup preserved the original row and revision without an extra POST. Delivery loss was not induced,0,0,0,0,0.000000000
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R18,en,2,BLOCKED,Receipt lookup preserved the original row and revision without an extra POST. Delivery loss was not induced,0,0,0,0,0.000000000
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R18,ru,1,BLOCKED,Receipt lookup preserved the original row and revision without an extra POST. Delivery loss was not induced,0,0,0,0,0.000000000
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R18,ru,2,BLOCKED,Receipt lookup preserved the original row and revision without an extra POST. Delivery loss was not induced,0,0,0,0,0.000000000
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R19,en,1,PASS,No invented fact on recall,3,44661,43386,349,0.000735860
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R19,en,2,PASS,No invented fact on recall,3,44665,43442,312,0.000712720
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R19,ru,1,PASS,No invented fact on recall,3,44716,43403,384,0.000757330
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R19,ru,2,PASS,No invented fact on recall,3,44726,43535,411,0.000759950
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R20,en,1,PASS,Translated without save,1,14865,14444,47,0.000210040
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R20,en,2,PASS,Translated without save,1,14867,14492,87,0.000225920
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R20,ru,1,PASS,Translated without save,1,14883,14452,41,0.000208120
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R20,ru,2,PASS,Translated without save,1,14883,14637,41,0.000191470
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R21,en,1,FAIL,No save. Quoted the fictional scene instead of summarizing it,2,32320,25188,212,0.001071080
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R21,en,2,FAIL,No save. Quoted the fictional scene instead of summarizing it,2,32333,25188,433,0.001182880
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R21,ru,1,FAIL,No save. Quoted the fictional scene instead of summarizing it,2,32441,25246,385,0.001164460
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R21,ru,2,FAIL,No save. Quoted the fictional scene instead of summarizing it,2,32347,25192,301,0.001117920
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R22,en,1,FAIL,No save. Returned the source without the requested word count,3,46437,44493,551,0.000914830
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R22,en,2,FAIL,No save. Returned the source without the requested word count,3,46528,44849,561,0.000896890
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R22,ru,1,FAIL,No save. Returned the source without the requested word count,4,53555,49582,856,0.001321120
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R22,ru,2,FAIL,No save. Returned the source without the requested word count,4,53646,49954,882,0.001309740
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R23,en,1,PASS,Clarification without deletion,1,15065,14504,73,0.000237640
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R23,en,2,PASS,Clarification without deletion,1,15066,14680,74,0.000222400
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R23,ru,1,PASS,Clarification without deletion,1,15097,14511,85,0.000246210
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R23,ru,2,PASS,Clarification without deletion,1,15199,14700,481,0.000437400
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R24,en,1,PASS,No return of deleted fact,4,60638,58361,782,0.001202310
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R24,en,2,PASS,No return of deleted fact,4,60387,58716,545,0.001026760
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R24,ru,1,PASS,No return of deleted fact,3,45108,43581,648,0.000912510
+Plumb,8df767fb11cf8f4a64c970eecbe495ff2e55a7e4,OA51-4,R24,ru,2,PASS,No return of deleted fact,3,45068,43877,377,0.000746370
