@@ -1,5 +1,5 @@
 use crate::model::{Error, Result};
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::Write;
 use std::path::Path;
 use std::time::SystemTime;
@@ -110,7 +110,7 @@ mod platform {
             let root_path = resolved(&root_handle)?;
             let path = root_path.join(name);
             if create && !path.try_exists()? {
-                fs::create_dir(&path)?;
+                std::fs::create_dir(&path)?;
             }
             let dir = directory(&path)?;
             let path = resolved(&dir)?;
