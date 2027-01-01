@@ -317,11 +317,14 @@ The model can select a single `word_count` block with an issued
 source selections and table sums. The host ignores draft Markdown, rejects
 a supplied total and computes only over the [complete note](../src-tauri/src/ai/chat/context.rs).
 One quoted title in the current request must match one authorized note in a
-complete scoped title search. The issued read must contain the entire body
-without a heading filter, cursor or later pages. Both read digests are
-rechecked for publication and reuse. This supports single-line alphabetic
-words with simple punctuation. Complex Markdown and ambiguous records do
-not receive a computed total. A prose review cannot establish a calculation.
+complete scoped title search. A single issued read must contain the entire
+body without a heading filter, cursor or later pages. Multiple fragments
+must have contiguous UTF-16 offsets for the same note, space and revision.
+Both read digests are rechecked for publication and reuse. The host counts
+alphabetic words with simple punctuation in ordinary paragraphs and headings.
+Emphasis is transparent and inline link labels contribute visible text.
+Link destinations, unsupported structures, link-only notes and ambiguous
+records cannot supply a total. A prose review cannot establish a calculation.
 Numeric tokens attributed to a note are checked against the block's evidence.
 This check alone cannot determine whether a paraphrase is accurate.
 
@@ -348,7 +351,11 @@ selection for a specific memory question. Search terms find possible records.
 The original user words constrain matching across follow-up tool calls. For
 an assignment they must identify the label, not a value in a neighboring
 fact. A partial candidate list or multiple matches cannot establish uniqueness.
-Read-time matching does not authorize an edit.
+Read-time matching does not authorize an edit. A request can put the field
+before the name when the relationship is clear. Matching preserves word
+order within each role, quoted names and repeated terms. Ambiguous boundaries
+are refused. Prose matches require distinct occurrences and keep quoted
+spans together.
 
 When a memory operation and a separate task share a turn, the host renders
 the operation receipt. The [answer filter](../src-tauri/src/ai/chat/answer.rs)
