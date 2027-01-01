@@ -813,4 +813,6 @@ pub(super) async fn tick(app: &tauri::AppHandle, provider: &str) -> Result<bool>
     Ok(changed)
 }
 #[cfg(test)]
+mod independent;
+#[cfg(test)]
 mod tests;

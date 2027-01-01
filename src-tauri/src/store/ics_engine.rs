@@ -140,6 +140,17 @@ impl Engine {
         }
         Ok((uid, rows))
     }
+    pub fn dav_resource_uid(&self, body: &str) -> Result<String> {
+        if body.len() > 100_000 {
+            return Err(Error::TooLarge);
+        }
+        self.0
+            .with(|ctx| -> rquickjs::Result<String> {
+                ctx.eval::<Function, _>("CalendarEngine.davResourceUid")?
+                    .call((body,))
+            })
+            .map_err(|_| Error::Invalid)
+    }
     pub fn reconcile(&self, doc: &str, slots: &str) -> Result<Vec<(String, Vec<Value>)>> {
         let raw = self
             .0

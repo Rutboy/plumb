@@ -412,6 +412,21 @@ enforced. Do not copy calendar names, addresses or credentials into logs.
    Use PASS, FAIL, BLOCKED or a justified NOT APPLICABLE. Keep service results
    separate from local tests and from other providers.
 
+#### Disposable independent HTTPS drill
+
+After the normal Rust and frontend setup, use Python 3.14 in an isolated virtual environment with OpenSSL on PATH (Git for Windows also works). Run from the repository root.
+
+```sh
+python -m pip install --only-binary=:all: radicale==3.9.4
+python scripts/calendar-drill.py
+```
+
+This optional test dependency is outside the application. The [drill](../scripts/calendar-drill.py) binds an ephemeral loopback port, uses a disposable CA and temporary Radicale storage and removes them on exit. The [native tests](../src-tauri/src/subscriptions/accounts/independent.rs) use a task-local certificate and synthetic DAV credentials. An independent client reads the created and moved event, then changes its title using the current strong tag. Plumb must refuse a stale delete, return the same receipt, refresh and delete only on a fresh intent. The second resource is a recurring series. Verify a series edit, an occurrence move and cancellation, and retention of the linked note and WAV across deletion, reopen and restore. The driver requires two distinct resource paths, seven conditional PUTs including the competing edit, two conditional DELETEs and final 404s.
+
+Use `python scripts/calendar-drill.py --drop-create-response` for the [stage 5.3 loss check](release-validation.md#calendar-lifecycle-and-chat). The loopback server disconnects exactly once after accepting the first creation. Check the original receipt and confirm there was no second creation on that path.
+
+A second test reads a fixed control and a changing HTTPS feed with an outage, malformed version, revision of the same UID, moved instance and access denial. Run the normal app separately to verify scheduling, native credential persistence and lifecycle on both platforms. Keep any provider-specific test outside CI.
+
 ### CalDAV write acceptance
 
 Run `npm test -- src/lib/calendar/caldav src/components/meeting-dialog.test.tsx src/components/meetings/dav-move.test.tsx src/components/calendar-settings.test.tsx` and `npm run rust:test -- --lib -- caldav subscriptions::accounts`. Use the full Rust suite for upgrades, backups, history and attachment integrity. The TLS fixtures exercise conditional headers, server normalization, missing proofs, narrower resource privileges, response loss, retry limits and projection. The Meetings desktop smoke exercises receipt fencing through Tauri by delivering a synthetic request after its check and again after restart. The calendar-wire smoke covers offline restored calendars. It does not certify remote writes on a real provider.

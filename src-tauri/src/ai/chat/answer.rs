@@ -10,6 +10,10 @@ enum Claim {
     Sourced {
         support: Vec<Proof>,
     },
+    WordCount {
+        #[serde(rename = "citationId")]
+        id: String,
+    },
     Sum {
         #[serde(rename = "citationId")]
         id: String,
@@ -345,17 +349,40 @@ fn document_excerpt(record: &Value, ru: bool) -> Option<String> {
     ))
 }
 
-pub(super) fn selections(text: &str, e: &Evidence, ru: bool) -> Option<String> {
+fn envelope(text: &str) -> &str {
     // Normalize only an envelope around the entire response. Never
     // splice a JSON fragment out of arbitrary prose or trust its Markdown.
     let text = text.trim();
-    let candidate = text
-        .strip_prefix("```")
+    text.strip_prefix("```")
         .and_then(|s| s.split_once('\n'))
         .filter(|(label, _)| label.trim().is_empty() || label.trim().eq_ignore_ascii_case("json"))
         .and_then(|(_, body)| body.strip_suffix("```"))
         .unwrap_or(text)
-        .trim();
+        .trim()
+}
+
+// Like a sum, this selects a computation on issued evidence. A proposed
+// answer or a number in the envelope cannot supply the result.
+pub(super) fn word_count_source(text: &str) -> Option<String> {
+    if !text.contains("word_count") {
+        return None;
+    }
+    let mut data = super::structured_proof::unique_json(envelope(text))?;
+    if data.as_object()?.len() != 1 {
+        return None;
+    }
+    let [block] = data["blocks"].as_array_mut()?.as_mut_slice() else {
+        return None;
+    };
+    block.as_object_mut()?.remove("markdown");
+    let Claim::WordCount { id } = serde_json::from_value(block.take()).ok()? else {
+        return None;
+    };
+    Some(id)
+}
+
+pub(super) fn selections(text: &str, e: &Evidence, ru: bool) -> Option<String> {
+    let candidate = envelope(text);
     let data = super::structured_proof::unique_json(candidate);
     let Some(claims) = data
         .as_ref()
@@ -522,13 +549,14 @@ pub(super) enum Route {
     Research,
     Authorization,
     BindProse,
+    DocumentProse,
 }
 impl Route {
     pub fn purpose(&self) -> &'static str {
         match self {
             Self::Research => "private_research",
             Self::Authorization => "action_authorization",
-            Self::BindProse => "bind_unverified_prose",
+            Self::BindProse | Self::DocumentProse => "bind_unverified_prose",
             Self::Local(_) => unreachable!(),
         }
     }
@@ -547,6 +575,22 @@ pub(super) fn route(
     if clarification {
         return Route::Local(super::provider::unverified_answer(&e.memory.request, true).into());
     }
+    if !e.web_planned
+        && !e.web_history
+        && !e.private()
+        && e.records.is_empty()
+        && e.media.is_empty()
+        && e.memory.scoped_recall()
+    {
+        return Route::Local(
+            if ru {
+                "В доступных записях памяти не удалось подтвердить запрошенный факт."
+            } else {
+                "I couldn’t confirm the requested fact from the available memory records."
+            }
+            .into(),
+        );
+    }
     if text.trim().is_empty() {
         return Route::Local(String::new());
     }
@@ -557,6 +601,14 @@ pub(super) fn route(
     }
     if e.research_review(web_enabled) {
         return Route::Research;
+    }
+    // Source selections above are extractive. Original prose over a read
+    // document needs binding regardless of the user's language or word order.
+    if e.records
+        .iter()
+        .any(|r| r["section"].is_u64() && r["text"].is_string())
+    {
+        return Route::DocumentProse;
     }
     if !web_enabled
         && e.media.is_empty()

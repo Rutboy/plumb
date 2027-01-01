@@ -467,24 +467,7 @@ fn candidate(s: &str, quote: Option<&str>) -> bool {
         let mut marker = false;
         let mut content = false;
         for w in x.split(|c| !word(c)) {
-            if [
-                "договорил",
-                "утвердил",
-                "согласовал",
-                "подтвердил",
-                "решил",
-                "назначил",
-                "утвержден",
-                "согласован",
-                "подтвержден",
-            ]
-            .iter()
-            .any(|p| w.starts_with(p))
-                || matches!(
-                    w,
-                    "решено" | "agreed" | "approved" | "confirmed" | "finalized"
-                )
-            {
+            if confirmation_marker(w) {
                 marker = true
             } else if w.chars().count() >= 3 && !matches!(w, "окончательно" | "уже" | "already")
             {
@@ -521,6 +504,26 @@ fn candidate(s: &str, quote: Option<&str>) -> bool {
     }
     false
 }
+pub(super) fn confirmation_marker(word: &str) -> bool {
+    [
+        "договорил",
+        "утвердил",
+        "согласовал",
+        "подтвердил",
+        "решил",
+        "назначил",
+        "утвержден",
+        "согласован",
+        "подтвержден",
+    ]
+    .iter()
+    .any(|prefix| word.starts_with(prefix))
+        || matches!(
+            word,
+            "решено" | "agreed" | "approved" | "confirmed" | "finalized"
+        )
+}
+
 pub fn confirmed(s: &str) -> bool {
     candidate(s, None)
 }
@@ -776,25 +779,26 @@ pub(crate) fn update_request(s: &str) -> bool {
     let q = norm(&unquoted(s));
     !risky(s)
         && !q.contains('?')
-        && has(
-            &q,
-            &[
-                "обнов",
-                "перенес",
-                "перенос",
-                "измен",
-                "теперь",
-                "вместо",
-                "передал",
-                "отмен",
-                "update ",
-                "move ",
-                "change ",
-                "reschedule ",
-                "moved ",
-                "changed",
-            ],
-        )
+        && (super::replacement::parse(s).is_some()
+            || has(
+                &q,
+                &[
+                    "обнов",
+                    "перенес",
+                    "перенос",
+                    "измен",
+                    "теперь",
+                    "вместо",
+                    "передал",
+                    "отмен",
+                    "update ",
+                    "move ",
+                    "change ",
+                    "reschedule ",
+                    "moved ",
+                    "changed",
+                ],
+            ))
 }
 pub(super) fn contains_date_hint(s: &str) -> bool {
     let text = norm(s);
@@ -831,52 +835,80 @@ pub fn deadline(db: &Connection, s: &str, proof: &str, old: &str) -> Option<Stri
     }
     None
 }
+const MIXED_HINTS: &[&str] = &[
+    "напиши",
+    "составь",
+    "подготовь",
+    "сформулируй",
+    "предложи",
+    "сгенерируй",
+    "придумай",
+    "перескажи",
+    "rewrite ",
+    "summarize",
+    "suggest ",
+    "give me ",
+    "сделай",
+    "письмо",
+    "покажи",
+    "найди",
+    "создай",
+    "ответь",
+    "объясни",
+    "сводк",
+    "поищи",
+    "проверь",
+    "найти",
+    "сравни",
+    "расскажи",
+    "поясни",
+    "дай ",
+    "перепиши",
+    "переведи",
+    "search ",
+    "compare ",
+    "translate ",
+    "find ",
+    "and then ",
+    "заголов",
+    "write ",
+    "draft ",
+    "generate ",
+    "summar",
+    "compose ",
+    "create ",
+    "explain ",
+    "?",
+];
+
 pub fn mixed(s: &str) -> bool {
-    has(
-        &norm(s),
-        &[
-            "напиши",
-            "составь",
-            "подготовь",
-            "сформулируй",
-            "предложи",
-            "сгенерируй",
-            "придумай",
-            "summarize",
-            "suggest ",
-            "give me ",
-            "сделай",
-            "письмо",
-            "покажи",
-            "найди",
-            "создай",
-            "ответь",
-            "объясни",
-            "сводк",
-            "поищи",
-            "проверь",
-            "найти",
-            "сравни",
-            "расскажи",
-            "поясни",
-            "дай ",
-            "перепиши",
-            "переведи",
-            "search ",
-            "compare ",
-            "translate ",
-            "find ",
-            "and then ",
-            "заголов",
-            "write ",
-            "draft ",
-            "generate ",
-            "summar",
-            "compose ",
-            "create ",
-            "explain ",
-            "?",
-        ],
+    has(&norm(s), MIXED_HINTS)
+}
+
+pub(super) fn independent_verb(word: &str) -> bool {
+    !matches!(word, "письмо" | "сводк" | "заголов" | "summar")
+        && MIXED_HINTS.iter().any(|hint| hint.trim() == word)
+}
+
+pub(super) fn recall_verb(word: &str) -> bool {
+    matches!(
+        word,
+        "remember"
+            | "recall"
+            | "remind"
+            | "помнишь"
+            | "помните"
+            | "напомни"
+            | "напомните"
+            | "вспомни"
+            | "вспомните"
+    )
+}
+
+pub(super) fn project_qualifier(word: &str) -> bool {
+    matches!(
+        word,
+        "проект" | "проекте" | "проекта" | "проекту" | "проектом" | "project"
     )
 }
 

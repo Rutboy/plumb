@@ -1,5 +1,6 @@
 export { prepareWrite } from "../caldav/write-ical";
 import { writeFlags, calDAVObject } from "../caldav/write-ical";
+import { verifyYandexCreate } from "../caldav/yandex-create";
 import ICAL from "ical.js";
 import { timeZoneSchema } from "../validation";
 import { parseCalendarDocument, expandCalendarItem, type CalendarItem } from "./parser";
@@ -93,6 +94,16 @@ export function reconcile(raw: string, stored: string) {
 
 // A DAV resource owns exactly one UID. Validate even cancelled and padded
 // components before an empty projection can be considered authoritative.
+export function davResourceUid(body: string) {
+  const doc = parseCalendarDocument(body, "UTC", true);
+  if (doc.items.length !== 1 || doc.invalidCount || doc.warnings.includes("UNSUPPORTED_COMPONENTS")) throw Error();
+  const uid = doc.items[0].uid;
+  // The import parser can group duplicates. Reject repeated UID properties
+  // and differing UID values on any VEVENT in the original resource.
+  calDAVObject(body, uid);
+  return uid;
+}
+
 export function report(body: string, from: string, to: string, login: string) {
   const doc = parseCalendarDocument(body, "UTC", true);
   if (doc.items.length !== 1 || doc.invalidCount) throw Error();
@@ -117,9 +128,14 @@ export function report(body: string, from: string, to: string, login: string) {
 
 // Project the affected window plus all previously known original identities.
 export function projectWrite(raw: string) {
-  const { body, uid, proof, login, date, slots } = JSON.parse(raw);
+  const { body, uid, proof, login, date, slots, yandexCreate } = JSON.parse(raw);
   const { root } = calDAVObject(body, uid);
-  if (
+  let projectionBody = body;
+  if (typeof yandexCreate === "string") {
+    verifyYandexCreate(yandexCreate, body, uid, proof, login);
+    // The verified user fields match. Leave provider-added metadata out of the initial projection.
+    projectionBody = yandexCreate;
+  } else if (
     proof &&
     (root.getAllProperties("x-plumb-operation").length !== 1 ||
       root.getFirstPropertyValue("x-plumb-operation") !== proof)
@@ -127,7 +143,7 @@ export function projectWrite(raw: string) {
     throw Error();
   const first = parseDateKey(date);
   const [owner, rows, flags] = JSON.parse(
-    report(body, addCalendarDaysToDateKey(first, -2), addCalendarDaysToDateKey(first, 58), login),
+    report(projectionBody, addCalendarDaysToDateKey(first, -2), addCalendarDaysToDateKey(first, 58), login),
   );
   if (owner !== uid || !flags) throw Error();
   const known = new Map<string, unknown>();
@@ -142,7 +158,7 @@ export function projectWrite(raw: string) {
       return max > day ? max : day;
     }, first);
     for (const row of normalizeICalendar(
-      [body],
+      [projectionBody],
       { id: "dav", name: "CalDAV", primary: false },
       first,
       "UTC",

@@ -94,7 +94,11 @@ The isolated [ical.js adapter](../src/lib/calendar/caldav/write-ical.ts) modifie
 
 Before dispatch the writer parses the serialized VCALENDAR again, binding its own VTIMEZONE definitions. Timed edits must match both requested instants in the form or grid zone. Gaps, repeated hours and mismatched server offsets block the write. DATE compares exclusive civil endpoints, floating times compare civil values, and unchanged fields retain source seconds. A simple series keeps its start date. Both the master and the selected original slot are checked on their own dates before remapping.
 
-A PUT requires a new GET with the same UID and opaque X-PLUMB-OPERATION proof. DELETE requires absence at the verified target and a successful empty UID search. Each [receipt](storage.md#calendar-write-receipts) fences stale reads and shares the existing provider scheduler. Only confirmed server content updates the projection. A conflict preserves the draft and requires explicit refresh and a separate save.
+A PUT normally requires a new GET with the same UID and opaque X-PLUMB-OPERATION proof. Creation can be confirmed without granting edit rights. When a strong validator is unavailable, the original dispatch bytes (allowing CRLF/LF normalization), operation proof and one matching UID REPORT with the same resource path and content are required. No synthetic validator is stored.
+
+The [Yandex comparator](../src/lib/calendar/caldav/yandex-create.ts) handles one server transformation separately. Only the initial conditional create on the pinned Yandex endpoint with an observed 201 can use it. The original intent must still be active and bound to the same lease and dispatch. A fresh GET and exactly one UID and path match in REPORT must agree on the child resource, body and raw 13-digit tag. If the server ignores the UID filter, every returned resource must have a valid distinct UID and path. Only one well-formed UTC DTSTAMP within a simple VEVENT may differ. Other changes fail closed. This tag only corroborates the reads. The submitted proof, exact title, UID, UTC interval and owner are checked against the restricted event shape. The initial local projection uses the verified submitted fields. There is no edit token. A missing acknowledgement, retry, restore, ambiguous response, recurrence or unsupported metadata cannot enter this path.
+
+DELETE requires absence at the verified target and a successful empty UID search. Each [receipt](storage.md#calendar-write-receipts) fences stale reads and shares the existing provider scheduler. Only confirmed server content updates the projection. A conflict preserves the draft and requires explicit refresh and a separate save.
 
 **Calendar access in Chat.** Both entry points use the same [connection control](../src/components/calendar-ai-access.tsx). Enabling or updating it submits the exact set shown, account revision and opaque comparison token. Native code compares them in one transaction. Imported files are local. Link subscriptions are always excluded. A new or reconnected DAV account starts without a grant. Removing a selection shrinks the grant. Selecting it again requires opt-in.
 
@@ -300,7 +304,58 @@ The Chat decoder has a 20-minute budget for local work. It pauses accounting whi
 
 During a media tool, Send can append up to four instructions totaling 32,000 UTF-16 units, including a file-only follow-up. The snapshot for the turn holds up to ten files with at most three recordings. The next tool round can read newly admitted versions using the extended catalogue. Files stay grouped with their instructions. They cannot reopen a used search or add action types. Clearing the composer exposes Stop. The final synthesis receives all accepted instructions. Each summary pass uses a fixed question. A late instruction can require additional paid text stages within the same budget. Confirmed speech stays reusable. An explicit request to show the saved answer reads the most recent recording attempt from SQLite even after other conversation turns. Transcript tools return up to 6,000 units inline. Longer transcripts or explicit requests produce local MD or TXT downloads. A failed summary can still offer the confirmed transcript. Saving a response as a note excludes downloads.
 
+### Document retelling and plain note counts
+
+A typed source selection requests an excerpt. Original prose over a document
+goes through the existing bounded review independently of the question's
+word order. Each file claim needs literal support from a read section.
+A separate note claim may cite its own evidence. A failed or empty search
+cannot waive the file check. Document content never authorizes memory writes.
+
+The model can select a single `word_count` block with an issued
+`citationId` for a named note. This uses the same evidence envelope as
+source selections and table sums. The host ignores draft Markdown, rejects
+a supplied total and computes only over the [complete note](../src-tauri/src/ai/chat/context.rs).
+One quoted title in the current request must match one authorized note in a
+complete scoped title search. A single issued read must contain the entire
+body without a heading filter, cursor or later pages. Multiple fragments
+must have contiguous UTF-16 offsets for the same note, space and revision.
+Both read digests are rechecked for publication and reuse. The host counts
+alphabetic words with simple punctuation in ordinary paragraphs and headings.
+Emphasis is transparent and inline link labels contribute visible text.
+Link destinations, unsupported structures, link-only notes and ambiguous
+records cannot supply a total. A prose review cannot establish a calculation.
+Numeric tokens attributed to a note are checked against the block's evidence.
+This check alone cannot determine whether a paraphrase is accurate.
+
 ### Memory V1
+
+[Literal corrections](../src-tauri/src/ai/chat/memory/replacement.rs)
+validate a model-selected action against one simple assignment in a current
+WORK fact. A new value must be supplied by the user. For a direct change the
+full label must match. A new untyped phrase requires quotation marks in
+the user command. An existing untyped phrase requires the full old value
+in the command or an already delimited value in the record. Otherwise a
+second task or a trailing condition could be mistaken for part of a field.
+When the user specifies an old typed value, it must agree with the
+current field even if the tool omits its previous-value argument. After a clarification the reply must identify exactly
+one of the original live candidates by the distinguishing part of its label.
+A workspace name or an occurrence in the value supplies no authority. The
+stamp and revision must remain current. A conflicting instruction invalidates
+the change even when another task follows. Structured actor, subject,
+deadline and status changes use the existing typed patch checks. The same
+transaction owns the updated fact, revision, derived index and receipt.
+
+[Scoped recall](../src-tauri/src/ai/chat/memory/recall.rs) restricts candidate
+selection for a specific memory question. Search terms find possible records.
+The original user words constrain matching across follow-up tool calls. For
+an assignment they must identify the label, not a value in a neighboring
+fact. A partial candidate list or multiple matches cannot establish uniqueness.
+Read-time matching does not authorize an edit. A request can put the field
+before the name when the relationship is clear. Matching preserves word
+order within each role, quoted names and repeated terms. Ambiguous boundaries
+are refused. Prose matches require distinct occurrences and keep quoted
+spans together.
 
 When a memory operation and a separate task share a turn, the host renders
 the operation receipt. The [answer filter](../src-tauri/src/ai/chat/answer.rs)

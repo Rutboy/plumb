@@ -37,6 +37,77 @@ it("creates exclusive multi-day dates and validates proof on server-normalized G
   });
   expect(() => project(body.replace("nonce", "other"))).toThrow();
 });
+it("projects an acknowledged simple Yandex create with verified server metadata", () => {
+  const { body: sent } = change("", base);
+  const received = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//Yandex//Calendar//EN",
+    "CALSCALE:GREGORIAN",
+    "BEGIN:VTIMEZONE",
+    "TZID:Etc/UTC",
+    "TZURL:http://tzurl.org/zoneinfo/Etc/UTC",
+    "X-LIC-LOCATION:Etc/UTC",
+    "BEGIN:STANDARD",
+    "TZOFFSETFROM:+0000",
+    "TZOFFSETTO:+0000",
+    "TZNAME:UTC",
+    "DTSTART:16010101T000000",
+    "RDATE:16010101T000000",
+    "END:STANDARD",
+    "END:VTIMEZONE",
+    "BEGIN:VEVENT",
+    "DTSTART:20260328T090000Z",
+    "DTEND:20260328T100000Z",
+    "SUMMARY:Meeting",
+    "UID:test",
+    "SEQUENCE:0",
+    "DTSTAMP:20260327T120000Z",
+    "CREATED:20260327T120000Z",
+    "URL:https://calendar.yandex.ru/event?event_id=1234",
+    "TRANSP:OPAQUE",
+    "CATEGORIES:Synthetic calendar",
+    "ORGANIZER;CN=Owner:mailto:owner@example.test",
+    "LAST-MODIFIED:20260327T120000Z",
+    "CLASS:PRIVATE",
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ].join("\r\n");
+  const accept = (body: string, yandexCreate = sent, login = "owner@example.test") =>
+    JSON.parse(
+      projectWrite(JSON.stringify({ body, uid, proof: target.proof, date: time.date, login, slots: [], yandexCreate })),
+    );
+  const projected = accept(received).rows;
+  expect(projected).toMatchObject([
+    { title: "Meeting", start: "2026-03-28T09:00:00.000Z", end: "2026-03-28T10:00:00.000Z" },
+  ]);
+  expect(projected[0].htmlLink).toBeFalsy();
+  expect(JSON.stringify(projected)).not.toContain("owner@example.test");
+  expect(() => project(received)).toThrow();
+  for (const [from, to] of [
+    ["UID:test", "UID:other"],
+    ["SUMMARY:Meeting", "SUMMARY:Edited"],
+    ["SUMMARY:Meeting", "SUMMARY:Meeting\r\nSUMMARY:Other"],
+    ["DTEND:20260328T100000Z", "DTEND:20260328T100001Z"],
+    ["DTSTART:20260328T090000Z", "DTSTART:20260328T090000"],
+    ["SEQUENCE:0", "SEQUENCE:1"],
+    ["TRANSP:OPAQUE", "TRANSP:TRANSPARENT"],
+    ["CLASS:PRIVATE", "CLASS:PUBLIC"],
+    ["TZOFFSETTO:+0000", "TZOFFSETTO:+0300"],
+    ["ORGANIZER;CN=Owner:mailto:owner@example.test", "ORGANIZER;CN=Owner:mailto:other@example.test"],
+    ["URL:https://calendar.yandex.ru/event?event_id=1234", "URL:https://other.example.test/event?event_id=1234"],
+    ["END:VEVENT", "ATTENDEE:mailto:guest@example.test\r\nEND:VEVENT"],
+    ["END:VEVENT", "RRULE:FREQ=DAILY\r\nEND:VEVENT"],
+    ["END:VEVENT", "LOCATION:Other\r\nEND:VEVENT"],
+    ["END:VEVENT", "DESCRIPTION:Other\r\nEND:VEVENT"],
+    ["END:VEVENT", "X-EXTRA:Other\r\nEND:VEVENT"],
+  ]) {
+    expect(() => accept(received.replace(from, to)), from).toThrow();
+  }
+  const { body: rich } = change("", { ...base, details: { description: "Agenda" } });
+  expect(() => accept(received, rich)).toThrow();
+  expect(() => accept(received, sent, "other@example.test")).toThrow();
+});
 it("creates a zoned series across DST without changing its local time", () => {
   const { body } = change("", { ...base, timeZone: "Europe/Berlin", recurrence });
   expect(body).toContain("BEGIN:VTIMEZONE");

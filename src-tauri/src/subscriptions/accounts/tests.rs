@@ -1166,12 +1166,201 @@ async fn retry_only_after_verified_absence_and_same_payload_over_tls() {
 #[cfg(any(windows, target_os = "macos"))]
 #[tokio::test]
 async fn accepted_create_with_unquoted_etag_is_not_replayed() {
+    check_create_without_strong_etag("ETag: 1798758186123\r\n", "absent", None).await;
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+#[tokio::test]
+async fn yandex_readback_corroborates_decoded_report_content_and_raw_etag_over_tls() {
     use crate::subscriptions::{transport, wire};
+    let tag = "1798758186123";
+    let get_body = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:fixture-uid\r\nDTSTART:20300102T090000Z\r\nDTEND:20300102T100000Z\r\nDTSTAMP:20300101T090000Z\r\nSUMMARY:A & B\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+    let report_body = get_body.replace("\r\n", "\n").replace('&', "&amp;");
+    let props =
+        format!("<d:getetag>{tag}</d:getetag><c:calendar-data>{report_body}</c:calendar-data>");
+    let correct = response("/c/fixture.ics", &props);
+    let other = response(
+        "/c/other.ics",
+        &props
+            .replace("fixture-uid", "other-uid")
+            .replace(tag, "1798758186124"),
+    );
+    let fresh = correct.replace("DTSTAMP:20300101T090000Z", "DTSTAMP:20300101T090001Z");
+    let variants = [
+        (correct.clone(), Ok(())),
+        (fresh.clone(), Ok(())),
+        (format!("{other}{fresh}"), Ok(())),
+        (format!("{fresh}{other}"), Ok(())),
+        (other.clone(), Err(("validator", 0))),
+        (format!("{other}{other}{fresh}"), Err(("conflict", 0))),
+        (
+            format!(
+                "{}{fresh}",
+                correct.replace("/c/fixture.ics", "/c/shadow.ics")
+            ),
+            Err(("conflict", 0)),
+        ),
+        (
+            correct.replace("fixture-uid", "other-uid"),
+            Err(("conflict", 0)),
+        ),
+        (
+            format!(
+                "{}{fresh}",
+                other.replace("UID:other-uid", "UID:other-uid\nUID:fixture-uid"),
+            ),
+            Err(INVALID),
+        ),
+        (
+            format!("{}{fresh}", other.replace("END:VEVENT", "END:VTODO")),
+            Err(INVALID),
+        ),
+        (correct.replace(tag, "1798758186124"), Err(("conflict", 0))),
+        (
+            correct.replace("A &amp; B", "B &amp; A"),
+            Err(("conflict", 0)),
+        ),
+        (
+            correct.replace("/c/fixture.ics", "/c/other.ics"),
+            Err(("conflict", 0)),
+        ),
+        (format!("{correct}{correct}"), Err(("conflict", 0))),
+        (
+            fresh.replace("DTEND:20300102T100000Z", "DTEND:20300102T100001Z"),
+            Err(("conflict", 0)),
+        ),
+        (
+            fresh.replace("DTSTAMP:20300101T090001Z", "DTSTAMP:20300230T090001Z"),
+            Err(("conflict", 0)),
+        ),
+        (
+            fresh.replace("DTSTAMP:20300101T090001Z", "DTSTAMP:20300101T090001"),
+            Err(("conflict", 0)),
+        ),
+        (
+            fresh.replace("DTSTAMP:20300101T090001Z", "DTSTAMP:20300101T090001Z\n 0"),
+            Err(("conflict", 0)),
+        ),
+        (
+            fresh.replace(
+                "DTSTAMP:20300101T090001Z",
+                "DTSTAMP:20300101T090001Z\nDTSTAMP:20300101T090000Z",
+            ),
+            Err(("conflict", 0)),
+        ),
+        (
+            fresh.replace(
+                "DTSTAMP:20300101T090001Z",
+                "BEGIN:VALARM\nDTSTAMP:20300101T090001Z\nEND:VALARM",
+            ),
+            Err(("conflict", 0)),
+        ),
+        (
+            response(
+                "/c/fixture.ics",
+                &props.replace(&format!("<d:getetag>{tag}</d:getetag>"), ""),
+            ),
+            Err(INVALID),
+        ),
+    ];
+    let (url, cert, thread) = wire::fixture(
+        variants
+            .iter()
+            .map(|(body, _)| (207, String::new(), xml(body)))
+            .collect(),
+    );
+    let base = dav::server(&url).unwrap();
+    let cal = dav::Collection {
+        url: base.join("c/").unwrap(),
+        id: "fixture".into(),
+        name: "Fixture".into(),
+        capabilities: json!({}),
+        timezone: None,
+    };
+    let href = dav::identity(&cal.url.join("fixture.ics").unwrap()).unwrap();
+    let session = dav::Session {
+        base: &base,
+        auth: "Basic synthetic",
+        login: "owner@example.test",
+        current: &|| true,
+    };
+    transport::TEST_ROOT
+        .scope(cert, async {
+            for (_, expected) in variants {
+                assert_eq!(
+                    session
+                        .confirm_created(&cal, "fixture-uid", &href, get_body, Some(tag))
+                        .await,
+                    expected
+                );
+            }
+        })
+        .await;
+    for request in thread.join().unwrap() {
+        assert!(request.starts_with("REPORT /c/ HTTP/1.1"));
+        assert!(request.contains("<d:getetag/><c:calendar-data/>"));
+        assert!(request.contains(">fixture-uid</c:text-match>"));
+    }
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+#[tokio::test]
+async fn create_reconciliation_does_not_grant_write_without_strong_etag() {
+    check_create_without_strong_etag("ETag: 1798758186123\r\n", "yandex", None).await;
+    for tag in ["ETag: 1798758186123\r\n", "ETag: W/\"weak\"\r\n", ""] {
+        check_create_without_strong_etag(tag, "match", None).await;
+    }
+    check_create_without_strong_etag("", "line-endings", None).await;
+    // The PUT was applied and the response was lost. Reconcile after restoring.
+    check_create_without_strong_etag("", "match", Some(503)).await;
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+#[tokio::test]
+async fn create_reconciliation_requires_unique_unchanged_resource() {
+    for evidence in [
+        "changed",
+        "partial",
+        "different-href",
+        "duplicate-uid",
+        "duplicate-href",
+        "denied",
+    ] {
+        check_create_without_strong_etag("ETag: 1798758186123\r\n", evidence, None).await;
+    }
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+async fn check_create_without_strong_etag(
+    headers: &'static str,
+    evidence: &'static str,
+    first_read_error: Option<u16>,
+) {
+    use crate::subscriptions::{transport, wire};
+    // The test vault is task-local, but connect() takes a process-wide try_lock.
+    let _guard = crate::ai::VAULT_TEST.lock().await;
     let dir = tempfile::tempdir().unwrap();
     let (state, ws) = wire::library(dir.path());
     let mut created = None;
+    let mut get_error = first_read_error;
+    let yandex = evidence == "yandex";
+    let provider = if yandex { "YANDEX" } else { "CALDAV" };
+    let confirmed = yandex || matches!(evidence, "match" | "line-endings");
+    let mismatch = evidence == "changed";
+    let restored = first_read_error.is_some();
+    let recovers = restored || !confirmed;
+    let requests = 4
+        + usize::from(first_read_error.is_none() && !mismatch)
+        + if recovers {
+            2 + usize::from(!mismatch)
+        } else {
+            0
+        }
+        + if evidence == "denied" { 2 } else { 0 }
+        + usize::from(restored)
+        + usize::from(confirmed);
     let (url, cert, thread) = wire::scripted(
-        vec![(200, String::new(), String::new()); 6],
+        vec![(200, String::new(), String::new()); requests],
         "fixture.example.test",
         move |raw, _| {
             let (head, body) = raw.split_once("\r\n\r\n").unwrap();
@@ -1181,29 +1370,111 @@ async fn accepted_create_with_unquoted_etag_is_not_replayed() {
             match method {
                 "PROPFIND" => {
                     assert_eq!(path, "/");
-                    let props = r#"<d:resourcetype><c:calendar/></d:resourcetype><c:supported-calendar-component-set><c:comp name="VEVENT"/></c:supported-calendar-component-set><d:current-user-privilege-set><d:privilege><d:bind/></d:privilege></d:current-user-privilege-set>"#;
+                    let props = r#"<d:resourcetype><c:calendar/></d:resourcetype><c:supported-calendar-component-set><c:comp name="VEVENT"/></c:supported-calendar-component-set><d:current-user-privilege-set><d:privilege><d:all/></d:privilege></d:current-user-privilege-set>"#;
                     (207, String::new(), xml(&response("/", props)))
                 }
                 "PUT" => {
                     assert!(head.to_ascii_lowercase().contains("if-none-match: *"));
                     assert!(!body.is_empty());
+                    let normalized;
+                    let body = if yandex {
+                        let uid = body.lines().find(|line| line.starts_with("UID:")).unwrap();
+                        normalized = [
+                            "BEGIN:VCALENDAR",
+                            "VERSION:2.0",
+                            "PRODID:-//Yandex//Calendar//EN",
+                            "CALSCALE:GREGORIAN",
+                            "BEGIN:VEVENT",
+                            uid,
+                            "SUMMARY:Synthetic create",
+                            "DTSTART:20260611T090000Z",
+                            "DTEND:20260611T100000Z",
+                            "SEQUENCE:0",
+                            "DTSTAMP:20260601T090000Z",
+                            "CREATED:20260601T090000Z",
+                            "TRANSP:OPAQUE",
+                            "CLASS:PRIVATE",
+                            "ORGANIZER;CN=Owner:mailto:me@example.test",
+                            "LAST-MODIFIED:20260601T090000Z",
+                            "END:VEVENT",
+                            "END:VCALENDAR",
+                            "",
+                        ]
+                        .join("\r\n");
+                        &normalized
+                    } else {
+                        body
+                    };
                     assert!(created
                         .replace((path.to_owned(), body.to_owned()))
                         .is_none());
-                    (201, String::new(), String::new())
+                    (
+                        if first_read_error.is_some() { 2 } else { 201 },
+                        String::new(),
+                        String::new(),
+                    )
                 }
                 "GET" => {
                     let (resource_path, resource_body) = created.as_ref().unwrap();
                     assert_eq!(path, resource_path);
-                    (200, "ETag: 1798758186123\r\n".into(), resource_body.clone())
+                    if let Some(code) = get_error.take() {
+                        return (code, String::new(), String::new());
+                    }
+                    let text = match evidence {
+                        "changed" => resource_body
+                            .replace("SUMMARY:Synthetic create", "SUMMARY:Edited elsewhere"),
+                        "line-endings" => resource_body
+                            .strip_suffix("\r\n")
+                            .unwrap()
+                            .replace("\r\n", "\n"),
+                        _ => resource_body.clone(),
+                    };
+                    (200, headers.into(), text)
+                }
+                "REPORT" => {
+                    if evidence == "denied" {
+                        return (403, String::new(), String::new());
+                    }
+                    assert_eq!(path, "/");
+                    let (resource_path, resource_body) = created.as_ref().unwrap();
+                    let uid = resource_body
+                        .lines()
+                        .find_map(|line| line.strip_prefix("UID:"))
+                        .unwrap();
+                    if body.contains("<c:prop-filter") {
+                        assert!(body.contains(uid));
+                    } else {
+                        assert!(confirmed && body.contains("time-range"));
+                    }
+                    assert!(body.contains("<c:calendar-data"));
+                    let props =
+                        format!("<c:calendar-data><![CDATA[{resource_body}]]></c:calendar-data>");
+                    let props = if yandex {
+                        format!("<d:getetag>1798758186123</d:getetag>{props}")
+                    } else {
+                        props
+                    };
+                    let matched = response(resource_path, &props);
+                    let other = response("/another.ics", &props);
+                    let objects = match evidence {
+                        "absent" => String::new(),
+                        "partial" => matched.replace("200 OK", "404 Not Found"),
+                        "different-href" => other,
+                        "duplicate-uid" => format!("{matched}{other}"),
+                        "duplicate-href" => format!("{matched}{matched}"),
+                        _ => matched,
+                    };
+                    (207, String::new(), xml(&objects))
                 }
                 _ => panic!("unexpected fixture operation"),
             }
         },
     );
+    let port = reqwest::Url::parse(&url).unwrap().port().unwrap();
     let run = async {
         let mut connection = secret();
-        connection.server = url;
+        connection.provider = provider.into();
+        connection.server = if yandex { YANDEX.into() } else { url.clone() };
         connect(&state, &ws, connection, None).await.unwrap();
         let settings = db::settings(&state.store().unwrap().db).unwrap();
         let account = &settings["integrations"][0];
@@ -1215,38 +1486,97 @@ async fn accepted_create_with_unquoted_etag_is_not_replayed() {
             "title":"Synthetic create"}
         }))
         .unwrap();
-        let unknown = json!({"phase":"unknown","problem":"validator","retryable":false});
-        assert_eq!(writer::submit(&state, &ws, &intent).await.unwrap(), unknown);
-        state
-            .store()
-            .unwrap()
-            .db
-            .execute("UPDATE dav_writes SET due=0 WHERE request=?", [&request])
-            .unwrap();
-        let job = db::writes::recovery(&mut state.store().unwrap().db, "CALDAV")
-            .unwrap()
-            .unwrap();
-        assert_eq!(job.attempts, 1);
-        assert_eq!(writer::run(&state, job, None).await.unwrap(), unknown);
+        let mut result = writer::submit(&state, &ws, &intent).await.unwrap();
+        if recovers {
+            assert_eq!(result["phase"], "unknown", "{result}");
+            if restored {
+                let rev = {
+                    let mut store = state.store().unwrap();
+                    let backup = store.backup(dir.path()).unwrap();
+                    store.restore(&backup).unwrap();
+                    db::revision(&store.db, provider).unwrap().unwrap()
+                };
+                let mut connection = secret();
+                connection.server = url;
+                connect(&state, &ws, connection, Some(&rev)).await.unwrap();
+            }
+            state
+                .store()
+                .unwrap()
+                .db
+                .execute("UPDATE dav_writes SET due=0 WHERE request=?", [&request])
+                .unwrap();
+            let job = db::writes::recovery(&mut state.store().unwrap().db, provider)
+                .unwrap()
+                .unwrap();
+            assert_eq!(job.attempts, 1);
+            result = writer::run(&state, job, None).await.unwrap();
+        }
         intent.retry = true;
-        assert_eq!(writer::submit(&state, &ws, &intent).await.unwrap(), unknown);
-        assert_eq!(
-            state.store().unwrap().snapshot(&ws).unwrap()["events"],
-            json!([])
-        );
+        assert_eq!(writer::submit(&state, &ws, &intent).await.unwrap(), result);
+        let events = || state.store().unwrap().snapshot(&ws).unwrap()["events"].clone();
+        if confirmed {
+            assert_eq!(result["phase"], "confirmed", "{result}");
+            let first = events();
+            if restored {
+                assert_eq!(first, json!([]));
+            } else {
+                assert_eq!(first.as_array().unwrap().len(), 1);
+                assert_eq!(first[0]["title"], "Synthetic create");
+                assert_eq!(first[0]["davWrite"], Value::Null);
+            }
+            let mut poll = db::due(&state.store().unwrap().db, provider)
+                .unwrap()
+                .unwrap();
+            poll.from = "2026-06-01".into();
+            poll.to = "2026-07-01".into();
+            state
+                .store()
+                .unwrap()
+                .db
+                .execute(
+                    "INSERT OR IGNORE INTO dav_windows(calendar_id,first,until_day) VALUES(?,?,?)",
+                    [&poll.cal, &poll.from, &poll.to],
+                )
+                .unwrap();
+            sync(&state, provider, &poll).await.unwrap();
+            let refreshed = events();
+            assert_eq!(refreshed.as_array().unwrap().len(), 1);
+            if !restored {
+                assert_eq!(refreshed[0]["id"], first[0]["id"]);
+            }
+            assert_eq!(refreshed[0]["title"], "Synthetic create");
+            assert_eq!(refreshed[0]["davWrite"], Value::Null);
+            intent.retry = false;
+            intent.revision = poll.revision;
+            intent.event = Some(refreshed[0]["id"].as_str().unwrap().into());
+            for input in [
+                json!({"action":"move","title":"Change"}),
+                json!({"action":"delete","acknowledgeGuests":false}),
+            ] {
+                intent.request_id = uuid::Uuid::new_v4().to_string();
+                intent.input = input;
+                assert!(writer::submit(&state, &ws, &intent).await.is_err());
+                intent.expected_etag = Some("\"1798758186123\"".into());
+                let denied = writer::submit(&state, &ws, &intent).await.unwrap();
+                assert_eq!(denied, json!({"problem":"conflict"}));
+                intent.expected_etag = None;
+            }
+        } else {
+            assert_eq!(result["phase"], "unknown", "{result}");
+            assert_eq!(result["retryable"], false);
+            assert_eq!(events(), json!([]));
+        }
     };
-    TEST_SECRETS
-        .scope(Default::default(), transport::TEST_ROOT.scope(cert, run))
-        .await;
+    let scoped = TEST_SECRETS.scope(Default::default(), transport::TEST_ROOT.scope(cert, run));
+    if yandex {
+        transport::TEST_YANDEX_PORT.scope(port, scoped).await
+    } else {
+        scoped.await
+    }
     let requests = thread.join().unwrap();
-    let methods: Vec<_> = requests
-        .iter()
-        .map(|r| r.split_whitespace().next().unwrap())
-        .collect();
-    assert_eq!(
-        methods,
-        ["PROPFIND", "PROPFIND", "PUT", "GET", "PROPFIND", "GET"]
-    );
+    assert_eq!(requests.iter().filter(|r| r.starts_with("PUT")).count(), 1);
+    assert!(!requests.iter().any(|r| r.starts_with("DELETE")));
 }
 
 #[cfg(any(windows, target_os = "macos"))]

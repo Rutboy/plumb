@@ -6,6 +6,8 @@ use reqwest::{header::HeaderMap, Url};
 use tokio_native_tls::{native_tls, TlsConnector};
 #[cfg(test)]
 tokio::task_local! { pub(super) static TEST_ROOT: native_tls::Certificate; }
+#[cfg(test)]
+tokio::task_local! { pub(super) static TEST_YANDEX_PORT: u16; }
 tokio::task_local! {pub(super) static WRITE_BUDGET: ();}
 pub(super) const STALE: Failure = ("stale", 0);
 pub(crate) fn strong(tag: &str) -> bool {
@@ -17,6 +19,7 @@ pub(crate) fn strong(tag: &str) -> bool {
 }
 pub(super) enum ObjectRequest<'a> {
     Get,
+    ReadCreated,
     Create(String),
     Update(&'a str, String),
     Delete(&'a str),
@@ -40,6 +43,11 @@ pub(super) struct Response {
     pub body: Option<String>,
     pub etag: Option<String>,
     pub modified: Option<String>,
+    pub object: Option<ObjectEvidence>,
+}
+pub(super) struct ObjectEvidence {
+    pub created: bool,
+    pub numeric_tag: Option<String>,
 }
 // Same public unicast policy as KakDela lib/calendar/caldav/server-url.ts.
 fn public(ip: IpAddr) -> bool {
@@ -151,6 +159,16 @@ pub(super) async fn send(
         if url.scheme() != "https" || !current() {
             return Err(STALE);
         }
+        // In the isolated Yandex drill use the same test-only TLS route as
+        // other wire fixtures, while retaining the provider origin and paths.
+        #[cfg(test)]
+        let (host, port) = match TEST_YANDEX_PORT.try_with(|p| *p) {
+            Ok(p) if host == "caldav.yandex.ru" && TEST_ROOT.try_with(|_| ()).is_ok() => {
+                ("fixture.example.test", p)
+            }
+            Ok(_) => return Err(INVALID),
+            Err(_) => (host, port),
+        };
         let tls = native_tls::TlsConnector::builder();
         let lookup = host;
         #[cfg(test)]
@@ -219,7 +237,8 @@ pub(super) async fn send(
         let report = matches!(read, Read::Report(..));
         let depth_one = report || matches!(read, Read::Properties(_, true, _));
         let object = matches!(read, Read::Object(..));
-        let get = matches!(read, Read::Object(_, _, ObjectRequest::Get));
+        let strict_get = matches!(read, Read::Object(_, _, ObjectRequest::Get));
+        let read_created = matches!(read, Read::Object(_, _, ObjectRequest::ReadCreated));
         let body = match read {
             Read::Object(auth, target, op) => {
                 if target.url() != url {
@@ -230,7 +249,7 @@ pub(super) async fn send(
                 value.set_sensitive(true);
                 builder = builder.header("authorization", value);
                 let body = match op {
-                    ObjectRequest::Get => String::new(),
+                    ObjectRequest::Get | ObjectRequest::ReadCreated => String::new(),
                     ObjectRequest::Create(body) => {
                         builder = builder.method("PUT").header("if-none-match", "*");
                         body
@@ -287,7 +306,7 @@ pub(super) async fn send(
             .map(reqwest::Body::wrap)
             .into();
         if object {
-            receive_object(response, get).await
+            receive_object(response, strict_get, read_created).await
         } else if dav {
             receive_dav(response).await
         } else {
@@ -296,7 +315,12 @@ pub(super) async fn send(
     })
     .await
 }
-async fn receive_object(mut res: reqwest::Response, get: bool) -> Result<Response, Failure> {
+async fn receive_object(
+    mut res: reqwest::Response,
+    strict_get: bool,
+    read_created: bool,
+) -> Result<Response, Failure> {
+    let get = strict_get || read_created;
     let h = res.headers();
     if h.contains_key("content-range")
         || h.get_all("content-encoding")
@@ -305,7 +329,8 @@ async fn receive_object(mut res: reqwest::Response, get: bool) -> Result<Respons
     {
         return Err(INVALID);
     }
-    match res.status().as_u16() {
+    let status = res.status().as_u16();
+    match status {
         200 => (),
         201 | 204 if !get => (),
         401 => return Err(("unauthorized", 0)),
@@ -324,23 +349,30 @@ async fn receive_object(mut res: reqwest::Response, get: bool) -> Result<Respons
         }
         _ => return Err(NETWORK),
     }
-    let etag = if get {
-        if h.get_all("etag").iter().count() != 1 {
+    let raw_tag = if get {
+        let count = h.get_all("etag").iter().count();
+        if count > 1 {
             return Err(("validator", 0));
         }
-        Some(
-            header(h, "etag")
-                .filter(|s| strong(s))
-                .ok_or(("validator", 0))?,
-        )
+        header(h, "etag")
     } else {
         None
     };
+    let etag = raw_tag.as_ref().filter(|s| strong(s)).cloned();
+    if strict_get && etag.is_none() {
+        return Err(("validator", 0));
+    }
+    let numeric_tag = raw_tag
+        .filter(|s| read_created && s.len() == 13 && s.as_bytes().iter().all(u8::is_ascii_digit));
     let body = bounded_body(&mut res, if get { 100_000 } else { 130_000 }).await?;
     Ok(Response {
         etag,
         body: Some(body),
         modified: None,
+        object: Some(ObjectEvidence {
+            created: status == 201,
+            numeric_tag,
+        }),
     })
 }
 async fn receive_dav(mut res: reqwest::Response) -> Result<Response, Failure> {
@@ -374,6 +406,7 @@ async fn receive_dav(mut res: reqwest::Response) -> Result<Response, Failure> {
         body: Some(bounded_body(&mut res, limit).await?),
         etag: None,
         modified: None,
+        object: None,
     })
 }
 async fn bounded_body(res: &mut reqwest::Response, max: usize) -> Result<String, Failure> {
@@ -420,6 +453,7 @@ pub(super) async fn receive(
                 body: None,
                 etag: None,
                 modified: None,
+                object: None,
             })
         }
         401 | 403 | 404 | 410 => return Err(("access", 0)),
@@ -487,6 +521,7 @@ pub(super) async fn receive(
         body: Some(body),
         etag,
         modified,
+        object: None,
     })
 }
 
@@ -551,6 +586,39 @@ mod tests {
             .body(String::new())
             .unwrap();
         assert_eq!(receive_dav(response.into()).await.err(), Some(INVALID));
+    }
+    #[tokio::test]
+    async fn yandex_readback_evidence_does_not_promote_numeric_etags() {
+        for (status, created) in [(200, false), (201, true), (204, false)] {
+            let response = hyper::Response::builder().status(status).body("").unwrap();
+            let out = receive_object(response.into(), false, false).await.unwrap();
+            assert_eq!(out.object.unwrap().created, created);
+        }
+        for (tag, expects_evidence) in [
+            ("1798758186123", true),
+            ("17", false),
+            ("W/\"1798758186123\"", false),
+            ("\"1798758186123\"", false),
+        ] {
+            let build = || {
+                hyper::Response::builder()
+                    .status(200)
+                    .header("etag", tag)
+                    .body("calendar")
+                    .unwrap()
+                    .into()
+            };
+            let out = receive_object(build(), false, true).await.unwrap();
+            assert_eq!(
+                out.object.unwrap().numeric_tag.as_deref(),
+                expects_evidence.then_some(tag)
+            );
+            assert_eq!(out.etag.as_deref(), strong(tag).then_some(tag));
+            assert_eq!(
+                receive_object(build(), true, false).await.is_ok(),
+                strong(tag)
+            );
+        }
     }
     // Only test clients dial loopback. Production accepts no injected resolver.
     async fn synthetic(status: u16, headers: &str, body: &str) -> Result<Response, Failure> {

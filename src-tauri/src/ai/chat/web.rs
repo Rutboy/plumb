@@ -417,8 +417,17 @@ pub(super) fn stored(text: &str, raw: &str) -> (String, Vec<Value>) {
     }
     cited(text, &sources, &[], &[], false, true)
 }
+pub(super) fn split_citations(text: &str) -> (String, Vec<String>) {
+    let mut ids = Vec::new();
+    let plain = rewrite_links(text, |href| {
+        if let Some(id) = href.strip_prefix("#citation-") {
+            ids.push(id.to_owned());
+            return None;
+        }
+        Some(href.to_owned())
+    });
+    (plain, ids)
+}
 pub(super) fn without_citations(text: &str) -> String {
-    rewrite_links(text, |href| {
-        (!href.starts_with("#citation-")).then(|| href.to_owned())
-    })
+    split_citations(text).0
 }

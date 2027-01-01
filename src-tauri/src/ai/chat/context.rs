@@ -122,6 +122,8 @@ pub struct Evidence {
     pub unknown_note_dates: bool,
     pub workspace_source_limit: bool,
     pub reads: Vec<(Query, String)>,
+    // Each interval belongs to one complete native read, never stitched pages.
+    pub(super) whole_notes: Vec<std::ops::Range<usize>>,
     pub records: Vec<Value>,
     pub sources: Vec<Value>,
 }
@@ -259,6 +261,26 @@ impl Evidence {
         self.local_meetings_only |= result["scope"] == "LOCAL_MEETINGS_ONLY";
         self.meeting_unavailable |= result["scope"] == "NO_AUTHORIZED_MEETINGS";
         self.external |= result["scope"] == "AUTHORIZED_LOCAL_MEETINGS";
+        if name == "read_note_content"
+            && q.args["noteId"].is_string()
+            && q.args["heading"].is_null()
+            && q.args["cursor"].is_null()
+            && result["complete"] == true
+            && result["accuracy"] == "EXACT"
+            && result["nextCursor"].is_null()
+            && result["hasMore"] != true
+        {
+            if let Some(items) = result["items"].as_array().filter(|items| {
+                !items.is_empty()
+                    && self.sources.len() + items.len() <= 48
+                    && items
+                        .iter()
+                        .all(|r| r["kind"] == "note" && r["id"] == q.args["noteId"])
+            }) {
+                let start = self.records.len();
+                self.whole_notes.push(start..start + items.len());
+            }
+        }
         self.reads
             .push((q, crate::ai::jobs::digest(result.to_string())));
         self.unknown_note_dates |= result["coverageLimit"] == "UNKNOWN_DATES";
@@ -540,4 +562,176 @@ pub fn meeting_source(db: &Connection, run: &str, source: &Value) -> Result<Valu
     }
     let (start,day):(String,bool)=db.query_row("SELECT e.start,e.all_day FROM active_events e JOIN chat_dav_live a USING(calendar_id) WHERE a.run=? AND a.workspace_id=? AND e.id=?",params![run,space,source["id"].as_str()],|r|Ok((r.get(0)?,r.get(1)?))).optional()?.ok_or(Error::Changed)?;
     Ok(json!({"spaceId":space,"meeting":source["id"],"start":start,"allDay":day}))
+}
+
+// Count the visible text of ordinary Markdown prose. Formatting can
+// divide a word, so count only after reconstructing the text. Link
+// destinations, embedded content and code never supply words or commands.
+fn prose_word_count(markdown: &str) -> Option<usize> {
+    use pulldown_cmark::{Event, LinkType, Parser, Tag, TagEnd};
+    let mut visible = String::new();
+    let mut link = false;
+    let mut prose = false;
+    for event in Parser::new(markdown) {
+        match event {
+            Event::Text(text) => {
+                prose |= !link && text.chars().any(char::is_alphabetic);
+                visible.push_str(&text);
+            }
+            Event::Start(Tag::Paragraph | Tag::Heading { .. } | Tag::Emphasis | Tag::Strong)
+            | Event::End(TagEnd::Strong | TagEnd::Emphasis) => {}
+            Event::End(TagEnd::Paragraph | TagEnd::Heading(_))
+            | Event::SoftBreak
+            | Event::HardBreak => visible.push(' '),
+            Event::Start(Tag::Link {
+                link_type: LinkType::Inline,
+                ..
+            }) => link = true,
+            Event::End(TagEnd::Link) => link = false,
+            _ => return None,
+        }
+    }
+    if !prose && !markdown.trim().is_empty() {
+        return None;
+    }
+    visible.split_whitespace().try_fold(0, |n, token| {
+        let word = token.trim_matches([
+            '.', ',', '!', '?', ':', ';', '"', '«', '»', '“', '”', '(', ')',
+        ]);
+        (!word.is_empty() && word.chars().all(char::is_alphabetic)).then_some(n + 1)
+    })
+}
+
+impl Evidence {
+    pub(super) fn note_word_count(
+        &mut self,
+        run: &Run<'_>,
+        scope: &Scope,
+        question: &str,
+        draft: &str,
+    ) -> Result<Option<String>> {
+        let Some(id) = super::answer::word_count_source(draft) else {
+            return Ok(None);
+        };
+        if !self.prepared.plans.is_empty()
+            || !self.files.is_empty()
+            || !self.catalogue.is_empty()
+            || !self.media.is_empty()
+            || !self.memory.feedback.is_empty()
+            || self.web_planned
+        {
+            return Ok(None);
+        }
+        // The title comes from the issued record, never the draft. It
+        // must be the sole quoted name in the original user request.
+        let mut quotes = question.match_indices(['"', '«', '»', '“', '”']);
+        let open = quotes.next();
+        let close = quotes.next();
+        let (name, ru) = match (open, close, quotes.next()) {
+            (Some((i, left)), Some((j, right)), None)
+                if matches!((left, right), ("\"", "\"") | ("«", "»") | ("“", "”")) =>
+            {
+                let ru = question[..i]
+                    .chars()
+                    .chain(question[j..].chars())
+                    .any(|c| ('А'..='я').contains(&c));
+                (&question[i + left.len()..j], ru)
+            }
+            _ => ("", question.chars().any(|c| ('А'..='я').contains(&c))),
+        };
+        let incomplete = || {
+            Some(
+                if ru {
+                    "Не удалось подтвердить полный текст одной заметки для подсчёта слов."
+                } else {
+                    "I couldn't verify the complete text of a single note to count its words."
+                }
+                .to_owned(),
+            )
+        };
+        let title = name.to_lowercase();
+        if self.workspace_source_limit
+            || self.unavailable_workspace_read
+            || title.is_empty()
+            || title.len() > 200
+            || title.trim() != title
+            || title.contains(['\n', '\r', '\0'])
+        {
+            return Ok(incomplete());
+        }
+        let Some(items) = self
+            .whole_notes
+            .iter()
+            .filter_map(|range| self.records.get(range.clone()))
+            .find(|items| items.iter().any(|r| r["citationId"] == id))
+        else {
+            return Ok(incomplete());
+        };
+        let Some(note) = items.first() else {
+            return Ok(incomplete());
+        };
+        let mut text = String::new();
+        let mut offset = 0;
+        for item in items {
+            let Some(part) = item["text"].as_str() else {
+                return Ok(incomplete());
+            };
+            if item["kind"] != "note"
+                || item["id"] != note["id"]
+                || item["revision"] != note["revision"]
+                || item["spaceId"] != note["spaceId"]
+                || item["start"] != offset
+                || item["title"]
+                    .as_str()
+                    .is_none_or(|s| s.to_lowercase() != title)
+            {
+                return Ok(incomplete());
+            }
+            offset += part.encode_utf16().count();
+            text.push_str(part);
+        }
+        let Some(words) = prose_word_count(&text) else {
+            return Ok(Some(
+                if ru {
+                    "Для такой записи нельзя надёжно определить число слов."
+                } else {
+                    "I can't reliably count the words in this note format."
+                }
+                .to_owned(),
+            ));
+        };
+
+        // Check exact titles in a complete search of the frozen scope, not
+        // just the IDs selected by the provider. Persist this query too so
+        // a new namesake invalidates the proof before publication.
+        let (query, result) = run.guarded(|db| {
+            let mut query = Query::parse(
+                db,
+                scope,
+                "find_entities",
+                json!({"query":title,"limit":20}),
+            )
+            .map_err(|_| Error::Changed)?;
+            query.bind(db, &self.ceiling).map_err(|_| Error::Changed)?;
+            let result = query.run(db).map_err(|_| Error::Changed)?;
+            Ok((query, result))
+        })?;
+        let items = result["items"].as_array().ok_or(Error::Changed)?;
+        let mut exact = items.iter().filter(|item| {
+            item["kind"] == "note"
+                && item["title"]
+                    .as_str()
+                    .is_some_and(|s| s.to_lowercase() == title)
+        });
+        if result["complete"] != true
+            || exact.next().is_none_or(|item| item["id"] != note["id"])
+            || exact.next().is_some()
+        {
+            return Ok(incomplete());
+        }
+        self.reads
+            .push((query, crate::ai::jobs::digest(result.to_string())));
+        let label = if ru { "Слов" } else { "Word count" };
+        Ok(Some(format!("{label}: {words} [source](#citation-{id})")))
+    }
 }

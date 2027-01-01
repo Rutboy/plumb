@@ -70,13 +70,14 @@ KakDela separates proof selection in `lib/ai/chat/claim-support.ts` from
 memory receipts in `lib/ai/chat/memory-feedback.ts`. On desktop the Rust
 answer route can receive a proof envelope followed by the answer to an
 independent task. Version 0.19.1 filters that prefix before rendering the
-answer and receipt. There is still a difference for facts saved as plain
-text. KakDela can locate an old value with `previous` under a unique match.
-Plumb rejects an unverified preimage. A model-proposed substring alone
-cannot identify which field it represents.
+answer and receipt.
+For 5.1 and 5.2 the reference remains 3352679. Its `lib/memory/service.ts` (lines 363–390) overlays supplied attributes and requires one occurrence of the old value. The [native write path](../src-tauri/src/ai/chat/memory/write.rs) checks stored attributes, previous values, evidence and disjoint spans against the original text. A proposed previous value is never arbitrary permission to rewrite a span. The [literal path](../src-tauri/src/ai/chat/memory/replacement.rs) handles an untyped assignment only with a unique, user-bound label and value. This accommodates older unstructured WORK facts without extending Memory V1. [Clarification](../src-tauri/src/ai/chat/memory/clarification.rs) adapts `lib/memory/clarification.ts` to local revisions and the library stamp. The tool decision remains with the model. The SQLite transaction and local operation receipt replace the server transaction and response.
 
-See the [acceptance record](release-validation.md#external-integrations-in-0190-and-0191)
-for the tested surfaces and outstanding provider checks.
+[Chat review](../src-tauri/src/ai/chat/provider.rs) adapts `lib/ai/chat/evidence-review.ts` and `claim-support.ts` to issued, replayable evidence. Source selections, prose review and checked calculations use the existing bounded response loop. [Stage 5.2](release-validation.md#stage-52-stabilization) records which changes supersede the earlier results.
+
+KakDela `lib/calendar/caldav/write-service.ts` and `write-policy.ts` require a strong tag when reading back a write. The [desktop writer](../src-tauri/src/subscriptions/accounts/writer.rs) can also verify a creation as read-only under the [restricted protocol](meetings-parity.md#запись-в-яндекс-календарь-и-caldav). The server may discard the client proof and add owner metadata. Only a verified first Yandex 201 with matching independent reads and supported fields can use the separate comparison. Existing-event mutations retain the original validator policy.
+
+See the [stage 5.1 evidence](release-validation.md#stage-51-external-integrations) and the original stage 5 record below it.
 
 ## Design system parity
 

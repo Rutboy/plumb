@@ -1,6 +1,7 @@
 //! Same-origin DAV discovery and authoritative calendar-query responses.
 use super::transport::{self, Failure, Read, INVALID};
 use crate::ai::jobs::digest;
+use crate::store::ics_engine::Engine;
 use reqwest::Url;
 use roxmltree::{Document, Node};
 use serde_json::{json, Value};
@@ -489,6 +490,77 @@ pub(super) struct Session<'a> {
     pub(super) login: &'a str,
     pub(super) current: &'a (dyn Fn() -> bool + Sync),
 }
+fn uid_query(uid: &str, property: &str) -> Result<String> {
+    if uid.is_empty() || uid.len() > 1024 || uid.chars().any(char::is_control) {
+        return Err(INVALID);
+    }
+    let text = uid
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
+    Ok(format!(
+        r#"<c:calendar-query xmlns:d="DAV:" xmlns:c="{C}"><d:prop>{property}</d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT"><c:prop-filter name="UID"><c:text-match collation="i;octet">{text}</c:text-match></c:prop-filter></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>"#
+    ))
+}
+
+// Both resources have already passed the strict calendar parser. Only a
+// canonical UTC DTSTAMP on the sole, unnested VEVENT may vary on each read.
+fn simple_stamp_line(body: &str) -> Option<usize> {
+    let mut stamp_line = None;
+    let mut seen_event = false;
+    let mut in_event = false;
+    for (index, line) in body.lines().enumerate() {
+        if line.eq_ignore_ascii_case("BEGIN:VEVENT") {
+            if seen_event {
+                return None;
+            }
+            seen_event = true;
+            in_event = true;
+        } else if line.eq_ignore_ascii_case("END:VEVENT") {
+            in_event = false;
+        } else if in_event {
+            if line
+                .get(..6)
+                .is_some_and(|s| s.eq_ignore_ascii_case("BEGIN:"))
+                || (stamp_line.is_some_and(|last| last + 1 == index)
+                    && line.starts_with([' ', '\t']))
+            {
+                return None;
+            }
+            let name = line.split([':', ';']).next().unwrap_or_default();
+            if name.eq_ignore_ascii_case("DTSTAMP") {
+                let stamp = line.strip_prefix("DTSTAMP:")?;
+                let b = stamp.as_bytes();
+                if b.len() != 16
+                    || b[8] != b'T'
+                    || b[15] != b'Z'
+                    || !b[..8].iter().chain(&b[9..15]).all(u8::is_ascii_digit)
+                    || b[13] > b'5'
+                    || jiff::civil::DateTime::strptime("%Y%m%dT%H%M%SZ", stamp).is_err()
+                    || stamp_line.replace(index).is_some()
+                {
+                    return None;
+                }
+            }
+        }
+    }
+    stamp_line
+}
+
+fn same_yandex_readback(get: &str, report: &str) -> bool {
+    let Some(stamp) = simple_stamp_line(get) else {
+        return false;
+    };
+    if simple_stamp_line(report) != Some(stamp) {
+        return false;
+    }
+    let unstamped = |(index, _): &(usize, &str)| *index != stamp;
+    get.lines()
+        .enumerate()
+        .filter(unstamped)
+        .eq(report.lines().enumerate().filter(unstamped))
+}
+
 impl Session<'_> {
     // A 401 on a child cannot establish account-wide revocation. Check the
     // service separately and preserve a transient failure (including Retry-After).
@@ -527,16 +599,7 @@ impl Session<'_> {
         uid: &str,
         hash: &str,
     ) -> Result<Option<Object>> {
-        if uid.is_empty() || uid.len() > 1024 || uid.chars().any(char::is_control) {
-            return Err(INVALID);
-        }
-        let text = uid
-            .replace('&', "&amp;")
-            .replace('<', "&lt;")
-            .replace('>', "&gt;");
-        let body = format!(
-            r#"<c:calendar-query xmlns:d="DAV:" xmlns:c="{C}"><d:prop><d:getetag/></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT"><c:prop-filter name="UID"><c:text-match collation="i;octet">{text}</c:text-match></c:prop-filter></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>"#
-        );
+        let body = uid_query(uid, "<d:getetag/>")?;
         let result = transport::send(&cal.url, Read::Report(self.auth, body), self.current)
             .await
             .and_then(|response| {
@@ -554,6 +617,75 @@ impl Session<'_> {
                     Ok(())
                 })?;
                 Ok(found)
+            });
+        self.checked_report(&cal.url, result).await
+    }
+
+    pub(super) async fn confirm_created(
+        &self,
+        cal: &Collection,
+        uid: &str,
+        href_hash: &str,
+        get_body: &str,
+        numeric_tag: Option<&str>,
+    ) -> Result<()> {
+        let query = uid_query(
+            uid,
+            if numeric_tag.is_some() {
+                "<d:getetag/><c:calendar-data/>"
+            } else {
+                "<c:calendar-data/>"
+            },
+        )?;
+        let result = transport::send(&cal.url, Read::Report(self.auth, query), self.current)
+            .await
+            .and_then(|response| {
+                let xml = response.body.ok_or(INVALID)?;
+                let yandex = numeric_tag
+                    .map(|tag| Engine::new().map(|engine| (engine, tag)))
+                    .transpose()
+                    .map_err(|_| INVALID)?;
+                if let Some((engine, _)) = &yandex {
+                    if engine.dav_resource_uid(get_body).map_err(|_| INVALID)? != uid {
+                        return Err(("conflict", 0));
+                    }
+                }
+                let mut found = false;
+                let mut hrefs = HashSet::new();
+                let mut uids = HashSet::new();
+                multi(&xml, true, Some(&cal.url), |raw, props, _| {
+                    let object = Object::child(cal, raw)?;
+                    let href = identity(object.url())?;
+                    let data = scalar(*props.get(&(C, "calendar-data")).ok_or(INVALID)?)?;
+                    if let Some((engine, tag)) = &yandex {
+                        // Yandex can disregard the UID filter. Prove each returned
+                        // identity before excluding any unrelated resource.
+                        let owner = engine.dav_resource_uid(&data).map_err(|_| INVALID)?;
+                        let expected = (href == href_hash, owner == uid);
+                        if !hrefs.insert(href) || !uids.insert(owner) {
+                            return Err(("conflict", 0));
+                        }
+                        if expected == (false, false) {
+                            return Ok(());
+                        }
+                        if expected != (true, true)
+                            || scalar(*props.get(&(D, "getetag")).ok_or(INVALID)?)? != *tag
+                            || !same_yandex_readback(get_body, &data)
+                        {
+                            return Err(("conflict", 0));
+                        }
+                    } else if found || href != href_hash || data.lines().ne(get_body.lines()) {
+                        // Compare all lines, tolerating only XML line-ending normalization.
+                        return Err(("conflict", 0));
+                    }
+                    found = true;
+                    Ok(())
+                })?;
+                if found {
+                    Ok(())
+                } else {
+                    Err(("validator", 0))
+                }
             });
         self.checked_report(&cal.url, result).await
     }

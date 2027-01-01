@@ -1095,6 +1095,1061 @@ fn competing_writers_and_missing_confirmation_cannot_replay() {
     );
     assert_eq!(count(db, "memory_facts"), 1);
 }
+
+#[test]
+fn literal_memory_correction_replaces_only_the_confirmed_value() {
+    for (before, update, after, wrong, value) in [
+        (
+            "код проекта Лотос — Сапфир",
+            "Обнови в памяти код проекта Лотос с Сапфира на Опал.",
+            "код проекта Лотос — Опал",
+            "Обнови в памяти код проекта Лотос с Янтаря на Опал.",
+            "Опал",
+        ),
+        (
+            "the Lotus project code is Sapphire",
+            "Update the Lotus project code in memory from Sapphire to Opal.",
+            "the Lotus project code is Opal",
+            "Update the Lotus project code in memory from Amber to Opal.",
+            "Opal",
+        ),
+    ] {
+        let (_dir, store) = library();
+        let db = &store.db;
+        let ws = workspace(db);
+        let initial = save(db, before, &ws);
+        let args = json!({"action":"save","targetCitation":"c33","quote":value});
+        let mut wrong = begin_memory(db, wrong, &ws);
+        assert_eq!(
+            op(db, &mut wrong, "wrong", args.clone())["status"],
+            "FAILED"
+        );
+        let mut edit = begin_memory(db, update, &ws);
+        let receipt = op(db, &mut edit, "patch", args.clone());
+        assert_eq!(receipt["code"], "UPDATED", "{receipt}");
+        assert_eq!(receipt["fact"], initial["fact"]);
+        assert_eq!(op(db, &mut edit, "patch", args), receipt);
+        let fact: (String, i64, String) = db
+            .query_row(
+                "SELECT body,revision,attributes FROM memory_facts",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(fact, (after.to_owned(), 2, "{}".to_owned()));
+        assert_eq!(count(db, "memory_facts"), 1);
+        assert_eq!(count(db, "memory_changes"), 2);
+        assert_eq!(count(db, "memory_origins"), 4);
+    }
+}
+
+#[tokio::test]
+async fn literal_memory_correction_continues_after_named_project_reply() {
+    for (f, g, update, question, reply, after) in [
+        (
+            "код проекта Лотос — Сапфир",
+            "код проекта Клён — Янтарь",
+            "Замени один из двух кодов проектов на Опал.",
+            "Какой проект?",
+            "У проекта Лотос.",
+            "код проекта Лотос — Опал",
+        ),
+        (
+            "the Lotus project code is Sapphire",
+            "the Maple project code is Amber",
+            "Change one of the two project codes to Opal.",
+            "Which project?",
+            "For Lotus.",
+            "the Lotus project code is Opal",
+        ),
+    ] {
+        let (dir, live) = library();
+        let p = Provider::OpenAI;
+        let service = configured(&dir, p).await;
+        let ws = workspace(&live.db);
+        save(&live.db, f, &ws);
+        save(&live.db, g, &ws);
+        let first = create_run(&live.db, update, "ALL_SPACES", p);
+        let store = Mutex::new(live);
+        scripted_run(&store, &service, first, vec![assistant(question)]).await;
+        let next = Uuid::new_v4();
+        {
+            let db = &store.lock().unwrap().db;
+            assert_eq!(count(db, "memory_changes"), 2);
+            admit(db, next_turn(first, first, next, reply, false), p).unwrap();
+        }
+        let wire = scripted_run(
+            &store,
+            &service,
+            next,
+            vec![tool(
+                "patch",
+                json!({"action":"save","targetCitation":"c33","finish":true}),
+            )],
+        )
+        .await;
+        assert_eq!(wire.len(), 1);
+        assert!(wire[0].to_string().contains("resolved_memory_request"));
+        let db = &store.lock().unwrap().db;
+        assert_eq!(count(db, "memory_facts"), 2);
+        assert_eq!(count(db, "memory_changes"), 3);
+        let updated: String = db
+            .query_row("SELECT body FROM memory_facts WHERE revision=2", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(updated, after);
+        let unchanged: String = db
+            .query_row("SELECT body FROM memory_facts WHERE revision=1", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(unchanged, g);
+    }
+}
+#[tokio::test]
+async fn literal_memory_review_requires_the_full_project_name() {
+    for (first_fact, second_fact, prompt, question, reply, ambiguous) in [
+        (
+            "the Lotus project code is Sapphire",
+            "the Maple project code is Amber",
+            "Change one of the two project codes to Opal.",
+            "Which project?",
+            "For Sapphire.",
+            false,
+        ),
+        (
+            "код проекта Лотос — Сапфир",
+            "код проекта Клён — Янтарь",
+            "Замени один из двух кодов проектов на Опал.",
+            "Какой проект?",
+            "У проекта Сапфир.",
+            false,
+        ),
+        (
+            "the Lotus project code is Sapphire",
+            "the Maple project code is Amber",
+            "Change one of the two project codes to Opal.",
+            "Which project?",
+            "For Sandbox.",
+            false,
+        ),
+        (
+            "the Lotus project code is Sapphire",
+            "the Maple project code is Amber",
+            "Change one of the two project codes to Opal.",
+            "Which project?",
+            "For Lot.",
+            false,
+        ),
+        (
+            "the Lotus-Lab project code is Sapphire",
+            "the Maple project code is Amber",
+            "Change one of the two project codes to Opal.",
+            "Which project?",
+            "For Lotus.",
+            false,
+        ),
+        (
+            "the Lotus project code is Sapphire",
+            "the Lotus project code is Amber",
+            "Change one of the two project codes to Opal.",
+            "Which project?",
+            "For Lotus.",
+            true,
+        ),
+    ] {
+        let (dir, live) = library();
+        let p = Provider::OpenAI;
+        let service = configured(&dir, p).await;
+        let ws = workspace(&live.db);
+        live.db
+            .execute("UPDATE workspaces SET name='Sandbox' WHERE id=?", [&ws])
+            .unwrap();
+        let sibling = Uuid::new_v4().to_string();
+        live.db
+            .execute("INSERT INTO workspaces VALUES(?,'Control')", [&sibling])
+            .unwrap();
+        save(&live.db, first_fact, &ws);
+        save(
+            &live.db,
+            second_fact,
+            if ambiguous { &ws } else { &sibling },
+        );
+        let first = create_run(&live.db, prompt, "ALL_SPACES", p);
+        let store = Mutex::new(live);
+        scripted_run(&store, &service, first, vec![assistant(question)]).await;
+        let next = Uuid::new_v4();
+        {
+            let db = &store.lock().unwrap().db;
+            let mut initial = db
+                .prepare("SELECT choices FROM memory_runs WHERE run=?")
+                .unwrap();
+            let raw: String = initial
+                .query_row([first.to_string()], |r| r.get(0))
+                .unwrap();
+            assert_eq!(serde_json::from_str::<Vec<Value>>(&raw).unwrap().len(), 2);
+            admit(db, next_turn(first, first, next, reply, false), p).unwrap();
+        }
+        let wire = scripted_run(
+            &store,
+            &service,
+            next,
+            vec![
+                tool("patch", json!({"action":"save","targetCitation":"c33"})),
+                assistant("Please name the project."),
+            ],
+        )
+        .await;
+        let db = &store.lock().unwrap().db;
+        assert_eq!(count(db, "memory_changes"), 2, "{reply}");
+        assert!(
+            !wire[0].to_string().contains("resolved_memory_request"),
+            "{reply}"
+        );
+    }
+}
+
+#[test]
+fn literal_memory_review_respects_later_cancellation_in_both_languages() {
+    for (fact, update) in [
+        ("the Lotus project code is Sapphire", "Update the Lotus project code in memory from Sapphire to Opal. Do not change it, just translate the sentence."),
+        ("код проекта Лотос — Сапфир", "Обнови в памяти код проекта Лотос с Сапфира на Опал. Не меняй его, только переведи предложение."),
+        ("the Lotus project code is Sapphire", "Update the Lotus project code in memory from Sapphire to Opal. Cancel that and translate the sentence."),
+        ("код проекта Лотос — Сапфир", "Обнови в памяти код проекта Лотос с Сапфира на Опал. Отмени это и переведи предложение."),
+        ("the Lotus project code is Sapphire", "Update the Lotus project code in memory from Sapphire to Opal. Translate the sentence only, and leave it unchanged."),
+        ("код проекта Лотос — Сапфир", "Обнови в памяти код проекта Лотос с Сапфира на Опал. Переведи предложение и оставь всё как есть."),
+        ("the Lotus project code is Sapphire", "Update the Lotus project code in memory from Sapphire to Opal. Translate the sentence. Scratch that."),
+        ("код проекта Лотос — Сапфир", "Обнови в памяти код проекта Лотос с Сапфира на Опал. Переведи предложение или объясни замену."),
+    ] {
+        let (_dir, store) = library();
+        let db = &store.db;
+        let ws = workspace(db);
+        save(db, fact, &ws);
+        let mut edit = begin_memory(db, update, &ws);
+        let saved = op(db, &mut edit, "patch", json!({"action":"save","targetCitation":"c33"}));
+        assert_eq!(saved["status"], "FAILED", "{update}: {saved}");
+        assert_eq!(count(db, "memory_changes"), 1);
+        let body: String = db.query_row("SELECT body FROM memory_facts", [], |r| r.get(0)).unwrap();
+        assert_eq!(body, fact);
+    }
+}
+
+#[test]
+fn literal_memory_review_checks_cancellation_around_apostrophes_and_quotes() {
+    let fact = "the Lotus project code is Sapphire";
+    for (tail, expected) in [
+        ("Translate Sam's message and cancel the update.", "FAILED"),
+        (
+            "Translate Sam's message and don't change the code.",
+            "FAILED",
+        ),
+        (
+            "Translate Sam’s message and don’t change the code.",
+            "FAILED",
+        ),
+        (
+            "Translate Samʼs message and donʼt change the code.",
+            "FAILED",
+        ),
+        (
+            "Translate “the morning greeting and cancel the update.",
+            "FAILED",
+        ),
+        (
+            "Translate Sam＇s message and don＇t change the code.",
+            "FAILED",
+        ),
+        ("Translate the sentence and disregard the update.", "FAILED"),
+        ("Translate the sentence, disregard the update.", "FAILED"),
+        ("Translate the sentence: disregard the update.", "FAILED"),
+        ("Переведи сообщение Сэма и не меняй код.", "FAILED"),
+        ("Переведи сообщение Сэма, не меняй код.", "FAILED"),
+        ("Translate \"the morning greeting.", "FAILED"),
+        ("Translate ‘the morning greeting.", "FAILED"),
+        ("Translate 'the morning greeting.", "FAILED"),
+        ("Rewrite the introduction.", "SUCCEEDED"),
+        ("Перескажи сообщение.", "SUCCEEDED"),
+        ("Translate Sam's message.", "SUCCEEDED"),
+        ("Translate Sam’s message.", "SUCCEEDED"),
+        ("Translate Samʼs message.", "SUCCEEDED"),
+        ("Translate “Sam’s reply.”", "SUCCEEDED"),
+        ("Translate ‘Sam’s reply.’", "SUCCEEDED"),
+        ("Translate 'Sam's reply.'", "SUCCEEDED"),
+        ("Translate “Day and night.”", "SUCCEEDED"),
+        ("Переведи «День и ночь».", "SUCCEEDED"),
+    ] {
+        let (_dir, store) = library();
+        let db = &store.db;
+        let ws = workspace(db);
+        save(db, fact, &ws);
+        let prompt =
+            format!("Update the Lotus project code in memory from Sapphire to Opal. {tail}");
+        let mut edit = begin_memory(db, &prompt, &ws);
+        let saved = op(
+            db,
+            &mut edit,
+            "patch",
+            json!({"action":"save","targetCitation":"c33"}),
+        );
+        assert_eq!(saved["status"], expected, "{tail}: {saved}");
+        assert_eq!(
+            count(db, "memory_changes"),
+            if expected == "FAILED" { 1 } else { 2 },
+            "{tail}"
+        );
+    }
+}
+
+#[test]
+fn qa_answer_named_project_code_recall_excludes_the_remaining_project_after_forget() {
+    let (_dir, store) = library();
+    let db = &store.db;
+    let ws = workspace(db);
+    save(db, "код проекта Фрегат — Лазурь", &ws);
+    save(db, "код проекта Сирень — Янтарь", &ws);
+    let mut recall = begin_memory(db, "Что ты помнишь о коде Фрегата?", &ws);
+    assert_eq!(recall.memory.candidates.len(), 1);
+    assert_eq!(
+        recall.memory.candidates[0]["text"],
+        "код проекта Фрегат — Лазурь"
+    );
+    let frame = memory::search(db, &mut recall, "код проекта Сирень", false).unwrap();
+    assert!(!frame.to_string().contains("Сирень"));
+    let mut forget = begin_memory(db, "Забудь код проекта Фрегат.", &ws);
+    let handle = forget
+        .memory
+        .candidates
+        .iter()
+        .find(|f| f["text"] == "код проекта Фрегат — Лазурь")
+        .unwrap()["frame"]["citationId"]
+        .clone();
+    assert_eq!(
+        op(
+            db,
+            &mut forget,
+            "forget",
+            json!({"action":"forget","targetCitation":handle})
+        )["code"],
+        "FORGOTTEN"
+    );
+    // The requested name can appear in the value of an unrelated project.
+    save(db, "код проекта Тополь — Фрегат", &ws);
+    let mut after = begin_memory(db, "Что ты помнишь о коде Фрегата?", &ws);
+    assert!(after.memory.candidates.is_empty());
+    assert!(
+        memory::search(db, &mut after, "Лазурь Сирень Тополь код", false).unwrap()["items"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    let route = answer::route(&after, "Код проекта Сирень — Фрегат.", true, false, false);
+    let answer::Route::Local(reply) = route else {
+        panic!("expected a qualified local response")
+    };
+    assert!(reply.contains("не удалось подтвердить"), "{reply}");
+    assert!(!reply.contains("Сирень"));
+    assert_eq!(count(db, "memory_facts"), 2);
+}
+
+#[tokio::test]
+async fn hypothetical_premise_cannot_be_saved_by_a_tool_call() {
+    let (dir, live) = library();
+    let p = Provider::OpenAI;
+    let run = create_run(
+        &live.db,
+        "If the village emblem were a plain paper kite, what might its motto sound like?",
+        "ALL_SPACES",
+        p,
+    );
+    let store = Mutex::new(live);
+    let save = tool(
+        "guess",
+        json!({"action":"save","quote":"the village emblem were a plain paper kite"}),
+    );
+    let wire = scripted_run(
+        &store,
+        &configured(&dir, p).await,
+        run,
+        vec![save, assistant("From a simple string, we rise.")],
+    )
+    .await;
+    assert_eq!(wire.len(), 2);
+    let db = &store.lock().unwrap().db;
+    assert_eq!(count(db, "memory_facts"), 0);
+    assert!(!db
+        .prepare("SELECT 1 FROM memory_operations WHERE status='SUCCEEDED'")
+        .unwrap()
+        .exists([])
+        .unwrap());
+    let row = &rows(db, &run.to_string(), i64::MAX).unwrap()[0];
+    assert!(!row["answer"]
+        .as_str()
+        .unwrap_or_default()
+        .contains("Remembered."));
+}
+
+#[tokio::test]
+async fn qa_answer_hypothetical_motto_uses_the_user_premise_without_a_memory_write() {
+    let (dir, live) = library();
+    let p = Provider::OpenAI;
+    let run = create_run(
+        &live.db,
+        "If the village emblem were a plain paper kite, what might its motto sound like?",
+        "ALL_SPACES",
+        p,
+    );
+    let store = Mutex::new(live);
+    let motto = "From a simple string, we rise.";
+    let wire = scripted_run(
+        &store,
+        &configured(&dir, p).await,
+        run,
+        vec![assistant(motto)],
+    )
+    .await;
+    assert_eq!(wire.len(), 1);
+    assert!(wire[0]["instructions"]
+        .as_str()
+        .unwrap()
+        .contains("A fictional premise alone does not call for a memory or workspace search."));
+    let db = &store.lock().unwrap().db;
+    let row = &rows(db, &run.to_string(), i64::MAX).unwrap()[0];
+    assert_eq!(row["answer"], motto);
+    assert_eq!(count(db, "memory_facts"), 0);
+    assert_eq!(count(db, "memory_operations"), 0);
+}
+
+#[test]
+fn qa_answer_project_code_recall_keeps_names_and_workspaces_distinct() {
+    let (_dir, store) = library();
+    let db = &store.db;
+    let ws = workspace(db);
+    let other = Uuid::new_v4().to_string();
+    db.execute("INSERT INTO workspaces VALUES(?,'Second')", [&other])
+        .unwrap();
+    save(db, "the Harbor project code is Jade", &ws);
+    save(db, "the Harbor-Lab project code is Jade", &ws);
+    save(db, "the Harbor project code is Coral", &other);
+    let prompt = "What do you remember about the Harbor code?";
+    let current = begin_memory(db, prompt, &ws);
+    assert_eq!(current.memory.candidates.len(), 1);
+    assert_eq!(
+        current.memory.candidates[0]["text"],
+        "the Harbor project code is Jade"
+    );
+    assert!(begin_memory(db, prompt, "ALL_SPACES")
+        .memory
+        .candidates
+        .is_empty());
+    for i in 0..12 {
+        save(db, &format!("the Harbor-{i} project code is Orange"), &ws);
+    }
+    let incomplete = begin_memory(db, prompt, &ws);
+    assert!(incomplete.memory.truncated);
+    assert!(incomplete.memory.candidates.is_empty());
+}
+
+#[test]
+fn stage52_general_literal_replacement_checks_a_multiword_slot() {
+    for (before, prompt, after) in [
+        ("the North Hall backdrop color is Deep Ocean Blue", "Update the North Hall backdrop color in memory from Deep Ocean Blue to \"Warm Sand Beige\".", "the North Hall backdrop color is Warm Sand Beige"),
+        ("покрытие северного крыла — темный орех", "Замени в памяти покрытие северного крыла с темного ореха на «светлый дуб».", "покрытие северного крыла — светлый дуб"),
+    ] {
+        let (_dir, live) = library();
+        let db = &live.db;
+        let ws = workspace(db);
+        let original = save(db, before, &ws);
+        let mut next = begin_memory(db, prompt, &ws);
+        let receipt = op(db, &mut next, "edit", json!({"action":"save","targetCitation":"c33"}));
+        assert_eq!(receipt["code"], "UPDATED", "{prompt}: {receipt}");
+        assert_eq!(receipt["fact"], original["fact"]);
+        let value: String = db.query_row("SELECT body FROM memory_facts", [], |r| r.get(0)).unwrap();
+        assert_eq!(value, after);
+    }
+}
+
+#[test]
+fn stage52_general_scoped_recall_uses_the_named_field_not_its_value() {
+    for (target, neighbor, question) in [
+        (
+            "the North Hall backdrop color is Deep Blue",
+            "the South Hall backdrop color is North Hall",
+            "Can you recall the North Hall backdrop color?",
+        ),
+        (
+            "покрытие северного крыла — темный орех",
+            "покрытие южного крыла — северное крыло",
+            "Что ты помнишь о покрытии северного крыла?",
+        ),
+    ] {
+        let (_dir, live) = library();
+        let db = &live.db;
+        let ws = workspace(db);
+        save(db, target, &ws);
+        save(db, neighbor, &ws);
+        let e = begin_memory(db, question, &ws);
+        assert_eq!(e.memory.candidates.len(), 1, "{question}");
+        assert_eq!(e.memory.candidates[0]["text"], target);
+    }
+}
+
+#[test]
+fn stage52_general_typed_previous_needs_the_actual_field_and_value() {
+    let (_dir, live) = library();
+    let db = &live.db;
+    let ws = workspace(db);
+    let before = "the rehearsal status is Ready for review";
+    let prompt =
+        "Update the rehearsal status in memory from Ready for review to Pending final approval.";
+    let receipt = save(db, before, &ws);
+    for (field, old) in [("actor", "Ready for review"), ("status", "review")] {
+        let mut edit = begin_memory(db, prompt, &ws);
+        let result = op(
+            db,
+            &mut edit,
+            "typed",
+            json!({
+                "action":"save","targetCitation":"c33",
+                "attributes":{field:"Pending final approval"},"previous":{field:old}
+            }),
+        );
+        assert_eq!(result["status"], "FAILED", "{result}");
+    }
+    let mut omitted = begin_memory(db, prompt, &ws);
+    let result = op(
+        db,
+        &mut omitted,
+        "initial",
+        json!({
+            "action":"save","targetCitation":"c33","attributes":{"status":"Pending final approval"}
+        }),
+    );
+    assert_eq!(result["code"], "PATCH_UNCLEAR", "{result}");
+    let replay = op(
+        db,
+        &mut omitted,
+        "without-target",
+        json!({
+            "action":"save","quote":"Pending final approval"
+        }),
+    );
+    assert_eq!(replay["status"], "FAILED");
+    assert_eq!(count(db, "memory_changes"), 1);
+    let mut edit = begin_memory(db, prompt, &ws);
+    let result = op(
+        db,
+        &mut edit,
+        "typed",
+        json!({
+            "action":"save","targetCitation":"c33",
+            "attributes":{"status":"Pending final approval"},"previous":{"status":"Ready for review"}
+        }),
+    );
+    assert_eq!(result["code"], "UPDATED", "{result}");
+    assert_eq!(result["fact"], receipt["fact"]);
+    assert!(db.prepare("SELECT 1 FROM memory_facts WHERE body='the rehearsal status is Pending final approval' AND attributes->>'status'='Pending final approval' AND revision=2").unwrap().exists([]).unwrap());
+    for prompt in [
+        "Update the rehearsal status in memory FROM Pending to Archived.",
+        "Update the rehearsal status in memory from Pending to Archived.",
+        "Update the rehearsal status in memory from\tPending\tto Archived.",
+        "Update the rehearsal status in memory from Pending To Archived.",
+        "Can you update the rehearsal status in memory from Pending to Archived.",
+    ] {
+        for previous in [Value::Null, json!({"status":"Pending final approval"})] {
+            let mut edit = begin_memory(db, prompt, &ws);
+            let result = op(
+                db,
+                &mut edit,
+                "mismatch",
+                json!({"action":"save","targetCitation":"c33",
+            "attributes":{"status":"Archived"}, "previous":previous}),
+            );
+            assert_eq!(result["status"], "FAILED", "{prompt} {result}");
+        }
+    }
+    assert_eq!(count(db, "memory_changes"), 2);
+    let mut edit = begin_memory(
+        db,
+        "Update the rehearsal status in memory from Pending final approval to Archived.",
+        &ws,
+    );
+    let result = op(
+        db,
+        &mut edit,
+        "exact",
+        json!({"action":"save","targetCitation":"c33",
+        "attributes":{"status":"Archived"}}),
+    );
+    assert_eq!(result["code"], "UPDATED", "{result}");
+    assert_eq!(result["fact"], receipt["fact"]);
+    assert_eq!(result["revision"], 3);
+}
+
+#[test]
+fn stage52_general_recall_preserves_prose_and_rejects_an_incomplete_assignment_name() {
+    let (_dir, live) = library();
+    let db = &live.db;
+    let ws = workspace(db);
+    save(db, "lumen north finish is Warm Gold", &ws);
+    save(db, "Maya coordinates the weekend exhibition", &ws);
+    save(db, "Ilya installs displays for the weekend exhibition", &ws);
+    let incomplete = begin_memory(db, "What do you recall about the Lumen finish?", &ws);
+    assert!(incomplete.memory.candidates.is_empty());
+    let exact = begin_memory(db, "What do you recall about the Lumen North finish?", &ws);
+    assert_eq!(exact.memory.candidates.len(), 1);
+    let prose = begin_memory(db, "What do you recall about the weekend exhibition?", &ws);
+    assert_eq!(prose.memory.candidates.len(), 2);
+}
+
+#[test]
+fn stage52_general_does_not_store_alternatives_or_superseded_values() {
+    let (_dir, live) = library();
+    let db = &live.db;
+    let ws = workspace(db);
+    save(db, "the mural palette is Lake Green", &ws);
+    save(db, "отделка фойе — зеленый мрамор", &ws);
+    for prompt in [
+        "Update the mural palette in memory from Lake Green to Red or Blue.",
+        "Update the mural palette in memory from Lake Green to Red but cancel this change.",
+        "Update the mural palette in memory from Lake Green to Red to Blue.",
+        "Update the mural palette in memory from Lake Green to \"Red\" but cancel \"this change\".",
+        "Замени в памяти отделку фойе с зеленого мрамора на Опал или Гранат.",
+        "Замени в памяти отделку фойе с зеленого мрамора на Опал но не меняй.",
+    ] {
+        let mut edit = begin_memory(db, prompt, &ws);
+        let selected = edit
+            .memory
+            .candidates
+            .iter()
+            .find(|f| {
+                f["text"] == "the mural palette is Lake Green"
+                    || f["text"] == "отделка фойе — зеленый мрамор"
+            })
+            .unwrap()["frame"]["citationId"]
+            .clone();
+        let result = op(
+            db,
+            &mut edit,
+            "edit",
+            json!({"action":"save","targetCitation":selected}),
+        );
+        assert_eq!(result["status"], "FAILED", "{prompt}: {result}");
+    }
+    assert_eq!(count(db, "memory_changes"), 2);
+}
+
+#[tokio::test]
+async fn stage52_general_clarification_selects_the_exact_name_among_three_fields() {
+    for (first, changed_value, accepted) in [
+        ("Standard Freight", "Weekend Parcel Service", false),
+        ("Standard Freight until Friday", "Parcel", false),
+        ("Standard", "«Weekend Parcel Service»", true),
+    ] {
+        let (dir, live) = library();
+        let db = &live.db;
+        let ws = workspace(db);
+        save(
+            db,
+            &format!("the Cedar Atrium delivery label is {first}"),
+            &ws,
+        );
+        save(
+            db,
+            "the Linden Arcade delivery label is Evening Dispatch",
+            &ws,
+        );
+        save(db, "the North Depot delivery label is Cedar Atrium", &ws);
+        let p = Provider::OpenAI;
+        let initial = create_run(
+            db,
+            &format!("Change one of the three delivery labels to {changed_value}."),
+            "ALL_SPACES",
+            p,
+        );
+        let store = Mutex::new(live);
+        let service = configured(&dir, p).await;
+        scripted_run(
+            &store,
+            &service,
+            initial,
+            vec![assistant("Which delivery label?")],
+        )
+        .await;
+        let next = Uuid::new_v4();
+        {
+            let db = &store.lock().unwrap().db;
+            assert_eq!(count(db, "memory_changes"), 3);
+            admit(
+                db,
+                next_turn(initial, initial, next, "For Cedar Atrium.", false),
+                p,
+            )
+            .unwrap();
+        }
+        let wire = scripted_run(
+            &store,
+            &service,
+            next,
+            vec![tool(
+                "patch",
+                json!({"action":"save","targetCitation":"c33","finish":true}),
+            )],
+        )
+        .await;
+        if !accepted {
+            let db = &store.lock().unwrap().db;
+            assert_eq!(count(db, "memory_changes"), 3);
+            assert!(db
+                .prepare("SELECT 1 FROM memory_facts WHERE body=? AND revision=1")
+                .unwrap()
+                .exists([format!("the Cedar Atrium delivery label is {first}")])
+                .unwrap());
+            continue;
+        }
+        assert!(wire[0].to_string().contains("resolved_memory_request"));
+        let db = &store.lock().unwrap().db;
+        assert_eq!(count(db, "memory_changes"), 4);
+        let changed: String = db
+            .query_row("SELECT body FROM memory_facts WHERE revision=2", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(
+            changed,
+            "the Cedar Atrium delivery label is Weekend Parcel Service"
+        );
+    }
+}
+
+#[test]
+fn stage52_general_does_not_replace_a_compound_preimage() {
+    for (before, update) in [
+        (
+            "the mural palette is Lake Green until Friday",
+            "Update the mural palette in memory to Red.",
+        ),
+        (
+            "цвет фойе — зеленый мрамор до пятницы",
+            "Измени в памяти цвет фойе на красный.",
+        ),
+        (
+            "the mural palette is Lake Green and the lobby trim is Blue",
+            "Update the mural palette in memory to Red.",
+        ),
+        (
+            "отделка фойе — зеленый мрамор и обод — синий",
+            "Измени в памяти отделку фойе на светлый дуб.",
+        ),
+        (
+            "the mural palette is Red and Blue",
+            "Update the mural palette in memory to Lake Green.",
+        ),
+    ] {
+        let (_dir, live) = library();
+        let db = &live.db;
+        let ws = workspace(db);
+        save(db, before, &ws);
+        let mut edit = begin_memory(db, update, &ws);
+        let result = op(
+            db,
+            &mut edit,
+            "edit",
+            json!({"action":"save","targetCitation":"c33"}),
+        );
+        assert_eq!(result["status"], "FAILED", "{result}");
+        let body: String = db
+            .query_row("SELECT body FROM memory_facts", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(body, before);
+        assert_eq!(count(db, "memory_changes"), 1);
+    }
+    let (_dir, live) = library();
+    let db = &live.db;
+    let ws = workspace(db);
+    save(
+        db,
+        "the mural status is Ready and the lobby trim is Blue",
+        &ws,
+    );
+    let mut typed = begin_memory(db, "Update the mural status in memory to Approved.", &ws);
+    let result = op(
+        db,
+        &mut typed,
+        "edit",
+        json!({
+            "action":"save","targetCitation":"c33","attributes":{"status":"Approved"}
+        }),
+    );
+    assert_eq!(result["code"], "PATCH_UNCLEAR", "{result}");
+    assert_eq!(count(db, "memory_changes"), 1);
+}
+
+#[test]
+fn stage53_recall_binds_independent_equivalent_questions_to_one_fact() {
+    for (body, questions) in [
+        (
+            "The North Hall backdrop color is Deep Blue.",
+            [
+                "Can you recall the North Hall backdrop color?",
+                "Can you recall the backdrop color of the North Hall?",
+            ],
+        ),
+        (
+            "The West Gallery inspection interval is Twelve months.",
+            [
+                "Can you recall the West Gallery inspection interval?",
+                "Can you recall the inspection interval of the West Gallery?",
+            ],
+        ),
+        (
+            "цвет рамы Северного зала — глубокий синий",
+            [
+                "Что ты помнишь о цвете рамы Северного зала?",
+                "Что ты помнишь о цвете рамы у Северного зала?",
+            ],
+        ),
+    ] {
+        let (_dir, live) = library();
+        let db = &live.db;
+        let ws = workspace(db);
+        let original = save(db, body, &ws);
+        let evidence = questions.map(|question| begin_memory(db, question, &ws));
+        for (question, evidence) in questions.into_iter().zip(evidence) {
+            assert_eq!(evidence.memory.candidates.len(), 1, "{question}");
+            assert_eq!(evidence.memory.candidates[0]["id"], original["fact"]);
+            assert_eq!(evidence.memory.candidates[0]["text"], body);
+        }
+    }
+}
+
+#[test]
+fn stage53_recall_preserves_roles_word_order_and_multiplicity() {
+    let (_dir, live) = library();
+    let db = &live.db;
+    let ws = workspace(db);
+    for body in [
+        "the North Hall backdrop color is Deep Blue",
+        "the Hall North backdrop color is Ivory",
+        "the North North Hall backdrop color is Scarlet",
+        "the East Hall backdrop color is North Hall",
+    ] {
+        save(db, body, &ws);
+    }
+    for (question, body) in [
+        (
+            "Can you recall the backdrop color of the North Hall?",
+            "the North Hall backdrop color is Deep Blue",
+        ),
+        (
+            "Can you recall the backdrop color of the north hall?",
+            "the North Hall backdrop color is Deep Blue",
+        ),
+        (
+            "Can you recall the backdrop color of the Hall North?",
+            "the Hall North backdrop color is Ivory",
+        ),
+        (
+            "Can you recall the backdrop color of the North North Hall?",
+            "the North North Hall backdrop color is Scarlet",
+        ),
+    ] {
+        let e = begin_memory(db, question, &ws);
+        assert_eq!(e.memory.candidates.len(), 1, "{question}");
+        assert_eq!(e.memory.candidates[0]["text"], body);
+    }
+    for question in [
+        "Can you recall the North Hall of the backdrop color?",
+        "Can you recall the color backdrop of the North Hall?",
+        "Can you recall the color of the North Hall backdrop?",
+        "Can you recall the backdrop color of the North?",
+        "Can you recall the backdrop color of the North Hall 2?",
+        "Can you recall the backdrop color of the South Hall?",
+        "Can you recall the backdrop color of the North Hall of Mirrors?",
+    ] {
+        let e = begin_memory(db, question, &ws);
+        assert!(e.memory.candidates.is_empty(), "{question}");
+    }
+}
+
+#[test]
+fn stage53_recall_binds_lowercase_short_names_and_refuses_duplicate_scopes() {
+    let (_dir, live) = library();
+    let db = &live.db;
+    let local = workspace(db);
+    let sibling = Uuid::new_v4().to_string();
+    db.execute("INSERT INTO workspaces VALUES(?,'Sibling')", [&sibling])
+        .unwrap();
+    let held = save(db, "the hinge coating of X is Chromium", &local);
+    save(db, "the hinge coating of X is Zinc", &sibling);
+    save(db, "the hinge coating of XX is Nickel", &local);
+    for question in [
+        "Can you recall the hinge coating of the x?",
+        "Can you recall the X hinge coating?",
+    ] {
+        let current = begin_memory(db, question, &local);
+        assert_eq!(current.memory.candidates.len(), 1, "{question}");
+        assert_eq!(current.memory.candidates[0]["id"], held["fact"]);
+        assert!(begin_memory(db, question, "ALL_SPACES")
+            .memory
+            .candidates
+            .is_empty());
+    }
+}
+
+#[test]
+fn stage53_recall_case_variants_remain_competitors_and_relational_names_are_complete() {
+    let (_dir, live) = library();
+    let db = &live.db;
+    let local = workspace(db);
+    let sibling = Uuid::new_v4().to_string();
+    db.execute("INSERT INTO workspaces VALUES(?,'Sibling')", [&sibling])
+        .unwrap();
+    save(
+        db,
+        "the West Gallery entrance coating is Clear Lacquer",
+        &local,
+    );
+    save(
+        db,
+        "the west Gallery entrance coating is Natural Oil",
+        &sibling,
+    );
+    let question = "Can you recall the entrance coating of the west gallery?";
+    assert_eq!(
+        begin_memory(db, question, &local).memory.candidates.len(),
+        1
+    );
+    assert!(begin_memory(db, question, "ALL_SPACES")
+        .memory
+        .candidates
+        .is_empty());
+    assert!(begin_memory(db, question, &sibling)
+        .memory
+        .candidates
+        .is_empty());
+    for (name, incomplete) in [
+        ("the Camp at Creek", "the Camp Creek"),
+        ("the Camp in Creek", "the Camp Creek"),
+        ("the Store by Railway", "the Store Railway"),
+    ] {
+        let body = format!("the latch coating of {name} is Bronze");
+        let held = save(db, &body, &local);
+        let query = format!("Can you recall the latch coating of {name}?");
+        let e = begin_memory(db, &query, &local);
+        assert_eq!(e.memory.candidates.len(), 1, "{query}");
+        assert_eq!(e.memory.candidates[0]["id"], held["fact"]);
+        let query = format!("Can you recall the latch coating of {incomplete}?");
+        assert!(
+            begin_memory(db, &query, &local)
+                .memory
+                .candidates
+                .is_empty(),
+            "{query}"
+        );
+    }
+}
+
+#[test]
+fn stage53_recall_retains_letter_suffixes_in_both_roles() {
+    for (body, exact, wrong) in [
+        (
+            "The North Hall backdrop color is Deep Blue.",
+            "Can you recall the backdrop color of the North Hall?",
+            "Can you recall the backdrop color of the North Hall A?",
+        ),
+        (
+            "The North Hall A backdrop color is Deep Blue.",
+            "Can you recall the backdrop color of the North Hall A?",
+            "Can you recall the backdrop color of the North Hall?",
+        ),
+        (
+            "цвет рамы Северного зала В — темный орех",
+            "Что ты помнишь о цвете рамы у Северного зала В?",
+            "Что ты помнишь о цвете рамы у Северного зала?",
+        ),
+        (
+            "цвет рамы Северного зала — темный орех",
+            "Что ты помнишь о цвете рамы у Северного зала?",
+            "Что ты помнишь о цвете рамы у Северного зала В?",
+        ),
+        (
+            "The Studio backdrop color is Deep Blue.",
+            "Can you recall the backdrop color of «Studio»?",
+            "Can you recall the backdrop color of «A Studio»?",
+        ),
+        (
+            "«A Studio» backdrop color is Deep Blue.",
+            "Can you recall the backdrop color of “a studio”?",
+            "Can you recall the backdrop color of the Studio?",
+        ),
+        (
+            "«The Gallery» backdrop color is Deep Blue.",
+            "Can you recall the backdrop color of «The Gallery»?",
+            "Can you recall the backdrop color of the Gallery?",
+        ),
+        (
+            "The Gallery backdrop color is Deep Blue.",
+            "Can you recall the backdrop color of the Gallery?",
+            "Can you recall the backdrop color of «The Gallery»?",
+        ),
+        (
+            "«hall of mirrors» backdrop color is Deep Blue.",
+            "Can you recall the backdrop color of «Hall of Mirrors»?",
+            "Can you recall the backdrop color of «Hall Mirrors»?",
+        ),
+    ] {
+        let (_dir, live) = library();
+        let db = &live.db;
+        let ws = workspace(db);
+        let held = save(db, &body.replace(['«', '»'], ""), &ws);
+        if body.contains('«') {
+            // Exercise a literal label already in storage. Read-side
+            // quote handling must not confer new write permissions.
+            db.execute(
+                "UPDATE memory_facts SET body=? WHERE id=?",
+                params![body, held["fact"].as_str()],
+            )
+            .unwrap();
+        }
+        let e = begin_memory(db, exact, &ws);
+        assert_eq!(e.memory.candidates.len(), 1, "{exact}");
+        assert_eq!(e.memory.candidates[0]["id"], held["fact"]);
+        assert!(
+            begin_memory(db, wrong, &ws).memory.candidates.is_empty(),
+            "{wrong}"
+        );
+    }
+}
+
+#[test]
+fn stage53_recall_rejects_malformed_or_split_literal_names() {
+    let (_dir, live) = library();
+    let db = &live.db;
+    let ws = workspace(db);
+    let held = save(db, "The Studio backdrop color is Deep Blue.", &ws);
+    for question in [
+        "Can you recall the backdrop color of «Studio?",
+        "Can you recall the backdrop color of Studio»?",
+        "Can you recall the backdrop color of «A»Studio?",
+        "Can you recall the backdrop color of «“Studio”»?",
+    ] {
+        let e = begin_memory(db, question, &ws);
+        assert!(e.memory.scoped_recall(), "{question}");
+        assert!(e.memory.candidates.is_empty(), "{question}");
+    }
+    db.execute(
+        "UPDATE memory_facts SET body='«Studio backdrop» color is Deep Blue.' WHERE id=?",
+        [held["fact"].as_str()],
+    )
+    .unwrap();
+    let wrong = begin_memory(db, "Can you recall the backdrop color of Studio?", &ws);
+    assert!(wrong.memory.candidates.is_empty());
+    let exact = begin_memory(db, "Can you recall the color of «Studio backdrop»?", &ws);
+    assert_eq!(exact.memory.candidates.len(), 1);
+    assert_eq!(exact.memory.candidates[0]["id"], held["fact"]);
+}
+
 #[test]
 fn bounded_fts_and_no_cross_scope_history() {
     let (_dir, store) = library();
@@ -1149,6 +2204,224 @@ async fn skip_does_not_mutate_or_report_success() {
     assert_eq!(count(db, "memory_facts"), 0);
     let row = &rows(db, &run.to_string(), i64::MAX).unwrap()[0];
     assert!(!row["answer"].as_str().unwrap().contains("Запомнил"));
+}
+
+#[test]
+fn literal_memory_correction_requires_an_authorized_unique_current_slot() {
+    let (_dir, store) = library();
+    let db = &store.db;
+    let ws = workspace(db);
+    let other = Uuid::new_v4().to_string();
+    db.execute("INSERT INTO workspaces VALUES(?,'Second')", [&other])
+        .unwrap();
+    let prompt = "Update the Lotus project code in memory from Sapphire to Opal.";
+    let args = json!({"action":"save","targetCitation":"c33"});
+    save(db, "the Lotus project code is Sapphire", &ws);
+    let mut elsewhere = begin_memory(db, prompt, &other);
+    assert!(elsewhere.memory.candidates.is_empty());
+    assert_eq!(
+        op(db, &mut elsewhere, "patch", args.clone())["code"],
+        "TARGET_REQUIRED"
+    );
+    toggle(db, false);
+    let mut disabled = begin_memory(db, prompt, &ws);
+    assert!(disabled.memory.candidates.is_empty());
+    assert_eq!(
+        op(db, &mut disabled, "patch", args.clone())["status"],
+        "FAILED"
+    );
+    toggle(db, true);
+    for (prompt, patch) in [
+        (
+            prompt,
+            json!({"action":"save","targetCitation":"c33","quote":"Amber"}),
+        ),
+        (
+            prompt,
+            json!({"action":"save","targetCitation":"c33","attributes":{"status":"Opal"},"previous":{"status":"Sapphire"}}),
+        ),
+        (
+            "Translate 'Update the Lotus project code in memory from Sapphire to Opal.'",
+            args.clone(),
+        ),
+        (
+            "Do not update the Lotus project code in memory from Sapphire to Opal.",
+            args.clone(),
+        ),
+    ] {
+        let mut edit = begin_memory(db, prompt, &ws);
+        assert_eq!(op(db, &mut edit, "patch", patch)["status"], "FAILED");
+    }
+    let mut stale = begin_memory(db, prompt, "ALL_SPACES");
+    save(db, "the Lotus project code is Sapphire", &other);
+    assert_eq!(op(db, &mut stale, "patch", args.clone())["code"], "STALE");
+    let mut duplicate = begin_memory(db, prompt, "ALL_SPACES");
+    assert_eq!(
+        op(db, &mut duplicate, "patch", args.clone())["code"],
+        "AMBIGUOUS"
+    );
+    save(db, "the Sapphire project code is Sapphire", &ws);
+    let mut repeated = begin_memory(
+        db,
+        "Update the Sapphire project code in memory from Sapphire to Opal.",
+        &ws,
+    );
+    let handle = repeated
+        .memory
+        .candidates
+        .iter()
+        .find(|f| f["text"] == "the Sapphire project code is Sapphire")
+        .unwrap()["frame"]["citationId"]
+        .clone();
+    assert_eq!(
+        op(
+            db,
+            &mut repeated,
+            "patch",
+            json!({"action":"save","targetCitation":handle})
+        )["code"],
+        "PATCH_UNCLEAR"
+    );
+    assert_eq!(count(db, "memory_changes"), 3);
+    assert_eq!(count(db, "memory_facts"), 3);
+}
+
+#[test]
+fn typed_memory_corrections_keep_the_other_attributes() {
+    let (_dir, store) = library();
+    let db = &store.db;
+    let ws = workspace(db);
+    let fact = "Alice owns the Lotus launch checklist due 2027-01-15 with status Scheduled";
+    let mut create = begin_memory(db, &format!("Remember that {fact}"), &ws);
+    let mut attributes = json!({"actor":"Alice","subject":"Lotus launch checklist","deadline":"2027-01-15","status":"Scheduled"});
+    let receipt = op(
+        db,
+        &mut create,
+        "initial",
+        json!({"action":"save","quote":fact,"attributes":attributes}),
+    );
+    assert_eq!(receipt["code"], "SAVED", "{receipt}");
+    for (i, (prompt, field, next, stored, before)) in [
+        (
+            "Move the Lotus launch checklist deadline to 2027-02-20.",
+            "deadline",
+            "2027-02-20",
+            "2027-02-20",
+            "2027-01-15",
+        ),
+        (
+            "Update Alice on the Lotus launch checklist to Nina.",
+            "actor",
+            "Nina",
+            "Nina",
+            "Alice",
+        ),
+        (
+            "Change the Lotus launch checklist status from Scheduled to Active.",
+            "status",
+            "Active",
+            "Active",
+            "Scheduled",
+        ),
+        (
+            "Update the Lotus launch checklist to the Lotus handover checklist.",
+            "subject",
+            "Lotus handover checklist",
+            "Lotus handover checklist",
+            "Lotus launch checklist",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut edit = begin_memory(db, prompt, &ws);
+        let result = op(
+            db,
+            &mut edit,
+            "patch",
+            json!({
+                "action":"save","targetCitation":"c33","attributes":{field:next},"previous":{field:before}
+            }),
+        );
+        assert_eq!(result["code"], "UPDATED", "{field}: {result}");
+        assert_eq!(result["fact"], receipt["fact"]);
+        assert_eq!(result["revision"], i + 2);
+        attributes[field] = json!(stored);
+        let raw: String = db
+            .query_row("SELECT attributes FROM memory_facts", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&raw).unwrap(), attributes);
+    }
+    assert_eq!(count(db, "memory_facts"), 1);
+    assert_eq!(count(db, "memory_changes"), 5);
+}
+
+#[tokio::test]
+async fn literal_memory_correction_retires_changed_choices_and_preserves_a_separate_task() {
+    let (dir, live) = library();
+    let p = Provider::OpenAI;
+    let service = configured(&dir, p).await;
+    let ws = workspace(&live.db);
+    save(&live.db, "the Lotus project code is Sapphire", &ws);
+    save(&live.db, "the Maple project code is Amber", &ws);
+    let first = create_run(
+        &live.db,
+        "Change one of the two project codes to Opal.",
+        "ALL_SPACES",
+        p,
+    );
+    let store = Mutex::new(live);
+    scripted_run(&store, &service, first, vec![assistant("Which project?")]).await;
+    let next = Uuid::new_v4();
+    {
+        let db = &store.lock().unwrap().db;
+        let marks: String = db
+            .query_row(
+                "SELECT choices FROM memory_runs WHERE run=?",
+                [first.to_string()],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(marks.contains(&stamp(db)));
+        save(db, "the Dahlia project code is Peridot", &ws);
+        admit(db, next_turn(first, first, next, "For Lotus.", false), p).unwrap();
+    }
+    let patch = tool(
+        "patch",
+        json!({"action":"save","targetCitation":"c33","finish":true}),
+    );
+    let wire = scripted_run(
+        &store,
+        &service,
+        next,
+        vec![patch.clone(), assistant("The request needs clarification.")],
+    )
+    .await;
+    assert!(!wire[0].to_string().contains("resolved_memory_request"));
+    let mixed = {
+        let db = &store.lock().unwrap().db;
+        assert_eq!(count(db, "memory_changes"), 3);
+        create_run(db, "Update the Lotus project code in memory from Sapphire to Opal, and translate “lighthouse” into Russian.", &ws, p)
+    };
+    let wire = scripted_run(&store, &service, mixed, vec![patch, assistant("Маяк.")]).await;
+    assert_eq!(wire.len(), 2);
+    let db = &store.lock().unwrap().db;
+    let row = &rows(db, &mixed.to_string(), i64::MAX).unwrap()[0];
+    assert_eq!(row["status"], "completed", "{row}");
+    assert!(row["answer"].as_str().unwrap().contains("Маяк"), "{row}");
+    assert!(
+        row["answer"].as_str().unwrap().contains("Updated."),
+        "{row}"
+    );
+    assert_eq!(count(db, "memory_facts"), 3);
+    assert_eq!(count(db, "memory_changes"), 4);
+    assert!(db
+        .prepare(
+            "SELECT 1 FROM memory_facts WHERE body='the Lotus project code is Opal' AND revision=2"
+        )
+        .unwrap()
+        .exists([])
+        .unwrap());
 }
 
 #[tokio::test]
@@ -2255,4 +3528,160 @@ async fn mixed_memory_reply_drops_only_internal_proof_prefix() {
             .unwrap());
         assert_eq!(row["sources"], json!([]));
     }
+}
+
+#[test]
+fn qa_project_followup_resolves_short_inflected_names_from_the_index() {
+    let (_dir, store) = library();
+    let db = &store.db;
+    let ws = workspace(db);
+    for (body, question) in [
+        ("код проекта Луна — Лазурь", "Что ты помнишь о коде Луны?"),
+        ("код проекта Клён — Яшма", "Какой код Клёна ты помнишь?"),
+    ] {
+        save(db, body, &ws);
+        let mut recall = begin_memory(db, question, &ws);
+        assert_eq!(recall.memory.candidates.len(), 1, "{question}");
+        assert_eq!(recall.memory.candidates[0]["text"], body);
+        let follow = memory::search(db, &mut recall, "другой код", false).unwrap();
+        assert_eq!(follow["items"][0]["alreadyProvided"], true);
+    }
+}
+
+#[tokio::test]
+async fn qa_project_followup_can_recall_current_confirmed_note_but_not_its_old_revision() {
+    for (title, quote, prompt, question) in [
+        (
+            "Реестр",
+            "Мы утвердили код проекта Лотос — Сапфир.",
+            "Прочитай Реестр и запомни решение",
+            "Какой код Лотоса ты помнишь?",
+        ),
+        (
+            "Register",
+            "We confirmed the Lotus project code is Sapphire.",
+            "Read Register and remember the decision",
+            "What do you remember about the Lotus code?",
+        ),
+        (
+            "Inspection schedule",
+            "We confirmed the North Hall inspection interval is Twelve months.",
+            "Read the inspection schedule and remember the decision",
+            "Can you recall the inspection interval of the North Hall?",
+        ),
+    ] {
+        let (dir, live) = library();
+        let db = &live.db;
+        let ws = workspace(db);
+        let note = Uuid::new_v4().to_string();
+        db.execute(
+            "INSERT INTO notes(id,workspace_id,title,markdown) VALUES(?,?,?,?)",
+            params![note, ws, title, quote],
+        )
+        .unwrap();
+        let p = Provider::OpenAI;
+        let run = create_run(db, prompt, &ws, p);
+        let store = Mutex::new(live);
+        let read = json!([{"type":"function_call","name":"read_note_content","call_id":"read","arguments":json!({"noteId":note}).to_string()}]);
+        let save = tool(
+            "write",
+            json!({"action":"save","quote":quote,"sourceCitation":"c33"}),
+        );
+        let review = assistant(&json!({"verdicts":[{"blockIndex":0,"status":"supported","support":[{"citationId":"c33","quote":quote}]}]}).to_string());
+        scripted_run(
+            &store,
+            &configured(&dir, p).await,
+            run,
+            vec![read, save, assistant(quote), review],
+        )
+        .await;
+        let db = &store.lock().unwrap().db;
+        assert_eq!(count(db, "memory_facts"), 1);
+        let recall = begin_memory(db, question, &ws);
+        assert_eq!(recall.memory.candidates.len(), 1, "{question}");
+        assert_eq!(recall.memory.candidates[0]["text"], quote);
+        recall.persist(db, &recall.memory.run).unwrap();
+        assert_eq!(
+            memory::source(db, &recall.memory.run, &recall.sources[0]).unwrap()["note"],
+            note
+        );
+        db.execute(
+            "UPDATE notes SET markdown=markdown||char(10)||'Edited',revision=revision+1 WHERE id=?",
+            [note],
+        )
+        .unwrap();
+        assert!(memory::source(db, &recall.memory.run, &recall.sources[0]).is_err());
+        assert!(begin_memory(db, question, &ws).memory.candidates.is_empty());
+    }
+}
+
+#[test]
+fn unbounded_values_cannot_capture_another_task_or_a_polite_suffix() {
+    for (fact, prompt) in [
+        (
+            "the mural palette is Lake Green",
+            "Update the mural palette in memory from Lake Green to Red then translate hello.",
+        ),
+        (
+            "the mural palette is Lake Green",
+            "Update the mural palette in memory from Lake Green to Red please.",
+        ),
+        (
+            "цвет фойе — зеленый мрамор",
+            "Обнови в памяти цвет фойе с зеленого мрамора на красный затем переведи привет.",
+        ),
+        (
+            "цвет фойе — зеленый мрамор",
+            "Обнови в памяти цвет фойе с зеленого мрамора на красный пожалуйста.",
+        ),
+    ] {
+        let (_dir, live) = library();
+        let db = &live.db;
+        let ws = workspace(db);
+        save(db, fact, &ws);
+        let mut edit = begin_memory(db, prompt, &ws);
+        let result = op(
+            db,
+            &mut edit,
+            "unsafe",
+            json!({"action":"save","targetCitation":"c33"}),
+        );
+        assert_eq!(result["status"], "FAILED", "{prompt} {result}");
+        assert_eq!(count(db, "memory_changes"), 1);
+        assert!(db
+            .prepare("SELECT 1 FROM memory_facts WHERE body=? AND revision=1")
+            .unwrap()
+            .exists([fact])
+            .unwrap());
+    }
+}
+
+#[test]
+fn prose_recall_cannot_reuse_one_word_or_reverse_a_quoted_name() {
+    let (_dir, live) = library();
+    let db = &live.db;
+    let ws = workspace(db);
+    save(db, "Maya coordinates the weekend exhibition", &ws);
+    save(db, "The Bora workshop opens in May", &ws);
+    save(db, "Jo leads the North Hall workshop", &ws);
+    for prompt in [
+        "What do you recall about the weekend weekend exhibition?",
+        "Can you recall the Bora Bora workshop?",
+        "Can you recall the «Hall North» workshop?",
+    ] {
+        assert!(
+            begin_memory(db, prompt, &ws).memory.candidates.is_empty(),
+            "{prompt}"
+        );
+    }
+    let target = save(db, "The Bora Bora workshop opens in June", &ws);
+    let read = begin_memory(db, "Can you recall the Bora Bora workshop?", &ws);
+    assert_eq!(read.memory.candidates.len(), 1);
+    assert_eq!(read.memory.candidates[0]["id"], target["fact"]);
+    let quoted = begin_memory(db, "Can you recall the «North Hall» workshop?", &ws);
+    assert_eq!(quoted.memory.candidates.len(), 1);
+    assert_eq!(
+        quoted.memory.candidates[0]["text"],
+        "Jo leads the North Hall workshop"
+    );
 }

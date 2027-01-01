@@ -1,8 +1,11 @@
 //! Library memory. Only the native worker may present USER or canonical evidence.
+mod binding;
 mod clarification;
 mod intent;
 #[cfg(test)]
 mod intent_cases;
+mod recall;
+mod replacement;
 mod store;
 mod write;
 use super::*;
@@ -24,7 +27,7 @@ fn reference(f: &Value, forget: bool) -> Value {
 }
 pub fn schema() -> Value {
     json!({"type":"function","name":"memory","strict":true,
- "description":"requestJson is a JSON string with action: search(query), save(quote,attributes?,previous?,targetCitation?,sourceCitation?,finish?), set_preference(value,finish?), forget(targetCitation), check(operationId), skip().",
+ "description":"requestJson is a JSON string with action: search(query), save(quote?,attributes?,previous?,targetCitation?,sourceCitation?,finish?), set_preference(value,finish?), forget(targetCitation), check(operationId), skip().",
  "parameters":{"type":"object","properties":{"requestJson":{"type":"string"}},"required":["requestJson"],"additionalProperties":false}})
 }
 
@@ -104,15 +107,24 @@ impl Session {
     pub fn requires_support(&self, answer: &str) -> bool {
         self.searched
             || self.recall()
+            || self.scoped_recall()
             || self
                 .candidates
                 .iter()
                 .any(|f| f["frame"]["kind"] == "memory" && score(f, answer) > 0)
     }
+
+    pub(super) fn scoped_recall(&self) -> bool {
+        recall::Query::parse(&self.request).is_some()
+    }
 }
 
-fn ranked(db: &Connection, spaces: &[String], query: &str, recent: bool) -> Result<Vec<String>> {
-    let tokens = terms(query);
+fn ranked(
+    db: &Connection,
+    spaces: &[String],
+    tokens: &[String],
+    recent: bool,
+) -> Result<Vec<String>> {
     let mut ids = Vec::new();
     let scope = json!(spaces).to_string();
     if !tokens.is_empty() {
@@ -262,6 +274,7 @@ pub fn search(db: &Connection, e: &mut Evidence, q: &str, initial: bool) -> Resu
         let spaces = context::load(db, &m.run)?.spaces;
         let ask = preference_question(&norm(&m.request));
         let recall = m.recall();
+        let scoped = recall::Query::parse(&m.request);
         m.searched |= !initial && !forget;
         let mut ids = Vec::new();
         if initial || ask || forget {
@@ -286,20 +299,50 @@ pub fn search(db: &Connection, e: &mut Evidence, q: &str, initial: bool) -> Resu
                 ],
             )
         {
-            ids.extend(ranked(
-                db,
-                &spaces,
-                if forget { &m.request } else { q },
-                recall && !forget,
-            )?)
+            let tokens = scoped.as_ref().map_or_else(
+                || terms(if forget { &m.request } else { q }),
+                recall::Query::prefixes,
+            );
+            let ranked = ranked(db, &spaces, &tokens, recall && !forget && scoped.is_none())?;
+            if scoped.is_some() && ranked.len() > 12 {
+                // A second fact with the same name may be beyond the FTS ceiling.
+                m.truncated = true;
+            } else {
+                ids.extend(ranked);
+            }
         }
         if ids.len() > 12 && forget {
             m.truncated = true
         }
+        let mut facts = Vec::new();
         for id in ids {
-            let Some(f) = fact(db, &id, &spaces)? else {
-                continue;
-            };
+            if let Some(f) = fact(db, &id, &spaces)? {
+                facts.push((id, f));
+            }
+        }
+        let named_assignments = scoped.as_ref().map(|query| {
+            facts
+                .iter()
+                // A case variant with an uncertain boundary cannot be
+                // published, but still precludes choosing a competitor.
+                .filter(|(_, f)| query.competes(f))
+                .take(2)
+                .count()
+        });
+        for (id, f) in facts {
+            if let Some(query) = &scoped {
+                // Competing assignments cannot identify a named fact.
+                // Several prose results may independently describe the
+                // same subject; each still needs the full request terms.
+                let assignment = replacement::split_assignment(string(&f, "text")).is_some();
+                if f["preference"].is_null()
+                    && (named_assignments == Some(2)
+                        || !query.matches(&f)
+                        || named_assignments == Some(1) && !assignment)
+                {
+                    continue;
+                }
+            }
             if forget && m.selected.is_none() && score(&f, &m.request) == 0 {
                 continue;
             }
