@@ -1,5 +1,7 @@
 use super::{norm, replacement};
 
+const GENITIVE_ENDINGS: [char; 4] = ['а', 'я', 'ы', 'и'];
+
 pub(super) struct Query {
     name: String,
     russian: bool,
@@ -66,8 +68,35 @@ impl Query {
         })
     }
 
-    pub(super) fn term(&self) -> &str {
-        &self.name
+    pub(super) fn prefixes(&self) -> Vec<String> {
+        let stem = if self.russian {
+            genitive_stem(&self.name).unwrap_or(&self.name)
+        } else {
+            &self.name
+        };
+        // The FTS tokenizer sees hyphens and underscores as separators.
+        // A shared name token is enough for candidate discovery; the
+        // stricter identity check still uses the entire declared name.
+        let Some(token) = stem
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|s| !s.is_empty())
+            .max_by_key(|s| s.chars().count())
+        else {
+            return vec![];
+        };
+        // norm() equates е and ё; the index contains the original spelling.
+        // Stop before a second variable letter so both prefixes cover all
+        // spellings without a combinatorial expansion.
+        let token = token
+            .match_indices('е')
+            .nth(1)
+            .map_or(token, |(i, _)| &token[..i]);
+        let alternate = token.replacen('е', "ё", 1);
+        let mut prefixes = vec![token.to_owned()];
+        if alternate != token {
+            prefixes.push(alternate);
+        }
+        prefixes
     }
 
     pub(super) fn matches(&self, body: &str) -> bool {
@@ -77,19 +106,25 @@ impl Query {
     }
 }
 
+fn genitive_stem(name: &str) -> Option<&str> {
+    name.strip_suffix(GENITIVE_ENDINGS)
+        .filter(|stem| stem.ends_with(char::is_alphanumeric))
+}
+
 fn russian_genitive(name: &str, user: &str) -> bool {
     let Some(last) = name.chars().last() else {
         return false;
     };
-    if "бвгджзклмнпрстфхцчшщ".contains(last) {
-        return user.strip_suffix('а') == Some(name) || user.strip_suffix('я') == Some(name);
-    }
-    let endings: &[char] = match last {
-        'а' => &['ы', 'и'],
-        'я' | 'ь' => &['и', 'я'],
-        'й' => &['я'],
-        _ => return false,
+    let Some(stem) = genitive_stem(user) else {
+        return false;
     };
-    let root = &name[..name.len() - last.len_utf8()];
-    !root.is_empty() && user.strip_suffix(endings).is_some_and(|stem| stem == root)
+    let ending = &user[stem.len()..];
+    if "бвгджзклмнпрстфхцчшщ".contains(last) {
+        return stem == name && matches!(ending, "а" | "я");
+    }
+    stem == &name[..name.len() - last.len_utf8()]
+        && matches!(
+            (last, ending),
+            ('а', "ы" | "и") | ('я' | 'ь', "и" | "я") | ('й', "я")
+        )
 }

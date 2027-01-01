@@ -273,8 +273,30 @@ fn project_name(subject: &str, russian: bool) -> Option<&str> {
 pub(super) fn project_code_name(text: &str) -> Option<String> {
     let (subject, _) = assignment(text)?;
     let subject = norm(subject);
-    project_name(&subject, true)
-        .or_else(|| project_name(&subject, false))
+    // A confirmed source span keeps its complete wording when saved.
+    // Strip affirmative framing only for recall, never for a correction.
+    let label = [
+        "мы утвердили, что ",
+        "мы утвердили ",
+        "мы подтвердили, что ",
+        "мы подтвердили ",
+        "мы договорились, что ",
+        "согласовали ",
+        "утверждено: ",
+        "подтверждено: ",
+        "we confirmed that ",
+        "we confirmed ",
+        "we approved that ",
+        "we approved ",
+        "we agreed that ",
+        "confirmed: ",
+        "approved: ",
+    ]
+    .iter()
+    .find_map(|prefix| subject.strip_prefix(prefix))
+    .unwrap_or(&subject);
+    project_name(label, true)
+        .or_else(|| project_name(label, false))
         .map(str::to_owned)
 }
 

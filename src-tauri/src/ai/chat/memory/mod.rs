@@ -117,8 +117,12 @@ impl Session {
     }
 }
 
-fn ranked(db: &Connection, spaces: &[String], query: &str, recent: bool) -> Result<Vec<String>> {
-    let tokens = terms(query);
+fn ranked(
+    db: &Connection,
+    spaces: &[String],
+    tokens: &[String],
+    recent: bool,
+) -> Result<Vec<String>> {
     let mut ids = Vec::new();
     let scope = json!(spaces).to_string();
     if !tokens.is_empty() {
@@ -293,16 +297,11 @@ pub fn search(db: &Connection, e: &mut Evidence, q: &str, initial: bool) -> Resu
                 ],
             )
         {
-            let query = project
-                .as_ref()
-                .map(project_recall::Query::term)
-                .filter(|name| !terms(name).is_empty())
-                .unwrap_or(if forget || project.is_some() {
-                    &m.request
-                } else {
-                    q
-                });
-            let ranked = ranked(db, &spaces, query, recall && !forget && project.is_none())?;
+            let tokens = project.as_ref().map_or_else(
+                || terms(if forget { &m.request } else { q }),
+                project_recall::Query::prefixes,
+            );
+            let ranked = ranked(db, &spaces, &tokens, recall && !forget && project.is_none())?;
             if project.is_some() && ranked.len() > 12 {
                 // A second project with the same name may be beyond the FTS ceiling.
                 m.truncated = true;

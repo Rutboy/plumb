@@ -2927,3 +2927,82 @@ async fn mixed_memory_reply_drops_only_internal_proof_prefix() {
         assert_eq!(row["sources"], json!([]));
     }
 }
+
+#[test]
+fn qa_project_followup_resolves_short_inflected_names_from_the_index() {
+    let (_dir, store) = library();
+    let db = &store.db;
+    let ws = workspace(db);
+    for (body, question) in [
+        ("код проекта Луна — Лазурь", "Что ты помнишь о коде Луны?"),
+        ("код проекта Клён — Яшма", "Какой код Клёна ты помнишь?"),
+    ] {
+        save(db, body, &ws);
+        let mut recall = begin_memory(db, question, &ws);
+        assert_eq!(recall.memory.candidates.len(), 1, "{question}");
+        assert_eq!(recall.memory.candidates[0]["text"], body);
+        let follow = memory::search(db, &mut recall, "другой код", false).unwrap();
+        assert_eq!(follow["items"][0]["alreadyProvided"], true);
+    }
+}
+
+#[tokio::test]
+async fn qa_project_followup_can_recall_current_confirmed_note_but_not_its_old_revision() {
+    for (title, quote, prompt, question) in [
+        (
+            "Реестр",
+            "Мы утвердили код проекта Лотос — Сапфир.",
+            "Прочитай Реестр и запомни решение",
+            "Какой код Лотоса ты помнишь?",
+        ),
+        (
+            "Register",
+            "We confirmed the Lotus project code is Sapphire.",
+            "Read Register and remember the decision",
+            "What do you remember about the Lotus code?",
+        ),
+    ] {
+        let (dir, live) = library();
+        let db = &live.db;
+        let ws = workspace(db);
+        let note = Uuid::new_v4().to_string();
+        db.execute(
+            "INSERT INTO notes(id,workspace_id,title,markdown) VALUES(?,?,?,?)",
+            params![note, ws, title, quote],
+        )
+        .unwrap();
+        let p = Provider::OpenAI;
+        let run = create_run(db, prompt, &ws, p);
+        let store = Mutex::new(live);
+        let read = json!([{"type":"function_call","name":"read_note_content","call_id":"read","arguments":json!({"noteId":note}).to_string()}]);
+        let save = tool(
+            "write",
+            json!({"action":"save","quote":quote,"sourceCitation":"c33"}),
+        );
+        let review = assistant(&json!({"verdicts":[{"blockIndex":0,"status":"supported","support":[{"citationId":"c33","quote":quote}]}]}).to_string());
+        scripted_run(
+            &store,
+            &configured(&dir, p).await,
+            run,
+            vec![read, save, assistant(quote), review],
+        )
+        .await;
+        let db = &store.lock().unwrap().db;
+        assert_eq!(count(db, "memory_facts"), 1);
+        let recall = begin_memory(db, question, &ws);
+        assert_eq!(recall.memory.candidates.len(), 1, "{question}");
+        assert_eq!(recall.memory.candidates[0]["text"], quote);
+        recall.persist(db, &recall.memory.run).unwrap();
+        assert_eq!(
+            memory::source(db, &recall.memory.run, &recall.sources[0]).unwrap()["note"],
+            note
+        );
+        db.execute(
+            "UPDATE notes SET markdown=markdown||char(10)||'Edited',revision=revision+1 WHERE id=?",
+            [note],
+        )
+        .unwrap();
+        assert!(memory::source(db, &recall.memory.run, &recall.sources[0]).is_err());
+        assert!(begin_memory(db, question, &ws).memory.candidates.is_empty());
+    }
+}
