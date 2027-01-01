@@ -122,6 +122,8 @@ pub struct Evidence {
     pub unknown_note_dates: bool,
     pub workspace_source_limit: bool,
     pub reads: Vec<(Query, String)>,
+    // Only the native read path can attest that a single record is the whole note.
+    pub(super) whole_notes: Vec<String>,
     pub records: Vec<Value>,
     pub sources: Vec<Value>,
 }
@@ -259,6 +261,23 @@ impl Evidence {
         self.local_meetings_only |= result["scope"] == "LOCAL_MEETINGS_ONLY";
         self.meeting_unavailable |= result["scope"] == "NO_AUTHORIZED_MEETINGS";
         self.external |= result["scope"] == "AUTHORIZED_LOCAL_MEETINGS";
+        if name == "read_note_content"
+            && q.args["noteId"].is_string()
+            && q.args["heading"].is_null()
+            && q.args["cursor"].is_null()
+            && result["complete"] == true
+            && result["accuracy"] == "EXACT"
+            && result["nextCursor"].is_null()
+            && result["hasMore"] != true
+            && result["items"].as_array().is_some_and(|items| {
+                matches!(items.as_slice(),
+                [r] if r["kind"] == "note" && r["id"] == q.args["noteId"] && r["start"] == 0)
+            })
+            && self.sources.len() < 48
+        {
+            self.whole_notes
+                .push(format!("c{}", self.sources.len() + 33));
+        }
         self.reads
             .push((q, crate::ai::jobs::digest(result.to_string())));
         self.unknown_note_dates |= result["coverageLimit"] == "UNKNOWN_DATES";
@@ -540,4 +559,124 @@ pub fn meeting_source(db: &Connection, run: &str, source: &Value) -> Result<Valu
     }
     let (start,day):(String,bool)=db.query_row("SELECT e.start,e.all_day FROM active_events e JOIN chat_dav_live a USING(calendar_id) WHERE a.run=? AND a.workspace_id=? AND e.id=?",params![run,space,source["id"].as_str()],|r|Ok((r.get(0)?,r.get(1)?))).optional()?.ok_or(Error::Changed)?;
     Ok(json!({"spaceId":space,"meeting":source["id"],"start":start,"allDay":day}))
+}
+
+// Count only plain words in an explicitly named note, never model-proposed
+// text, a search snippet or a single page of a longer note.
+fn word_count_request(question: &str) -> Option<(bool, String)> {
+    let lower = question.trim().trim_end_matches(['?', '.']).to_lowercase();
+    let (ru, title) = if let Some(s) = lower.strip_prefix("сколько слов в заметке ")
+    {
+        (true, s)
+    } else {
+        (
+            false,
+            lower.strip_prefix("how many words are in the note ")?,
+        )
+    };
+    let title = [('"', '"'), ('«', '»'), ('“', '”')]
+        .into_iter()
+        .find_map(|(open, close)| title.strip_prefix(open)?.strip_suffix(close))?;
+    if title.is_empty()
+        || title.len() > 200
+        || title.trim() != title
+        || title.contains(['"', '«', '»', '“', '”', '\n', '\r', '\0'])
+    {
+        return None;
+    }
+    Some((ru, title.to_owned()))
+}
+
+impl Evidence {
+    pub(super) fn note_word_count(
+        &mut self,
+        run: &Run<'_>,
+        scope: &Scope,
+        question: &str,
+    ) -> Result<Option<String>> {
+        let Some((ru, title)) = word_count_request(question) else {
+            return Ok(None);
+        };
+        if !self.prepared.plans.is_empty()
+            || !self.files.is_empty()
+            || !self.catalogue.is_empty()
+            || !self.media.is_empty()
+            || !self.memory.feedback.is_empty()
+            || self.web_planned
+        {
+            return Ok(None);
+        }
+        let incomplete = || {
+            Some(
+                if ru {
+                    "Не удалось подтвердить полный текст одной заметки для подсчёта слов."
+                } else {
+                    "I couldn't verify the complete text of a single note to count its words."
+                }
+                .to_owned(),
+            )
+        };
+        if self.workspace_source_limit || self.unavailable_workspace_read {
+            return Ok(incomplete());
+        }
+        let Some(note) = self.records.iter().find(|note| {
+            note["kind"] == "note"
+                && self
+                    .whole_notes
+                    .iter()
+                    .any(|id| note["citationId"] == id.as_str())
+                && note["title"]
+                    .as_str()
+                    .is_some_and(|s| s.to_lowercase() == title)
+        }) else {
+            return Ok(incomplete());
+        };
+        let Some(text) = note["text"].as_str() else {
+            return Ok(incomplete());
+        };
+        if text.trim().contains(['\r', '\n'])
+            || text.split_whitespace().any(|token| {
+                let word = token.trim_matches([
+                    '.', ',', '!', '?', ':', ';', '"', '«', '»', '“', '”', '(', ')',
+                ]);
+                word.is_empty() || !word.chars().all(char::is_alphabetic)
+            })
+        {
+            return Ok(Some(
+                if ru {
+                    "Для такой записи нельзя надёжно определить число слов."
+                } else {
+                    "I can't reliably count the words in this note format."
+                }
+                .to_owned(),
+            ));
+        }
+
+        // Count all authorized title matches across the frozen scope, not
+        // just the IDs selected by the provider. Persist this query too so
+        // a new namesake invalidates the proof before publication.
+        let (query, result) = run.guarded(|db| {
+            let mut query = Query::parse(
+                db,
+                scope,
+                "aggregate_entities",
+                json!({"entity":"note","query":title}),
+            )
+            .map_err(|_| Error::Changed)?;
+            query.bind(db, &self.ceiling).map_err(|_| Error::Changed)?;
+            let result = query.run(db).map_err(|_| Error::Changed)?;
+            Ok((query, result))
+        })?;
+        if result["complete"] != true || result["items"][0]["count"] != 1 {
+            return Ok(incomplete());
+        }
+        self.reads
+            .push((query, crate::ai::jobs::digest(result.to_string())));
+        let label = if ru { "Слов" } else { "Word count" };
+        let id = note["citationId"].as_str().ok_or(Error::Changed)?;
+        Ok(Some(format!(
+            "{label}: {} [source](#citation-{id})",
+            text.split_whitespace().count()
+        )))
+    }
 }

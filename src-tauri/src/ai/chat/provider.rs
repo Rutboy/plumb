@@ -765,7 +765,14 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
                 && evidence.media.is_empty()
                 && evidence.prepared.plans.is_empty()
                 && fresh.is_empty();
-            let route = if unavailable_only {
+            let count = if !attempted && !clarification && fresh.is_empty() && !web {
+                evidence.note_word_count(run, &scope, &question)?
+            } else {
+                None
+            };
+            let route = if let Some(count) = count {
+                super::answer::Route::Local(count)
+            } else if unavailable_only {
                 super::answer::Route::Local(
                     if ru {
                         "Запрос к рабочим данным не выполнен. Уточните фильтры или проверьте выбранную область поиска."
@@ -1273,6 +1280,7 @@ pub(super) async fn execute(run: &Run<'_>) -> Result<()> {
             body["input"] = json!([{"role":"user","content":question},{"role":"user","content":json!({"memoryReceipt":output}).to_string()}]);
             evidence.memory.reset = false;
             evidence.records.clear();
+            evidence.whole_notes.clear();
             evidence.sources.fill(Value::Null);
             fresh.clear();
             // The granted action types remain tied to the current USER.

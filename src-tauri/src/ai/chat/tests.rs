@@ -2032,3 +2032,5 @@ mod calendar_access;
 
 #[path = "tests/search_acceptance.rs"]
 pub(super) mod search_acceptance;
+
+mod note_count;
