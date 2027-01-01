@@ -446,6 +446,131 @@ fn concurrent_space_renames_cannot_create_an_equivalent_pair() {
 }
 
 #[test]
+fn unavailable_media_or_journal_keeps_registry_and_all_bytes() {
+    let (dir, store, _) = open();
+    let file = upload(&store, b"preserve until verified");
+    let mut store = reopen(store);
+    let path = store.root.join("media").join(&file.filename);
+    let moved = dir.path().join("unavailable");
+    fs::rename(&path, &moved).unwrap();
+    let partial = report(&mut store);
+    assert!(partial.partial);
+    assert!(partial.workspaces[0].bytes.is_none());
+    assert!(partial.cleanup.token.is_none());
+    fs::rename(&moved, &path).unwrap();
+    let proposal = plan(&mut store);
+    // A non-directory must not be overwritten when marker creation fails.
+    let journal = store.root.join(JOURNAL);
+    fs::write(&journal, b"unexpected existing file").unwrap();
+    assert!(store.reclaim(proposal).is_err());
+    assert_eq!(fs::read(journal).unwrap(), b"unexpected existing file");
+    assert_eq!(fs::read(path).unwrap(), b"preserve until verified");
+    assert!(store.attachment(&file.id).is_ok());
+}
+
+#[test]
+fn queued_cleanup_cannot_cross_backup_restore_or_change_the_snapshot() {
+    let (dir, store, _) = open();
+    let file = upload(&store, b"consistent backup");
+    let mut store = reopen(store);
+    let proposal = plan(&mut store);
+    // Use the same mutex boundary as the three AppState commands.
+    let shared = std::sync::Mutex::new(store);
+    let mut writer = shared.lock().unwrap();
+    let barrier = std::sync::Barrier::new(2);
+    std::thread::scope(|scope| {
+        let handle = scope.spawn(|| {
+            barrier.wait();
+            shared.lock().unwrap().reclaim(proposal)
+        });
+        barrier.wait();
+        let backup = writer.backup(dir.path()).unwrap();
+        writer.restore(&backup).unwrap();
+        drop(writer);
+        assert!(matches!(handle.join().unwrap(), Err(Error::Conflict)));
+        assert_eq!(
+            fs::read(backup.join("media").join(&file.filename)).unwrap(),
+            b"consistent backup"
+        );
+        assert!(exists(&shared.lock().unwrap(), &file));
+    });
+}
+
+#[test]
+fn competing_creation_and_rename_share_one_name_key() {
+    let (_dir, mut store, space) = open();
+    let other = Store::open(store.root.clone()).unwrap();
+    let barrier = std::sync::Barrier::new(2);
+    let results = std::thread::scope(|scope| {
+        let worker = scope.spawn(|| {
+            let mut writer = other;
+            barrier.wait();
+            writer.mutate(
+                &space,
+                crate::model::Mutation::Workspace {
+                    id: Uuid::new_v4().to_string(),
+                    name: "  Е\u{308}лка  ".into(),
+                },
+            )
+        });
+        barrier.wait();
+        let rename = store.mutate(
+            &space,
+            crate::model::Mutation::Workspace {
+                id: space.clone(),
+                name: "ЁЛКА".into(),
+            },
+        );
+        [worker.join().unwrap(), rename]
+    });
+    assert_eq!(results.iter().filter(|result| result.is_ok()).count(), 1);
+    assert!(results
+        .iter()
+        .any(|r| matches!(r, Err(Error::SpaceNameConflict))));
+}
+
+#[test]
+fn sqlite_full_during_cleanup_rolls_back_before_unlink_and_allows_retry() {
+    let (_dir, store, _) = open();
+    let file = upload(&store, b"intact after disk pressure");
+    let mut store = reopen(store);
+    // Exhaust only the synthetic database's page budget. Force an allocation
+    // inside the same DELETE transaction without filling the host filesystem.
+    store
+        .db
+        .execute_batch(
+            "CREATE TABLE pressure(value BLOB);
+         CREATE TRIGGER require_space BEFORE DELETE ON attachments
+         BEGIN INSERT INTO pressure VALUES(zeroblob(4194304)); END;",
+        )
+        .unwrap();
+    let pages: i64 = store
+        .db
+        .query_row("PRAGMA page_count", [], |r| r.get(0))
+        .unwrap();
+    store
+        .db
+        .pragma_update(None, "max_page_count", pages)
+        .unwrap();
+    let proposal = plan(&mut store);
+    assert!(matches!(store.reclaim(proposal), Err(Error::Database)));
+    assert!(exists(&store, &file));
+    assert_eq!(
+        fs::read(store.root.join("media").join(&file.filename)).unwrap(),
+        b"intact after disk pressure"
+    );
+    assert_eq!(inventory(&store.db).unwrap().len(), 1);
+    let mut store = reopen(store);
+    store
+        .db
+        .execute_batch("DROP TRIGGER require_space; DROP TABLE pressure;")
+        .unwrap();
+    let proposal = plan(&mut store);
+    assert_eq!(store.reclaim(proposal).unwrap().removed_files, 1);
+    assert!(!exists(&store, &file));
+}
+
+#[test]
 fn cleanup_worker() {
     let Ok(stage) = std::env::var("PLUMB_TEST_STOP") else {
         return;
