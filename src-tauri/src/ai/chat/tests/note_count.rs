@@ -130,6 +130,9 @@ async fn named_note_word_count_rejects_partial_wrong_and_ambiguous_evidence() {
         "other",
         "search",
         "markup",
+        "paragraphs",
+        "formatted",
+        "sections",
         "forged",
         "extra",
         "wrong-title",
@@ -139,6 +142,24 @@ async fn named_note_word_count_rejects_partial_wrong_and_ambiguous_evidence() {
         let ws = workspace(db);
         let id = Uuid::new_v4().to_string();
         let body = match case {
+            "paragraphs" => "Alpha starts.
+
+Bravo ends."
+                .to_string(),
+            "formatted" => "# Signals
+
+Alpha **starts**.
+
+[Bravo](https://example.test/) ends."
+                .to_string(),
+            "sections" => "# Signals
+
+Alpha starts.
+
+# Coast
+
+Bravo ends."
+                .to_string(),
             "paged" => "first ".repeat(600),
             "heading" => "# Part\nfirst second\n# Other\nthird".to_string(),
             "markup" => "[Link](https://example.test/)".to_string(),
@@ -188,11 +209,22 @@ async fn named_note_word_count_rejects_partial_wrong_and_ambiguous_evidence() {
         )
         .await;
         assert_eq!(wire.len(), 2);
+        if matches!(case, "paragraphs" | "formatted") {
+            let returned = wire[1]["input"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["type"] == "function_call_output")
+                .unwrap();
+            let read: Value = serde_json::from_str(returned["output"].as_str().unwrap()).unwrap();
+            assert_eq!(read["complete"], true);
+            assert_eq!(read["items"][0]["text"], body);
+        }
         let db = &store.lock().unwrap().db;
         let row = &rows(db, &run.to_string(), i64::MAX).unwrap()[0];
         let answer = row["answer"].as_str().unwrap_or_default();
         assert!(
-            answer.contains(if case == "markup" {
+            answer.contains(if matches!(case, "markup" | "paragraphs" | "formatted") {
                 "reliably count"
             } else if case == "extra" {
                 "could not be verified"

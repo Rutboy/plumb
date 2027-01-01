@@ -1971,6 +1971,7 @@ fn a_racing_task_edit_only_blocks_its_own_proposal() {
 }
 
 mod attachments;
+mod delivery;
 
 #[path = "tests/memory.rs"]
 mod memory_tests;
