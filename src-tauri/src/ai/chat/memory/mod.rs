@@ -323,9 +323,9 @@ pub fn search(db: &Connection, e: &mut Evidence, q: &str, initial: bool) -> Resu
         let named_assignments = scoped.as_ref().map(|query| {
             facts
                 .iter()
-                .filter(|(_, f)| {
-                    replacement::split_assignment(string(f, "text")).is_some() && query.matches(f)
-                })
+                // A case variant with an uncertain boundary cannot be
+                // published, but still precludes choosing a competitor.
+                .filter(|(_, f)| query.competes(f))
                 .take(2)
                 .count()
         });

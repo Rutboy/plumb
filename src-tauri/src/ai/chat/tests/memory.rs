@@ -1886,6 +1886,209 @@ fn stage52_general_does_not_replace_a_compound_preimage() {
 }
 
 #[test]
+fn stage53_recall_binds_independent_equivalent_questions_to_one_fact() {
+    for (body, questions) in [
+        (
+            "The North Hall backdrop color is Deep Blue.",
+            [
+                "Can you recall the North Hall backdrop color?",
+                "Can you recall the backdrop color of the North Hall?",
+            ],
+        ),
+        (
+            "The West Gallery inspection interval is Twelve months.",
+            [
+                "Can you recall the West Gallery inspection interval?",
+                "Can you recall the inspection interval of the West Gallery?",
+            ],
+        ),
+        (
+            "цвет рамы Северного зала — глубокий синий",
+            [
+                "Что ты помнишь о цвете рамы Северного зала?",
+                "Что ты помнишь о цвете рамы у Северного зала?",
+            ],
+        ),
+    ] {
+        let (_dir, live) = library();
+        let db = &live.db;
+        let ws = workspace(db);
+        let original = save(db, body, &ws);
+        let evidence = questions.map(|question| begin_memory(db, question, &ws));
+        for (question, evidence) in questions.into_iter().zip(evidence) {
+            assert_eq!(evidence.memory.candidates.len(), 1, "{question}");
+            assert_eq!(evidence.memory.candidates[0]["id"], original["fact"]);
+            assert_eq!(evidence.memory.candidates[0]["text"], body);
+        }
+    }
+}
+
+#[test]
+fn stage53_recall_preserves_roles_word_order_and_multiplicity() {
+    let (_dir, live) = library();
+    let db = &live.db;
+    let ws = workspace(db);
+    for body in [
+        "the North Hall backdrop color is Deep Blue",
+        "the Hall North backdrop color is Ivory",
+        "the North North Hall backdrop color is Scarlet",
+        "the East Hall backdrop color is North Hall",
+    ] {
+        save(db, body, &ws);
+    }
+    for (question, body) in [
+        (
+            "Can you recall the backdrop color of the North Hall?",
+            "the North Hall backdrop color is Deep Blue",
+        ),
+        (
+            "Can you recall the backdrop color of the north hall?",
+            "the North Hall backdrop color is Deep Blue",
+        ),
+        (
+            "Can you recall the backdrop color of the Hall North?",
+            "the Hall North backdrop color is Ivory",
+        ),
+        (
+            "Can you recall the backdrop color of the North North Hall?",
+            "the North North Hall backdrop color is Scarlet",
+        ),
+    ] {
+        let e = begin_memory(db, question, &ws);
+        assert_eq!(e.memory.candidates.len(), 1, "{question}");
+        assert_eq!(e.memory.candidates[0]["text"], body);
+    }
+    for question in [
+        "Can you recall the North Hall of the backdrop color?",
+        "Can you recall the color backdrop of the North Hall?",
+        "Can you recall the color of the North Hall backdrop?",
+        "Can you recall the backdrop color of the North?",
+        "Can you recall the backdrop color of the North Hall 2?",
+        "Can you recall the backdrop color of the South Hall?",
+        "Can you recall the backdrop color of the North Hall of Mirrors?",
+    ] {
+        let e = begin_memory(db, question, &ws);
+        assert!(e.memory.candidates.is_empty(), "{question}");
+    }
+}
+
+#[test]
+fn stage53_recall_binds_lowercase_short_names_and_refuses_duplicate_scopes() {
+    let (_dir, live) = library();
+    let db = &live.db;
+    let local = workspace(db);
+    let sibling = Uuid::new_v4().to_string();
+    db.execute("INSERT INTO workspaces VALUES(?,'Sibling')", [&sibling])
+        .unwrap();
+    let held = save(db, "the hinge coating of X is Chromium", &local);
+    save(db, "the hinge coating of X is Zinc", &sibling);
+    save(db, "the hinge coating of XX is Nickel", &local);
+    for question in [
+        "Can you recall the hinge coating of the x?",
+        "Can you recall the X hinge coating?",
+    ] {
+        let current = begin_memory(db, question, &local);
+        assert_eq!(current.memory.candidates.len(), 1, "{question}");
+        assert_eq!(current.memory.candidates[0]["id"], held["fact"]);
+        assert!(begin_memory(db, question, "ALL_SPACES")
+            .memory
+            .candidates
+            .is_empty());
+    }
+}
+
+#[test]
+fn stage53_recall_case_variants_remain_competitors_and_relational_names_are_complete() {
+    let (_dir, live) = library();
+    let db = &live.db;
+    let local = workspace(db);
+    let sibling = Uuid::new_v4().to_string();
+    db.execute("INSERT INTO workspaces VALUES(?,'Sibling')", [&sibling])
+        .unwrap();
+    save(
+        db,
+        "the West Gallery entrance coating is Clear Lacquer",
+        &local,
+    );
+    save(
+        db,
+        "the west Gallery entrance coating is Natural Oil",
+        &sibling,
+    );
+    let question = "Can you recall the entrance coating of the west gallery?";
+    assert_eq!(
+        begin_memory(db, question, &local).memory.candidates.len(),
+        1
+    );
+    assert!(begin_memory(db, question, "ALL_SPACES")
+        .memory
+        .candidates
+        .is_empty());
+    assert!(begin_memory(db, question, &sibling)
+        .memory
+        .candidates
+        .is_empty());
+    for (name, incomplete) in [
+        ("the Camp at Creek", "the Camp Creek"),
+        ("the Camp in Creek", "the Camp Creek"),
+        ("the Store by Railway", "the Store Railway"),
+    ] {
+        let body = format!("the latch coating of {name} is Bronze");
+        let held = save(db, &body, &local);
+        let query = format!("Can you recall the latch coating of {name}?");
+        let e = begin_memory(db, &query, &local);
+        assert_eq!(e.memory.candidates.len(), 1, "{query}");
+        assert_eq!(e.memory.candidates[0]["id"], held["fact"]);
+        let query = format!("Can you recall the latch coating of {incomplete}?");
+        assert!(
+            begin_memory(db, &query, &local)
+                .memory
+                .candidates
+                .is_empty(),
+            "{query}"
+        );
+    }
+}
+
+#[test]
+fn stage53_recall_retains_letter_suffixes_in_both_roles() {
+    for (body, exact, wrong) in [
+        (
+            "The North Hall backdrop color is Deep Blue.",
+            "Can you recall the backdrop color of the North Hall?",
+            "Can you recall the backdrop color of the North Hall A?",
+        ),
+        (
+            "The North Hall A backdrop color is Deep Blue.",
+            "Can you recall the backdrop color of the North Hall A?",
+            "Can you recall the backdrop color of the North Hall?",
+        ),
+        (
+            "цвет рамы Северного зала В — темный орех",
+            "Что ты помнишь о цвете рамы у Северного зала В?",
+            "Что ты помнишь о цвете рамы у Северного зала?",
+        ),
+        (
+            "цвет рамы Северного зала — темный орех",
+            "Что ты помнишь о цвете рамы у Северного зала?",
+            "Что ты помнишь о цвете рамы у Северного зала В?",
+        ),
+    ] {
+        let (_dir, live) = library();
+        let db = &live.db;
+        let ws = workspace(db);
+        let held = save(db, body, &ws);
+        let e = begin_memory(db, exact, &ws);
+        assert_eq!(e.memory.candidates.len(), 1, "{exact}");
+        assert_eq!(e.memory.candidates[0]["id"], held["fact"]);
+        assert!(
+            begin_memory(db, wrong, &ws).memory.candidates.is_empty(),
+            "{wrong}"
+        );
+    }
+}
+
+#[test]
 fn bounded_fts_and_no_cross_scope_history() {
     let (_dir, store) = library();
     let db = &store.db;
@@ -3297,6 +3500,12 @@ async fn qa_project_followup_can_recall_current_confirmed_note_but_not_its_old_r
             "We confirmed the Lotus project code is Sapphire.",
             "Read Register and remember the decision",
             "What do you remember about the Lotus code?",
+        ),
+        (
+            "Inspection schedule",
+            "We confirmed the North Hall inspection interval is Twelve months.",
+            "Read the inspection schedule and remember the decision",
+            "Can you recall the inspection interval of the North Hall?",
         ),
     ] {
         let (dir, live) = library();
