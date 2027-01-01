@@ -272,6 +272,7 @@ function Session({ children }: { children: ReactNode }) {
   const session = useSession();
   return <Context.Provider value={session}>{children}</Context.Provider>;
 }
+export const MeetingsSessionScope = Context.Provider;
 export function useMeetingsSession() {
   const value = useContext(Context);
   if (!value) throw new Error("MeetingsSessionProvider is required");

@@ -1,4 +1,14 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { X } from "lucide-react";
 import { ChatSession } from "./components/chat/chat-session";
 import { ChatPage } from "./components/chat/chat-page";
@@ -24,7 +34,11 @@ import {
 } from "./lib/editor/background-media";
 import { Toaster } from "./components/ui/sonner";
 import { noteProjections } from "./autosave";
-import { MeetingsSessionProvider } from "./components/meetings/meetings-session";
+import {
+  MeetingsSessionScope,
+  MeetingsSessionProvider,
+  useMeetingsSession,
+} from "./components/meetings/meetings-session";
 import { MeetingsPage } from "./components/meetings/meetings-page";
 import { MeetingDialog, type MeetingDialogMode } from "./components/meeting-dialog";
 import { eventsOnDay } from "./lib/meetings/materialize";
@@ -51,6 +65,17 @@ import type { Bootstrap, EventRecord, Mutation, Note, Settings, Snapshot } from 
 const empty: Snapshot = { notes: [], folders: [], references: [], calendars: [], events: [] };
 const journalMeetingPreference = (library: string) => `kakdela:meetings:${library}:collapsed`;
 const NoteView = lazy(() => import("./note-view").then((module) => ({ default: module.NoteView })));
+// Meeting sessions reset per workspace. Keep each persistent editor outside
+// that keyed subtree while providing the originating day panel its own session.
+function EditorSlot({ source, children }: ComponentProps<typeof NoteMediaSlot>) {
+  const meetings = useMeetingsSession();
+  return (
+    <NoteMediaSlot source={source}>
+      {(paused) => <MeetingsSessionScope value={meetings}>{children(paused)}</MeetingsSessionScope>}
+    </NoteMediaSlot>
+  );
+}
+
 export function App() {
   const [bootstrap, setBootstrap] = useState<Bootstrap>();
   const [resolvedTheme, setResolvedTheme] = useState<"light" | "dark">("light");
@@ -338,10 +363,9 @@ export function App() {
   }, [workspace, generation]);
   useEffect(() => {
     function saved(event: Event) {
-      if ((event as CustomEvent).detail?.workspace === workspace) {
-        saveEpoch.current++;
-        void reload().catch(report);
-      }
+      // A parked note can commit while navigation is reading its destination.
+      saveEpoch.current++;
+      if ((event as CustomEvent).detail?.workspace === workspace) void reload().catch(report);
     }
     window.addEventListener("plumb-media-saved", saved);
     const listener = local.onCalendars(() => void reload().catch(() => report("database"))).catch(() => undefined);
@@ -598,7 +622,7 @@ export function App() {
     if (!current) return null;
     const back = noteListReturnTarget(new URLSearchParams(path.split("?")[1]).get("returnTo"), workspace);
     return (
-      <NoteMediaSlot
+      <EditorSlot
         source={{ workspace, workspaceName: activeSpace?.name, id: current.id, day: current.day, title: current.title }}
       >
         {(paused) => (
@@ -669,6 +693,7 @@ export function App() {
                   : undefined
               }
               journalOverview={
+                !paused &&
                 route === "journal" && (
                   <>
                     <JournalMeetings
@@ -701,7 +726,7 @@ export function App() {
             />
           </Suspense>
         )}
-      </NoteMediaSlot>
+      </EditorSlot>
     );
   }
   useEffect(() => {
@@ -780,8 +805,8 @@ export function App() {
     <JournalControllerProvider value={controller}>
       <JournalNavigationProvider>
         <ChatSession guard={guard}>
-          <MeetingsSessionProvider>
-            <NoteMediaStage>
+          <NoteMediaStage>
+            <MeetingsSessionProvider>
               <div className="flex h-dvh flex-col">
                 <BackgroundMediaStatus
                   language={language}
@@ -810,93 +835,93 @@ export function App() {
                   {view.kind === "meetings" && <MeetingsPage />}
                 </DesktopJournal>
               </div>
-            </NoteMediaStage>
-            {settingsOpen && (
-              <SettingsDialog
-                initialSection={settingsOpen === true ? undefined : settingsOpen}
-                settings={bootstrap.settings}
-                defaultWorkspaceId={bootstrap.defaultWorkspaceId}
-                t={t}
-                onChange={(patch) => void applySettings(patch)}
-                onSaveDefaultWorkspace={saveDefaultWorkspace}
-                onClose={() => {
-                  if (!libraryBusy.current) setSettingsOpen(false);
-                }}
-                onCleanup={cleanupStorage}
-                onRestore={(dirty) => libraryOperation(true, dirty)}
-                transfer={{
-                  flush: canLeave,
-                  refresh: async () => {
-                    setBootstrap(await local.bootstrap());
-                    await reload();
-                  },
-                }}
-                onBackup={(dirty) => libraryOperation(false, dirty)}
+              {settingsOpen && (
+                <SettingsDialog
+                  initialSection={settingsOpen === true ? undefined : settingsOpen}
+                  settings={bootstrap.settings}
+                  defaultWorkspaceId={bootstrap.defaultWorkspaceId}
+                  t={t}
+                  onChange={(patch) => void applySettings(patch)}
+                  onSaveDefaultWorkspace={saveDefaultWorkspace}
+                  onClose={() => {
+                    if (!libraryBusy.current) setSettingsOpen(false);
+                  }}
+                  onCleanup={cleanupStorage}
+                  onRestore={(dirty) => libraryOperation(true, dirty)}
+                  transfer={{
+                    flush: canLeave,
+                    refresh: async () => {
+                      setBootstrap(await local.bootstrap());
+                      await reload();
+                    },
+                  }}
+                  onBackup={(dirty) => libraryOperation(false, dirty)}
+                />
+              )}
+              {route === "journal" && journalMeeting && (
+                <MeetingDialog
+                  key={journalMeeting.event?.id ?? "create"}
+                  calendarId={journalMeeting.calendarId}
+                  date={day}
+                  mode={journalMeeting.mode}
+                  meeting={journalMeeting.event}
+                  onClose={() => setJournalMeeting(undefined)}
+                />
+              )}
+              {recovery && (
+                <Dialog open>
+                  <DialogContent showCloseButton={false}>
+                    <DialogTitle>{t("Unsaved text")}</DialogTitle>
+                    <DialogDescription>
+                      {t("Plumb found an unconfirmed edit. Save the text as a separate note or discard it.")}
+                    </DialogDescription>
+                    <Textarea
+                      rows={6}
+                      readOnly
+                      aria-label={t("Unsaved text")}
+                      value={[recovery.title, recovery.markdown].join("\n")}
+                    />
+                    {recoveryError && <p role="alert">{t("Could not save your changes")}</p>}
+                    <DialogFooter>
+                      <Button
+                        variant="outline"
+                        onClick={async () => {
+                          if (
+                            libraryBusy.current ||
+                            !(await confirmAction(
+                              t("Discard unsaved text?"),
+                              t("Discard"),
+                              t("You cannot undo this action."),
+                            ))
+                          )
+                            return;
+                          if (libraryBusy.current || !ownsWorkspace()) return;
+                          await finishRecovery(recovery.copyId);
+                        }}
+                      >
+                        {t("Discard")}
+                      </Button>
+                      <Button onClick={() => void recoverCopy()}>{t("Save a copy")}</Button>
+                    </DialogFooter>
+                  </DialogContent>
+                </Dialog>
+              )}
+              {notice && (
+                <div className="notice" role="status">
+                  {notice}
+                  <Button variant="ghost" size="icon-compact" aria-label={t("Close")} onClick={() => setNotice("")}>
+                    <X aria-hidden="true" />
+                  </Button>
+                </div>
+              )}
+              <Toaster
+                theme={resolvedTheme}
+                position="bottom-right"
+                containerAriaLabel={t("Notifications")}
+                toastOptions={{ closeButtonAriaLabel: t("Close") }}
               />
-            )}
-            {route === "journal" && journalMeeting && (
-              <MeetingDialog
-                key={journalMeeting.event?.id ?? "create"}
-                calendarId={journalMeeting.calendarId}
-                date={day}
-                mode={journalMeeting.mode}
-                meeting={journalMeeting.event}
-                onClose={() => setJournalMeeting(undefined)}
-              />
-            )}
-            {recovery && (
-              <Dialog open>
-                <DialogContent showCloseButton={false}>
-                  <DialogTitle>{t("Unsaved text")}</DialogTitle>
-                  <DialogDescription>
-                    {t("Plumb found an unconfirmed edit. Save the text as a separate note or discard it.")}
-                  </DialogDescription>
-                  <Textarea
-                    rows={6}
-                    readOnly
-                    aria-label={t("Unsaved text")}
-                    value={[recovery.title, recovery.markdown].join("\n")}
-                  />
-                  {recoveryError && <p role="alert">{t("Could not save your changes")}</p>}
-                  <DialogFooter>
-                    <Button
-                      variant="outline"
-                      onClick={async () => {
-                        if (
-                          libraryBusy.current ||
-                          !(await confirmAction(
-                            t("Discard unsaved text?"),
-                            t("Discard"),
-                            t("You cannot undo this action."),
-                          ))
-                        )
-                          return;
-                        if (libraryBusy.current || !ownsWorkspace()) return;
-                        await finishRecovery(recovery.copyId);
-                      }}
-                    >
-                      {t("Discard")}
-                    </Button>
-                    <Button onClick={() => void recoverCopy()}>{t("Save a copy")}</Button>
-                  </DialogFooter>
-                </DialogContent>
-              </Dialog>
-            )}
-            {notice && (
-              <div className="notice" role="status">
-                {notice}
-                <Button variant="ghost" size="icon-compact" aria-label={t("Close")} onClick={() => setNotice("")}>
-                  <X aria-hidden="true" />
-                </Button>
-              </div>
-            )}
-            <Toaster
-              theme={resolvedTheme}
-              position="bottom-right"
-              containerAriaLabel={t("Notifications")}
-              toastOptions={{ closeButtonAriaLabel: t("Close") }}
-            />
-          </MeetingsSessionProvider>
+            </MeetingsSessionProvider>
+          </NoteMediaStage>
         </ChatSession>
       </JournalNavigationProvider>
     </JournalControllerProvider>
