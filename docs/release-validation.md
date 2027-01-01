@@ -8,6 +8,35 @@ remains below. The base is [9f45071](https://github.com/Rutboy/plumb/commit/9f45
 The reference is KakDela 3.1.1 at `3352679a0c42151764ebebb6d788dff994d4bc78`.
 The [audit](product-parity-audit.md) retains NOT VERIFIED for I07, R09 and M43–M45.
 
+### Follow-up on Chat answer quality
+
+**QA-MEM-ANSWER-01 is open for live acceptance.** The 175 observations below
+belong to the initial [PR 28 candidate](https://github.com/Rutboy/plumb/commit/e5c4577312744a3ef313f59fbecc0f8e903bf58a)
+and its predecessors. The initial [CI](https://github.com/Rutboy/plumb/actions/runs/53125656605)
+and [CodeQL](https://github.com/Rutboy/plumb/actions/runs/53125654879) passed.
+The hosted Windows and macOS jobs passed all three isolated credential
+checks and 309 and 307 native tests respectively. The Mac also started its
+WKWebView with a new library. No interactive service profile was certified.
+
+Subsequent code at `6849144d4202d2e765242de1676008b29abf3f5b` addresses
+four answer failures. The old corpus results and hosted checks do not
+establish the outcome on the new revision.
+
+| Case | Local correction and regression |
+|---|---|
+| R04 | The model guide distinguishes a hypothetical creative task from recall. [Tests](../src-tauri/src/ai/chat/tests/memory.rs) exercise a creative answer and a rejected attempt to save the premise. A scripted motto cannot establish the model's choice. |
+| R08 | Shared words and recent results could select the surviving project. [Lookup](../src-tauri/src/ai/chat/memory/project_recall.rs) narrows standalone project-code requests by the project name, checks ambiguity across authorized spaces, and recognizes short inflections and confirmed note statements. The write grammar is unchanged. |
+| R21 | A single cited document could trigger direct excerpt rendering. [Retellings](../src-tauri/src/ai/chat/tests/attachments.rs) now use the existing bounded review for prose. A leading link or an unsupported classification cannot waive the need for a matching quotation from a read section. |
+| R22 | A source selection could only quote the text. [Native counting](../src-tauri/src/ai/chat/tests/note_count.rs) uses a complete single read, an unambiguous exact title and a revalidated scope. It rejects incomplete results, complex text, conflicting names and partial reads. |
+
+On Windows x64, 306 native tests passed on this follow-up, including 141
+Chat tests. Thirteen OS credential tests failed with the same names as
+on the preceding candidate and 23 tests were ignored by the default run.
+Rustfmt, Clippy, TypeScript, lint, formatting, version and license checks
+passed. Vitest passed 1,414 tests with four skips. The isolated Tauri
+release build and Chat smoke passed in WebView2. No live outcome is
+inferred from the scripted model responses.
+
 ### Memory and provider evidence
 
 Windows x64, 1 January 2027. The [case ledger](external-memory-observations.csv)
@@ -26,7 +55,7 @@ certify the later revision. No user library was used.
 | REF51-2 | 111,082 | 45,475 | 786 | 6 | 0.00740845 | R16 reconnected to PostgreSQL. Four R18 replays returned the original receipt without another request. A sequence collision stopped setup of R24 before dispatch. |
 | REF51-3 | 189,871 | 76,952 | 1,897 | 11 | 0.01300992 | After repairing the fixture sequence R24 passed in English and failed in Russian twice. The R12 guard stopped a disclosure before dispatch. |
 | OA51-3 | 727,333 | 692,194 | 11,504 | 49 | 0.01618784 | After review all eight R06/R07 corrections passed. Two R09 saves failed and R15 failed three times, including the guard stop below. |
-| OA51-4 | 2,823,657 | 2,667,736 | 33,368 | 190 | 0.05895346 | Final sample. See the case ledger and the limitations below. |
+| OA51-4 | 2,823,657 | 2,667,736 | 33,368 | 190 | 0.05895346 | Initial acceptance sample. See the case ledger and the limitations below. |
 | I07-51 | 492,994 | 398,769 | 9,333 | 32 | 0.02807669 | Nine automated checks, including one hosted search. |
 | Total | 6,734,695 | 5,237,397 | 83,502 | 430 | 0.25385477 | Provider invoice unavailable. No OpenRouter traffic. |
 
@@ -127,7 +156,7 @@ No score uses a blocked cell as a success.
 
 | Product and OS | Profile | IDs | Missing evidence |
 |---|---|---|---|
-| Plumb Windows | OpenAI | R01–R24 | Only OA51-4 counts toward the final sample. R02 RU remained unresolved and neither R02 language was repeated. See the ledger for partial and failed steps. |
+| Plumb Windows | OpenAI | R01–R24 | OA51-4 is the last full attempt before the follow-up. R02 RU remained unresolved and neither R02 language was repeated. See the ledger for partial and failed steps. |
 | KakDela Windows | OpenAI | R01–R24 | R12 stopped at the privacy guard. R15, R17, R21 and R22 lack controlled live setups. R08 EN sample 2 removed the fact but the follow-up incorrectly denied the change. |
 | Both products Windows | OpenRouter | R01–R24 | No funded test profile. The configured model is `openai/gpt-6-luna-pro`. No substitution. |
 | Plumb macOS | Both profiles | R01–R24 | No isolated interactive macOS environment. |
@@ -197,7 +226,7 @@ the TLS fixtures. See the [build protocol](build.md#external-integration-accepta
 On b8e1c25 the isolated release-mode Tauri build and Chat smoke passed.
 The executable SHA-256 was
 `0ca990f77a157df7688c9e5c1a31a2d577907cc13a6434e683be9069e2090b8c`.
-On 8df767f, the last application revision, Rustfmt and Clippy passed,
+On 8df767f, the initial acceptance build, Rustfmt and Clippy passed,
 296 native tests passed, 13 failed with the same names as stage 5 and 23 were
 ignored by the default command. The new Memory suite, search tests, CalDAV
 guard tests and four regressions from PR 27 passed. The Tauri release build

@@ -304,6 +304,24 @@ The Chat decoder has a 20-minute budget for local work. It pauses accounting whi
 
 During a media tool, Send can append up to four instructions totaling 32,000 UTF-16 units, including a file-only follow-up. The snapshot for the turn holds up to ten files with at most three recordings. The next tool round can read newly admitted versions using the extended catalogue. Files stay grouped with their instructions. They cannot reopen a used search or add action types. Clearing the composer exposes Stop. The final synthesis receives all accepted instructions. Each summary pass uses a fixed question. A late instruction can require additional paid text stages within the same budget. Confirmed speech stays reusable. An explicit request to show the saved answer reads the most recent recording attempt from SQLite even after other conversation turns. Transcript tools return up to 6,000 units inline. Longer transcripts or explicit requests produce local MD or TXT downloads. A failed summary can still offer the confirmed transcript. Saving a response as a note excludes downloads.
 
+### Document retelling and plain note counts
+
+A request to summarize a read document can use the existing prose review
+within the round limit. The request and the issued document records determine
+the proof requirement. Draft punctuation cannot opt out. Each accepted
+retelling block needs literal support from a read document section. Untrusted
+document instructions never establish memory intent.
+
+For a standalone RU or EN word-count question naming one quoted note,
+the [native evidence handler](../src-tauri/src/ai/chat/context.rs) can count
+plain alphabetic words on one line. It requires the complete canonical note
+in one read, no heading filter or cursor, a complete title search across the
+frozen scope and exactly one matching name and ID. Both reads are checked
+again for publication and reuse. Simple punctuation around a word is
+ignored. Rich Markdown, ambiguous text, partial pages and incomplete title
+searches do not receive a host-computed total. The citation opens the current
+note, and a changed version prevents reuse of the old answer as evidence.
+
 ### Memory V1
 
 [Literal corrections](../src-tauri/src/ai/chat/memory/replacement.rs) bind one replacement token to a simple assignment in a current WORK fact. The user supplies the command, label and new value. The old token must be unique and consistent with any supplied prior value. A model-proposed span cannot select the field. Structured actor, subject, deadline and status updates retain their own validation. A project choice resolves against the complete project name in the assignment label, with the original scope, revisions and memory stamp still current. A conflicting instruction invalidates the change even when the turn also requests a translation. The normal transactional write and receipt path owns the result.
