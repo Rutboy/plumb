@@ -1,35 +1,22 @@
-use super::{has, norm, risky, string, whole};
+use super::{binding, has, norm, risky, string, whole};
 use serde_json::Value;
 
-enum Target {
+enum Target<'a> {
     Named {
         label: String,
-        previous: Option<String>,
+        previous: Option<&'a str>,
     },
-    ProjectCodeChoice,
+    Family(Vec<String>),
 }
 
 pub(super) struct Replacement<'a> {
-    target: Target,
+    target: Target<'a>,
     next: &'a str,
     russian: bool,
 }
 
-fn label(words: &[&str]) -> String {
-    words.strip_prefix(&["the"]).unwrap_or(words).join(" ")
-}
-
-fn value_token(text: &str) -> bool {
-    text.chars().count() <= 80
-        && text.starts_with(char::is_alphanumeric)
-        && text.ends_with(char::is_alphanumeric)
-        && text
-            .chars()
-            .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_'))
-}
-
 // A literal correction is a USER command with an explicit field and next
-// value. Recognize a single assignment and one replacement token. If the
+// value. Recognize a single assignment and a verbatim replacement. If the
 // wording leaves the target or the span uncertain, use the normal clarification
 // path. Model output never supplies these parameters.
 pub(super) fn parse(request: &str) -> Option<Replacement<'_>> {
@@ -102,22 +89,23 @@ fn task_outside_quotes(tail: &str) -> Option<String> {
 
 // Check the complete suffix before removing any quoted text. Once intent is
 // clear, accept only one independent task after the memory correction.
-fn independent_task(tail: &str) -> bool {
+fn contradicts(text: &str) -> bool {
     const CONFLICTS: &str = concat!(
-        "not no never cancel disregard stop abort wait only just unless if or except instead unchanged leave undo revert keep rather skip ",
-        "не нет отмени отмените отмена отбой стоп стой подожди только лишь если или либо кроме вместо оставь сохрани верни пропусти"
+        "not no never cancel disregard stop abort wait only just unless if or but except instead unchanged leave undo revert keep rather skip ",
+        "не нет отмени отмените отмена отбой стоп стой подожди только лишь если или либо но кроме вместо оставь сохрани верни пропусти"
     );
-    if tail.contains(['\n', '\r', '\0']) {
+    norm(text)
+        .replace(APOSTROPHES, "'")
+        .replace("n't", " not")
+        .split(|c: char| !c.is_alphabetic())
+        .any(|word| !word.is_empty() && CONFLICTS.split_whitespace().any(|marker| marker == word))
+}
+
+fn independent_task(tail: &str) -> bool {
+    if tail.contains(['\n', '\r', '\0']) || contradicts(tail) {
         return false;
     }
     let tail = norm(tail);
-    let literal = tail.replace(APOSTROPHES, "'").replace("n't", " not");
-    if literal
-        .split(|c: char| !c.is_alphabetic())
-        .any(|word| !word.is_empty() && CONFLICTS.split_whitespace().any(|marker| marker == word))
-    {
-        return false;
-    }
     let Some(unquoted) = task_outside_quotes(&tail) else {
         return false;
     };
@@ -128,11 +116,7 @@ fn independent_task(tail: &str) -> bool {
         Some("then" | "also" | "затем" | "потом" | "также") => words.next(),
         first => first,
     };
-    const VERBS: &str = concat!(
-        "translate summarize rewrite write explain compare find ",
-        "переведи перескажи перепиши напиши объясни сравни найди составь сформулируй подготовь ответь проверь"
-    );
-    verb.is_some_and(|word| VERBS.split_whitespace().any(|known| known == word))
+    verb.is_some_and(super::independent_verb)
         && !words.any(|word| {
             matches!(
                 word,
@@ -142,101 +126,172 @@ fn independent_task(tail: &str) -> bool {
 }
 
 pub(super) fn conflicting_tail(request: &str) -> bool {
-    with_trailing_task(request).is_some_and(|(_, tail)| !independent_task(tail))
+    if let Some((_, tail)) = with_trailing_task(request) {
+        return !independent_task(tail);
+    }
+    command_syntax(request).is_some_and(|syntax| {
+        (syntax.names_memory || group_label(&syntax.head, syntax.russian).is_some())
+            && (user_parameter(syntax.next).is_none()
+                || syntax
+                    .previous
+                    .is_some_and(|previous| user_parameter(previous).is_none()))
+    })
 }
 
-fn parse_command(clause: &str) -> Option<Replacement<'_>> {
+fn parameter(s: &str) -> Option<&str> {
+    let s = s.trim();
+    let quoted = [('«', '»'), ('“', '”'), ('"', '"'), ('\'', '\'')]
+        .into_iter()
+        .find_map(|(open, close)| s.strip_prefix(open)?.strip_suffix(close));
+    let value = quoted.unwrap_or(s);
+    if value.is_empty() || value.chars().count() > 300 || value.contains(['\n', '\r', '\0', '`']) {
+        return None;
+    }
+    if quoted.is_none()
+        && (!value.starts_with(char::is_alphanumeric)
+            || !value.ends_with(char::is_alphanumeric)
+            || !value.chars().all(|c| {
+                c.is_alphanumeric()
+                    || c.is_whitespace()
+                    || c == '-'
+                    || c == '_'
+                    || APOSTROPHES.contains(&c)
+            }))
+    {
+        return None;
+    }
+    Some(value)
+}
+
+fn user_parameter(s: &str) -> Option<&str> {
+    let value = parameter(s)?;
+    if value == s.trim() {
+        // A bare parameter cannot absorb a second choice, a new operation
+        // or a command delimiter. Quoting a literal value disambiguates it.
+        if contradicts(value)
+            || split_assignment(value).is_some()
+            || binding::words(value).map(norm).any(|word| {
+                matches!(
+                    word.as_str(),
+                    "and" | "or" | "to" | "from" | "и" | "или" | "на" | "с"
+                )
+            })
+        {
+            return None;
+        }
+    } else if value.contains(['"', '\'', '«', '»', '“', '”', '‘', '’']) {
+        // A second quote boundary must not turn a command back into data.
+        return None;
+    }
+    Some(value)
+}
+
+fn memory_label(s: &str) -> &str {
+    s.strip_prefix("the ").unwrap_or(s)
+}
+
+fn group_label(label: &str, russian: bool) -> Option<Vec<String>> {
+    let label = if russian {
+        label.strip_prefix("один из ")?
+    } else {
+        memory_label(label.strip_prefix("one of ")?)
+    };
+    let first = label.split_whitespace().next()?;
+    // The quantity is grammatical framing, not evidence about the records.
+    let count = first.parse::<usize>().is_ok()
+        || matches!(
+            first,
+            "two" | "three" | "двух" | "трех" | "several" | "нескольких"
+        );
+    let terms = super::terms(if count {
+        label[first.len()..].trim_start()
+    } else {
+        label
+    });
+    (!terms.is_empty()).then_some(terms)
+}
+
+struct Syntax<'a> {
+    head: String,
+    previous: Option<&'a str>,
+    next: &'a str,
+    russian: bool,
+    names_memory: bool,
+}
+
+fn command_syntax(clause: &str) -> Option<Syntax<'_>> {
     let clause = clause.trim().trim_end_matches(['.', '!']);
     if clause.chars().take(501).count() > 500 {
         return None;
     }
-    let normalized = norm(clause);
-    let words = normalized.split_whitespace().collect::<Vec<_>>();
-    if words.len() > 24 {
-        return None;
-    }
-    let words = match words.as_slice() {
-        ["пожалуйста" | "пожалуйста," | "please" | "please,", rest @ ..] => {
-            rest
-        }
-        all => all,
-    };
-    let (russian, tail) = match words {
-        ["обнови" | "измени" | "замени", tail @ ..] => (true, tail),
-        ["update" | "change" | "replace", tail @ ..] => (false, tail),
-        _ => return None,
-    };
-    let (memory, from, to) = if russian {
-        (&["в", "памяти"][..], "с", "на")
+    let raw = clause.split_whitespace().next()?;
+    let clause = if matches!(norm(raw).trim_end_matches(','), "пожалуйста" | "please") {
+        clause[raw.len()..].trim_start()
     } else {
-        (&["in", "memory"][..], "from", "to")
+        clause
     };
-    let [base @ .., delimiter, _] = tail else {
-        return None;
-    };
-    let next = clause.split_whitespace().next_back()?;
-    if *delimiter != to || !value_token(next) {
-        return None;
-    }
-    let names_memory = base.starts_with(memory);
-    let base = base.strip_prefix(memory).unwrap_or(base);
-    let (selector, previous) = match base {
-        [selector @ .., before, previous] if *before == from && value_token(previous) => {
-            (selector, Some(previous.to_string()))
-        }
-        selector => (selector, None),
-    };
-    let names_memory = names_memory || selector.ends_with(memory);
-    let selector = selector.strip_suffix(memory).unwrap_or(selector);
-    if selector.len() < 2
-        || selector.iter().any(|w| {
-            matches!(
-                *w,
-                "не" | "not" | "never" | "or" | "или" | "and" | "и" | "except" | "кроме"
-            ) || !value_token(w)
-        })
-    {
-        return None;
-    }
-    let target = match (russian, selector) {
-        (
-            true,
-            ["один", "из", "кодов", "проектов"]
-            | ["один", "из", "двух" | "трех" | "нескольких", "кодов", "проектов"],
-        )
-        | (
-            false,
-            ["one", "of", "the", "project", "codes"]
-            | ["one", "of", "the", "two" | "three", "project", "codes"],
-        ) if previous.is_none() => Target::ProjectCodeChoice,
-        _ if names_memory
-            && !selector.iter().any(|w| {
-                matches!(
-                    *w,
-                    "actor"
-                        | "owner"
-                        | "assignee"
-                        | "deadline"
-                        | "due"
-                        | "status"
-                        | "subject"
-                        | "срок"
-                        | "дедлайн"
-                        | "статус"
-                        | "исполнитель"
-                        | "исполнителя"
-                        | "ответственный"
-                        | "ответственного"
-                        | "предмет"
-                )
-            }) =>
-        {
-            Target::Named {
-                label: label(selector),
-                previous,
-            }
-        }
+    let verb = clause.split_whitespace().next()?;
+    let russian = match norm(verb).as_str() {
+        "обнови" | "измени" | "замени" => true,
+        "update" | "change" | "replace" => false,
         _ => return None,
+    };
+    let clause = clause[verb.len()..].trim_start();
+    let (leading, trailing, from, to) = if russian {
+        ("в памяти ", " в памяти", " с ", " на ")
+    } else {
+        ("in memory ", " in memory", " from ", " to ")
+    };
+    let (head, next, previous) = if let Some((head, tail)) = clause.split_once(from) {
+        let (previous, next) = tail.split_once(to)?;
+        (head, next, Some(previous))
+    } else {
+        let (head, next) = clause.split_once(to)?;
+        (head, next, None)
+    };
+    let head = norm(head);
+    let names_memory = head.starts_with(leading) || head.ends_with(trailing);
+    let head = head
+        .strip_prefix(leading)
+        .or_else(|| head.strip_suffix(trailing))
+        .unwrap_or(&head);
+    Some(Syntax {
+        head: head.into(),
+        previous,
+        next,
+        russian,
+        names_memory,
+    })
+}
+
+fn parse_command(clause: &str) -> Option<Replacement<'_>> {
+    let Syntax {
+        head,
+        previous,
+        next,
+        russian,
+        names_memory,
+    } = command_syntax(clause)?;
+    let previous = match previous {
+        Some(previous) => Some(user_parameter(previous)?),
+        None => None,
+    };
+    let next = user_parameter(next)?;
+    let target = if let Some(fields) = group_label(&head, russian).filter(|_| previous.is_none()) {
+        Target::Family(fields)
+    } else {
+        if !names_memory || parameter(&head).is_none() || contradicts(&head) {
+            return None;
+        }
+        let label = memory_label(&head);
+        // Keep explicit structured updates on the established tool path.
+        if binding::typed_field(label).is_some() {
+            return None;
+        }
+        Target::Named {
+            label: label.to_owned(),
+            previous,
+        }
     };
     Some(Replacement {
         target,
@@ -245,118 +300,161 @@ fn parse_command(clause: &str) -> Option<Replacement<'_>> {
     })
 }
 
+pub(super) fn split_assignment(text: &str) -> Option<(&str, &str)> {
+    [" — ", " – ", " is ", " = "]
+        .into_iter()
+        .find_map(|separator| text.split_once(separator))
+}
+
 fn assignment(text: &str) -> Option<(&str, &str)> {
-    if text.contains(['\n', '\r', '\0', '?', '？', '`']) {
+    let (label, tail) = split_assignment(text)?;
+    let value = user_parameter(tail.trim_end_matches(['.', '!']))?;
+    if label.contains(['\n', '\r', '\0', '?', '？', '`', ';']) || label.trim().is_empty() {
         return None;
     }
-    for separator in [" — ", " – ", " is ", " = "] {
-        if let Some((subject, tail)) = text.split_once(separator) {
-            let value = tail.trim_end_matches(['.', '!']);
-            if value_token(value) {
-                return Some((subject, value));
-            }
-        }
+    Some((label, value))
+}
+
+// KakDela may use previous when a typed field had no stored attribute.
+// In Plumb, independently bind that value to the exact field and slot
+// named by USER. A model-proposed occurrence elsewhere is insufficient.
+pub(super) fn typed_previous<'a>(
+    request: &str,
+    fact: &'a Value,
+    args: &Value,
+) -> Option<(&'static str, &'a str)> {
+    let syntax = command_syntax(request)?;
+    if risky(request) || !syntax.names_memory || conflicting_tail(request) {
+        return None;
     }
-    None
-}
-
-fn project_name(subject: &str, russian: bool) -> Option<&str> {
-    let name = if russian {
-        subject.strip_prefix("код проекта ")?
+    let label = memory_label(&syntax.head);
+    let mut parts = binding::words(label);
+    let position = if syntax.russian {
+        parts.next()?
     } else {
-        let label = subject.strip_suffix(" project code")?;
-        label.strip_prefix("the ").unwrap_or(label)
+        parts.last()?
     };
-    value_token(name).then_some(name)
+    let field = binding::typed_field(position)?;
+    let (stored_label, old) = assignment(string(fact, "text"))?;
+    let previous = user_parameter(syntax.previous?)?;
+    let next = user_parameter(syntax.next)?;
+    if !fact["attributes"][field].is_null()
+        || memory_label(&norm(stored_label)) != label
+        || whole(stored_label, old)
+        || previous != old && !(syntax.russian && binding::previous_genitive(old, previous))
+        || next == old
+        || args["previous"].as_object()?.len() != 1
+        || args["attributes"].as_object()?.len() != 1
+        || args["previous"][field].as_str() != Some(old)
+        || args["attributes"][field].as_str() != Some(next)
+        || fact["attributes"].as_object()?.values().any(|other| {
+            other
+                .as_str()
+                .is_some_and(|value| whole(value, old) || whole(old, value))
+        })
+    {
+        return None;
+    }
+    Some((field, old))
 }
 
-pub(super) fn project_code_name(text: &str) -> Option<String> {
-    let (subject, _) = assignment(text)?;
-    let subject = norm(subject);
-    // A confirmed source span keeps its complete wording when saved.
-    // Strip affirmative framing only for recall, never for a correction.
-    let label = [
-        "мы утвердили, что ",
-        "мы утвердили ",
-        "мы подтвердили, что ",
-        "мы подтвердили ",
-        "мы договорились, что ",
-        "согласовали ",
-        "утверждено: ",
-        "подтверждено: ",
-        "we confirmed that ",
-        "we confirmed ",
-        "we approved that ",
-        "we approved ",
-        "we agreed that ",
-        "confirmed: ",
-        "approved: ",
-    ]
-    .iter()
-    .find_map(|prefix| subject.strip_prefix(prefix))
-    .unwrap_or(&subject);
-    project_name(label, true)
-        .or_else(|| project_name(label, false))
-        .map(str::to_owned)
+pub(super) fn needs_typed_previous(request: &str, fact: &Value, args: &Value) -> bool {
+    let explicit_old = command_syntax(request).is_some_and(|syntax| syntax.previous.is_some());
+    let slot = split_assignment(string(fact, "text"))
+        .and_then(|(label, _)| binding::typed_field(&norm(label)));
+    args["attributes"].as_object().is_some_and(|fields| {
+        fields.keys().any(|field| {
+            fact["attributes"][field].is_null() && (explicit_old || slot == Some(field.as_str()))
+        })
+    })
+}
+
+// A family is described by the request's field words. Its remaining label
+// identifies the individual fact. The field words must each match once.
+fn family_identity(label: &str, fields: &[String]) -> Option<String> {
+    let label = norm(label);
+    let words = memory_label(&label).split_whitespace().collect::<Vec<_>>();
+    let mut used = vec![false; words.len()];
+    for field in fields {
+        let mut matches = words
+            .iter()
+            .enumerate()
+            .filter(|(index, word)| !used[*index] && super::terms(word) == [field.as_str()]);
+        let (index, _) = matches.next()?;
+        if matches.next().is_some() {
+            return None;
+        }
+        used[index] = true;
+    }
+    let identity = words
+        .into_iter()
+        .zip(used)
+        .filter_map(|(word, used)| (!used).then_some(word))
+        .collect::<Vec<_>>()
+        .join(" ");
+    (!identity.is_empty()).then_some(identity)
 }
 
 impl Replacement<'_> {
     pub(super) fn requires_choice(&self) -> bool {
-        matches!(&self.target, Target::ProjectCodeChoice)
+        matches!(&self.target, Target::Family(_))
     }
 
     pub(super) fn matches(&self, fact: &Value) -> bool {
-        if !fact["preference"].is_null() {
-            return false;
-        }
-        self.matches_body(string(fact, "text"))
+        fact["preference"].is_null() && self.matches_body(string(fact, "text"))
     }
 
     pub(super) fn matches_body(&self, body: &str) -> bool {
-        let Some((subject, _)) = assignment(body) else {
+        let Some((label, _)) = assignment(body) else {
             return false;
         };
-        let subject = norm(subject);
         match &self.target {
-            Target::Named { label, .. } => {
-                subject.strip_prefix("the ").unwrap_or(&subject) == label
-            }
-            Target::ProjectCodeChoice => project_name(&subject, self.russian).is_some(),
+            Target::Named { label: named, .. } => memory_label(&norm(label)) == named,
+            Target::Family(fields) => family_identity(label, fields).is_some(),
         }
     }
 
-    pub(super) fn matches_project_reply(&self, fact: &Value, reply: &str) -> bool {
-        if !self.requires_choice() || !fact["preference"].is_null() {
+    pub(super) fn matches_reply(&self, fact: &Value, reply: &str) -> bool {
+        let Target::Family(fields) = &self.target else {
             return false;
-        }
+        };
+        let Some((label, _)) = assignment(string(fact, "text")) else {
+            return false;
+        };
+        let Some(identity) = family_identity(label, fields) else {
+            return false;
+        };
         let reply = norm(reply.trim().trim_end_matches(['.', '!']));
+        let reply = ["for ", "about ", "у ", "для ", "про "]
+            .iter()
+            .find_map(|prefix| reply.strip_prefix(prefix))
+            .unwrap_or(&reply);
         if matches!(
-            reply.as_str(),
+            reply,
             "no" | "not" | "cancel" | "stop" | "нет" | "не" | "отмена" | "отмени" | "стоп"
         ) {
             return false;
         }
-        let qualifiers = if self.russian {
-            &["у проекта ", "проекта ", "проект "][..]
-        } else {
-            &["for the project ", "for project ", "for ", "project "][..]
-        };
-        let selector = qualifiers
-            .iter()
-            .find_map(|p| reply.strip_prefix(p))
-            .unwrap_or(&reply);
-        let Some((subject, _)) = assignment(string(fact, "text")) else {
-            return false;
-        };
-        project_name(&norm(subject), self.russian) == Some(selector)
+        let reply = memory_label(reply);
+        let selector = reply
+            .split_whitespace()
+            .filter(|word| {
+                !fields
+                    .iter()
+                    .any(|field| super::terms(word) == [field.as_str()])
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        // A whole name is required. A value or workspace name supplies no alias.
+        reply == identity || selector == identity
     }
 
     pub(super) fn apply(&self, fact: &Value, args: &Value) -> Option<String> {
         let body = string(fact, "text");
-        let (subject, old) = assignment(body)?;
+        let (label, old) = assignment(body)?;
         let supplied = string(args, "quote");
         if !self.matches(fact)
-            || whole(subject, old)
+            || whole(label, old)
             || !args["sourceCitation"].is_null()
             || ["attributes", "previous"].iter().any(|field| {
                 !args[*field].is_null()
@@ -368,25 +466,15 @@ impl Replacement<'_> {
         {
             return None;
         }
-        let old_normal = norm(old);
         if let Target::Named {
             previous: Some(previous),
             ..
         } = &self.target
         {
-            // Russian codes may be declined after «с». Avoid fuzzy matching
-            // the label, and accept a genitive form only for a project code.
-            if previous != &old_normal
-                && !(self.russian
-                    && norm(subject).starts_with("код проекта ")
-                    && old_normal.ends_with(|c| "бвгджзклмнпрстфхцчшщ".contains(c))
-                    && previous.strip_suffix('а') == Some(old_normal.as_str()))
-            {
+            if *previous != old && !(self.russian && binding::previous_genitive(old, previous)) {
                 return None;
             }
         }
-        // A stored field that covers the literal value must use the typed
-        // patch path so the text and structured attributes agree.
         if fact["attributes"].as_object().is_none_or(|fields| {
             fields.iter().any(|(field, attr)| {
                 attr.as_str().is_none_or(|value| {
@@ -396,13 +484,14 @@ impl Replacement<'_> {
                             && super::date_forms(value).iter().any(|v| whole(v, old))
                 })
             })
-        }) || has(subject, &[" и ", " and ", ";", ". "])
+        }) || has(label, &[" и ", " and ", ";", ". "])
         {
             return None;
         }
-        let end = body.trim_end_matches(['.', '!']).len();
+        // assignment() returned a literal slice of this body.
+        let start = old.as_ptr() as usize - body.as_ptr() as usize;
         let mut updated = body.to_owned();
-        updated.replace_range(end - old.len()..end, self.next);
+        updated.replace_range(start..start + old.len(), self.next);
         (updated.chars().count() <= 2000).then_some(updated)
     }
 }

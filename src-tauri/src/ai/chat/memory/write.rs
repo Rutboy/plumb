@@ -266,30 +266,29 @@ fn eligible(m: &Session, f: &Value, a: &Value) -> Option<(String, bool)> {
             .collect::<Vec<_>>();
         let text = norm(&format!("{} {}", string(f, "text"), f["attributes"]));
         for pair in words.windows(2) {
-            if matches!(
-                pair[0],
-                "проект" | "проекте" | "проекта" | "проекту" | "проектом" | "project"
-            ) && !matches!(
-                pair[1],
-                "на" | "до"
-                    | "в"
-                    | "к"
-                    | "по"
-                    | "за"
-                    | "с"
-                    | "и"
-                    | "теперь"
-                    | "переносим"
-                    | "перенесли"
-                    | "запускаем"
-                    | "to"
-                    | "on"
-                    | "by"
-                    | "from"
-                    | "is"
-                    | "and"
-                    | "deadline"
-            ) && !whole(&text, pair[1])
+            if project_qualifier(pair[0])
+                && !matches!(
+                    pair[1],
+                    "на" | "до"
+                        | "в"
+                        | "к"
+                        | "по"
+                        | "за"
+                        | "с"
+                        | "и"
+                        | "теперь"
+                        | "переносим"
+                        | "перенесли"
+                        | "запускаем"
+                        | "to"
+                        | "on"
+                        | "by"
+                        | "from"
+                        | "is"
+                        | "and"
+                        | "deadline"
+                )
+                && !whole(&text, pair[1])
             {
                 return None;
             }
@@ -861,6 +860,13 @@ fn mutate(db: &Connection, e: &Evidence, a: &Value, action: &str) -> Result<Outc
                 return failed("ATTRIBUTES_REQUIRED");
             }
             f = old.clone();
+            if let Some((field, previous)) = replacement::typed_previous(&m.request, old, a) {
+                // This is the verified preimage for patch(), not a separate
+                // write. A failed patch or stale revision persists neither.
+                f["attributes"][field] = json!(previous);
+            } else if replacement::needs_typed_previous(&m.request, old, a) {
+                return failed("PATCH_UNCLEAR");
+            }
             if !patch(db, a, evidence, &mut f, false) {
                 return failed("PATCH_UNCLEAR");
             }

@@ -1368,6 +1368,8 @@ fn literal_memory_review_checks_cancellation_around_apostrophes_and_quotes() {
         ("Translate \"the morning greeting.", "FAILED"),
         ("Translate ‘the morning greeting.", "FAILED"),
         ("Translate 'the morning greeting.", "FAILED"),
+        ("Rewrite the introduction.", "SUCCEEDED"),
+        ("Перескажи сообщение.", "SUCCEEDED"),
         ("Translate Sam's message.", "SUCCEEDED"),
         ("Translate Sam’s message.", "SUCCEEDED"),
         ("Translate Samʼs message.", "SUCCEEDED"),
@@ -1546,6 +1548,282 @@ fn qa_answer_project_code_recall_keeps_names_and_workspaces_distinct() {
     let incomplete = begin_memory(db, prompt, &ws);
     assert!(incomplete.memory.truncated);
     assert!(incomplete.memory.candidates.is_empty());
+}
+
+#[test]
+fn stage52_general_literal_replacement_checks_a_multiword_slot() {
+    for (before, prompt, after) in [
+        ("the North Hall backdrop color is Deep Ocean Blue", "Update the North Hall backdrop color in memory from Deep Ocean Blue to Warm Sand Beige.", "the North Hall backdrop color is Warm Sand Beige"),
+        ("покрытие северного крыла — темный орех", "Замени в памяти покрытие северного крыла с темного ореха на светлый дуб.", "покрытие северного крыла — светлый дуб"),
+    ] {
+        let (_dir, live) = library();
+        let db = &live.db;
+        let ws = workspace(db);
+        let original = save(db, before, &ws);
+        let mut next = begin_memory(db, prompt, &ws);
+        let receipt = op(db, &mut next, "edit", json!({"action":"save","targetCitation":"c33"}));
+        assert_eq!(receipt["code"], "UPDATED", "{prompt}: {receipt}");
+        assert_eq!(receipt["fact"], original["fact"]);
+        let value: String = db.query_row("SELECT body FROM memory_facts", [], |r| r.get(0)).unwrap();
+        assert_eq!(value, after);
+    }
+}
+
+#[test]
+fn stage52_general_scoped_recall_uses_the_named_field_not_its_value() {
+    for (target, neighbor, question) in [
+        (
+            "the North Hall backdrop color is Deep Blue",
+            "the South Hall backdrop color is North Hall",
+            "Can you recall the North Hall backdrop color?",
+        ),
+        (
+            "покрытие северного крыла — темный орех",
+            "покрытие южного крыла — северное крыло",
+            "Что ты помнишь о покрытии северного крыла?",
+        ),
+    ] {
+        let (_dir, live) = library();
+        let db = &live.db;
+        let ws = workspace(db);
+        save(db, target, &ws);
+        save(db, neighbor, &ws);
+        let e = begin_memory(db, question, &ws);
+        assert_eq!(e.memory.candidates.len(), 1, "{question}");
+        assert_eq!(e.memory.candidates[0]["text"], target);
+    }
+}
+
+#[test]
+fn stage52_general_typed_previous_needs_the_actual_field_and_value() {
+    let (_dir, live) = library();
+    let db = &live.db;
+    let ws = workspace(db);
+    let before = "the rehearsal status is Ready for review";
+    let prompt =
+        "Update the rehearsal status in memory from Ready for review to Pending final approval.";
+    let receipt = save(db, before, &ws);
+    for (field, old) in [("actor", "Ready for review"), ("status", "review")] {
+        let mut edit = begin_memory(db, prompt, &ws);
+        let result = op(
+            db,
+            &mut edit,
+            "typed",
+            json!({
+                "action":"save","targetCitation":"c33",
+                "attributes":{field:"Pending final approval"},"previous":{field:old}
+            }),
+        );
+        assert_eq!(result["status"], "FAILED", "{result}");
+    }
+    let mut omitted = begin_memory(db, prompt, &ws);
+    let result = op(
+        db,
+        &mut omitted,
+        "initial",
+        json!({
+            "action":"save","targetCitation":"c33","attributes":{"status":"Pending final approval"}
+        }),
+    );
+    assert_eq!(result["code"], "PATCH_UNCLEAR", "{result}");
+    let replay = op(
+        db,
+        &mut omitted,
+        "without-target",
+        json!({
+            "action":"save","quote":"Pending final approval"
+        }),
+    );
+    assert_eq!(replay["status"], "FAILED");
+    assert_eq!(count(db, "memory_changes"), 1);
+    let mut edit = begin_memory(db, prompt, &ws);
+    let result = op(
+        db,
+        &mut edit,
+        "typed",
+        json!({
+            "action":"save","targetCitation":"c33",
+            "attributes":{"status":"Pending final approval"},"previous":{"status":"Ready for review"}
+        }),
+    );
+    assert_eq!(result["code"], "UPDATED", "{result}");
+    assert_eq!(result["fact"], receipt["fact"]);
+    assert!(db.prepare("SELECT 1 FROM memory_facts WHERE body='the rehearsal status is Pending final approval' AND attributes->>'status'='Pending final approval' AND revision=2").unwrap().exists([]).unwrap());
+}
+
+#[test]
+fn stage52_general_recall_preserves_prose_and_rejects_an_incomplete_assignment_name() {
+    let (_dir, live) = library();
+    let db = &live.db;
+    let ws = workspace(db);
+    save(db, "lumen north finish is Warm Gold", &ws);
+    save(db, "Maya coordinates the weekend exhibition", &ws);
+    save(db, "Ilya installs displays for the weekend exhibition", &ws);
+    let incomplete = begin_memory(db, "What do you recall about the Lumen finish?", &ws);
+    assert!(incomplete.memory.candidates.is_empty());
+    let exact = begin_memory(db, "What do you recall about the Lumen North finish?", &ws);
+    assert_eq!(exact.memory.candidates.len(), 1);
+    let prose = begin_memory(db, "What do you recall about the weekend exhibition?", &ws);
+    assert_eq!(prose.memory.candidates.len(), 2);
+}
+
+#[test]
+fn stage52_general_does_not_store_alternatives_or_superseded_values() {
+    let (_dir, live) = library();
+    let db = &live.db;
+    let ws = workspace(db);
+    save(db, "the mural palette is Lake Green", &ws);
+    save(db, "отделка фойе — зеленый мрамор", &ws);
+    for prompt in [
+        "Update the mural palette in memory from Lake Green to Red or Blue.",
+        "Update the mural palette in memory from Lake Green to Red but cancel this change.",
+        "Update the mural palette in memory from Lake Green to Red to Blue.",
+        "Update the mural palette in memory from Lake Green to \"Red\" but cancel \"this change\".",
+        "Замени в памяти отделку фойе с зеленого мрамора на Опал или Гранат.",
+        "Замени в памяти отделку фойе с зеленого мрамора на Опал но не меняй.",
+    ] {
+        let mut edit = begin_memory(db, prompt, &ws);
+        let selected = edit
+            .memory
+            .candidates
+            .iter()
+            .find(|f| {
+                f["text"] == "the mural palette is Lake Green"
+                    || f["text"] == "отделка фойе — зеленый мрамор"
+            })
+            .unwrap()["frame"]["citationId"]
+            .clone();
+        let result = op(
+            db,
+            &mut edit,
+            "edit",
+            json!({"action":"save","targetCitation":selected}),
+        );
+        assert_eq!(result["status"], "FAILED", "{prompt}: {result}");
+    }
+    assert_eq!(count(db, "memory_changes"), 2);
+}
+
+#[tokio::test]
+async fn stage52_general_clarification_selects_the_exact_name_among_three_fields() {
+    let (dir, live) = library();
+    let db = &live.db;
+    let ws = workspace(db);
+    save(
+        db,
+        "the Cedar Atrium delivery label is Standard Freight",
+        &ws,
+    );
+    save(
+        db,
+        "the Linden Arcade delivery label is Evening Dispatch",
+        &ws,
+    );
+    save(db, "the North Depot delivery label is Cedar Atrium", &ws);
+    let p = Provider::OpenAI;
+    let initial = create_run(
+        db,
+        "Change one of the three delivery labels to Weekend Parcel Service.",
+        "ALL_SPACES",
+        p,
+    );
+    let store = Mutex::new(live);
+    let service = configured(&dir, p).await;
+    scripted_run(
+        &store,
+        &service,
+        initial,
+        vec![assistant("Which delivery label?")],
+    )
+    .await;
+    let next = Uuid::new_v4();
+    {
+        let db = &store.lock().unwrap().db;
+        assert_eq!(count(db, "memory_changes"), 3);
+        admit(
+            db,
+            next_turn(initial, initial, next, "For Cedar Atrium.", false),
+            p,
+        )
+        .unwrap();
+    }
+    let wire = scripted_run(
+        &store,
+        &service,
+        next,
+        vec![tool(
+            "patch",
+            json!({"action":"save","targetCitation":"c33","finish":true}),
+        )],
+    )
+    .await;
+    assert!(wire[0].to_string().contains("resolved_memory_request"));
+    let db = &store.lock().unwrap().db;
+    assert_eq!(count(db, "memory_changes"), 4);
+    let changed: String = db
+        .query_row("SELECT body FROM memory_facts WHERE revision=2", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(
+        changed,
+        "the Cedar Atrium delivery label is Weekend Parcel Service"
+    );
+}
+
+#[test]
+fn stage52_general_does_not_replace_a_compound_preimage() {
+    for (before, update) in [
+        (
+            "the mural palette is Lake Green and the lobby trim is Blue",
+            "Update the mural palette in memory to Red.",
+        ),
+        (
+            "отделка фойе — зеленый мрамор и обод — синий",
+            "Измени в памяти отделку фойе на светлый дуб.",
+        ),
+        (
+            "the mural palette is Red and Blue",
+            "Update the mural palette in memory to Lake Green.",
+        ),
+    ] {
+        let (_dir, live) = library();
+        let db = &live.db;
+        let ws = workspace(db);
+        save(db, before, &ws);
+        let mut edit = begin_memory(db, update, &ws);
+        let result = op(
+            db,
+            &mut edit,
+            "edit",
+            json!({"action":"save","targetCitation":"c33"}),
+        );
+        assert_eq!(result["status"], "FAILED", "{result}");
+        let body: String = db
+            .query_row("SELECT body FROM memory_facts", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(body, before);
+        assert_eq!(count(db, "memory_changes"), 1);
+    }
+    let (_dir, live) = library();
+    let db = &live.db;
+    let ws = workspace(db);
+    save(
+        db,
+        "the mural status is Ready and the lobby trim is Blue",
+        &ws,
+    );
+    let mut typed = begin_memory(db, "Update the mural status in memory to Approved.", &ws);
+    let result = op(
+        db,
+        &mut typed,
+        "edit",
+        json!({
+            "action":"save","targetCitation":"c33","attributes":{"status":"Approved"}
+        }),
+    );
+    assert_eq!(result["code"], "PATCH_UNCLEAR", "{result}");
+    assert_eq!(count(db, "memory_changes"), 1);
 }
 
 #[test]

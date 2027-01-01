@@ -244,7 +244,7 @@ pub(super) fn resolve(db: &Connection, run: &str, reply: &str) -> Result<Option<
         }
     }
     if let Some(replacement) = literal.filter(|request| request.requires_choice()) {
-        // The value and workspace name never identify a project. Require
+        // The value and workspace name never identify a field. Require
         // exactly one live assignment with the requested name on its left.
         if ordinal(&norm(reply.trim().trim_end_matches(['.', '!']))).is_some() {
             return Ok(None);
@@ -255,8 +255,7 @@ pub(super) fn resolve(db: &Connection, run: &str, reply: &str) -> Result<Option<
             let Some(candidate) = fact(db, string(item, "id"), &spaces)? else {
                 return Ok(None);
             };
-            if replacement.matches_project_reply(&candidate, reply)
-                && selected.replace(candidate).is_some()
+            if replacement.matches_reply(&candidate, reply) && selected.replace(candidate).is_some()
             {
                 return Ok(None);
             }

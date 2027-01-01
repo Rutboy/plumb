@@ -580,7 +580,7 @@ pub(super) fn route(
         && !e.private()
         && e.records.is_empty()
         && e.media.is_empty()
-        && e.memory.named_code_recall()
+        && e.memory.scoped_recall()
     {
         return Route::Local(
             if ru {

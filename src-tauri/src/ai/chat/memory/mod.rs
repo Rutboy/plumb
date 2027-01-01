@@ -1,9 +1,10 @@
 //! Library memory. Only the native worker may present USER or canonical evidence.
+mod binding;
 mod clarification;
 mod intent;
 #[cfg(test)]
 mod intent_cases;
-mod project_recall;
+mod recall;
 mod replacement;
 mod store;
 mod write;
@@ -106,14 +107,15 @@ impl Session {
     pub fn requires_support(&self, answer: &str) -> bool {
         self.searched
             || self.recall()
+            || self.scoped_recall()
             || self
                 .candidates
                 .iter()
                 .any(|f| f["frame"]["kind"] == "memory" && score(f, answer) > 0)
     }
 
-    pub(super) fn named_code_recall(&self) -> bool {
-        project_recall::Query::parse(&self.request).is_some()
+    pub(super) fn scoped_recall(&self) -> bool {
+        recall::Query::parse(&self.request).is_some()
     }
 }
 
@@ -272,7 +274,7 @@ pub fn search(db: &Connection, e: &mut Evidence, q: &str, initial: bool) -> Resu
         let spaces = context::load(db, &m.run)?.spaces;
         let ask = preference_question(&norm(&m.request));
         let recall = m.recall();
-        let project = project_recall::Query::parse(&m.request);
+        let scoped = recall::Query::parse(&m.request);
         m.searched |= !initial && !forget;
         let mut ids = Vec::new();
         if initial || ask || forget {
@@ -297,13 +299,13 @@ pub fn search(db: &Connection, e: &mut Evidence, q: &str, initial: bool) -> Resu
                 ],
             )
         {
-            let tokens = project.as_ref().map_or_else(
+            let tokens = scoped.as_ref().map_or_else(
                 || terms(if forget { &m.request } else { q }),
-                project_recall::Query::prefixes,
+                recall::Query::prefixes,
             );
-            let ranked = ranked(db, &spaces, &tokens, recall && !forget && project.is_none())?;
-            if project.is_some() && ranked.len() > 12 {
-                // A second project with the same name may be beyond the FTS ceiling.
+            let ranked = ranked(db, &spaces, &tokens, recall && !forget && scoped.is_none())?;
+            if scoped.is_some() && ranked.len() > 12 {
+                // A second fact with the same name may be beyond the FTS ceiling.
                 m.truncated = true;
             } else {
                 ids.extend(ranked);
@@ -318,19 +320,28 @@ pub fn search(db: &Connection, e: &mut Evidence, q: &str, initial: bool) -> Resu
                 facts.push((id, f));
             }
         }
-        let project_fact = project.as_ref().and_then(|query| {
-            let mut matches = facts
+        let named_assignments = scoped.as_ref().map(|query| {
+            facts
                 .iter()
-                .filter(|(_, f)| query.matches(string(f, "text")));
-            let (id, _) = matches.next()?;
-            // Inflection and identical names across workspaces cannot
-            // distinguish competing code assignments.
-            matches.next().is_none().then(|| id.clone())
+                .filter(|(_, f)| {
+                    replacement::split_assignment(string(f, "text")).is_some() && query.matches(f)
+                })
+                .take(2)
+                .count()
         });
         for (id, f) in facts {
-            if project.is_some() && f["preference"].is_null() && project_fact.as_ref() != Some(&id)
-            {
-                continue;
+            if let Some(query) = &scoped {
+                // Competing assignments cannot identify a named fact.
+                // Several prose results may independently describe the
+                // same subject; each still needs the full request terms.
+                let assignment = replacement::split_assignment(string(&f, "text")).is_some();
+                if f["preference"].is_null()
+                    && (named_assignments == Some(2)
+                        || !query.matches(&f)
+                        || named_assignments == Some(1) && !assignment)
+                {
+                    continue;
+                }
             }
             if forget && m.selected.is_none() && score(&f, &m.request) == 0 {
                 continue;
