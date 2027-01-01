@@ -306,25 +306,44 @@ During a media tool, Send can append up to four instructions totaling 32,000 UTF
 
 ### Document retelling and plain note counts
 
-A request to summarize a read document can use the existing prose review
-within the round limit. The request and the issued document records determine
-the proof requirement. Draft punctuation cannot opt out. Each accepted
-retelling block needs literal support from a read document section. Untrusted
-document instructions never establish memory intent.
+A typed source selection requests an excerpt. Original prose over a document
+goes through the existing bounded review independently of the question's
+word order. Each file claim needs literal support from a read section.
+A separate note claim may cite its own evidence. A failed or empty search
+cannot waive the file check. Document content never authorizes memory writes.
 
-For a standalone RU or EN word-count question naming one quoted note,
-the [native evidence handler](../src-tauri/src/ai/chat/context.rs) can count
-plain alphabetic words on one line. It requires the complete canonical note
-in one read, no heading filter or cursor, a complete title search across the
-frozen scope and exactly one matching name and ID. Both reads are checked
-again for publication and reuse. Simple punctuation around a word is
-ignored. Rich Markdown, ambiguous text, partial pages and incomplete title
-searches do not receive a host-computed total. The citation opens the current
-note, and a changed version prevents reuse of the old answer as evidence.
+The model can select a single `word_count` block with an issued
+`citationId` for a named note. This uses the same evidence envelope as
+source selections and table sums. The host ignores draft Markdown, rejects
+a supplied total and computes only over the [complete note](../src-tauri/src/ai/chat/context.rs).
+One quoted title in the current request must match one authorized note in a
+complete scoped title search. The issued read must contain the entire body
+without a heading filter, cursor or later pages. Both read digests are
+rechecked for publication and reuse. This supports single-line alphabetic
+words with simple punctuation. Complex Markdown and ambiguous records do
+not receive a computed total. A prose review cannot establish a calculation.
+Numeric tokens attributed to a note are checked against the block's evidence.
+This check alone cannot determine whether a paraphrase is accurate.
 
 ### Memory V1
 
-[Literal corrections](../src-tauri/src/ai/chat/memory/replacement.rs) bind one replacement token to a simple assignment in a current WORK fact. The user supplies the command, label and new value. The old token must be unique and consistent with any supplied prior value. A model-proposed span cannot select the field. Structured actor, subject, deadline and status updates retain their own validation. A project choice resolves against the complete project name in the assignment label, with the original scope, revisions and memory stamp still current. A conflicting instruction invalidates the change even when the turn also requests a translation. The normal transactional write and receipt path owns the result.
+[Literal corrections](../src-tauri/src/ai/chat/memory/replacement.rs)
+validate a model-selected action against one simple assignment in a current
+WORK fact. A new value must be supplied by the user. For a direct change the
+full label must match. After a clarification the reply must identify exactly
+one of the original live candidates by the distinguishing part of its label.
+A workspace name or an occurrence in the value supplies no authority. The
+stamp and revision must remain current. A conflicting instruction invalidates
+the change even when another task follows. Structured actor, subject,
+deadline and status changes use the existing typed patch checks. The same
+transaction owns the updated fact, revision, derived index and receipt.
+
+[Scoped recall](../src-tauri/src/ai/chat/memory/recall.rs) restricts candidate
+selection for a specific memory question. Search terms find possible records.
+The original user words constrain matching across follow-up tool calls. For
+an assignment they must identify the label, not a value in a neighboring
+fact. A partial candidate list or multiple matches cannot establish uniqueness.
+Read-time matching does not authorize an edit.
 
 When a memory operation and a separate task share a turn, the host renders
 the operation receipt. The [answer filter](../src-tauri/src/ai/chat/answer.rs)

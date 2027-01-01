@@ -1,6 +1,6 @@
 # R09 · Сравнение Memory V1 на живых моделях
 
-[Наблюдения этапа 5.1 по диалогам](external-memory-observations.csv) и [границы повторной проверки](release-validation.md#stage-51-external-integrations). Критерии ниже сохранены.
+[Наблюдения этапа 5.1 по диалогам](external-memory-observations.csv) и [границы повторной проверки](release-validation.md#stage-51-external-integrations). Критерии ниже сохранены. [План 5.3](release-validation.md#minimum-external-checks-for-stage-53) использует те же номера и отделяет проверку ответов от проверки операций.
 
 Контракт КакДела 3352679a0c42151764ebebb6d788dff994d4bc78, docs/ai-chat-memory.md и lib/ai/chat/memory-decision.ts. Сопоставление с Plumb 0.19.0, 7e3f2cc84411de89abb7012219eb1018c913bdb2. Зафиксировано до обращения к моделям. Результаты и ограничения приведены в [журнале приёмки](release-validation.md#external-integrations-in-0190-and-0191).
 
