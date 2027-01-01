@@ -452,7 +452,14 @@ export type StorageReport = {
   sharedBytes: number | null;
   unassignedBytes: number | null;
   partial: boolean;
-  cleanup: { token: string | null; bytes: number | null; fileCount: number; blocked: string | null };
+  cleanup: {
+    totalCount: number | null;
+    totalBytes: number | null;
+    token: string | null;
+    bytes: number | null;
+    fileCount: number;
+    blocked: string | null;
+  };
 };
 export type CleanupResult = { removedBytes: number; removedFiles: number; skippedFiles: number; failedFiles: number };
 

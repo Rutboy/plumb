@@ -127,6 +127,19 @@ export function StorageSection({
     if (plan.blocked || plan.bytes === null || (plan.fileCount > 0 && !token))
       return ru ? "Безопасность очистки не подтверждена." : "Could not verify safe cleanup.";
     if (!token) return ru ? "Файлы для очистки не найдены." : "No unused files found.";
+    if (plan.totalCount !== null && plan.totalCount > plan.fileCount) {
+      return ru ? (
+        <>
+          Всего файлов · {plan.totalCount} ({size(plan.totalBytes, ru)}). За один раз можно удалить до {plan.fileCount}{" "}
+          ({size(plan.bytes, ru)}). Затем повторите анализ.
+        </>
+      ) : (
+        <>
+          {plan.totalCount} files in total ({size(plan.totalBytes, ru)}). Remove up to {plan.fileCount} (
+          {size(plan.bytes, ru)}) at a time, then analyze again.
+        </>
+      );
+    }
     return (
       <>
         {ru ? "Файлов" : "Files"} · {plan.fileCount}. {ru ? "Можно освободить до" : "Up to"} {size(plan.bytes, ru)}

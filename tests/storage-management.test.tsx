@@ -21,7 +21,7 @@ const report: StorageReport = {
   sharedBytes: 4000,
   unassignedBytes: 1000,
   partial: false,
-  cleanup: { blocked: null, token: "one", fileCount: 2, bytes: 1000 },
+  cleanup: { totalCount: 2, totalBytes: 1000, blocked: null, token: "one", fileCount: 2, bytes: 1000 },
 };
 const click = async (name: string) => fireEvent.click(await screen.findByRole("button", { name }));
 it("shows logical bytes and unknown free space, requires analysis, invalidates a changed plan", async () => {
@@ -56,6 +56,20 @@ it("requires a fresh token after cancellation and reports actual removed, retain
   expect(screen.getByRole("status")).toHaveTextContent("Сохранено · 1");
   expect(onCleanup.mock.calls).toEqual([["one"], ["two"]]);
 });
+it("distinguishes all reclaimable bytes from the batch submitted for approval", async () => {
+  vi.spyOn(local, "storageReport").mockResolvedValue({
+    ...report,
+    cleanup: { ...report.cleanup, totalBytes: 301000, totalCount: 98, fileCount: 96 },
+  });
+  render(<StorageSection language="en" refresh={0} busy={false} onCleanup={vi.fn()} />);
+  await screen.findByText("Studio");
+  await click("Analyze");
+  await screen.findByText(/98 files/);
+  expect(screen.getByRole("status")).toHaveTextContent("301 KB");
+  expect(screen.getByRole("status")).toHaveTextContent("96");
+  expect(screen.getByRole("status")).toHaveTextContent("1 KB");
+});
+
 it("never authorizes removal with a partial report, even when it contains a token", async () => {
   vi.spyOn(local, "storageReport")
     .mockRejectedValueOnce("file")
