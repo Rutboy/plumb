@@ -91,19 +91,22 @@ it("preserves the original editor through note and workspace changes, with activ
   expect(removed).toHaveBeenCalledWith(original.dataset.instance);
 });
 
-it("retains a journal editor when a draft receives its persisted identifier", async () => {
+it("keeps a journal draft under its original identifier and never attaches it to a new note for the same day", async () => {
   const source = { workspace: "work", id: "draft", day: "2026-03-19" };
-  const panel = (id: string) => (
+  const panel = (id: string, title?: string) => (
     <NoteMediaStage>
-      <NoteMediaSlot source={{ ...source, id }}>{() => <input aria-label="Journal text" />}</NoteMediaSlot>
+      <NoteMediaSlot source={{ ...source, id, title }}>{() => <input aria-label="Journal text" />}</NoteMediaSlot>
     </NoteMediaStage>
   );
   await act(async () => root.render(panel(source.id)));
   const input = host.querySelector("input")!;
   input.value = "Unsent text";
-  await act(async () => root.render(panel("stored")));
+  await act(async () => root.render(panel("draft", "Saved")));
   expect(host.querySelector("input")).toBe(input);
   expect(input.value).toBe("Unsent text");
+  await act(async () => root.render(panel("another-note", "Replacement")));
+  expect(host.querySelector("input")).not.toBe(input);
+  expect(host.querySelector("input")?.value).toBe("");
 });
 
 it("keeps a cancelled native transfer active until the transport acknowledges it", async () => {

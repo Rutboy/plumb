@@ -1,0 +1,188 @@
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { ComponentProps } from "react";
+import type { Attachment, Note, Snapshot } from "@/model";
+import { NoteView } from "@/note-view";
+import { local } from "@/platform";
+import { BackgroundMediaStatus, mediaSourcesActive, NoteMediaSlot, NoteMediaStage } from "./background-media";
+
+vi.mock("@/components/journal/shared/journal-controller", () => ({
+  useJournalController: () => ({}),
+}));
+vi.mock("./native-file-drop", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./native-file-drop")>();
+  const captureNativeDrop: typeof actual.captureNativeDrop = (view, { ticket }) => {
+    const position = view.state.doc.content.size;
+    return {
+      audioOnly: false,
+      block: { id: ticket, kind: "file", from: position, to: position },
+      image: { id: ticket, kind: "images", from: position, to: position },
+      widget: undefined,
+    };
+  };
+  return { ...actual, captureNativeDrop };
+});
+
+beforeEach(() => {
+  Object.defineProperty(Range.prototype, "getClientRects", {
+    configurable: true,
+    value: () => [],
+  });
+  Object.defineProperty(Range.prototype, "getBoundingClientRect", {
+    configurable: true,
+    value: () => new DOMRect(),
+  });
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+});
+afterEach(async () => {
+  cleanup();
+  await Promise.resolve();
+  Reflect.deleteProperty(Range.prototype, "getClientRects");
+  Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+const original: Note = {
+  id: "original",
+  title: "Original",
+  markdown: "Original text",
+  revision: 1,
+  updatedAt: "",
+  area: "notes",
+  deletedAt: null,
+  day: null,
+  folderId: null,
+};
+const file: Attachment = {
+  id: "00000000-0000-4000-8000-000000000001",
+  filename: "receipt.pdf",
+  name: "receipt.pdf",
+  size: 12,
+  kind: "file",
+};
+
+async function parkWithPendingImport(note = original, ensureNote?: () => Promise<string>) {
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new DOMException("Test profile denies writes", "SecurityError");
+  });
+  let finishImport!: (files: Attachment[]) => void;
+  const importPending = new Promise<Attachment[]>((resolve) => {
+    finishImport = resolve;
+  });
+  vi.spyOn(local, "importDrop").mockReturnValue(importPending);
+  const guard: ComponentProps<typeof NoteView>["guard"] = { current: undefined };
+  const dropFiles: ComponentProps<typeof NoteView>["dropFiles"] = { current: undefined };
+  const onRecovered = vi.fn();
+  const panel = (source?: Note) => (
+    <NoteMediaStage>
+      <BackgroundMediaStatus language="en" navigate={vi.fn()} canNavigate={() => Boolean(source)} />
+      {source ? (
+        <NoteMediaSlot source={{ workspace: "workspace-a", id: source.id, day: source.day, title: source.title }}>
+          {(paused) => (
+            <NoteView
+              note={source}
+              workspace="workspace-a"
+              language="en"
+              paused={paused}
+              draft={Boolean(ensureNote)}
+              ensureNote={ensureNote}
+              folders={[]}
+              references={[]}
+              notes={[source]}
+              guard={guard}
+              dropFiles={dropFiles}
+              onSaved={vi.fn()}
+              onRecovered={onRecovered}
+              onOpen={vi.fn()}
+              onOpenDay={vi.fn()}
+              onCreateWikiNote={vi.fn()}
+              onSymbol={vi.fn()}
+              onInternalLink={vi.fn()}
+              onAction={vi.fn()}
+              onError={vi.fn()}
+            />
+          )}
+        </NoteMediaSlot>
+      ) : (
+        <main>Other workspace</main>
+      )}
+    </NoteMediaStage>
+  );
+  const mounted = render(panel(note));
+  await waitFor(() => expect(mounted.container.querySelector('[data-editor-state="ready"]')).toBeTruthy());
+  act(() => dropFiles.current?.({ ticket: "native-file", x: 0, y: 0 }));
+  expect(mediaSourcesActive()).toBe(true);
+  expect(await guard.current?.("navigation")).toBe(true);
+  mounted.rerender(panel());
+  await act(async () => finishImport([file]));
+  await screen.findByText("Could not save to the original note.");
+  return { mounted, panel, onRecovered };
+}
+
+it("preserves a parked revision conflict without localStorage until the editor saves the draft to history", async () => {
+  const updated = { ...original, revision: 2, markdown: "Another writer's text" };
+  vi.spyOn(local, "readVersion").mockResolvedValue(updated);
+  vi.spyOn(local, "saveNote").mockRejectedValue("conflict");
+  const keepSaved = vi.spyOn(local, "keepSaved").mockResolvedValue(4);
+  const { mounted, panel } = await parkWithPendingImport();
+  expect(mediaSourcesActive()).toBe(true);
+  expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  mounted.rerender(panel(updated));
+  const decision = await screen.findByRole("button", { name: "Keep saved version" });
+  await waitFor(() => expect(decision).not.toBeDisabled());
+  expect((screen.getByLabelText("Local version text") as HTMLTextAreaElement).value).toContain(file.name);
+  fireEvent.click(decision);
+  await screen.findByText("Draft kept in note history");
+  expect(keepSaved).toHaveBeenCalledOnce();
+  expect(keepSaved.mock.calls[0]?.[2].markdown).toContain(file.name);
+  expect(mediaSourcesActive()).toBe(false);
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+});
+
+it.each(["deleted", "day-already-exists"] as const)(
+  "never saves to a replacement note and creates one copy only when asked (%s)",
+  async (kind) => {
+    const save = vi.spyOn(local, "saveNote").mockRejectedValue("missing");
+    const read = vi.spyOn(local, "readVersion").mockResolvedValue(undefined);
+    const recover = vi.spyOn(local, "recoverCopy").mockResolvedValue(undefined);
+    vi.spyOn(local, "snapshot").mockImplementation(async () => {
+      const [, id, draft] = recover.mock.calls[0]!;
+      return {
+        notes: [{ ...original, ...draft, id, revision: 1 }],
+        folders: [],
+        references: [],
+        calendars: [],
+        events: [],
+      } satisfies Snapshot;
+    });
+    const draft = { ...original, id: "draft", day: "2026-03-19", revision: 0 };
+    const ensureNote = vi.fn(async () => "replacement-note");
+    const { onRecovered } =
+      kind === "deleted" ? await parkWithPendingImport() : await parkWithPendingImport(draft, ensureNote);
+    expect(mediaSourcesActive()).toBe(true);
+    expect(recover).not.toHaveBeenCalled();
+    if (kind === "deleted") {
+      expect(save).toHaveBeenCalledOnce();
+      expect(read).toHaveBeenCalledWith("workspace-a", original.id);
+    } else {
+      expect(ensureNote).toHaveBeenCalledOnce();
+      expect(save).not.toHaveBeenCalled();
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Save a copy" }));
+    await screen.findByText("Draft saved as a copy");
+    expect(recover).toHaveBeenCalledOnce();
+    expect(recover.mock.calls[0]?.[2].markdown).toContain(file.name);
+    expect(onRecovered).not.toHaveBeenCalled();
+    expect(screen.getByText("Other workspace")).toBeVisible();
+    expect(mediaSourcesActive()).toBe(false);
+  },
+);

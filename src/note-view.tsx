@@ -176,7 +176,8 @@ export function NoteView(props: Props) {
   }, [availableTargets]);
   const savedContent = useRef({ title: note.title, markdown: note.markdown, wikiBindings: note.wikiBindings });
   const restoringHistory = useRef<"preparing" | "applying" | undefined>(undefined);
-  const savedId = useRef<string | undefined>(undefined);
+  const [source] = useState(() => ({ id: note.id, ensureNote: props.ensureNote }));
+  const savedId = useRef<string | undefined>(props.draft ? undefined : source.id);
   const taskSource = useRef(note);
   const detachedTasks = useRef(new Map<string, ChecklistEntry>());
   const taskBindings = useRef<EditorTaskBinding[]>(checklist(note).map((m, ordinal) => ({ id: m.id, ordinal })));
@@ -217,13 +218,34 @@ export function NoteView(props: Props) {
   const [pendingDraft] = useState(() => recoveryWriter(workspace, note.id));
   const [conflict, setConflict] = useState(false);
   const mediaSaveConflict = useRef<"changed" | "stale" | undefined>(undefined);
+  const failedMediaSaves = useRef(new Set<(status: NoteMediaStatus) => void>());
+  const recoveringMedia = useRef(false);
+  function finishMediaSaves(phase: "done" | "copy" | "history") {
+    const pending = [...failedMediaSaves.current];
+    failedMediaSaves.current.clear();
+    pending.forEach((update) => update({ phase }));
+  }
+  function pauseForConflict(reason: NonNullable<typeof mediaSaveConflict.current>) {
+    session.pauseForConflict();
+    mediaSaveConflict.current = reason;
+    setConflict(true);
+  }
   const [session] = useState<Autosave>(
     () =>
       new Autosave(
         note.id,
         note,
         async (change, previousTitle, taskIds) => {
-          savedId.current ??= (await latest.current.ensureNote?.()) ?? latest.current.note.id;
+          if (!savedId.current) {
+            const created = (await source.ensureNote?.()) ?? source.id;
+            if (created !== source.id) {
+              // A daily note may already exist under another identity.
+              // The draft must never inherit that note's write authority.
+              pauseForConflict("changed");
+              throw Error("conflict");
+            }
+            savedId.current = source.id;
+          }
           const metadata = reconcileChecklist(
             taskSource.current,
             change.markdown,
@@ -252,9 +274,7 @@ export function NoteView(props: Props) {
                   stored.revision !== change.revision ||
                   (stored.taskEpoch ?? 0) !== taskEpoch
                 ) {
-                  session.pauseForConflict();
-                  mediaSaveConflict.current = !stored || stored.deletedAt ? "changed" : "stale";
-                  setConflict(true);
+                  pauseForConflict(!stored || stored.deletedAt ? "changed" : "stale");
                 }
               }
               throw error;
@@ -285,13 +305,18 @@ export function NoteView(props: Props) {
             audioEntryPending: latest.current.note.audioEntryPending && !audioDismissed.current,
             checklist: taskSource.current.checklist,
             taskEpoch: taskSource.current.taskEpoch,
-            id: savedId.current ?? latest.current.note.id,
+            id: source.id,
             revision,
             updatedAt: new Date().toISOString(),
           };
-          if (media?.paused()) {
-            window.dispatchEvent(new CustomEvent("plumb-media-saved", { detail: { workspace, id: saved.id } }));
-          } else latest.current.onSaved(saved, rename?.sources);
+          if (media?.paused()) notifyMediaSaved(saved.id);
+          else latest.current.onSaved(saved, rename?.sources);
+          if (
+            !mediaSaveConflict.current &&
+            !editorRuntime.current?.persistence.dirtySinceEmit &&
+            (current ?? draft) === session.currentDraft
+          )
+            finishMediaSaves("done");
         },
         pendingDraft,
       ),
@@ -352,7 +377,11 @@ export function NoteView(props: Props) {
     if (!restoringHistory.current && note.id === (savedId.current ?? taskSource.current.id)) applyVersion(note);
   }, [note]);
 
-  async function resolveConflict(stored: Note | undefined, keepLocal: boolean) {
+  function notifyMediaSaved(id: string) {
+    window.dispatchEvent(new CustomEvent("plumb-media-saved", { detail: { workspace, id } }));
+  }
+
+  async function resolveConflict(stored: Note | undefined, keepLocal: boolean, fromMediaStatus = false) {
     const draft = session.currentDraft;
     const localBindings = taskBindings.current;
     if (!stored) {
@@ -363,7 +392,11 @@ export function NoteView(props: Props) {
       const copy = next.notes.find((n) => n.id === id && !n.deletedAt);
       if (!copy || copy.title !== draft.title || copy.markdown !== draft.markdown || !applyVersion(copy, draft))
         throw Error("conflict");
-      latest.current.onRecovered(copy, next);
+      mediaSaveConflict.current = undefined;
+      setConflict(false);
+      finishMediaSaves("copy");
+      if (fromMediaStatus || media?.paused()) notifyMediaSaved(copy.id);
+      else latest.current.onRecovered(copy, next);
       return;
     }
     const { id, revision } = stored;
@@ -424,7 +457,9 @@ export function NoteView(props: Props) {
     receipt.current = null;
     mediaSaveConflict.current = undefined;
     setConflict(false);
-    latest.current.onSaved(selected, sources);
+    finishMediaSaves(keepLocal ? "done" : "history");
+    if (media?.paused()) notifyMediaSaved(selected.id);
+    else latest.current.onSaved(selected, sources);
   }
 
   function applyRenamedMarkdown(markdown: string, wikiTarget: string) {
@@ -554,9 +589,39 @@ export function NoteView(props: Props) {
         return !runtime.persistence.dirtySinceEmit && session.flush();
       })
       .catch(() => false);
-    if (saved) update({ phase: "done" });
-    else if (mediaSaveConflict.current === "changed") update({ phase: "changed" });
-    else update({ phase: "save-failed", retry: mediaSaveConflict.current ? undefined : () => void saveMedia(update) });
+    if (saved) {
+      failedMediaSaves.current.delete(update);
+      update({ phase: "done" });
+      finishMediaSaves("done");
+    } else {
+      failedMediaSaves.current.add(update);
+      showMediaSaveFailure(update);
+    }
+  }
+
+  function showMediaSaveFailure(update: (status: NoteMediaStatus) => void) {
+    update({
+      phase: "save-failed",
+      retry: mediaSaveConflict.current ? undefined : () => void saveMedia(update),
+      recover: mediaSaveConflict.current === "changed" ? () => void recoverMediaCopy() : undefined,
+    });
+  }
+
+  async function recoverMediaCopy() {
+    if (recoveringMedia.current || mediaSaveConflict.current !== "changed") return;
+    recoveringMedia.current = true;
+    for (const update of failedMediaSaves.current) update({ phase: "saving" });
+    try {
+      const runtime = editorRuntime.current;
+      runtime?.flush(true);
+      if (runtime?.persistence.dirtySinceEmit) throw Error("busy");
+      await resolveConflict(undefined, true, true);
+    } catch (error) {
+      for (const update of failedMediaSaves.current) showMediaSaveFailure(update);
+      latest.current.onError(error);
+    } finally {
+      recoveringMedia.current = false;
+    }
   }
 
   useEffect(() => {
@@ -997,7 +1062,15 @@ export function NoteView(props: Props) {
   }
 
   useEffect(() => {
-    if (props.paused) editor.current?.retireAI();
+    const current = editor.current;
+    if (!current) return;
+    if (props.paused) current.retireAI();
+    // The AI layer is hosted on document.body, outside the parked editor.
+    // Update its presentation after reattaching or removing the editor.
+    current.editor.action((ctx) => {
+      const view = ctx.get(editorViewCtx);
+      view.dispatch(view.state.tr.setMeta("addToHistory", false));
+    });
   }, [props.paused]);
 
   useEffect(() => {
@@ -1322,7 +1395,8 @@ export function NoteView(props: Props) {
               token: JSON.stringify([taskBindings.current, session.currentDraft.wikiBindings]),
             })}
             loadRemote={async () => {
-              const stored = await local.readVersion(workspace, savedId.current ?? note.id);
+              const candidate = await local.readVersion(workspace, source.id);
+              const stored = candidate?.deletedAt ? undefined : candidate;
               return {
                 source: stored,
                 unavailable: !stored,

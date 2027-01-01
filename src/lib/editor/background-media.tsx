@@ -20,13 +20,14 @@ export type NoteMediaSource = {
   workspaceName?: string;
 };
 
-type Phase = "importing" | "saving" | "done" | "failed" | "cancelled" | "changed" | "save-failed";
+type Phase = "importing" | "saving" | "done" | "failed" | "cancelled" | "changed" | "save-failed" | "copy" | "history";
 export type NoteMediaStatus = {
   phase: Phase;
   label?: string;
   replacement?: boolean;
   cancel?: () => void;
   retry?: () => void;
+  recover?: () => void;
   discard?: () => void;
 };
 type Task = NoteMediaStatus & { id: string; source: NoteMediaSource; entry?: Entry };
@@ -40,7 +41,8 @@ type Entry = {
 };
 
 const startPhase = { phase: "importing" } as const;
-const active = (task: Task) => task.phase === "importing" || task.phase === "saving" || Boolean(task.retry);
+const unresolved = (task: Task) => ["importing", "saving", "save-failed"].includes(task.phase);
+const active = (task: Task) => unresolved(task) || Boolean(task.retry);
 
 function createStage() {
   const entries = new Map<string, Entry>();
@@ -122,7 +124,7 @@ function createStage() {
       return update;
     },
     dismiss(task: Task) {
-      if (tasks.get(task.id) !== task || task.phase === "importing" || task.phase === "saving") return;
+      if (tasks.get(task.id) !== task || unresolved(task)) return;
       task.discard?.();
       tasks.delete(task.id);
       if (task.entry) prune(task.entry);
@@ -165,7 +167,7 @@ export function NoteMediaStage({ children }: { children: ReactNode }) {
 
 export function NoteMediaSlot({ source, children }: { source: NoteMediaSource; children: EditorContent }) {
   const stage = useContext(StageContext);
-  const key = JSON.stringify([source.workspace, source.day ? ["day", source.day] : ["note", source.id]]);
+  const key = JSON.stringify([source.workspace, source.id]);
   const slot = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const node = slot.current;
@@ -200,6 +202,8 @@ const labels = {
     "Исходная заметка или блок изменились. Файл не добавлен.",
   ],
   "save-failed": ["Could not save to the original note.", "Не удалось сохранить в исходную заметку."],
+  copy: ["Draft saved as a copy", "Черновик сохранён как копия"],
+  history: ["Draft kept in note history", "Черновик сохранён в истории заметки"],
   failed: ["Could not import the file", "Не удалось импортировать файл"],
   replacement: [
     "Could not replace the file. The original attachment was kept.",
@@ -246,7 +250,7 @@ function MediaStatusList({
         {tasks.map((task) => {
           const source = task.entry?.source ?? task.source;
           const title = source.title || source.day || t("Untitled");
-          const dismissible = task.phase !== "importing" && task.phase !== "saving";
+          const dismissible = !unresolved(task);
           return (
             <li key={task.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
               <div className="min-w-0 grow">
@@ -274,6 +278,11 @@ function MediaStatusList({
                 {task.retry && (
                   <Button size="compact" variant="outline" onClick={task.retry}>
                     {t("Retry")}
+                  </Button>
+                )}
+                {task.recover && (
+                  <Button size="compact" variant="outline" onClick={task.recover}>
+                    {t("Save a copy")}
                   </Button>
                 )}
                 {dismissible && (
