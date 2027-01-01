@@ -220,6 +220,22 @@ struct Syntax<'a> {
     names_memory: bool,
 }
 
+// Compare delimiters as words. Preserve the byte ranges and original
+// spelling of the user's operands even when case folding changes length.
+fn split_word<'a>(input: &'a str, separator: &str) -> Option<(&'a str, &'a str)> {
+    let mut rest = input;
+    while let Some((word, tail)) = rest.split_once(char::is_whitespace) {
+        if norm(word) == separator {
+            return Some((
+                input[..input.len() - rest.len()].trim_end(),
+                tail.trim_start(),
+            ));
+        }
+        rest = tail.trim_start();
+    }
+    None
+}
+
 fn command_syntax(clause: &str) -> Option<Syntax<'_>> {
     let clause = clause.trim().trim_end_matches(['.', '!']);
     if clause.chars().take(501).count() > 500 {
@@ -239,15 +255,15 @@ fn command_syntax(clause: &str) -> Option<Syntax<'_>> {
     };
     let clause = clause[verb.len()..].trim_start();
     let (leading, trailing, from, to) = if russian {
-        ("в памяти ", " в памяти", " с ", " на ")
+        ("в памяти ", " в памяти", "с", "на")
     } else {
-        ("in memory ", " in memory", " from ", " to ")
+        ("in memory ", " in memory", "from", "to")
     };
-    let (head, next, previous) = if let Some((head, tail)) = clause.split_once(from) {
-        let (previous, next) = tail.split_once(to)?;
+    let (head, next, previous) = if let Some((head, tail)) = split_word(clause, from) {
+        let (previous, next) = split_word(tail, to)?;
         (head, next, Some(previous))
     } else {
-        let (head, next) = clause.split_once(to)?;
+        let (head, next) = split_word(clause, to)?;
         (head, next, None)
     };
     let head = norm(head);
@@ -336,6 +352,16 @@ pub(super) fn typed_base(request: &str, fact: &Value, args: &Value) -> Option<Va
             .map(norm)
             .any(|word| super::independent_verb(&word))
     }) {
+        return None;
+    }
+    // An unrecognized command cannot turn an explicit pair of operands
+    // into an unconditional edit through the ordinary attribute path.
+    if explicit.is_none()
+        && [("from", "to"), ("с", "на")].into_iter().any(|(from, to)| {
+            let mut words = binding::words(request).map(norm);
+            words.any(|w| w == from) && words.any(|w| w == to)
+        })
+    {
         return None;
     }
     if explicit.is_none() {

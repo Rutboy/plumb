@@ -1649,20 +1649,24 @@ fn stage52_general_typed_previous_needs_the_actual_field_and_value() {
     assert_eq!(result["code"], "UPDATED", "{result}");
     assert_eq!(result["fact"], receipt["fact"]);
     assert!(db.prepare("SELECT 1 FROM memory_facts WHERE body='the rehearsal status is Pending final approval' AND attributes->>'status'='Pending final approval' AND revision=2").unwrap().exists([]).unwrap());
-    for previous in [Value::Null, json!({"status":"Pending final approval"})] {
-        let mut edit = begin_memory(
-            db,
-            "Update the rehearsal status in memory from Pending to Archived.",
-            &ws,
-        );
-        let result = op(
-            db,
-            &mut edit,
-            "mismatch",
-            json!({"action":"save","targetCitation":"c33",
+    for prompt in [
+        "Update the rehearsal status in memory FROM Pending to Archived.",
+        "Update the rehearsal status in memory from Pending to Archived.",
+        "Update the rehearsal status in memory from\tPending\tto Archived.",
+        "Update the rehearsal status in memory from Pending To Archived.",
+        "Can you update the rehearsal status in memory from Pending to Archived.",
+    ] {
+        for previous in [Value::Null, json!({"status":"Pending final approval"})] {
+            let mut edit = begin_memory(db, prompt, &ws);
+            let result = op(
+                db,
+                &mut edit,
+                "mismatch",
+                json!({"action":"save","targetCitation":"c33",
             "attributes":{"status":"Archived"}, "previous":previous}),
-        );
-        assert_eq!(result["status"], "FAILED", "{result}");
+            );
+            assert_eq!(result["status"], "FAILED", "{prompt} {result}");
+        }
     }
     assert_eq!(count(db, "memory_changes"), 2);
     let mut edit = begin_memory(
