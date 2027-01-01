@@ -27,6 +27,8 @@ import {
   type Library,
 } from "@/lib/transfer";
 
+import { normalizedSpaceName } from "@/lib/space";
+
 type Props = {
   disabled?: boolean;
   language: Language;
@@ -129,6 +131,18 @@ function TransferDialog({
     pending = useRef("");
   const complete = !!result || !!filename;
   const destinations = [...mapping.values()].map((d) => d.id);
+  const names = new Set(spaces.map((space) => normalizedSpaceName(space.name)));
+  const duplicateNames = new Set<string>();
+  for (const [source, destination] of mapping) {
+    if (!destination.name?.trim()) continue;
+    const key = normalizedSpaceName(destination.name);
+    if (names.has(key)) duplicateNames.add(source);
+    names.add(key);
+  }
+  const duplicateMessage = tr(
+    "Пространство с таким названием уже существует.",
+    "A workspace with this name already exists.",
+  );
   const shared = destinations.length !== new Set(destinations).size;
   const collisions = preview && library ? conflicts(preview, mapping, library) : 0;
   const issues = result?.issues ?? preview?.issues ?? [];
@@ -207,7 +221,8 @@ function TransferDialog({
         );
         return;
       }
-      if (!cancelled.current)
+      if (!cancelled.current && err === "space_name_conflict") fail(duplicateMessage);
+      else if (!cancelled.current)
         fail(
           err === "too_large"
             ? tr(
@@ -342,6 +357,7 @@ function TransferDialog({
   const ready = importing
     ? preview &&
       mapping.size > 0 &&
+      duplicateNames.size === 0 &&
       (!shared || merge) &&
       [...mapping.values()].every((d) => d.name === undefined || d.name.trim())
     : selected.length > 0;
@@ -457,10 +473,17 @@ function TransferDialog({
                           <Input
                             disabled={!!busy}
                             aria-label={tr("Название пространства", "Workspace name")}
+                            aria-invalid={duplicateNames.has(source)}
+                            aria-describedby={duplicateNames.has(source) ? "duplicate-" + source : undefined}
                             value={dest.name}
                             maxLength={200}
                             onChange={(e) => change(source, { ...dest, name: e.target.value })}
                           />
+                        )}
+                        {duplicateNames.has(source) && (
+                          <p id={"duplicate-" + source} role="alert" className="text-sm text-destructive">
+                            {duplicateMessage}
+                          </p>
                         )}
                       </div>
                     );

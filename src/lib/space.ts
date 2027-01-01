@@ -16,19 +16,19 @@ export function parseSpaceId(value: string): SpaceId {
 }
 
 export function spaceNameKey(value: string): string {
-  return normalizedName(spaceNameSchema.parse(value));
+  return normalizedSpaceName(spaceNameSchema.parse(value));
 }
 
 // Older native libraries can contain names outside the current input limits.
-function normalizedName(value: string) {
+export function normalizedSpaceName(value: string) {
   return value.trim().normalize("NFKC").toLocaleLowerCase("ru-RU");
 }
 
 export function spaceNameTaken(spaces: readonly SpaceSummary[], name: string, except?: string) {
   const parsed = spaceNameSchema.safeParse(name);
   if (!parsed.success) return false;
-  const key = normalizedName(parsed.data);
-  return spaces.some((space) => space.id !== except && normalizedName(space.name) === key);
+  const key = normalizedSpaceName(parsed.data);
+  return spaces.some((space) => space.id !== except && normalizedSpaceName(space.name) === key);
 }
 
 export interface SpaceSummary {
