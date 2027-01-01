@@ -568,8 +568,16 @@ impl Session<'_> {
         uid: &str,
         href_hash: &str,
         get_body: &str,
+        numeric_tag: Option<&str>,
     ) -> Result<()> {
-        let query = uid_query(uid, "<c:calendar-data/>")?;
+        let query = uid_query(
+            uid,
+            if numeric_tag.is_some() {
+                "<d:getetag/><c:calendar-data/>"
+            } else {
+                "<c:calendar-data/>"
+            },
+        )?;
         let result = transport::send(&cal.url, Read::Report(self.auth, query), self.current)
             .await
             .and_then(|response| {
@@ -584,6 +592,11 @@ impl Session<'_> {
                         || data.lines().ne(get_body.lines())
                     {
                         return Err(("conflict", 0));
+                    }
+                    if let Some(tag) = numeric_tag {
+                        if scalar(*props.get(&(D, "getetag")).ok_or(INVALID)?)? != tag {
+                            return Err(("conflict", 0));
+                        }
                     }
                     found = true;
                     Ok(())

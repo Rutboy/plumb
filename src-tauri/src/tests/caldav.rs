@@ -8,16 +8,19 @@ fn revision(s: &Store) -> String {
     db::revision(&s.db, PROVIDER).unwrap().unwrap()
 }
 fn connect(s: &mut Store, ws: &str, identity: &str) -> String {
+    connect_provider(s, ws, identity, PROVIDER)
+}
+fn connect_provider(s: &mut Store, ws: &str, identity: &str, provider: &str) -> String {
     let handle = id();
     s.db.execute("INSERT INTO dav_credentials VALUES(?)", [&handle])
         .unwrap();
-    let revision = db::revision(&s.db, PROVIDER).unwrap();
+    let revision = db::revision(&s.db, provider).unwrap();
     db::connect(
         &mut s.db,
         ws,
         db::Account {
             complete: true,
-            provider: PROVIDER,
+            provider,
             identity,
             login: "me@example.test",
             origin: "https://example.test",
@@ -45,6 +48,82 @@ fn connect(s: &mut Store, ws: &str, identity: &str) -> String {
     let selected = &data["integrations"][0]["selectedCalendarIds"];
     assert_eq!(selected.as_array().unwrap().len(), 1);
     selected[0].as_str().unwrap().to_owned()
+}
+#[test]
+fn yandex_create_receipt_requires_initial_live_dispatch_for_read_only_publication() {
+    use db::writes::{self, Admission};
+    let dir = tempdir().unwrap();
+    let mut store = Store::open(dir.path().join("live")).unwrap();
+    let ws = workspace(&mut store);
+    let cal = connect_provider(&mut store, &ws, "owner", "YANDEX");
+    let request = id();
+    let revision = db::revision(&store.db, "YANDEX").unwrap().unwrap();
+    let intent = serde_json::from_value::<writes::Intent>(json!({
+        "requestId":request,"calendar":cal,"revision":revision,"scope":"instance",
+        "day":"2030-01-02","input":{"requestId":request}
+    }))
+    .unwrap();
+    let Admission::Run(mut job) = writes::prepare(&mut store.db, &ws, &intent).unwrap() else {
+        panic!()
+    };
+    let body = format!(
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:{}\r\nDTSTART:20300102T090000Z\r\nDTEND:20300102T100000Z\r\nSUMMARY:Meeting\r\nEND:VEVENT\r\nEND:VCALENDAR",
+        job.uid
+    );
+    let (uid, rows) = Engine::new()
+        .unwrap()
+        .report(&body, "2030-01-01", "2030-03-01", "")
+        .unwrap();
+    let item = || db::Item {
+        uid: uid.clone(),
+        rows: rows.clone(),
+        href: digest("target"),
+        etag: None,
+        hash: digest(&body),
+    };
+    job.href = Some(digest("target"));
+    job.dispatch = Some(digest("body"));
+    job.sent_at = Some(1);
+    assert!(writes::finish_yandex_creation(&mut store.db, &job, item()).is_err());
+    writes::sent(&mut store.db, &job).unwrap();
+    for (break_proof, restore_proof) in [
+        ("phase='unknown'", "phase='sent'"),
+        ("lease=0", "lease=unixepoch()+90"),
+        ("attempts=2", "attempts=1"),
+        ("restored=1", "restored=0"),
+    ] {
+        store
+            .db
+            .execute(
+                &format!("UPDATE dav_writes SET {break_proof} WHERE request=?"),
+                [&request],
+            )
+            .unwrap();
+        assert!(
+            writes::finish_yandex_creation(&mut store.db, &job, item()).is_err(),
+            "{break_proof}"
+        );
+        assert_eq!(store.snapshot(&ws).unwrap()["events"], json!([]));
+        store
+            .db
+            .execute(
+                &format!("UPDATE dav_writes SET {restore_proof} WHERE request=?"),
+                [&request],
+            )
+            .unwrap();
+    }
+    let mut forged = item();
+    forged.etag = Some("\"1798758186123\"".into());
+    assert!(writes::finish_yandex_creation(&mut store.db, &job, forged).is_err());
+    writes::finish_yandex_creation(&mut store.db, &job, item()).unwrap();
+    assert_eq!(
+        writes::status(&store.db, &ws, &request).unwrap()["phase"],
+        "confirmed"
+    );
+    let events = store.snapshot(&ws).unwrap()["events"].clone();
+    assert_eq!(events.as_array().unwrap().len(), 1);
+    assert_eq!(events[0]["davWrite"], Value::Null);
+    assert!(writes::finish_yandex_creation(&mut store.db, &job, item()).is_err());
 }
 fn item(date: &str) -> db::Item {
     let body=format!("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:item\r\nDTSTART;VALUE=DATE:{date}\r\nSUMMARY:Meeting\r\nEND:VEVENT\r\nEND:VCALENDAR");

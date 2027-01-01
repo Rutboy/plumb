@@ -86,10 +86,18 @@ async fn object(
     result
 }
 
-fn projection(j: &Job, secret: &Secret, body: &str, proof: bool) -> Outcome<Vec<Value>> {
+#[derive(Clone, Copy)]
+enum Evidence<'a> {
+    Read,
+    Operation,
+    YandexCreate(&'a str),
+}
+
+fn projection(j: &Job, secret: &Secret, body: &str, evidence: Evidence<'_>) -> Outcome<Vec<Value>> {
     if body.len() > 100_000 {
         return Err(("limit", 0));
     }
+    let proof = !matches!(evidence, Evidence::Read);
     let mut slots = j.slots.clone();
     let remap = if proof { j.remap.as_slice() } else { &[] };
     for (old, new) in remap {
@@ -105,7 +113,12 @@ fn projection(j: &Job, secret: &Secret, body: &str, proof: bool) -> Outcome<Vec<
     if proof && valid_id(&j.proof).is_err() {
         return Err(INVALID);
     }
-    let input = json!({"body":body,"uid":j.uid,"login":secret.login,"date":j.day,"slots":slots,"proof":proof.then_some(&j.proof)});
+    let yandex_create = match evidence {
+        Evidence::YandexCreate(sent) => Some(sent),
+        _ => None,
+    };
+    let input = json!({"body":body,"uid":j.uid,"login":secret.login,"date":j.day,"slots":slots,
+        "proof":proof.then_some(&j.proof),"yandexCreate":yandex_create});
     let mut out = Engine::new()
         .and_then(|e| e.write(&input, true))
         .map_err(|_| ("unsupported", 0))?;
@@ -136,7 +149,7 @@ fn publish(
     j: &Job,
     secret: &Secret,
     response: Response,
-    proof: bool,
+    evidence: Evidence<'_>,
 ) -> Outcome<()> {
     let body = response.body.ok_or(INVALID)?;
     if response
@@ -146,7 +159,7 @@ fn publish(
     {
         return Err(INVALID);
     }
-    let rows = projection(j, secret, &body, proof)?;
+    let rows = projection(j, secret, &body, evidence)?;
     let item = db::Item {
         rows,
         uid: j.uid.clone(),
@@ -154,7 +167,12 @@ fn publish(
         href: j.href.clone().ok_or(INVALID)?,
         etag: response.etag,
     };
-    writes::finish(&mut state.store().map_err(|_| LOCAL)?.db, j, Some(item)).map_err(|_| LOCAL)
+    let db = &mut state.store().map_err(|_| LOCAL)?.db;
+    match evidence {
+        Evidence::YandexCreate(_) => writes::finish_yandex_creation(db, j, item),
+        _ => writes::finish(db, j, Some(item)),
+    }
+    .map_err(|_| LOCAL)
 }
 
 fn confirmation_read(j: &Job) -> ObjectRequest<'static> {
@@ -188,18 +206,34 @@ async fn confirm_write(
     session: &dav::Session<'_>,
     cal: &dav::Collection,
     response: Response,
+    acknowledged_yandex_body: Option<&str>,
 ) -> Outcome<()> {
+    let mut evidence = Evidence::Operation;
     if response.etag.is_none() {
         let body = response.body.as_deref().ok_or(INVALID)?;
         // The operation marker proves origin, but may survive someone else's edit.
         // Read-only confirmation requires the dispatched bytes and a unique UID match.
-        if j.identity.is_some() || !matches_dispatch(j, body) {
+        if j.identity.is_some() {
             return Err(("validator", 0));
         }
         let href = j.href.as_deref().ok_or(INVALID)?;
-        session.confirm_created(cal, &j.uid, href, body).await?;
+        let numeric_tag = if matches_dispatch(j, body) {
+            None
+        } else {
+            let sent = acknowledged_yandex_body.ok_or(("validator", 0))?;
+            let tag = response
+                .object
+                .as_ref()
+                .and_then(|object| object.numeric_tag.as_deref())
+                .ok_or(("validator", 0))?;
+            evidence = Evidence::YandexCreate(sent);
+            Some(tag)
+        };
+        session
+            .confirm_created(cal, &j.uid, href, body, numeric_tag)
+            .await?;
     }
-    publish(state, j, secret, response, true)
+    publish(state, j, secret, response, evidence)
 }
 
 async fn execute(
@@ -294,7 +328,7 @@ async fn execute(
                 previous = Some(response)
             }
             Ok(response) if !j.removing => {
-                return confirm_write(state, j, &secret, &session, cal, response).await
+                return confirm_write(state, j, &secret, &session, cal, response, None).await
             }
             Err(error) => return Err(error),
             _ => return Err(("unknown", 0)),
@@ -315,13 +349,13 @@ async fn execute(
             object(&session, &target, ObjectRequest::Get).await?
         };
         if a.refresh {
-            return publish(state, j, &secret, response, false);
+            return publish(state, j, &secret, response, Evidence::Read);
         }
         if response.etag != a.expected_etag {
             return Err(("conflict", 0));
         }
         let body = response.body.ok_or(INVALID)?;
-        let rows = projection(j, &secret, &body, false)?;
+        let rows = projection(j, &secret, &body, Evidence::Read)?;
         if !rows
             .iter()
             .any(|r| r["sourceInstanceId"].as_str() == j.identity.as_deref())
@@ -375,7 +409,7 @@ async fn execute(
         ObjectRequest::Delete(j.tag.as_deref().ok_or(INVALID)?)
     } else {
         let body = prepared["body"].as_str().ok_or(INVALID)?;
-        projection(j, &secret, body, true)?;
+        projection(j, &secret, body, Evidence::Operation)?;
         match j.tag.as_deref() {
             Some(tag) => ObjectRequest::Update(tag, body.into()),
             None if original.is_none() => ObjectRequest::Create(body.into()),
@@ -404,6 +438,21 @@ async fn execute(
     }
     writes::sent(&mut state.store().map_err(|_| LOCAL)?.db, j).map_err(|_| STALE)?;
     let result = object(&session, &target, request).await;
+    let acknowledged_yandex_body = (!removing
+        && j.identity.is_none()
+        && j.attempts == 0
+        && !j.restored
+        && !a.retry
+        && j.provider == "YANDEX"
+        && session.base.as_str() == YANDEX
+        && result.as_ref().is_ok_and(|response| {
+            response
+                .object
+                .as_ref()
+                .is_some_and(|object| object.created)
+        }))
+    .then(|| prepared["body"].as_str())
+    .flatten();
     if let Err(e @ ("unauthorized" | "revoked" | "access" | "missing" | "locked" | "conflict", _)) =
         result
     {
@@ -414,7 +463,7 @@ async fn execute(
                 j,
                 &secret,
                 object(&session, &target, ObjectRequest::Get).await?,
-                true,
+                Evidence::Operation,
             );
         }
         return Err(e);
@@ -438,6 +487,15 @@ async fn execute(
         }
         writes::finish(&mut state.store().map_err(|_| LOCAL)?.db, j, None).map_err(|_| LOCAL)
     } else {
-        confirm_write(state, j, &secret, &session, cal, response?).await
+        confirm_write(
+            state,
+            j,
+            &secret,
+            &session,
+            cal,
+            response?,
+            acknowledged_yandex_body,
+        )
+        .await
     }
 }

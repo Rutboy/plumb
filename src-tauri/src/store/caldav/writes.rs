@@ -433,8 +433,40 @@ pub fn narrow(db: &Connection, j: &Job, live: &Value) -> Result<bool> {
 }
 
 pub fn finish(db: &mut Connection, j: &Job, item: Option<Item>) -> Result<()> {
+    finish_write(db, j, item, false)
+}
+
+pub fn finish_yandex_creation(db: &mut Connection, j: &Job, item: Item) -> Result<()> {
+    if j.provider != "YANDEX"
+        || j.identity.is_some()
+        || j.attempts != 0
+        || j.restored
+        || item.etag.is_some()
+        || item.uid != j.uid
+        || j.href.as_deref() != Some(&item.href)
+    {
+        return Err(Error::Conflict);
+    }
+    finish_write(db, j, Some(item), true)
+}
+
+fn finish_write(
+    db: &mut Connection,
+    j: &Job,
+    item: Option<Item>,
+    initial_create: bool,
+) -> Result<()> {
     let tx = db.transaction()?;
-    if !current(&tx, j)? {
+    if !current(&tx, j)?
+        || (initial_create
+            && !exists(
+                &tx,
+                "SELECT EXISTS(SELECT 1 FROM dav_writes
+                  WHERE request=? AND phase='sent' AND attempts=1 AND restored=0
+                  AND lease>unixepoch() AND event IS NULL AND binding=? AND dispatch=?)",
+                params![j.id, binding(j), j.dispatch],
+            )?)
+    {
         return Err(Error::Conflict);
     }
     if j.restored || (j.attempts > 0 && j.binding.as_deref() != Some(&binding(j))) {

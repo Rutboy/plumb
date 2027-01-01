@@ -1171,6 +1171,76 @@ async fn accepted_create_with_unquoted_etag_is_not_replayed() {
 
 #[cfg(any(windows, target_os = "macos"))]
 #[tokio::test]
+async fn yandex_readback_corroborates_decoded_report_content_and_raw_etag_over_tls() {
+    use crate::subscriptions::{transport, wire};
+    let tag = "1798758186123";
+    let get_body = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:fixture-uid\r\nSUMMARY:A & B\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+    let report_body = get_body.replace("\r\n", "\n").replace('&', "&amp;");
+    let props =
+        format!("<d:getetag>{tag}</d:getetag><c:calendar-data>{report_body}</c:calendar-data>");
+    let correct = response("/c/fixture.ics", &props);
+    let variants = [
+        (correct.clone(), Ok(())),
+        (correct.replace(tag, "1798758186124"), Err(("conflict", 0))),
+        (
+            correct.replace("A &amp; B", "B &amp; A"),
+            Err(("conflict", 0)),
+        ),
+        (
+            correct.replace("/c/fixture.ics", "/c/other.ics"),
+            Err(("conflict", 0)),
+        ),
+        (format!("{correct}{correct}"), Err(("conflict", 0))),
+        (
+            response(
+                "/c/fixture.ics",
+                &props.replace(&format!("<d:getetag>{tag}</d:getetag>"), ""),
+            ),
+            Err(INVALID),
+        ),
+    ];
+    let (url, cert, thread) = wire::fixture(
+        variants
+            .iter()
+            .map(|(body, _)| (207, String::new(), xml(body)))
+            .collect(),
+    );
+    let base = dav::server(&url).unwrap();
+    let cal = dav::Collection {
+        url: base.join("c/").unwrap(),
+        id: "fixture".into(),
+        name: "Fixture".into(),
+        capabilities: json!({}),
+        timezone: None,
+    };
+    let href = dav::identity(&cal.url.join("fixture.ics").unwrap()).unwrap();
+    let session = dav::Session {
+        base: &base,
+        auth: "Basic synthetic",
+        login: "owner@example.test",
+        current: &|| true,
+    };
+    transport::TEST_ROOT
+        .scope(cert, async {
+            for (_, expected) in variants {
+                assert_eq!(
+                    session
+                        .confirm_created(&cal, "fixture-uid", &href, get_body, Some(tag))
+                        .await,
+                    expected
+                );
+            }
+        })
+        .await;
+    for request in thread.join().unwrap() {
+        assert!(request.starts_with("REPORT /c/ HTTP/1.1"));
+        assert!(request.contains("<d:getetag/><c:calendar-data/>"));
+        assert!(request.contains(">fixture-uid</c:text-match>"));
+    }
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+#[tokio::test]
 async fn create_reconciliation_does_not_grant_write_without_strong_etag() {
     for tag in ["ETag: 1798758186123\r\n", "ETag: W/\"weak\"\r\n", ""] {
         check_create_without_strong_etag(tag, "match", None).await;

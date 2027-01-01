@@ -41,6 +41,11 @@ pub(super) struct Response {
     pub body: Option<String>,
     pub etag: Option<String>,
     pub modified: Option<String>,
+    pub object: Option<ObjectEvidence>,
+}
+pub(super) struct ObjectEvidence {
+    pub created: bool,
+    pub numeric_tag: Option<String>,
 }
 // Same public unicast policy as KakDela lib/calendar/caldav/server-url.ts.
 fn public(ip: IpAddr) -> bool {
@@ -312,7 +317,8 @@ async fn receive_object(
     {
         return Err(INVALID);
     }
-    match res.status().as_u16() {
+    let status = res.status().as_u16();
+    match status {
         200 => (),
         201 | 204 if !get => (),
         401 => return Err(("unauthorized", 0)),
@@ -331,24 +337,30 @@ async fn receive_object(
         }
         _ => return Err(NETWORK),
     }
-    let etag = if get {
+    let raw_tag = if get {
         let count = h.get_all("etag").iter().count();
         if count > 1 {
             return Err(("validator", 0));
         }
-        let tag = header(h, "etag").filter(|s| strong(s));
-        if strict_get && tag.is_none() {
-            return Err(("validator", 0));
-        }
-        tag
+        header(h, "etag")
     } else {
         None
     };
+    let etag = raw_tag.as_ref().filter(|s| strong(s)).cloned();
+    if strict_get && etag.is_none() {
+        return Err(("validator", 0));
+    }
+    let numeric_tag = raw_tag
+        .filter(|s| read_created && s.len() == 13 && s.as_bytes().iter().all(u8::is_ascii_digit));
     let body = bounded_body(&mut res, if get { 100_000 } else { 130_000 }).await?;
     Ok(Response {
         etag,
         body: Some(body),
         modified: None,
+        object: Some(ObjectEvidence {
+            created: status == 201,
+            numeric_tag,
+        }),
     })
 }
 async fn receive_dav(mut res: reqwest::Response) -> Result<Response, Failure> {
@@ -382,6 +394,7 @@ async fn receive_dav(mut res: reqwest::Response) -> Result<Response, Failure> {
         body: Some(bounded_body(&mut res, limit).await?),
         etag: None,
         modified: None,
+        object: None,
     })
 }
 async fn bounded_body(res: &mut reqwest::Response, max: usize) -> Result<String, Failure> {
@@ -428,6 +441,7 @@ pub(super) async fn receive(
                 body: None,
                 etag: None,
                 modified: None,
+                object: None,
             })
         }
         401 | 403 | 404 | 410 => return Err(("access", 0)),
@@ -495,6 +509,7 @@ pub(super) async fn receive(
         body: Some(body),
         etag,
         modified,
+        object: None,
     })
 }
 
@@ -559,6 +574,39 @@ mod tests {
             .body(String::new())
             .unwrap();
         assert_eq!(receive_dav(response.into()).await.err(), Some(INVALID));
+    }
+    #[tokio::test]
+    async fn yandex_readback_evidence_does_not_promote_numeric_etags() {
+        for (status, created) in [(200, false), (201, true), (204, false)] {
+            let response = hyper::Response::builder().status(status).body("").unwrap();
+            let out = receive_object(response.into(), false, false).await.unwrap();
+            assert_eq!(out.object.unwrap().created, created);
+        }
+        for (tag, expects_evidence) in [
+            ("1798758186123", true),
+            ("17", false),
+            ("W/\"1798758186123\"", false),
+            ("\"1798758186123\"", false),
+        ] {
+            let build = || {
+                hyper::Response::builder()
+                    .status(200)
+                    .header("etag", tag)
+                    .body("calendar")
+                    .unwrap()
+                    .into()
+            };
+            let out = receive_object(build(), false, true).await.unwrap();
+            assert_eq!(
+                out.object.unwrap().numeric_tag.as_deref(),
+                expects_evidence.then_some(tag)
+            );
+            assert_eq!(out.etag.as_deref(), strong(tag).then_some(tag));
+            assert_eq!(
+                receive_object(build(), true, false).await.is_ok(),
+                strong(tag)
+            );
+        }
     }
     // Only test clients dial loopback. Production accepts no injected resolver.
     async fn synthetic(status: u16, headers: &str, body: &str) -> Result<Response, Failure> {
