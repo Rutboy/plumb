@@ -24,6 +24,8 @@ pub(crate) fn valid_m4a(file: std::fs::File, cancelled: impl Fn() -> bool) -> bo
 pub mod jobs;
 mod response;
 pub mod speech;
+mod speech_model;
+mod speech_settings;
 #[cfg(test)]
 mod tests;
 mod transport;
@@ -53,6 +55,8 @@ pub enum Error {
     Unavailable,
     Timeout,
     ModelUnavailable,
+    NoAudio,
+    NoSpeech,
     ContextLimit,
     OutputLimit,
     InvalidRequest,
@@ -68,7 +72,7 @@ type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "UPPERCASE")]
-enum Provider {
+pub(crate) enum Provider {
     OpenAI,
     OpenRouter,
 }
@@ -80,6 +84,10 @@ impl Provider {
             Self::OpenRouter => "OPENROUTER",
         }
     }
+}
+
+fn valid_key(key: &str) -> bool {
+    !key.is_empty() && key.len() <= 1200 && key.bytes().all(|b| b.is_ascii_graphic())
 }
 
 #[derive(Serialize)]
@@ -190,8 +198,7 @@ impl Vault {
                     return Err(Error::Changed);
                 }
                 let key = key.trim();
-                if key.is_empty() || key.len() > 1200 || !key.bytes().all(|b| b.is_ascii_graphic())
-                {
+                if !valid_key(key) {
                     return Err(Error::InvalidRequest);
                 }
                 self.set(p.account(), Some(key))?;
@@ -242,6 +249,7 @@ pub(crate) static VAULT_TEST: tokio::sync::Mutex<()> = tokio::sync::Mutex::const
 struct Connections {
     generation: u64,
     vault: Vault,
+    speech: speech_settings::SpeechSettingsStore,
     pending: Option<Uuid>,
     chat_ticket: Option<Uuid>,
     projections: std::collections::HashMap<Uuid, oneshot::Sender<serde_json::Value>>,
@@ -259,10 +267,16 @@ impl Service {
         service.0.lock().unwrap().vault.fixture = Some(Default::default());
         service
     }
+    #[cfg(test)]
     pub fn new(root: &Path) -> Self {
+        Self::with_resources(root, root)
+    }
+
+    pub fn with_resources(root: &Path, resources: &Path) -> Self {
         Self(Arc::new(Mutex::new(Connections {
             generation: 0,
             vault: Vault::scoped(root, "AI"),
+            speech: speech_settings::SpeechSettingsStore::new(resources),
             pending: None,
             chat_ticket: None,
             projections: Default::default(),
@@ -274,6 +288,9 @@ impl Service {
         tokio::task::spawn_blocking(move || {
             let mut state = service.0.lock().map_err(|_| Error::Credentials)?;
             let changed = change.is_some();
+            if let Some(change) = change.as_ref() {
+                state.before_text_change(change)?;
+            }
             if changed {
                 state.generation = state.generation.wrapping_add(1);
                 state
@@ -354,7 +371,7 @@ impl Service {
                 .vault
                 .read(provider.account())?
                 .ok_or(Error::ProviderKeyRequired)?;
-            if key.is_empty() || key.len() > 1200 || !key.bytes().all(|b| b.is_ascii_graphic()) {
+            if !valid_key(&key) {
                 return Err(Error::Credentials);
             }
             Ok((provider, key))
