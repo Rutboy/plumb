@@ -118,7 +118,7 @@ jobs:
           cache: npm
       - run: npm run version:check
       - run: npm run test:version
-      - run: node --test scripts/performance-library.test.mjs
+      - run: node --test scripts/performance-library.test.mjs scripts/verify-media.test.mjs
       - run: npm ci
       - run: npm run check:agents
       - run: npm run lint
