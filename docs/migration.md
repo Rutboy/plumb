@@ -19,7 +19,7 @@ The [final inventory](product-parity-audit.md) preserves the source and local ou
 
 | Outcome | KakDela | Plumb |
 |---|---|---|
-| F07 | `lib/client/media-upload-queue.ts`, `components/background-media-status.tsx`, `e2e/editor-upload-lifecycle.spec.ts` | [Background media](../src/lib/editor/background-media.tsx), [note editor](../src/note-view.tsx) and [transfer](../src/lib/editor/kakdela-editor/media-transfer.ts). Retain the source editor while navigating and require durable save before success. |
+| F07 | `lib/client/background-media.ts`, `lib/client/media-upload-queue.ts`, `components/background-media-status.tsx`, `e2e/editor-upload-lifecycle.spec.ts` | [Background media](../src/lib/editor/background-media.tsx), [note editor](../src/note-view.tsx) and [transfer](../src/lib/editor/kakdela-editor/media-transfer.ts). Audio and file blocks show progress inline while the source note is open. Cancelling leaves no banner. Retain the source editor and show background progress while navigating. Require durable save before success. |
 | L04 | `lib/space.ts` | [Name key](../src/lib/space.ts) plus [transactional mutation](../src-tauri/src/store.rs). Preserve older duplicate keys and allow a manual rename. |
 | D16 | `components/settings/storage-section.tsx` and `space-storage-section.tsx` | [Local statistics](../src/components/settings/storage-section.tsx) show managed logical bytes and volume availability. Shared files count once. No account quota. |
 | D17 | File retention and cleanup after last use | [Native cleanup](../src-tauri/src/store/storage.rs) requires an explicit confirmation, a current reference check and a verified managed file. No account or scheduled sweep. |

@@ -1,9 +1,12 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ComponentProps } from "react";
 import type { Attachment, Note, Snapshot } from "@/model";
 import { NoteView } from "@/note-view";
+import { setLanguage } from "@/i18n";
 import { local } from "@/platform";
+import { KakDelaEditor } from "./kakdela-editor/editor";
+import { runBlockInsert } from "./kakdela-editor/commands/block";
 import { BackgroundMediaStatus, mediaSourcesActive, NoteMediaSlot, NoteMediaStage } from "./background-media";
 
 vi.mock("@/components/journal/shared/journal-controller", () => ({
@@ -24,6 +27,7 @@ vi.mock("./native-file-drop", async (importOriginal) => {
 });
 
 beforeEach(() => {
+  setLanguage("en");
   Object.defineProperty(Range.prototype, "getClientRects", {
     configurable: true,
     value: () => [],
@@ -69,15 +73,7 @@ const file: Attachment = {
   kind: "file",
 };
 
-async function parkWithPendingImport(note = original, ensureNote?: () => Promise<string>, replacement?: Note) {
-  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-    throw new DOMException("Test profile denies writes", "SecurityError");
-  });
-  let finishImport!: (files: Attachment[]) => void;
-  const importPending = new Promise<Attachment[]>((resolve) => {
-    finishImport = resolve;
-  });
-  vi.spyOn(local, "importDrop").mockReturnValue(importPending);
+async function mountNote(note: Note, ensureNote?: () => Promise<string>) {
   const guard: ComponentProps<typeof NoteView>["guard"] = { current: undefined };
   const dropFiles: ComponentProps<typeof NoteView>["dropFiles"] = { current: undefined };
   const onRecovered = vi.fn();
@@ -118,6 +114,78 @@ async function parkWithPendingImport(note = original, ensureNote?: () => Promise
   );
   const mounted = render(panel(note));
   await waitFor(() => expect(mounted.container.querySelector('[data-editor-state="ready"]')).toBeTruthy());
+  return { mounted, panel, onRecovered, guard, dropFiles };
+}
+
+const banner = () => screen.queryByRole("region", { name: "Media imports" });
+
+async function insertBlock(kind: "audio" | "file") {
+  const editor = vi.spyOn(KakDelaEditor.prototype, "editor", "get");
+  const result = await mountNote({ ...original, markdown: "" });
+  const instance: KakDelaEditor["editor"] = editor.mock.results.at(-1)!.value;
+  await act(async () => {
+    instance.action((ctx) => runBlockInsert(ctx, kind));
+  });
+  return result;
+}
+
+it("keeps repeated audio picker dismissals out of the media banner", async () => {
+  const pick = vi.spyOn(local, "pickAttachments");
+  const { mounted, panel } = await insertBlock("audio");
+  for (let attempt = 0; attempt < 3; attempt++) {
+    let dismiss!: (files: Attachment[]) => void;
+    const pending = new Promise<Attachment[]>((resolve) => {
+      dismiss = resolve;
+    });
+    pick.mockReturnValueOnce(pending);
+    fireEvent.click(await screen.findByRole("button", { name: "Upload" }));
+    expect(await screen.findByRole("button", { name: "Cancel import" })).toBeVisible();
+    expect(mediaSourcesActive()).toBe(true);
+    expect(banner()).toBeNull();
+    await act(async () => dismiss([]));
+    expect(mediaSourcesActive()).toBe(false);
+    expect(banner()).toBeNull();
+  }
+  mounted.rerender(panel());
+  expect(banner()).toBeNull();
+});
+
+it("keeps file block cancellation and a subsequent successful selection in the note", async () => {
+  let finish!: (item: Attachment) => void;
+  const pending = new Promise<Attachment>((resolve) => {
+    finish = resolve;
+  });
+  vi.spyOn(local, "putFile").mockReturnValueOnce(pending).mockResolvedValue(file);
+  const save = vi.spyOn(local, "saveNote").mockResolvedValue(2);
+  const { mounted } = await insertBlock("file");
+  const editor = mounted.container.querySelector<HTMLElement>(".ProseMirror")!;
+  const files = [new File(["synthetic"], file.name)];
+  const choose = () => fireEvent.change(editor.querySelector('input[type="file"]')!, { target: { files } });
+  choose();
+  const cancel = await within(editor).findByRole("button", { name: "Cancel" });
+  expect(banner()).toBeNull();
+  fireEvent.click(cancel);
+  expect(mediaSourcesActive()).toBe(true);
+  await act(async () => finish(file));
+  expect(mediaSourcesActive()).toBe(false);
+  expect(banner()).toBeNull();
+  choose();
+  await within(editor).findByTitle(file.name);
+  await waitFor(() => expect(mediaSourcesActive()).toBe(false));
+  expect(save.mock.calls.at(-1)?.[1].markdown).toContain(`/api/note-files/${file.id}`);
+  expect(banner()).toBeNull();
+});
+
+async function parkWithPendingImport(note = original, ensureNote?: () => Promise<string>, replacement?: Note) {
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new DOMException("Test profile denies writes", "SecurityError");
+  });
+  let finishImport!: (files: Attachment[]) => void;
+  const importPending = new Promise<Attachment[]>((resolve) => {
+    finishImport = resolve;
+  });
+  vi.spyOn(local, "importDrop").mockReturnValue(importPending);
+  const { mounted, panel, onRecovered, guard, dropFiles } = await mountNote(note, ensureNote);
   act(() => dropFiles.current?.({ ticket: "native-file", x: 0, y: 0 }));
   expect(mediaSourcesActive()).toBe(true);
   expect(await guard.current?.("navigation")).toBe(true);
