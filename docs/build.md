@@ -175,6 +175,31 @@ The script uses a temporary WebView2 profile, a loopback proxy that rejects outb
 
 Set `PLUMB_TEST_DOWNLOADS` to the Windows Downloads folder to exercise the Markdown menu action and verify the bytes and distinct filenames. The script uses a unique synthetic title and removes the two verified exports.
 
+### TinyASR on Windows
+
+Use the isolated desktop build and a fresh disposable library described above.
+Prepare a directory containing two clear synthetic recordings, `ru.webm` and
+`en.webm` (Opus, one language each), and a short `speech.mp4` with spoken
+audio. Use multi-sentence speech with a known reference and no music.
+Set `PLUMB_TEST_SPEECH` to this directory. With `PLUMB_TEST_INSTALL` and
+`PLUMB_TEST_LIBRARY` pointing to the matching disposable installation, run
+`npm run test:desktop -- --tinyasr`. This opt-in test downloads the real
+39.2 MB package. It exercises cancellation, installation, provider selection,
+automatic and manual dictation through IPC, an unsent Chat video, two restarts
+and removal with the transcript preserved. Never put keys in this profile.
+
+The harness blocks external WebView requests. To verify native offline behavior
+separately, install the model in Settings or from the microphone offer on an
+isolated test machine, then take that machine offline and restart. Exercise the
+microphone in both composers, a note audio block, and audio and video in Chat.
+Record network attempts from the native process and its children, inspect the
+saved results after reopening and check that cancelling a long file preserves
+its completed parts. Record time to first load, input duration, inference time,
+peak working set and UI interaction latency. For each language report total
+word edits over reference words on the same fixtures, with the normalization
+rules. Repeat on each supported macOS architecture. WebView traffic alone
+cannot establish the native network result.
+
 ### Stage 2 transfer
 
 Use a fresh disposable library and the Windows smoke setup below with `PLUMB_TEST_DOWNLOADS` set to the actual Downloads directory. Run `npm run test:desktop -- --transfer`. The test uses WebView2 file drag events, the real Rust commands, the supplied synthetic KakDela ZIP and a restart. It leaves synthetic documents in Downloads and copies them into .tooling/desktop-smoke. To test the exported file, set `PLUMB_TEST_REIMPORT` to the absolute path of that ZIP and rerun with a second empty test library. This second pass also exercises transfer-media.zip and a folder drop. Use the same binary revision. See [the manual protocol](transfer.md#manual-acceptance) for native picker, media, PDF and interrupted-operation checks that need additional evidence.
