@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: ${{ fromJSON(inputs.suite == 'memory' && '["soak","control"]' || inputs.suite == 'latest' && '["0.9.0","0.2.9","ai","chat"]' || inputs.suite == 'upgrades' && '["0.2.8","0.2.7","0.2.5","0.2.3"]' || '["clean","standard","scale","workspace","backups","crash","timing"]') }}
+        scenario: ${{ fromJSON(inputs.suite == 'memory' && '["soak","control"]' || inputs.suite == 'latest' && '["0.15.0","0.9.0","0.2.9","ai","chat"]' || inputs.suite == 'upgrades' && '["0.2.8","0.2.7","0.2.5","0.2.3"]' || '["clean","standard","scale","workspace","backups","crash","timing"]') }}
     runs-on: ${{ matrix.scenario == 'clean' && 'windows-2025' || 'windows-2022' }}
     timeout-minutes: ${{ matrix.scenario == 'soak' && 155 || 45 }}
     steps:
@@ -49,6 +49,15 @@ jobs:
           npm run build:desktop -- --target x86_64-pc-windows-msvc --bundles nsis -- --locked
           mkdir installer-artifacts
           cp src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe installer-artifacts/
+      - name: Fetch the published Windows 0.15.0 fixture
+        if: matrix.scenario == '0.15.0'
+        shell: bash
+        run: |
+          mkdir -p previous/installer-artifacts
+          file=previous/installer-artifacts/Plumb_0.15.0_x64-setup.exe
+          curl --fail --silent --show-error --location --retry 3 \
+            --output "$file" https://github.com/Rutboy/plumb/releases/download/v0.15.0/Plumb_0.15.0_x64-setup.exe
+          echo "c6f09c624eeb8f9121b894d335e37e4472f45becc5f9fe87ebbcc1790582e32e  $file" | sha256sum --check
       - name: Fetch the published Windows 0.9.0 fixture
         if: matrix.scenario == '0.9.0'
         shell: bash
@@ -92,7 +101,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: [macos-15, macos-15-intel]
-        mode: ${{ fromJSON(inputs.suite == 'latest' && '["upgrade-0.9.0","upgrade-0.2.9","ai"]' || inputs.suite == 'upgrades' && '["upgrade-0.2.8","upgrade-0.2.7","upgrade-0.2.5"]' || '["first","library"]') }}
+        mode: ${{ fromJSON(inputs.suite == 'latest' && '["upgrade-0.15.0","upgrade-0.9.0","upgrade-0.2.9","ai"]' || inputs.suite == 'upgrades' && '["upgrade-0.2.8","upgrade-0.2.7","upgrade-0.2.5"]' || '["first","library"]') }}
         edit: [bold]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
@@ -119,6 +128,13 @@ jobs:
         run: |
           npm ci
           npm run build:desktop -- --bundles app -- --locked
+      - name: Fetch the published macOS 0.15.0 fixture
+        if: matrix.mode == 'upgrade-0.15.0'
+        shell: bash
+        run: |
+          curl --fail --silent --show-error --location --retry 3 \
+            --output Plumb_0.15.0_universal.dmg https://github.com/Rutboy/plumb/releases/download/v0.15.0/Plumb_0.15.0_universal.dmg
+          echo '115570082ddec83c8657defcedbdf7a8025b4ada96dbd5039d2250a1056210b9  Plumb_0.15.0_universal.dmg' | shasum -a 256 -c
       - name: Fetch the published macOS 0.9.0 fixture
         if: matrix.mode == 'upgrade-0.9.0'
         shell: bash
@@ -164,7 +180,7 @@ jobs:
             node scripts/installed-library.mjs generate "$fixture"
           fi
           if [[ "$MODE" == upgrade-* ]]; then
-            if [[ "$fixture" == 0.2.7 || "$fixture" == 0.2.9 || "$fixture" == 0.9.0 ]]; then
+            if [[ "$fixture" == 0.2.7 || "$fixture" == 0.2.9 || "$fixture" == 0.9.0 || "$fixture" == 0.15.0 ]]; then
               install_dmg "Plumb_${fixture}_universal.dmg"
             else
               ditto previous/src-tauri/target/release/bundle/macos/Plumb.app "$app"
@@ -173,6 +189,7 @@ jobs:
             open "$app"
             sleep 15
             test -s "$db"
+            node scripts/installed-library.mjs ready "$fixture"
             previous="$(sqlite3 -readonly "$db" 'select id from workspaces')"
             test -n "$previous"
             osascript -e 'tell application "Plumb" to quit'
@@ -199,6 +216,13 @@ jobs:
             echo "Gatekeeper diagnostic exit status: $status. Browser/Finder acceptance still required."
           fi
           for i in 1 2; do
+            if [[ "$MODE" == upgrade-0.15.0 && "$i" == 2 ]]; then
+              mv "$app" "$RUNNER_TEMP/Removed.app"
+              test ! -e "$app"
+              node scripts/installed-library.mjs compare "$fixture"
+              install_dmg candidate/installer-artifacts/*.dmg
+              bash scripts/verify-macos-app.sh "$app"
+            fi
             open "$app"
             sleep 15
             pgrep -ix plumb
