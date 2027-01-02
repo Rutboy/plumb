@@ -1,83 +1,111 @@
 # Plumb
 
-Plumb is a free, open-source desktop workspace for notes, tasks, meetings, and personal knowledge. It opens directly into your workspace. You can write, search, organize your library, and make backups offline without creating an account.
+Plumb is a free, open-source desktop app for keeping work notes, tasks and meetings together. Start in today’s journal, follow a link to a project note or turn a checklist into a plan. Your library stays on your computer. You can write, search, plan and back up your work offline without an account.
+
+Available in English and Russian for Windows and macOS.
+
+![Plumb Journal showing the day’s launch notes, checklist and meetings](docs/screenshots/journal.png)
+
+## Download Plumb 0.20.0 · Скачать Plumb 0.20.0
+
+[Release notes and all files · Описание и все файлы](https://github.com/Rutboy/plumb/releases/tag/v0.20.0) · [Installation](#install-and-update) · [Установка и обновление](#установка-и-обновление)
+
+| Platform · Платформа | Download · Скачать |
+| --- | --- |
+| Windows x64 | [Windows installer (EXE) · Установщик](https://github.com/Rutboy/plumb/releases/download/v0.20.0/Plumb_0.20.0_x64-setup.exe) |
+| macOS 13+ · Apple Silicon & Intel | [Universal DMG](https://github.com/Rutboy/plumb/releases/download/v0.20.0/Plumb_0.20.0_universal.dmg) · [Universal APP ZIP](https://github.com/Rutboy/plumb/releases/download/v0.20.0/Plumb-universal.app.zip) |
+| Source · Исходный код | [Plumb](https://github.com/Rutboy/plumb/releases/download/v0.20.0/plumb-source.zip) · [FFmpeg 8.1.4](https://github.com/Rutboy/plumb/releases/download/v0.20.0/ffmpeg-8.1.4.tar.xz) |
+| Checksums · Контрольные суммы | [SHA256SUMS](https://github.com/Rutboy/plumb/releases/download/v0.20.0/SHA256SUMS) |
 
 ## What you can do
 
-- Write Markdown notes or keep a daily journal with a rich editor, wiki links, tags, and attachments.
-- Move Markdown, text files, folders or a KakDela ZIP into **Settings → Storage → Import notes**. Check destination workspaces and Journal matches before importing. **Export notes** saves a portable ZIP to Downloads. The note menu also exports Markdown and PDF. See [transfer rules and limits](docs/transfer.md).
-- Optionally connect OpenAI or OpenRouter in **Settings → AI** to edit a selection or the current note. Submitting sends that text to the provider and can incur charges. Review changes before accepting them.
-- Use **Chat** for conversations, voice prompts and saving replies or selections as notes. History and drafts stay in the local library. Sending uses the selected provider and this conversation's history. On send, Chat can look up notes, tasks, boards and meetings in the selected workspace or all workspaces. Matching content goes to the selected provider. File imports are local. URL subscriptions are excluded. Yandex and other CalDAV meetings require **Use meetings in Chat** for each connection. Chat sees only imported occurrences and reports incomplete coverage. Multi-step answers and evidence checks can cost extra. Ask reviews proposed changes before applying them. Auto permits changes for new requests in that conversation and offers guarded Undo. Attach documents, tables, audio or video for local preparation. After sending, the provider may receive extracted content and audio. Optional **Web search** can send earlier user messages in the same conversation and verified public links as well as text from selected attached documents for separate research. It can cost extra. See [Chat](docs/architecture.md#chat).
-- Dictate an instruction for up to ten minutes. Choose **To text** to edit it or explicitly send it. **Transcribe** sends audio in short parts to the selected provider. **Create summary** also sends the transcript for summarization and adds the result after the recording when safe. **Create new summary** reuses the saved transcript and requests another summary. These operations can incur separate charges. See [audio processing and recovery](docs/architecture.md#audio-ai).
-- Choose which workspace opens at startup. Organize your library with folders, templates, search, and smart filters. Recover earlier versions of notes or restore items from the trash.
-- Switch a folder between list and Kanban views. Each card opens its original note.
-- Schedule and repeat Markdown checklist items. Move journal tasks between days with their nested content.
-- Plan meetings by day, week, month or agenda. Search across calendars, move or resize events, and manage recurring meetings and exceptions. Open meeting notes and recordings from the Journal.
-- Preview and import local ICS files, subscribe to read-only ICS links, or connect Yandex Calendar and other CalDAV services. Connected calendars refresh automatically while Plumb is open. Create, edit or delete external meetings when the server allows it. See [calendar limits and privacy](docs/alpha-notes.md#known-limitations).
-- Keep your notes and settings in a local SQLite database. Original attachments are stored locally, and you can back up and restore your library from Settings.
+- **Keep a daily journal.** Start typing to create today’s entry. Open the day’s meetings and move unfinished tasks to another date with their nested items.
+- **Build a knowledge base.** Write Markdown in a rich editor, link related notes with wiki links and find them with search, tags and filters. Organize workspaces with folders and templates, choose a startup workspace and recover earlier versions or items in Trash.
+- **Plan a project.** Switch a folder to Kanban and move cards between columns. Each card opens the original note. Checklist items also appear in Tasks, where you can schedule them and set repeats.
+- **Run meetings.** View a day, week, month or agenda. Search calendars, reschedule meetings and manage recurring events and exceptions. Keep notes and recordings with the meeting.
+- **Work with media.** Attach files, edit images, record audio and extract audio from video locally. Continue writing or switch workspaces while a media import runs in the background.
+- **Move your notes.** Preview Markdown, text, folders or ZIP imports, including KakDela archives. Export one note as Markdown or PDF, or take a portable ZIP with linked media. See [formats and limits](docs/transfer.md).
+- **Ask about your work.** Connect OpenAI or OpenRouter to ask Chat about notes, board cards, deadlines or meetings. Follow citations back to the source, review proposed edits or save a reply as a note. **External AI requires internet access and may cost money.**
+- **Manage local storage.** See what uses disk space, review unused files before removing them and make a backup of the whole library.
 
-![A journal entry with a meeting and checklist in Plumb's Russian interface](docs/screenshots/journal.png)
+## Inside Plumb
 
-![A week of meetings in the local calendar](docs/screenshots/meetings.png)
+### Notes
 
-## Download and install · Скачать и установить
+![Markdown editor with a project note and the workspace folder tree](docs/screenshots/notes.png)
 
-[Plumb 0.15.0 — Alpha](https://github.com/Rutboy/plumb/releases/tag/v0.15.0) is a prerelease. Download it from GitHub Releases using the links below.
+### Kanban
 
-[Plumb 0.15.0 — Alpha](https://github.com/Rutboy/plumb/releases/tag/v0.15.0) — предварительная версия. Ссылки ниже ведут на файлы этой версии в GitHub Releases.
+![Launch work organized as note cards across several Kanban columns](docs/screenshots/kanban.png)
 
-| Platform · Платформа | v0.15.0 downloads · Файлы |
-| --- | --- |
-| Windows x64 | [NSIS installer · Установщик](https://github.com/Rutboy/plumb/releases/download/v0.15.0/Plumb_0.15.0_x64-setup.exe) |
-| macOS 13+ · Apple Silicon (arm64) / Intel (x86_64) | [Universal DMG](https://github.com/Rutboy/plumb/releases/download/v0.15.0/Plumb_0.15.0_universal.dmg) · [Universal APP ZIP](https://github.com/Rutboy/plumb/releases/download/v0.15.0/Plumb-universal.app.zip) |
-| Source · Исходный код | [plumb-source.zip](https://github.com/Rutboy/plumb/releases/download/v0.15.0/plumb-source.zip) |
-| SHA-256 | [SHA256SUMS](https://github.com/Rutboy/plumb/releases/download/v0.15.0/SHA256SUMS) |
+### Tasks
 
-**English**
+![Project tasks with different due dates and completion states](docs/screenshots/tasks.png)
 
-**Upgrading from 0.9.0 or earlier?** Save your work, choose **Settings → Storage → Create backup**, keep the entire backup folder separately and quit Plumb. Run the new installer over your Windows installation or replace the Mac app in **Applications**. On first launch Plumb migrates the library to schema 26. Check your notes, tasks, calendars, Chat and attachments before discarding the old backup. Keep the upgraded library separate from older versions.
+### Meetings
+
+![Weekly calendar with scheduled project meetings](docs/screenshots/meetings.png)
+
+### AI Chat
+
+![Chat conversation using the launch workspace as context](docs/screenshots/chat.png)
+
+The conversation is a scripted example in a local test library. No provider generated the reply.
+
+## Install and update
+
+**Before updating from 0.15.0 or earlier**, save your work, choose **Settings → Storage → Create backup**, keep the entire backup folder separately and quit Plumb. Run the new installer over your Windows installation or replace the Mac app in **Applications**. On first launch Plumb migrates the library to schema **28**. Check your notes, tasks, calendars, Chat and attachments. Keep the backup and never open the upgraded library in an older version.
 
 Download your package and **SHA256SUMS** into the same folder and run the command below there. Compare your download’s SHA-256 with the matching line in **SHA256SUMS**. Stop if it differs.
 
-- **Windows x64.** In PowerShell, run `Get-FileHash -Algorithm SHA256 .\Plumb_0.15.0_x64-setup.exe`. The installer is unsigned and includes the offline WebView2 installer. Run the verified EXE for your current user and open Plumb from Start. To uninstall, use **Settings → Apps → Installed apps → Plumb**.
+- **Windows x64.** In PowerShell, run `Get-FileHash -Algorithm SHA256 .\Plumb_0.20.0_x64-setup.exe`. The per-user NSIS installer is unsigned and includes the offline WebView2 installer. Run the verified EXE for your current user and open Plumb from Start. To uninstall, use **Settings → Apps → Installed apps → Plumb**.
 
   If SmartScreen displays an unrecognized app warning, verify that you downloaded Plumb from the official GitHub Releases page and that the SHA-256 checksum matches. If you trust the download, select **More info → Run anyway**, if this option is available.
 
 - Windows WebView2 includes Microsoft Defender SmartScreen and sends diagnostic and security data to Microsoft as described in its privacy documentation. [WebView2 privacy](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/data-privacy)
-- **macOS 13+.** Run `shasum -a 256 Plumb_0.15.0_universal.dmg` or `shasum -a 256 Plumb-universal.app.zip`. Open the DMG or extract the ZIP, drag Plumb to **Applications** and open it there. Both packages contain the same universal app for Apple Silicon and Intel.
+- **macOS 13+.** Run `shasum -a 256 Plumb_0.20.0_universal.dmg` or `shasum -a 256 Plumb-universal.app.zip`. Open the DMG or extract the ZIP, drag Plumb to **Applications** and open it there. Both packages contain the same universal app for Apple Silicon and Intel.
 - **First launch on macOS.** Plumb has an ad-hoc signature, no Developer ID signature and no Apple notarization. If Gatekeeper cannot verify the developer and you trust the verified download, use **System Settings → Privacy & Security → Open Anyway** if offered. Stop if macOS reports damage or malware. [Apple’s instructions](https://support.apple.com/en-us/102445)
 - **Recording on macOS.** Choose **Record** and allow microphone access when prompted. You can change this later in **System Settings → Privacy & Security → Microphone**.
 
-See [known limitations](docs/alpha-notes.md#known-limitations) and [release validation](docs/release-validation.md).
+## Установка и обновление
 
-**Русский**
+**Обновление с 0.15.0 и более ранних версий.** Сохраните изменения, выберите **Настройки → Хранилище → Создать копию**, сохраните всю папку копии отдельно и закройте Plumb. Установите новую версию поверх прежней в Windows или замените приложение в «Программах» на Mac. При первом запуске Plumb обновит библиотеку до схемы **28**. Проверьте заметки, задачи, календари, Чат и вложения. Не открывайте обновлённую библиотеку в старой версии.
+
+Скачайте пакет и **SHA256SUMS** в одну папку и выполните в ней команду для своей системы. Сравните SHA-256 скачанного файла с соответствующей строкой в **SHA256SUMS**. При несовпадении не запускайте файл.
+
+- **Windows x64.** Выполните в PowerShell `Get-FileHash -Algorithm SHA256 .\Plumb_0.20.0_x64-setup.exe`. Установщик NSIS без цифровой подписи включает офлайн-установщик WebView2. Запустите проверенный EXE для текущего пользователя и откройте Plumb из меню «Пуск». Для удаления откройте **Параметры → Приложения → Установленные приложения → Plumb**.
+
+  Если SmartScreen предупреждает о неизвестном приложении, убедитесь, что Plumb скачан с официальной страницы GitHub Releases, а контрольная сумма SHA-256 совпадает. Если вы доверяете источнику, выберите **Подробнее → Выполнить в любом случае**, если эта возможность доступна.
+
+- WebView2 в Windows включает Microsoft Defender SmartScreen и отправляет Microsoft диагностические данные и сведения для проверок безопасности в соответствии с документацией Microsoft. [Конфиденциальность WebView2](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/data-privacy)
+- **macOS 13+.** Выполните `shasum -a 256 Plumb_0.20.0_universal.dmg` или `shasum -a 256 Plumb-universal.app.zip`. Откройте DMG или распакуйте ZIP, перенесите Plumb в «Программы» и запустите оттуда. Оба пакета содержат одно и то же универсальное приложение для Apple Silicon и Intel.
+- **Первый запуск на macOS.** У Plumb есть ad-hoc подпись. Подписи Developer ID и нотаризации Apple нет. Если Gatekeeper не может проверить разработчика, вы доверяете источнику и хеш совпал, выберите **Системные настройки → Конфиденциальность и безопасность → Всё равно открыть**, если кнопка доступна. При сообщении о повреждении или вредоносном ПО остановитесь. [Инструкция Apple](https://support.apple.com/ru-ru/102445)
+- **Запись на macOS.** Нажмите «Записать» и разрешите доступ к микрофону по запросу. Изменить разрешение можно в разделе **Системные настройки → Конфиденциальность и безопасность → Микрофон**.
 
 **Встречи.** Планируйте день, неделю или месяц, ищите встречи в расписании, меняйте время и длительность, настраивайте повторы и исключения. Из Журнала можно открыть связанные заметки и аудиозаписи. Импортируйте файл ICS с предпросмотром, подпишитесь на календарь по ссылке или подключите Яндекс Календарь и другие сервисы CalDAV. Подключённые календари обновляются автоматически, пока Plumb открыт. Подписки доступны только для чтения. Создание, правка и удаление встреч CalDAV зависят от прав на сервере.
 
 Чат учитывает встречи из файлов как локальные. Подписки по ссылке исключены. Для Яндекса и CalDAV доступ по умолчанию выключен. Включайте «Использовать встречи в Чате» только для тех подключений, данные которых вы готовы передать выбранному ИИ-провайдеру. Чат читает уже загруженные встречи и не меняет их на сервере.
 
-**Обновление с 0.9.0 и более ранних версий.** Сохраните изменения, выберите **Настройки → Хранилище → Создать копию**, сохраните всю папку копии отдельно и закройте Plumb. Установите новую версию поверх прежней в Windows или замените приложение в «Программах» на Mac. При первом запуске Plumb обновит библиотеку до схемы 26. Проверьте заметки, задачи, календари, Чат и вложения. Не открывайте обновлённую библиотеку в старой версии.
+[Результаты проверок и ограничения](docs/release-validation.md) приведены на английском языке.
 
-Скачайте пакет и **SHA256SUMS** в одну папку и выполните в ней команду для своей системы. Сравните SHA-256 скачанного файла с соответствующей строкой в **SHA256SUMS**. При несовпадении не запускайте файл.
+## Your library and backups
 
-- **Windows x64.** Выполните в PowerShell `Get-FileHash -Algorithm SHA256 .\Plumb_0.15.0_x64-setup.exe`. Установщик без цифровой подписи включает офлайн-установщик WebView2. Запустите проверенный EXE для текущего пользователя и откройте Plumb из меню «Пуск». Для удаления откройте **Параметры → Приложения → Установленные приложения → Plumb**.
+Plumb stores its SQLite database and media in `%APPDATA%\app.plumb.desktop` on Windows and `~/Library/Application Support/app.plumb.desktop` on macOS. Local files and backups are readable by your OS account. Keep copies private, preferably on another device.
 
-  Если SmartScreen предупреждает о неизвестном приложении, убедитесь, что Plumb скачан с официальной страницы GitHub Releases, а контрольная сумма SHA-256 совпадает. Если вы доверяете источнику, выберите **Подробнее → Выполнить в любом случае**, если эта возможность доступна.
+In **Settings → Storage**, check usage by workspace and review shared and unassigned media. Cleanup is manual. Older attachments without a recorded checksum count toward usage but cannot be removed by cleanup. See [how Plumb checks unused files](docs/storage.md#managed-storage-and-cleanup).
 
-- WebView2 в Windows включает Microsoft Defender SmartScreen и отправляет Microsoft диагностические данные и сведения для проверок безопасности в соответствии с документацией Microsoft. [Конфиденциальность WebView2](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/data-privacy)
-- **macOS 13+.** Выполните `shasum -a 256 Plumb_0.15.0_universal.dmg` или `shasum -a 256 Plumb-universal.app.zip`. Откройте DMG или распакуйте ZIP, перенесите Plumb в «Программы» и запустите оттуда. Оба пакета содержат одно и то же универсальное приложение для Apple Silicon и Intel.
-- **Первый запуск на macOS.** У Plumb есть ad-hoc подпись. Подписи Developer ID и нотаризации Apple нет. Если Gatekeeper не может проверить разработчика, вы доверяете источнику и хеш совпал, выберите **Системные настройки → Конфиденциальность и безопасность → Всё равно открыть**, если кнопка доступна. При сообщении о повреждении или вредоносном ПО остановитесь. [Инструкция Apple](https://support.apple.com/ru-ru/102445)
-- **Запись на macOS.** Нажмите «Записать» и разрешите доступ к микрофону по запросу. Изменить разрешение можно в разделе **Системные настройки → Конфиденциальность и безопасность → Микрофон**.
+Before upgrading or uninstalling, choose **Create backup**. Keep the entire generated `Plumb-…` folder together. **Restore backup** replaces the library across all workspaces. Save a separate copy first. Reconnect calendar accounts and subscriptions after restoring and review memory settings. A portable ZIP leaves out history, Chat and calendars. An individual Markdown export leaves attachments behind. See [storage and recovery](docs/storage.md).
 
-См. [известные ограничения](docs/alpha-notes.md#known-limitations) и [результаты проверок](docs/release-validation.md) на английском языке.
+### Optional online services and privacy
 
-## First use and backups
+- **Calendars.** Preview and import local ICS files, subscribe to read-only ICS links or connect Yandex Calendar and other CalDAV services. Connected calendars refresh while Plumb is open. Creating, editing and deleting external events depends on server permissions. This does not sync your whole library.
+- **AI and Chat.** Add your own provider in **Settings → AI**. Editor requests send the selection or current note. Chat stores history and drafts locally. Sending a message can share conversation history, matching content from the chosen workspace or all workspaces, extracted files and audio. Local ICS imports are searchable. URL subscriptions are excluded. External meetings require **Use meetings in Chat** for each connection. Chat sees only imported occurrences and flags incomplete coverage.
+- **Controls and costs.** In Ask mode, review changes before applying them. Auto allows changes for new requests in that conversation and offers guarded Undo. Optional web search can send earlier prompts, verified public links and selected document text for research. Multi-step searches and evidence checks can cost extra. See [Chat and data access](docs/architecture.md#chat).
+- **Voice and recordings.** Dictate for up to ten minutes, choose **To text** to edit or send explicitly. Transcription sends audio in parts. Summaries send the transcript, including when you request a new summary. Each operation can incur charges. See [audio processing and recovery](docs/architecture.md#audio-ai).
 
-On first launch, Plumb opens today's journal in a personal workspace. Start typing to create the entry, or choose **New note** for a separate document. A checklist item in a note also appears in **Tasks**. Use **Meetings** for the calendar.
+### Known limits
 
-Plumb stores its database and media in `%APPDATA%\app.plumb.desktop` on Windows and `~/Library/Application Support/app.plumb.desktop` on macOS. Local files and backups are readable by your OS account. Store copies somewhere private, preferably on another device.
-
-Before upgrading or uninstalling, choose **Settings → Storage → Create backup**. Keep the entire generated `Plumb-…` folder together. **Restore backup** replaces the current library across all workspaces. Save a separate copy first. A Markdown export alone leaves attachments behind. See [storage and recovery](docs/storage.md) for details.
+Some provider, credential storage, calendar refresh and recovery scenarios remain unverified. Plumb supports one active Yandex account and one other CalDAV account. Complex series have editing limits. Invitations, RSVP and splitting a series are unavailable. An interruption before saving can lose recent changes, especially unsaved metadata and media. See [release validation and platform limits](docs/release-validation.md) and the [calendar contract](docs/architecture.md#calendar-sources).
 
 ## Run from source
 

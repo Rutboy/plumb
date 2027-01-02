@@ -53,7 +53,7 @@ sleep 2
 "$control" settings
 sleep 2
 "$control" storage
-sleep 2
+"$control" storage-ready
 "$control" backup
 sleep 3
 "$control" panel

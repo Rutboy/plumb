@@ -1,11 +1,11 @@
-param([ValidateSet('clean','standard','scale','workspace','backups','crash','timing','0.2.3','0.2.5','0.2.7','0.2.8','0.2.9','0.9.0','ai','chat','control','soak')][string]$Scenario)
+param([ValidateSet('clean','standard','scale','workspace','backups','crash','timing','0.2.3','0.2.5','0.2.7','0.2.8','0.2.9','0.9.0','0.15.0','ai','chat','control','soak')][string]$Scenario)
 $ErrorActionPreference = 'Stop'
 if (!$Scenario) { throw 'Select a scenario' }
 $workflow = if ($env:PLUMB_OFFLINE_RULE) {'offline'} else {'installed'}
 node "$PSScriptRoot/require-hosted.mjs" $workflow win32
 if ($LASTEXITCODE) { throw 'Disposable CI only' }
 $candidateVersion = (Get-Content -Raw "$PSScriptRoot/../package.json" | ConvertFrom-Json).version
-$upgrade = $Scenario -in '0.2.3','0.2.5','0.2.7','0.2.8','0.2.9','0.9.0'
+$upgrade = $Scenario -in '0.2.3','0.2.5','0.2.7','0.2.8','0.2.9','0.9.0','0.15.0'
 $dir = Join-Path $env:LOCALAPPDATA 'Приёмка Plumb\Plumb'
 $env:PLUMB_TEST_INSTALL = Join-Path $dir 'plumb.exe'
 $library = Join-Path $env:APPDATA 'app.plumb.desktop'
@@ -148,9 +148,11 @@ if ($Scenario -eq 'control') {
     Install-PackageFixture $candidateVersion
     Test-ShortcutLaunch
     Test-DatabaseFixture compare
-    if ($Scenario -eq '0.9.0') {
-        node scripts/smoke-desktop.mjs --ci-upgrade-backup
+    if ($Scenario -in '0.9.0','0.15.0') {
+        node scripts/smoke-desktop.mjs --ci-upgrade-backup $Scenario
         if ($LASTEXITCODE) {throw 'Backup of upgraded library failed'}
+        Test-DatabaseFixture restored
+        Test-ShortcutLaunch
         Test-DatabaseFixture restored
     }
 }

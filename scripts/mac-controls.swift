@@ -160,11 +160,46 @@ if action == "ai" {
     print("Timed out waiting for Plumb control",target,labels)
     exit(2)
 }
+let storageButtons = [
+    "storage-ready": ["Analyze", "Анализировать"],
+    "backup": ["Create backup", "Создать копию"],
+    "restore": ["Restore backup", "Восстановить копию"],
+]
+if let names = storageButtons[action] {
+    let deadline = Date().addingTimeInterval(12)
+    while Date() < deadline {
+        guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "app.plumb.desktop" else { exit(3) }
+        if let focused = read(plumb, "AXFocusedWindow"),
+           let button = elements(focused as! AXUIElement).first(where: { el in
+               string(el, "AXRole") == "AXButton" &&
+               read(el, "AXEnabled") as? Bool == true &&
+               ["AXTitle", "AXDescription", "AXValue"].contains { names.contains(string(el, $0)) }
+           }) {
+            // Analyze is enabled only after a complete storage report loads.
+            if action == "storage-ready" {
+                print("Verified complete storage report in Settings")
+                exit(0)
+            }
+            // Storage details and transfer controls can push Backups outside
+            // the scroll viewport. Activate the labeled control without using
+            // its screen coordinates.
+            let result = AXUIElementPerformAction(button, "AXPress" as CFString)
+            guard result == .success else {
+                print("AXPress failed for", action, result.rawValue)
+                exit(2)
+            }
+            exit(0)
+        }
+        Thread.sleep(forTimeInterval: 0.25)
+    }
+    print("Timed out waiting for an enabled Storage button", action, names)
+    exit(2)
+}
 guard let focused = read(owner,"AXFocusedWindow") else {print("No focused window for",action);exit(3)}
 let win = focused as! AXUIElement
 let tree = elements(win)
 print("Tree",action,tree.count,rect(win))
-let labels = ["settings":"Настройки","storage":"Хранилище","backup":"Создать копию","restore":"Восстановить копию","cancel":"Отмена","accept":"Восстановить","drag":"plumb-test.txt","wave":"sample.wav","play":"Воспроизвести аудио","pause":"Приостановить воспроизведение"]
+let labels = ["settings":"Настройки","storage":"Хранилище","cancel":"Отмена","accept":"Восстановить","drag":"plumb-test.txt","wave":"sample.wav","play":"Воспроизвести аудио","pause":"Приостановить воспроизведение"]
 if action == "panel" {
     let windows = read(plumb, "AXWindows") as? [AXUIElement] ?? []
     for w in windows {print("Window",string(w,"AXTitle"),string(w,"AXSubrole"))}

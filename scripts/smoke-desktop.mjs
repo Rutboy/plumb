@@ -86,11 +86,13 @@ if (systemAudio) {
 }
 const marker = join(library, ".plumb-smoke-profile");
 const hosted = process.argv.some((s) => s.startsWith("--ci-") || s === "--native-backup");
-const upgradeBackup = process.argv.length === 3 && process.argv[2] === "--ci-upgrade-backup";
+const upgradeBackup = process.argv[2] === "--ci-upgrade-backup";
+const upgradeSource = process.argv[3] ?? "0.9.0";
 if (upgradeBackup) {
+  assert(process.argv.length <= 4 && ["0.9.0", "0.15.0"].includes(upgradeSource));
   requireWindowsInstall("installed");
   assert.equal(readFileSync(marker, "utf8"), "Synthetic upgrade fixture");
-  await promisify(execFile)(process.execPath, ["scripts/installed-library.mjs", "compare", "0.9.0"]);
+  await promisify(execFile)(process.execPath, ["scripts/installed-library.mjs", "compare", upgradeSource]);
 } else if (hosted) {
   requireWindowsInstall(process.env.PLUMB_OFFLINE_RULE ? "offline" : "installed");
   assert(!existsSync(library));
@@ -843,6 +845,22 @@ if (systemAudio) {
   const temp = join(process.env.TEMP, "plumb-backup-test-" + fixture);
   mkdirSync(temp);
   await run(async (page, pid) => {
+    if (upgradeSource === "0.15.0") {
+      const { id, workspace } = await import("./performance-library.mjs");
+      const current = join(library, "media");
+      const unassigned = statSync(join(current, id(808) + ".png")).size;
+      const total = readdirSync(current).reduce((sum, file) => sum + statSync(join(current, file)).size, 0);
+      const report = () => ipc(page, "storage_report", {});
+      await expect.poll(async () => (await report()).cleanup.blocked).toBeNull();
+      const usage = await report();
+      assert.equal(usage.partial, false);
+      assert.equal(usage.categories.media, total);
+      assert.equal(usage.unassignedBytes, unassigned);
+      assert.equal(usage.workspaces.find((space) => space.id === workspace)?.bytes, total - unassigned);
+      assert.equal(usage.cleanup.fileCount, 0);
+      assert.equal(usage.cleanup.token, null);
+      console.log("Storage includes referenced and unassigned legacy files with no eligible cleanup");
+    }
     async function pick(path) {
       await runFile(
         "powershell.exe",
@@ -860,7 +878,7 @@ if (systemAudio) {
     // Keep the native dialog under the exact temporary root accepted by picker.ps1.
     const path = join(temp, (await notice.innerText()).match(/Plumb-[0-9a-f-]{36}/)[0]);
     assert(existsSync(join(path, "plumb.sqlite3")));
-    console.log("Created backup of upgraded 0.9.0 library");
+    console.log(`Created backup of upgraded ${upgradeSource} library`);
     await button("Восстановить копию").click();
     const warning = page.getByRole("alertdialog", { name: "Восстановить копию" });
     await warning.getByRole("button", { name: "Восстановить", exact: true }).click();

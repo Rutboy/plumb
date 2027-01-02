@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { currentSchema, fixtureSchema, generate, noteId } from "./performance-library.mjs";
+import { currentSchema, fixtureSchema, generate, hasChatFixture, noteId } from "./performance-library.mjs";
 import { requireHosted } from "./require-hosted.mjs";
 
 requireHosted("installed");
@@ -30,7 +30,7 @@ if (action === "ready") {
   process.exit(0);
 }
 if (action === "generate") {
-  if (source === "0.9.0") writeFileSync(join(library, ".plumb-smoke-profile"), "Synthetic upgrade fixture");
+  if (hasChatFixture(source)) writeFileSync(join(library, ".plumb-smoke-profile"), "Synthetic upgrade fixture");
   db.prepare("UPDATE notes SET deleted_at=updated_at WHERE id=?").run(noteId(9));
   db.exec("UPDATE settings SET theme='dark'");
 }
@@ -63,7 +63,8 @@ for (const table of [
   "card_positions",
   "folder_preferences",
   "kanban_columns",
-  ...(source === "0.9.0"
+  ...(source === "0.15.0" ? ["workspace_preferences"] : []),
+  ...(hasChatFixture(source)
     ? [
         "chat_settings",
         "chat_conversations",
@@ -99,7 +100,9 @@ snapshot.media = rows("SELECT * FROM attachments ORDER BY id").map((item) => {
   const digest = createHash("sha256")
     .update(readFileSync(join(library, "media", item.filename)))
     .digest("hex");
-  if (schema === 10) assert.equal(item.sha256 ?? null, null);
+  const legacy = source === "0.15.0" && ["Image 0.png", "Legacy spare.png"].includes(item.name);
+  // Backup supplies digests in the snapshot. Upgrade and restart preserve the live legacy rows as-is.
+  if (schema === 10 || (legacy && action !== "restored")) assert.equal(item.sha256 ?? null, null);
   else assert.equal(item.sha256, digest);
   return { ...item, sha256: digest };
 });
@@ -118,8 +121,9 @@ if (source === "clean") {
   assert(snapshot.notes.some((n) => n.deleted_at));
   assert(snapshot.notes.some((n) => n.day));
   assert(snapshot.notes.some((n) => n.checklist.includes("plannedDate")));
-  assert.equal(snapshot.media.filter((item) => item.kind === "image").length, 24);
-  assert.equal(snapshot.media.length, source === "0.9.0" ? 25 : 24);
+  const imageCount = source === "0.15.0" ? 25 : 24;
+  assert.equal(snapshot.media.filter((item) => item.kind === "image").length, imageCount);
+  assert.equal(snapshot.media.length, imageCount + Number(hasChatFixture(source)));
 }
 const result = JSON.stringify(snapshot);
 const path = join(process.env.RUNNER_TEMP, "fixture.json");
@@ -140,7 +144,7 @@ if (action === "before") {
   assert.equal(result, JSON.stringify(expected));
   writeFileSync(path, result);
 } else if (action === "restored") {
-  assert.equal(source, "0.9.0");
+  assert(hasChatFixture(source));
   const expected = JSON.parse(readFileSync(path, "utf8"));
   // Restore rotates the privacy stamp even when restoring the same library.
   assert.notEqual(snapshot.memory_state[0].stamp, expected.memory_state[0].stamp);

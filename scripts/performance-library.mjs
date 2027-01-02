@@ -7,6 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 export const id = (n) => "10000000-0000-4000-8000-" + String(n).padStart(12, "0");
 export const workspace = id(1);
 export const noteId = (n) => id(10000 + n);
+export const hasChatFixture = (source) => source === "0.9.0" || source === "0.15.0";
 const folder = (n) => id(1000 + n);
 const day = (n) => new Date(Date.UTC(2026, 11, 21 - n)).toISOString().slice(0, 10);
 
@@ -27,6 +28,8 @@ export function fixtureSchema(source) {
       return 11;
     case "0.9.0":
       return 18;
+    case "0.15.0":
+      return 26;
     case "clean":
     case "current":
       return currentSchema;
@@ -82,20 +85,22 @@ export function generate(library, count, source = "current") {
     for (let c = 0; c < 3; c++)
       insert("kanban_columns", "id,folder_id,name,position")(id(10 + c), folder(1), "Stage " + c, c);
     const media = [];
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      "base64",
+    );
     for (let i = 0; i < 24; i++) {
-      const bytes = Buffer.from(
-        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
-        "base64",
-      );
       const key = id(100 + i);
-      writeFileSync(join(library, "media", key + ".png"), bytes);
+      writeFileSync(join(library, "media", key + ".png"), png);
       insert("attachments", schema < 11 ? "id,name,filename,kind,size" : "id,name,filename,kind,size,sha256")(
         key,
         "Image " + i + ".png",
         key + ".png",
         "image",
-        bytes.length,
-        ...(schema < 11 ? [] : [createHash("sha256").update(bytes).digest("hex")]),
+        png.length,
+        ...(schema < 11
+          ? []
+          : [source === "0.15.0" && i === 0 ? null : createHash("sha256").update(png).digest("hex")]),
       );
       media.push("![Image " + i + "](/api/images/" + key + ")");
     }
@@ -184,7 +189,7 @@ export function generate(library, count, source = "current") {
         "Europe/Moscow",
       );
     insert("meeting_notes", "event_id,note_id")(id(50000), noteId(1));
-    if (source === "0.9.0") {
+    if (hasChatFixture(source)) {
       insert("boards", "id,workspace_id,name")(id(800), workspace, "Project");
       insert("tasks", "id,workspace_id,board_id,title,status")(id(801), workspace, id(800), "Review", "doing");
       insert("calendar_links", "calendar_id,workspace_id")(id(20), id(2));
@@ -224,6 +229,21 @@ export function generate(library, count, source = "current") {
         VALUES('${id(807)}','PREFERENCE','SHORT','SHORT','{}','[]',lower(hex(randomblob(32))),1);
         INSERT INTO memory_changes SELECT id,revision,body,attributes,dependencies,updated FROM memory_facts;
         INSERT INTO memory_origins SELECT id,lower(hex(randomblob(32))) FROM memory_facts;`);
+    }
+    if (source === "0.15.0") {
+      // Represent a library originally upgraded from before attachment digests existed.
+      // The unreferenced file must still be counted and must be excluded from cleanup.
+      const filename = id(808) + ".png";
+      writeFileSync(join(library, "media", filename), png);
+      insert("attachments", "id,name,filename,kind,size,sha256")(
+        id(808),
+        "Legacy spare.png",
+        filename,
+        "image",
+        png.length,
+        null,
+      );
+      insert("workspace_preferences", "id,default_workspace_id")(1, workspace);
     }
     insert("meeting_series", "id,calendar_id,definition")(
       id(30),
