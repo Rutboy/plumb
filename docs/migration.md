@@ -2,6 +2,19 @@
 
 Source reviewed at `3352679a0c42151764ebebb6d788dff994d4bc78` (3.1.1). KakDela uses a Next.js App Router frontend and API, React, Tailwind and shadcn components, a product-owned Crepe-derived Markdown editor, Prisma/PostgreSQL projections and canonical note storage backed by object storage. The existing Android wrapper hosts the web app. Product write paths include sessions, editing leases, entitlement checks, HTTP retries and background repair.
 
+## Stage 6.1 · Closing the migration
+
+The owner chose to end the dedicated migration after independent acceptance of stage 6.1 and inclusion in `main`. This is the review candidate for Plumb **0.20.0**, schema **28**, based on [PR 29](https://github.com/Rutboy/plumb/pull/29) at [addff7c](https://github.com/Rutboy/plumb/commit/addff7c1d969bf03e050e80a080fb35e7e646528). Confirm the merged tree and its CI and CodeQL results after integration. No release is part of this decision.
+
+The [final inventory](product-parity-audit.md) preserves the source and local outcome for each of 278 capabilities. 70 match the reference and 164 use approved local adaptations. D16 and D17 retain their local contract. Unlike KakDela’s [retention worker](https://github.com/Rutboy/kakdela/blob/3352679a0c42151764ebebb6d788dff994d4bc78/scripts/run-image-gc-worker.ts), Plumb uses a user-confirmed [native transaction](storage.md#managed-storage-and-cleanup). A missing historical digest permits accounting but prevents deletion.
+
+| Disposition after acceptance | Scope and next decision |
+|---|---|
+| Plumb stabilization | Keep I07, R09 and M43–M45 open along with platform checks and defects in the [release register](release-validation.md#plumb-stabilization). Closing the migration carries these obligations forward. |
+| Independent product decisions (19) | L02–L03, I04, S01–S14 and S17–S18. Decide scope, trust and cost separately for cross-workspace templates, remote images, Polza.ai, sync, collaboration, publishing, guest access, mobile and shared processing. Reference availability alone creates no commitment. |
+| Excluded (17) | D18 and X01–X16. Leave replica reset, accounts, billing, ads, website and hosted operations outside the migration. |
+| Optional or deferred (3) | W14 welcome entry, W15 starter template and S15 closed-app processing belong to the independent roadmap only. |
+
 ## Stage 6 · Local product
 
 | Outcome | KakDela | Plumb |

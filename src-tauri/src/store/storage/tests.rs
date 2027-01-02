@@ -62,6 +62,247 @@ fn reopen(store: Store) -> Store {
     Store::open(path).unwrap()
 }
 
+fn legacy_library(root: &Path) -> (String, Vec<String>) {
+    fs::create_dir_all(root.join("media")).unwrap();
+    let db = Connection::open(root.join("plumb.sqlite3")).unwrap();
+    for sql in &crate::store::MIGRATIONS[..10] {
+        db.execute_batch(sql).unwrap();
+    }
+    db.pragma_update(None, "user_version", 10).unwrap();
+    let space = Uuid::new_v4().to_string();
+    db.execute("INSERT INTO workspaces VALUES(?1,'Original')", [&space])
+        .unwrap();
+    let mut ids = Vec::new();
+    for bytes in LEGACY {
+        let id = Uuid::new_v4().to_string();
+        let filename = format!("{id}.bin");
+        fs::write(root.join("media").join(&filename), bytes).unwrap();
+        db.execute(
+            "INSERT INTO attachments VALUES(?1,'old.bin',?2,'file',?3)",
+            params![id, filename, bytes.len() as i64],
+        )
+        .unwrap();
+        ids.push(id);
+    }
+    let note_id = Uuid::new_v4().to_string();
+    db.execute(
+        "INSERT INTO notes(id,workspace_id,markdown,revision) VALUES(?1,?2,?3,1)",
+        params![
+            note_id,
+            space,
+            format!("[file](/api/note-files/{})", ids[0])
+        ],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO note_versions(note_id,revision,title,markdown,updated_at)
+        VALUES(?1,0,'Old',?2,'2026-01-01')",
+        params![note_id, format!("/api/note-files/{}", ids[1])],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO notes(id,workspace_id,markdown,deleted_at) VALUES(?1,?2,?3,'2026-01-02')",
+        params![
+            Uuid::new_v4().to_string(),
+            space,
+            format!("/api/note-files/{}", ids[2])
+        ],
+    )
+    .unwrap();
+    (space, ids)
+}
+
+const LEGACY: [&[u8]; 5] = [b"note", b"history", b"trash", b"shared", b"unlinked"];
+
+fn check_legacy(store: &Store, ids: &[String]) {
+    for (id, bytes) in ids.iter().zip(LEGACY) {
+        let item = store.attachment(id).unwrap();
+        assert_eq!(
+            fs::read(store.root.join("media").join(item.filename)).unwrap(),
+            bytes
+        );
+    }
+}
+
+#[test]
+fn legacy_upgrade_counts_all_media_but_only_reclaims_verified_orphans() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("live");
+    let (a, ids) = legacy_library(&root);
+    let mut store = Store::open(root).unwrap();
+    store.bootstrap("en").unwrap();
+    let original = report(&mut store);
+    assert!(!original.partial, "blocked: {:?}", original.cleanup.blocked);
+    assert_eq!(original.workspaces[0].bytes, Some(16));
+    assert_eq!(original.unassigned_bytes, Some(14));
+    assert_eq!(original.cleanup.total_count, Some(0));
+    assert!(original.cleanup.token.is_none());
+    let b = Uuid::new_v4().to_string();
+    store
+        .db
+        .execute("INSERT INTO workspaces VALUES(?1,'Other')", [&b])
+        .unwrap();
+    for space in [&a, &b] {
+        note(
+            &store,
+            space,
+            &format!("/api/note-files/{}", ids[3]),
+            "notes",
+            false,
+        );
+    }
+    let linked = upload(&store, b"new");
+    note(
+        &store,
+        &b,
+        &format!("/api/note-files/{}", linked.id),
+        "notes",
+        false,
+    );
+    let orphan = upload(&store, b"remove");
+    let mut store = reopen(store);
+    let usage = report(&mut store);
+    assert!(!usage.partial);
+    assert_eq!(usage.categories.media, Some(39));
+    assert_eq!(
+        usage.total_bytes,
+        Some(usage.categories.database.unwrap() + 39)
+    );
+    assert_eq!(
+        usage.workspaces.iter().find(|w| w.id == a).unwrap().bytes,
+        Some(16)
+    );
+    assert_eq!(
+        usage.workspaces.iter().find(|w| w.id == b).unwrap().bytes,
+        Some(3)
+    );
+    assert_eq!(usage.shared_bytes, Some(6));
+    assert_eq!(usage.unassigned_bytes, Some(14));
+    assert_eq!(usage.cleanup.total_count, Some(1));
+    assert_eq!(usage.cleanup.bytes, Some(6));
+    let proposal = store
+        .storage
+        .take(&usage.cleanup.token.unwrap().to_string())
+        .unwrap();
+    assert_eq!(store.reclaim(proposal).unwrap().removed_files, 1);
+    let mut store = reopen(store);
+    let after = report(&mut store);
+    assert_eq!(after.categories.media, Some(33));
+    assert_eq!(after.unassigned_bytes, Some(8));
+    assert_eq!(after.cleanup.total_count, Some(0));
+    assert!(!exists(&store, &orphan));
+    assert!(matches!(store.attachment(&orphan.id), Err(Error::Missing)));
+    assert_eq!(
+        store
+            .db
+            .query_row(
+                "SELECT count(*) FROM attachments WHERE sha256 IS NULL",
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+        5
+    );
+    check_legacy(&store, &ids);
+    assert_eq!(
+        fs::read(
+            store
+                .root
+                .join("media")
+                .join(store.attachment(&linked.id).unwrap().filename)
+        )
+        .unwrap(),
+        b"new"
+    );
+}
+
+#[test]
+fn legacy_backup_restores_bytes_and_analysis_after_restart() {
+    let (dir, mut store, _) = open();
+    let backup = dir.path().join("v10");
+    let (space, ids) = legacy_library(&backup);
+    let before = fs::read(backup.join("plumb.sqlite3")).unwrap();
+    store.restore(&backup).unwrap();
+    assert_eq!(report(&mut store).cleanup.blocked, Some("restart_required"));
+    let mut store = reopen(store);
+    let usage = report(&mut store);
+    assert!(!usage.partial);
+    assert_eq!(usage.categories.media, Some(30));
+    assert_eq!(usage.workspaces[0].id, space);
+    assert_eq!(usage.workspaces[0].bytes, Some(16));
+    assert_eq!(usage.unassigned_bytes, Some(14));
+    check_legacy(&store, &ids);
+    assert_eq!(fs::read(backup.join("plumb.sqlite3")).unwrap(), before);
+    for (id, bytes) in ids.iter().zip(LEGACY) {
+        assert_eq!(
+            fs::read(backup.join("media").join(format!("{id}.bin"))).unwrap(),
+            bytes
+        );
+    }
+}
+
+#[test]
+fn legacy_missing_file_blocks_cleanup_and_digest_loss_invalidates_preview() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("live");
+    let (_, ids) = legacy_library(&root);
+    let store = Store::open(root).unwrap();
+    let orphan = upload(&store, b"preserve");
+    let mut store = reopen(store);
+    let path = store.root.join("media").join(format!("{}.bin", ids[4]));
+    let held = dir.path().join("held");
+    fs::rename(&path, &held).unwrap();
+    let incomplete = report(&mut store);
+    assert!(incomplete.partial);
+    assert_eq!(incomplete.cleanup.blocked, Some("incomplete"));
+    assert!(incomplete.cleanup.token.is_none());
+    fs::rename(held, path).unwrap();
+    let proposed = plan(&mut store);
+    store
+        .db
+        .execute(
+            "UPDATE attachments SET sha256=NULL WHERE id=?1",
+            [&orphan.id],
+        )
+        .unwrap();
+    let outcome = store.reclaim(proposed).unwrap();
+    assert_eq!(outcome.skipped_files, 1);
+    assert_eq!(outcome.removed_files, 0);
+    assert_eq!(report(&mut store).cleanup.total_count, Some(0));
+    let mut store = reopen(store);
+    assert_eq!(report(&mut store).cleanup.total_count, Some(0));
+    check_legacy(&store, &ids);
+    assert_eq!(
+        fs::read(
+            store
+                .root
+                .join("media")
+                .join(store.attachment(&orphan.id).unwrap().filename)
+        )
+        .unwrap(),
+        b"preserve"
+    );
+}
+
+#[test]
+fn recovery_rejects_a_marker_without_a_digest_even_for_a_registered_file() {
+    let (_dir, store, _) = open();
+    let file = upload(&store, b"protected");
+    let mut marker = serde_json::to_value(Recovery {
+        library: library(&store.db).unwrap(),
+        managed: inventory(&store.db).unwrap().into_values().next().unwrap(),
+    })
+    .unwrap();
+    marker["managed"]["checksum"] = serde_json::Value::Null;
+    let journal = store.root.join(JOURNAL);
+    fs::create_dir(&journal).unwrap();
+    let path = journal.join(format!("{}.json", file.id));
+    fs::write(&path, marker.to_string()).unwrap();
+    assert!(matches!(recover(&store.root, &store.db), Err(Error::File)));
+    assert!(path.exists());
+    assert!(store.attachment(&file.id).is_ok());
+}
+
 #[test]
 fn report_counts_managed_media_once_and_keeps_all_persisted_sources() {
     let (dir, mut store, a) = open();
@@ -166,11 +407,17 @@ fn reclaim_rechecks_scope_and_honors_session_pins() {
         "notes",
         false,
     );
-    fs::write(
-        store.root.join("media").join(&replaced.filename),
-        b"other bytes",
-    )
-    .unwrap();
+    let path = store.root.join("media").join(&replaced.filename);
+    let modified = path.metadata().unwrap().modified().unwrap();
+    fs::write(&path, b"other bytes").unwrap();
+    // Keep length and modification time identical so only the digest catches it.
+    File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+    assert_eq!(path.metadata().unwrap().modified().unwrap(), modified);
     let result = store.reclaim(proposed).unwrap();
     assert_eq!(result.removed_files, 1);
     assert_eq!(result.skipped_files, 3);
@@ -179,6 +426,8 @@ fn reclaim_rechecks_scope_and_honors_session_pins() {
     assert!(exists(&store, &pinned));
     assert!(exists(&store, &attached));
     assert!(exists(&store, &replaced));
+    assert_eq!(fs::read(path).unwrap(), b"other bytes");
+    assert!(matches!(store.attachment(&replaced.id), Err(Error::File)));
 }
 
 #[test]

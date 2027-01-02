@@ -39,7 +39,8 @@ struct Managed {
     name: String,
     kind: String,
     size: u64,
-    checksum: String,
+    // Schema 11 left pre-existing imports without a historical digest.
+    checksum: Option<String>,
 }
 
 impl Managed {
@@ -49,8 +50,9 @@ impl Managed {
             || self.size > i64::MAX as u64
             || self.name != media::safe_name(&self.name)
             || !matches!(self.kind.as_str(), "file" | "image" | "audio")
-            || self.checksum.len() != 64
-            || !self.checksum.bytes().all(|b| b.is_ascii_hexdigit())
+            || self.checksum.as_ref().is_some_and(|hash| {
+                hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit())
+            })
         {
             return Err(Error::File);
         }
@@ -287,9 +289,9 @@ fn start_baseline(
                 let assets = inventory(&snapshot)?;
                 let uses = references::scan(&snapshot, assets.keys().copied())?;
                 Ok(assets
-                    .keys()
-                    .filter(|id| !uses.contains_key(id))
-                    .copied()
+                    .into_values()
+                    .filter(|asset| asset.checksum.is_some() && !uses.contains_key(&asset.id))
+                    .map(|asset| asset.id)
                     .collect())
             })();
             drop(snapshot);
@@ -448,7 +450,10 @@ impl Inspection {
                         *count = count.checked_add(asset.size).ok_or(Error::File)?;
                         attributed = attributed.checked_add(asset.size).ok_or(Error::File)?;
                     }
-                } else if self.startup.contains(&asset.id) && !self.opened.contains(&asset.id) {
+                } else if asset.checksum.is_some()
+                    && self.startup.contains(&asset.id)
+                    && !self.opened.contains(&asset.id)
+                {
                     candidates.push(Candidate {
                         managed: asset,
                         modified: meta.modified()?,
@@ -571,6 +576,8 @@ fn recover(root: &Path, db: &Connection) -> Result<()> {
             serde_json::from_reader(file.try_clone()?).map_err(|_| Error::File)?;
         let asset = marker.managed;
         asset.validate()?;
+        // A recovery marker always describes a verified removal candidate.
+        let checksum = asset.checksum.as_deref().ok_or(Error::File)?;
         if marker.library != current_library || name != format!("{}.json", asset.id) {
             return Err(Error::File);
         }
@@ -579,7 +586,7 @@ fn recover(root: &Path, db: &Connection) -> Result<()> {
             match files.open_file(&asset.filename) {
                 Err(Error::Missing) => {}
                 Ok(file) if file.metadata()?.len() == asset.size => {
-                    if media::digest(file)? != asset.checksum {
+                    if media::digest(file)? != checksum {
                         return Err(Error::File);
                     }
                     register(&tx, &asset)?;
@@ -637,10 +644,11 @@ impl Store {
                 continue;
             }
             let check = (|| -> Result<File> {
+                let checksum = asset.checksum.as_deref().ok_or(Error::Conflict)?;
                 let file = media.open_file(&asset.filename)?;
                 if file.metadata()?.len() != asset.size
                     || file.metadata()?.modified()? != candidate.modified
-                    || media::digest(file.try_clone()?)? != asset.checksum
+                    || media::digest(file.try_clone()?)? != checksum
                 {
                     return Err(Error::Conflict);
                 }

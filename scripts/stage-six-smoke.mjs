@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { readFileSync, writeFileSync, unlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 import { expect } from "@playwright/test";
 
@@ -35,7 +36,8 @@ export async function localProductSmoke({ run, ipc, scratch, dropMedia, importFi
   const bytes = Buffer.alloc(8 * 1024 * 1024, 65);
   const source = "Original " + suffix.slice(0, 5),
     other = "Elsewhere";
-  let workspace, orphan, linked;
+  const retained = Buffer.from("Legacy unreferenced content");
+  let workspace, orphan, linked, legacy;
   const notes = async (page, id = workspace) => (await ipc(page, "snapshot", { workspace: id })).notes;
   const original = async (page) => (await notes(page)).find((n) => n.title === source);
   const mutate = (page, mutation) => ipc(page, "mutate", { workspace, mutation });
@@ -118,6 +120,7 @@ export async function localProductSmoke({ run, ipc, scratch, dropMedia, importFi
       unlinkSync(target);
     }
     orphan = await importFixture(page, "orphan.txt", Buffer.from("Synthetic unreferenced content"));
+    legacy = await importFixture(page, "legacy.txt", retained);
     const usage = await read(page);
     expect(usage.partial).toBe(false);
     expect(usage.cleanup.fileCount).toBe(0);
@@ -135,9 +138,26 @@ export async function localProductSmoke({ run, ipc, scratch, dropMedia, importFi
     await page.setViewportSize({ width: 1100, height: 740 });
     await mutate(page, { kind: "settings", language: "en", theme: "dark" });
   }, profile);
+  // The runner verified the disposable media root and closed the application.
+  // Reproduce a migrated row before the next process takes its opening snapshot.
+  const library = process.env.PLUMB_TEST_LIBRARY;
+  expect(readFileSync(join(library, ".plumb-smoke-profile"), "utf8")).toBe(
+    "Created for the local Plumb installed-app test.\n",
+  );
+  const db = new DatabaseSync(join(library, "plumb.sqlite3"));
+  try {
+    expect(
+      db.prepare("UPDATE attachments SET sha256=NULL WHERE id=? AND filename=?").run(legacy.id, legacy.filename)
+        .changes,
+    ).toBe(1);
+  } finally {
+    db.close();
+  }
   await run(async (page, pid) => {
     const root = await ipc(page, "media_root", {});
     const initial = await read(page);
+    expect(initial.partial).toBe(false);
+    expect(initial.unassignedBytes).toBe(orphan.size + retained.length);
     expect(initial.cleanup.fileCount).toBe(1);
     expect(initial.cleanup.bytes).toBe(orphan.size);
     const dialog = await storage(page);
@@ -163,6 +183,7 @@ export async function localProductSmoke({ run, ipc, scratch, dropMedia, importFi
     await expect(dialog.getByText(/Files removed/)).toContainText("· 1");
     const after = await read(page);
     expect(after.cleanup.fileCount).toBe(0);
+    expect(after.unassignedBytes).toBe(retained.length);
     expect(initial.categories.media - after.categories.media).toBe(orphan.size);
     expect(readFileSync(join(root, linked.filename)).equals(bytes)).toBe(true);
     expect((await original(page)).markdown).toContain("concurrent edit");
@@ -170,6 +191,8 @@ export async function localProductSmoke({ run, ipc, scratch, dropMedia, importFi
   }, profile);
   await run(async (page) => {
     expect((await read(page)).cleanup.fileCount).toBe(0);
+    const savedLegacy = await ipc(page, "attachment_src", { id: legacy.id });
+    expect(readFileSync(join(await ipc(page, "media_root", {}), savedLegacy.filename)).equals(retained)).toBe(true);
     expect((await original(page)).markdown).toContain("/api/note-files/");
     expect(readFileSync(join(await ipc(page, "media_root", {}), linked.filename)).equals(bytes)).toBe(true);
     await button(page.locator(".journal-navigation-desktop > nav"), "Notes").click();
