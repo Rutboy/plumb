@@ -598,6 +598,11 @@ mod tests {
             }))
             .await
             .unwrap();
+        service
+            .change_speech(crate::ai::speech_settings::SpeechChange::Select {
+                provider: Some(Provider::OpenAI.into()),
+            })
+            .unwrap();
         let command = |expected: &str, action, run, consent| Command {
             owner: None,
             id: file.parse().unwrap(),

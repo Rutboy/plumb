@@ -497,7 +497,7 @@ pub(super) fn assistant(text: &str) -> Value {
     json!([{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":text}]}])
 }
 pub(super) async fn configured(dir: &tempfile::TempDir, provider: Provider) -> Service {
-    use crate::ai::Change;
+    use crate::ai::{speech_settings::SpeechChange, Change};
     let service = Service::fixture(dir.path());
     service
         .configure(Some(Change::Select {
@@ -511,6 +511,11 @@ pub(super) async fn configured(dir: &tempfile::TempDir, provider: Provider) -> S
             key: "fixture-only-test-key".into(),
         }))
         .await
+        .unwrap();
+    service
+        .change_speech(SpeechChange::Select {
+            provider: Some(provider.into()),
+        })
         .unwrap();
     service
 }
