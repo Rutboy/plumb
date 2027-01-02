@@ -235,6 +235,13 @@ fn change(db: &Connection, cmd: Command, profile: Result<SpeechProfile>) -> Resu
             )? != 1 {
                 return Err(STALE);
             }
+            // A retained transcript can outlive the usual draft expiry. Reset
+            // discards checkpoints and leaves the original in its draft.
+            transaction.execute(
+                "UPDATE chat_files SET created=unixepoch() WHERE id=? AND turn IS NULL
+                 AND created<=unixepoch()-86400",
+                [&file],
+            )?;
         }
     }
     let state = Job::read(&transaction, &file)?
@@ -572,6 +579,7 @@ mod tests {
             .unwrap();
             assert_eq!(reset, Value::Null);
             assert!(files::original(&store.db, &file).is_ok());
+            assert_eq!(files::draft(&store.db, None).unwrap().len(), 1);
         }
     }
 
