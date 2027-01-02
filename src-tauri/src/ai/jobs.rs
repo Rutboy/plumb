@@ -518,7 +518,18 @@ pub fn wake(app: &AppHandle) {
                     };
                     let worker = Worker { job, store };
                     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        worker.process(|payload| worker.infer(&service, payload))
+                        let profile = if worker.job.summary {
+                            None
+                        } else {
+                            let profile = service.speech_profile()?;
+                            if profile.provider != worker.job.provider
+                                || profile.version != worker.job.version
+                            {
+                                return Err(Error::Changed);
+                            }
+                            Some(profile)
+                        };
+                        worker.process(|payload| worker.infer(&service, profile.as_ref(), payload))
                     }))
                     .unwrap_or(Err(Error::Media));
                     if let Err(e) = result {
@@ -579,25 +590,28 @@ impl Worker<'_> {
         }
         Ok(())
     }
-    fn infer(&self, service: &Service, payload: Payload) -> Result<String> {
-        let Payload::Summary(instruction, text, limit) = payload else {
-            let Payload::Speech(wav) = payload else {
-                unreachable!()
-            };
-            let profile = service.speech_profile()?;
-            if profile.provider != self.job.provider || profile.version != self.job.version {
-                return Err(Error::Changed);
+    fn infer(
+        &self,
+        service: &Service,
+        speech_profile: Option<&speech::SpeechProfile>,
+        payload: Payload,
+    ) -> Result<String> {
+        let (instruction, text, limit) = match payload {
+            Payload::Speech(wav) => {
+                let profile = speech_profile.ok_or(Error::Changed)?;
+                service.check_speech(profile, None)?;
+                self.dispatch()?;
+                self.current("sending")?;
+                return tauri::async_runtime::block_on(async {
+                    tokio::select! {
+                        biased;
+                        stopped = self.wait_stopped() => stopped,
+                        result = tokio::time::timeout(Duration::from_secs(180), speech::transcribe(service, profile, wav.to_vec())) =>
+                            result.unwrap_or(Err(Error::Timeout)),
+                    }
+                });
             }
-            self.dispatch()?;
-            self.current("sending")?;
-            return tauri::async_runtime::block_on(async {
-                tokio::select! {
-                    biased;
-                    stopped = self.wait_stopped() => stopped,
-                    result = tokio::time::timeout(Duration::from_secs(180), speech::transcribe(service, &profile, wav.to_vec())) =>
-                        result.unwrap_or(Err(Error::Timeout)),
-                }
-            });
+            Payload::Summary(instruction, text, limit) => (instruction, text, limit),
         };
         let generation = service.0.lock().map_err(|_| Error::Credentials)?.generation;
         let Profile {

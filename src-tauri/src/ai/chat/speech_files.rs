@@ -281,11 +281,11 @@ pub(super) fn confirmed(
     db: &Connection,
     file: &str,
     version: &str,
-    profile: &SpeechProfile,
+    profile: Option<&SpeechProfile>,
 ) -> Result<Option<String>> {
     let job = Job::read(db, file)?;
     Ok(job
-        .filter(|job| job.version == version && job.matches(profile))
+        .filter(|job| job.version == version && profile.is_none_or(|profile| job.matches(profile)))
         .and_then(|job| job.result))
 }
 
