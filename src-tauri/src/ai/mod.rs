@@ -1,5 +1,11 @@
 //! Native-only credentials, selection and request lifetime. No provider URLs in IPC.
 pub mod chat;
+#[cfg(windows)]
+mod windows_credentials;
+#[cfg(windows)]
+pub(crate) use windows_credentials::Entry as VaultEntry;
+#[cfg(not(windows))]
+pub(crate) type VaultEntry = keyring::Entry;
 mod decode;
 
 /// Reuse the local streaming decoder without producing a recording or AI job.
@@ -131,11 +137,11 @@ impl Vault {
             reject_fixture_write: None,
         }
     }
-    pub(crate) fn entry(&self, name: &str) -> Result<keyring::Entry> {
+    pub(crate) fn entry(&self, name: &str) -> Result<VaultEntry> {
         if !cfg!(any(windows, target_os = "macos")) {
             return Err(Error::Credentials);
         }
-        keyring::Entry::new(&self.service, name).map_err(|_| Error::Credentials)
+        VaultEntry::new(&self.service, name).map_err(|_| Error::Credentials)
     }
     pub(crate) fn read(&self, name: &str) -> Result<Option<Zeroizing<String>>> {
         #[cfg(test)]
