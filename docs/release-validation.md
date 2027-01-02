@@ -1,5 +1,48 @@
 # Plumb · release validation
 
+## Plumb 0.20.0
+
+[Plumb 0.20.0](https://github.com/Rutboy/plumb/releases/tag/v0.20.0) · 2 January 2027, 16:09:55 UTC · [`3bc269a94074c11d0021f507e4d0e34cbc406810`](https://github.com/Rutboy/plumb/commit/3bc269a94074c11d0021f507e4d0e34cbc406810) · SQLite schema 28 · L3. GitHub returned this public release as Latest with draft and prerelease both false. This documentation follows the tagged commit.
+
+### Packages and provenance
+
+The [main CI](https://github.com/Rutboy/plumb/actions/runs/53306726531) and [CodeQL](https://github.com/Rutboy/plumb/actions/runs/53306726113) passed. [Installer run 53306749079](https://github.com/Rutboy/plumb/actions/runs/53306749079) built both platforms from that same commit with `installers=true` and `macos-26`. [Windows artifact](https://github.com/Rutboy/plumb/actions/runs/53306749079/artifacts/18472356823) · [Mac artifact](https://github.com/Rutboy/plumb/actions/runs/53306749079/artifacts/18470722643). CI artifacts expire after seven days. The earlier [failed run](https://github.com/Rutboy/plumb/actions/runs/53290573879/job/165034955398) contributed no files. [PR 32](https://github.com/Rutboy/plumb/pull/32) corrected the media verifier to check each Mach-O architecture separately after it mistook a second architecture header for a library path.
+
+| Public asset | Bytes | SHA-256 |
+| --- | ---: | --- |
+| [`Plumb_0.20.0_x64-setup.exe`](https://github.com/Rutboy/plumb/releases/download/v0.20.0/Plumb_0.20.0_x64-setup.exe) | 311139212 | `367e9190bd72d5367c741dba6368dc450287a3aa8fa76192ec3ccc7c9202883b` |
+| [`Plumb_0.20.0_universal.dmg`](https://github.com/Rutboy/plumb/releases/download/v0.20.0/Plumb_0.20.0_universal.dmg) | 35518106 | `9f5730b51e3ec46edb3f329914abf4c2a1c2459d40d8275133063f47b30af10e` |
+| [`Plumb-universal.app.zip`](https://github.com/Rutboy/plumb/releases/download/v0.20.0/Plumb-universal.app.zip) | 35430663 | `4a85ec21362dc974be59e83cbbac8ad30f71b2ec0b4003486fe8c7396582fc90` |
+| [`plumb-source.zip`](https://github.com/Rutboy/plumb/releases/download/v0.20.0/plumb-source.zip) | 3640249 | `5a80af86993b82969c289db865c72ca77ab2ff86287497c2cb78716ecba942ea` |
+| [`ffmpeg-8.1.4.tar.xz`](https://github.com/Rutboy/plumb/releases/download/v0.20.0/ffmpeg-8.1.4.tar.xz) | 11782376 | `8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac` |
+| [`SHA256SUMS`](https://github.com/Rutboy/plumb/releases/download/v0.20.0/SHA256SUMS) | 445 | `2a68d37e99774b68e1c139cabf29c12553690e34ba76c68cb0a6a903e20be763` |
+
+Both CI archive digests and internal manifests matched. The two identical source ZIPs contained the commit SHA as their comment. All 946 files in each matched their Git blobs. Both copies of FFmpeg source matched the build pin. The published manifest uses bare filenames for the five payloads. Anonymous downloads of all six assets matched GitHub metadata and the accepted files. The [README](https://github.com/Rutboy/plumb/blob/v0.20.0/README.md) linked the release and all assets. All six English screenshots rendered on GitHub and matched the PNGs in Git. These came from an isolated Windows Tauri build of the same application code with synthetic data, including a scripted Chat response. All four older releases, their tags and 20 asset records remained intact.
+
+- [Windows x64](https://github.com/Rutboy/plumb/actions/runs/53306749079/job/165085719667) produced a per-user NSIS installer. Setup and the application identified as Plumb 0.20.0, unsigned, with all six project icon sizes. The embedded offline WebView2 installer was 295,200,992 bytes with a valid Microsoft signature.
+- [Mac universal](https://github.com/Rutboy/plumb/actions/runs/53306749079/job/165085719688) passed strict signature checks on the original app, the mounted DMG and the extracted ZIP. Both slices had ad-hoc signatures and only the microphone entitlement. The usage description was present. Info.plist and both Mach-O slices specified macOS 13.0. The installed scenarios below used the DMG.
+- Both platforms passed checks for the production identifier `app.plumb.desktop`, known development markers, the two bundled media tools and ten license and attribution files. CI passed ten fixture and verifier tests and 1,431 frontend tests with four skipped. The installer run passed 362 Windows and 360 Mac Rust tests with 23 and 22 ignored respectively in the default suite. Separate media and recovery checks also ran.
+
+### Installed acceptance for 0.20.0
+
+All 38 successful job logs identified installer run 53306749079, the release commit and matching source, FFmpeg and platform digests. The first attempts of two Apple Silicon upgrades and one offline job did not acquire hosted runners and executed zero steps. Only those jobs were retried.
+
+| Hosted checks | Result | Coverage |
+| --- | --- | --- |
+| [Acceptance](https://github.com/Rutboy/plumb/actions/runs/53315841321) | 11/11 | Clean install, populated libraries, restart, backup and recovery. Windows also covered standard-user installation, scaling, shortcuts, crash and timing. |
+| [Latest](https://github.com/Rutboy/plumb/actions/runs/53315843407) | 13/13, attempt 2 | Official 0.15.0, 0.9.0 and 0.2.9 on Windows x64, Apple Silicon and Intel. Synthetic provider profiles and Windows Chat. |
+| [Upgrades](https://github.com/Rutboy/plumb/actions/runs/53315845424) | 10/10 | Published 0.2.7 and rebuilt 0.2.8 and 0.2.5 on all three targets. Rebuilt 0.2.3 on Windows also exercised schema 10. |
+| [Offline](https://github.com/Rutboy/plumb/actions/runs/53315847585) | 4/4, attempt 2 | Windows workspace and backup flows, Mac installation, first launch, keyboard editing and saved Markdown after relaunch. Connectivity returned on all four runners. |
+
+**Upgrade from the published 0.15.0.** [Windows](https://github.com/Rutboy/plumb/actions/runs/53315843407/job/165130153992), [Apple Silicon](https://github.com/Rutboy/plumb/actions/runs/53315843407/job/165130153643) and [Intel](https://github.com/Rutboy/plumb/actions/runs/53315843407/job/165130154631) checked the original installer digests and opened schema 26 before migrating to 28. Matching rows and media bytes survived removal and reinstallation. The fixture covered two workspaces, the startup preference, 100 notes, tasks, boards, calendars, recurring meetings, Chat history, drafts, memory, 25 images and a WAV. SQLite integrity and foreign keys passed. No external Chat grants appeared.
+
+Windows checked storage attribution for both referenced and unassigned legacy files without digests. Neither qualified for cleanup. Backup and restore preserved the media and renewed the memory privacy stamp. Both Mac architectures checked a complete storage report, Finder attachment bytes, rejection of a damaged backup, native restore and WAV playback. First-launch checks on Mac preserved a meeting, a note, a checklist task and an unsent Chat draft after removal and reinstallation.
+
+### Remaining limits for 0.20.0
+
+- [Apple Silicon](https://github.com/Rutboy/plumb/actions/runs/53315841321/job/165113120430) and [Intel](https://github.com/Rutboy/plumb/actions/runs/53315841321/job/165113120445) launched on macOS 15.8.3. Gatekeeper rejected a separate synthetically quarantined copy on both (`spctl` exit 3). No Developer ID or notarization. Browser download prompts, Finder approval and macOS 13 runtime remain unverified. The [Windows clean runner](https://github.com/Rutboy/plumb/actions/runs/53315841321/job/165113120325) already had WebView2 158.0.4370.61. SmartScreen interaction and installation on Windows without WebView2 remain unverified.
+- Local Windows Rust tests still had the same 13 credential and calendar failures recorded in stage 6.1 (349 passed, 23 ignored). Clean hosted test profiles passed. QA-VAULT-01, interactive microphone and Mac transfer checks, and [external integration limits](#plumb-stabilization) remain open. No paid AI calls or live calendar changes were made. This release does not establish full parity.
+
 ## Stage 6.1 local acceptance
 
 2 January 2027 · Plumb **0.20.0** · schema **28** · L3. Clean [main after PR 29](https://github.com/Rutboy/plumb/commit/addff7c1d969bf03e050e80a080fb35e7e646528) and [implementation 3cb69d5](https://github.com/Rutboy/plumb/commit/3cb69d519de0d04e6b5731f87aeade01cc14d0c7). The [base CI](https://github.com/Rutboy/plumb/actions/runs/53265843117) and [base CodeQL](https://github.com/Rutboy/plumb/actions/runs/53265841239) apply only to the merge. Use the stage 6.1 PR for the final documentation SHA, both workflow results and any reruns. Require successful checks on that head before approval and verify the actual merge separately. The [migration decision](migration.md#stage-61--closing-the-migration) remains conditional on independent acceptance, owner approval and merge.
