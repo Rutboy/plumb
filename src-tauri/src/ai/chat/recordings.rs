@@ -467,17 +467,16 @@ impl Recording<'_, '_> {
         if hashes.is_empty() || hashes.len() > 180 {
             return Err(Error::Media);
         }
-        if let Some(value) = run.guarded(|db| {
-            super::speech_files::confirmed(
-                db,
-                &self.file,
-                self.version,
-                run.speech_profile.as_ref().ok(),
-            )
-        })? {
+        if let Some(value) =
+            run.guarded(|db| super::speech_files::confirmed(db, &self.file, self.version))?
+        {
             return Ok(value);
         }
-        let profile = run.speech_profile.as_ref().map_err(|error| *error)?;
+        let profile = &run
+            .speech_profile
+            .as_ref()
+            .map_err(|error| *error)?
+            .for_recording();
         let steps = hashes
             .iter()
             .enumerate()

@@ -292,16 +292,17 @@ pub(crate) fn queued(store: &Mutex<Store>, service: &Service) -> Result<bool> {
     Ok(true)
 }
 
-pub(super) fn confirmed(
-    db: &Connection,
-    file: &str,
-    version: &str,
-    profile: Option<&SpeechProfile>,
-) -> Result<Option<String>> {
-    let job = Job::read(db, file)?;
-    Ok(job
-        .filter(|job| job.version == version && profile.is_none_or(|profile| job.matches(profile)))
-        .and_then(|job| job.result))
+pub(super) fn confirmed(db: &Connection, file: &str, version: &str) -> Result<Option<String>> {
+    let Some(job) = Job::read(db, file)? else {
+        return Ok(None);
+    };
+    // A saved transcript belongs to the immutable attachment. Changing the
+    // provider must never turn a summary into another audio upload. Resume
+    // unfinished work in the file dialog with its original receipt and consent.
+    if job.version != version || job.status != "done" {
+        return Err(STALE);
+    }
+    Ok(job.result)
 }
 
 async fn process(store: &Mutex<Store>, service: &Service, job: &Job) -> Result<()> {
@@ -561,6 +562,7 @@ mod tests {
             assert_eq!(state["provider"], "TINYASR");
             assert_eq!(state["result"], "Сохранённый текст");
             assert_eq!(state["completed"], 1);
+            assert_eq!(confirmed(&store.db, &file, version), Err(STALE));
             let fresh_run = state["run"].as_str().unwrap().to_string();
             assert_ne!(fresh_run, fake_run);
             assert_eq!(

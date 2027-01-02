@@ -175,6 +175,8 @@ impl Connections {
     fn advance_speech(&mut self) {
         self.speech.generation = self.speech.generation.wrapping_add(1);
         self.pending = None;
+        // A prepared turn can still acquire media before admission.
+        self.chat_ticket = None;
         if self.active.as_ref().is_some_and(|active| active.speech) {
             self.active.take();
         }
@@ -224,6 +226,13 @@ pub(crate) struct SpeechProfile {
 }
 
 impl SpeechProfile {
+    pub(super) fn for_recording(&self) -> Self {
+        Self {
+            auto_language: Arc::default(),
+            ..self.clone()
+        }
+    }
+
     pub(super) fn same_configuration(&self, other: &Self) -> bool {
         self.provider == other.provider
             && self.version == other.version
@@ -538,6 +547,19 @@ mod tests {
             service.speech_profile(),
             Err(Error::ModelUnavailable)
         ));
+    }
+
+    #[tokio::test]
+    async fn changing_speech_retires_unconsumed_chat_authorization() {
+        let dir = tempfile::tempdir().unwrap();
+        let service = Service::fixture(dir.path());
+        service.0.lock().unwrap().chat_ticket = Some(Uuid::new_v4());
+        service
+            .change_speech(SpeechChange::Select {
+                provider: Some(Provider::OpenAI.into()),
+            })
+            .unwrap();
+        assert!(service.0.lock().unwrap().chat_ticket.is_none());
     }
 
     #[tokio::test]
