@@ -2,6 +2,17 @@
 
 Source reviewed at `3352679a0c42151764ebebb6d788dff994d4bc78` (3.1.1). KakDela uses a Next.js App Router frontend and API, React, Tailwind and shadcn components, a product-owned Crepe-derived Markdown editor, Prisma/PostgreSQL projections and canonical note storage backed by object storage. The existing Android wrapper hosts the web app. Product write paths include sessions, editing leases, entitlement checks, HTTP retries and background repair.
 
+## Stage 6 · Local product
+
+| Outcome | KakDela | Plumb |
+|---|---|---|
+| F07 | `lib/client/media-upload-queue.ts`, `components/background-media-status.tsx`, `e2e/editor-upload-lifecycle.spec.ts` | [Background media](../src/lib/editor/background-media.tsx), [note editor](../src/note-view.tsx) and [transfer](../src/lib/editor/kakdela-editor/media-transfer.ts). Retain the source editor while navigating and require durable save before success. |
+| L04 | `lib/space.ts` | [Name key](../src/lib/space.ts) plus [transactional mutation](../src-tauri/src/store.rs). Preserve older duplicate keys and allow a manual rename. |
+| D16 | `components/settings/storage-section.tsx` and `space-storage-section.tsx` | [Local statistics](../src/components/settings/storage-section.tsx) show managed logical bytes and volume availability. Shared files count once. No account quota. |
+| D17 | File retention and cleanup after last use | [Native cleanup](../src-tauri/src/store/storage.rs) requires an explicit confirmation, a current reference check and a verified managed file. No account or scheduled sweep. |
+
+[Stage 5 external acceptance](release-validation.md#owner-decision-after-stage-53) remains open independently of these changes. The [full matrix](product-parity-audit.md) preserves the optional, deferred and excluded items.
+
 ## Stage 1 · Notes, tasks and connections
 
 The reference is KakDela 3.1.1 at the revision above. The clean Plumb 0.15.0 checkout started at 03161a0cd3c1828da8d7fcae19091c2dd9773951. Its only addition to upstream main 1e451492f0c2c880c508bd6aeff6a17d8ae172ec was the [product audit](product-parity-audit.md).

@@ -1,4 +1,4 @@
-# package-lock.json SHA-256 237b184f57810280be9e1feb6809e61934734c7fd45162b8e5918e55504e2b54
+# package-lock.json SHA-256 87abe9a44942443ee130226e1ba25d670459b2e4ff8a01aa11bb982fbfe0e1ff
 # Package | Declared license | Scope | Source | npm lockfile location
 @adobe/css-tools@4.5.0 | MIT | Development | https://registry.npmjs.org/@adobe/css-tools/-/css-tools-4.5.0.tgz | node_modules/@adobe/css-tools
 @babel/code-frame@7.29.20 | MIT | Development | https://registry.npmjs.org/@babel/code-frame/-/code-frame-7.29.20.tgz | node_modules/@babel/code-frame
@@ -560,7 +560,7 @@ xmlchars@2.2.0 | MIT | Development | https://registry.npmjs.org/xmlchars/-/xmlch
 zod@4.6.7 | MIT | Frontend runtime | https://registry.npmjs.org/zod/-/zod-4.6.7.tgz | node_modules/zod
 zwitch@2.0.4 | MIT | Frontend runtime | https://registry.npmjs.org/zwitch/-/zwitch-2.0.4.tgz | node_modules/zwitch
 
-# src-tauri/Cargo.lock SHA-256 4db8fde86845b2e6ba43d8d1fc0cf351276e89704a57062838e123c947305158
+# src-tauri/Cargo.lock SHA-256 d20b8d29be0c5a402deb0d70c899901b2c246fadf9c1f2691cedacaef8b12aa0
 # Package | Declared license | Scope | Source | npm lockfile location
 adler2@2.0.1 | 0BSD OR MIT OR Apache-2.0 | macOS arm64, macOS x64, Embedded document extractor | https://crates.io/api/v1/crates/adler2/2.0.1/download
 aes@0.8.4 | MIT OR Apache-2.0 | Embedded document extractor | https://crates.io/api/v1/crates/aes/0.8.4/download

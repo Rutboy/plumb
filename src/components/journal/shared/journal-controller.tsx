@@ -35,7 +35,7 @@ type Host = {
   openSettings(): void;
   openCalendarSettings(): void;
   openAISettings(): void;
-  canLeave(): Promise<boolean>;
+  canLeave(purpose?: "navigation"): Promise<boolean>;
   report(e: unknown): void;
   reload(): Promise<void>;
   mutate(mutation: Mutation, onCommitted?: () => void): Promise<void>;
@@ -119,7 +119,7 @@ export function useLibraryController(host: Host) {
     setCreatingRegularNote(true);
     setRegularNoteCreateError(null);
     try {
-      if (!(await canLeave())) return false;
+      if (!(await canLeave("navigation"))) return false;
       const id = uuid();
       const target = destination(folderId);
       await mutate({ kind: "createNote", id, day: null, folderId: target.folderId, area: target.area });

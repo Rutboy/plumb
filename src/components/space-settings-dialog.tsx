@@ -20,29 +20,33 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { spaceNameSchema, type SpaceSummary } from "@/lib/space";
+import { spaceNameTaken, spaceNameSchema, type SpaceSummary } from "@/lib/space";
 import { useState, useRef } from "react";
 export function SpaceSettingsDialog({
   space,
+  spaces,
   onOpenChange,
   onUpdated,
   onDeleted,
 }: {
   space: SpaceSummary;
+  spaces: SpaceSummary[];
   onOpenChange(open: boolean): void;
   onUpdated(space: SpaceSummary): Promise<void> | void;
   onDeleted(id: string): Promise<void>;
 }) {
   const [name, setName] = useState(space.name);
   const nameRef = useRef<HTMLInputElement>(null);
-  const [nameError, setNameError] = useState<string | null>(null);
+  const [submittedError, setNameError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState("");
   const isDirty = name.trim() !== space.name;
+  const duplicate = editorText("Пространство с таким названием уже существует.");
+  const nameError = submittedError ?? (isDirty && spaceNameTaken(spaces, name, space.id) ? duplicate : null);
   async function submit(remove: boolean) {
-    if (busy) return;
+    if (busy || (!remove && (nameError || !isDirty))) return;
     const parsed = spaceNameSchema.safeParse(name);
     if (!remove && !parsed.success) {
       setNameError(parsed.error.issues[0]?.message ?? editorText("Введите название пространства"));
@@ -56,6 +60,11 @@ export function SpaceSettingsDialog({
       else await onUpdated({ ...space, name: name.trim() });
       onOpenChange(false);
     } catch (e) {
+      if (!remove && (e as { code?: string })?.code === "SPACE_NAME_CONFLICT") {
+        setNameError(duplicate);
+        nameRef.current?.focus();
+        return;
+      }
       setError(
         e === "not_empty"
           ? editorText("Удалить можно только полностью пустое пространство.")
@@ -93,6 +102,7 @@ export function SpaceSettingsDialog({
                 <Input
                   ref={nameRef}
                   id="space-settings-name"
+                  readOnly={busy}
                   value={name}
                   maxLength={100}
                   aria-invalid={Boolean(nameError)}
@@ -127,7 +137,7 @@ export function SpaceSettingsDialog({
               {error && !deleting && <p role="alert">{error}</p>}
             </div>
             <DialogFooter className="border-t p-4">
-              <Button type="submit" disabled={!isDirty || busy}>
+              <Button type="submit" disabled={!isDirty || busy || Boolean(nameError)}>
                 {editorText("Сохранить")}
               </Button>
             </DialogFooter>

@@ -158,7 +158,7 @@ class AIComposerProvider implements PluginView {
   };
 
   show = () => {
-    if (!this.view.editable) return;
+    if (!this.view.editable || !this.view.dom.isConnected) return;
     const current = this.#state();
     if (current.phase === "generating" || current.phase === "review") return;
     // Capture the editor selection before focus moves into the prompt.
@@ -206,6 +206,7 @@ class AIComposerProvider implements PluginView {
   #ownsSubmenu = (element: Element | null) => Boolean(element?.closest(`[data-ai-scope-id="${this.#scopeId}"]`));
   #isEditorTarget = (target: EventTarget | null) => target instanceof Node && this.view.dom.contains(target);
   #keyDown = (event: KeyboardEvent) => {
+    if (!this.view.dom.isConnected) return;
     const target = event.target as HTMLElement;
     if (!this.view.dom.contains(target) && !this.#layer.contains(target) && !this.#ownsSubmenu(target)) return;
     const current = this.#state();
@@ -274,6 +275,7 @@ class AIComposerProvider implements PluginView {
   }
 
   #position = () => {
+    if (!this.view.dom.isConnected) return;
     const viewport = getEditorViewportSnapshot(this.#window);
     const rect = this.view.dom.getBoundingClientRect();
     const style = this.#window.getComputedStyle(this.view.dom);
@@ -325,6 +327,7 @@ class AIComposerProvider implements PluginView {
   };
 
   update(view: EditorView): void {
+    this.#layer.hidden = !view.dom.isConnected;
     const state = this.#state();
     const composing = state.phase === "composing" && view.editable;
     const signature = composing ? `composing:${state.range.type}:${state.kind}` : state.phase;

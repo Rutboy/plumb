@@ -7,6 +7,7 @@ mod media;
 mod microphone;
 mod model;
 mod recording;
+mod storage_commands;
 mod store;
 mod subscriptions;
 #[cfg(test)]
@@ -885,6 +886,8 @@ pub fn run() {
             search,
             history,
             mutate,
+            storage_commands::storage_report,
+            storage_commands::cleanup_storage,
             pick_attachments,
             import_drop,
             cancel_audio_import,

@@ -236,6 +236,19 @@ pub fn write_transfer(
 #[derive(Default)]
 pub(super) struct Pending(Mutex<Option<Stage>>);
 
+pub(super) fn with_idle_storage<T>(
+    sessions: &Sessions,
+    pending: &Pending,
+    work: impl FnOnce() -> Result<T>,
+) -> Result<T> {
+    let active = sessions.0.try_lock().map_err(|_| Error::Conflict)?;
+    let staged = pending.0.try_lock().map_err(|_| Error::Conflict)?;
+    if active.is_some() || staged.is_some() {
+        return Err(Error::Conflict);
+    }
+    work()
+}
+
 #[tauri::command]
 pub async fn prepare_notes(
     app: tauri::AppHandle,

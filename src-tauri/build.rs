@@ -66,6 +66,8 @@ fn main() {
             "search",
             "history",
             "mutate",
+            "storage_report",
+            "cleanup_storage",
             "pick_attachments",
             "import_drop",
             "cancel_audio_import",

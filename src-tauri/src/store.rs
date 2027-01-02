@@ -2,6 +2,7 @@ use crate::model::{Error, EventInput, Mutation, Result, WikiBinding, WikiRenameS
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde_json::{json, Value};
 use std::{collections::HashSet, fs, path::PathBuf, time::Duration};
+use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 
 pub(crate) mod actions;
@@ -9,6 +10,7 @@ pub(crate) mod caldav;
 pub(crate) mod ics;
 pub(crate) mod ics_engine;
 pub(crate) mod meetings;
+pub(crate) mod storage;
 pub(crate) mod subscriptions;
 pub(crate) mod transfer;
 pub(crate) mod tree;
@@ -56,6 +58,7 @@ const HISTORY_PAGE_SIZE: usize = 50;
 pub struct Store {
     pub(crate) root: PathBuf,
     pub(crate) db: Connection,
+    pub(crate) storage: storage::Session,
 }
 
 impl Store {
@@ -148,7 +151,8 @@ impl Store {
         fs::create_dir_all(&media)?;
         crate::media::directory(&media)?;
         transfer::recover(&root, &db)?;
-        Ok(Self { root, db })
+        let storage = storage::Session::open(&root, &db)?;
+        Ok(Self { root, db, storage })
     }
 
     pub fn bootstrap(&mut self, language: &str) -> Result<Value> {
@@ -579,6 +583,53 @@ fn name(value: &str) -> Result<&str> {
     } else {
         Ok(value)
     }
+}
+
+// Keep ES String.trim and KakDela's spaceNameKey in the same order.
+fn trim_workspace_name(value: &str) -> &str {
+    value.trim_matches(|c| {
+        matches!(
+            c, '\u{0009}'..='\u{000d}' | '\u{0020}' | '\u{00a0}' | '\u{1680}'
+                | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}'
+                | '\u{205f}' | '\u{3000}' | '\u{feff}'
+        )
+    })
+}
+
+fn workspace_name_key(value: &str) -> String {
+    trim_workspace_name(value)
+        .nfkc()
+        .collect::<String>()
+        .to_lowercase()
+}
+
+fn set_workspace_name(tx: &Transaction<'_>, id: &str, value: &str) -> Result<()> {
+    valid_workspace_id(id)?;
+    let value = trim_workspace_name(value);
+    // Interactive UI validates its 100-unit limit. Portable imports already
+    // support names up to 200 units and use this same storage path.
+    if value.is_empty() || value.contains('\0') {
+        return Err(Error::Invalid);
+    }
+    let previous: Option<String> = tx
+        .query_row("SELECT name FROM workspaces WHERE id=?", [id], |r| r.get(0))
+        .optional()?;
+    // Keep an unchanged legacy name accessible even in a restored collision.
+    if previous.as_deref() == Some(value) {
+        return Ok(());
+    }
+    let key = workspace_name_key(value);
+    let mut statement = tx.prepare("SELECT name FROM workspaces WHERE id<>?")?;
+    for existing in statement.query_map([id], |row| row.get::<_, String>(0))? {
+        if workspace_name_key(&existing?) == key {
+            return Err(Error::SpaceNameConflict);
+        }
+    }
+    tx.execute(
+        "INSERT INTO workspaces VALUES (?1,?2) ON CONFLICT(id) DO UPDATE SET name=excluded.name",
+        params![id, value],
+    )?;
+    Ok(())
 }
 
 pub(crate) fn serialize_wiki_bindings(
@@ -1013,10 +1064,7 @@ fn apply(tx: &Transaction, workspace: &str, mutation: Mutation) -> Result<Value>
         }
     }
     match mutation {
-        Mutation::Workspace { id, name: label } => {
-            valid_workspace_id(&id)?;
-            tx.execute("INSERT INTO workspaces VALUES (?1,?2) ON CONFLICT(id) DO UPDATE SET name=excluded.name", params![id,name(&label)?])?;
-        }
+        Mutation::Workspace { id, name: label } => set_workspace_name(tx, &id, &label)?,
         Mutation::Settings { language, theme } => {
             tx.execute(
                 "UPDATE settings SET language=?1,theme=?2 WHERE id=1",

@@ -52,7 +52,8 @@ if (
   process.argv.includes("--recording-memory") ||
   process.argv.includes("--recording") ||
   process.argv.includes("--video") ||
-  process.argv.includes("--workspace-preference")
+  process.argv.includes("--workspace-preference") ||
+  process.argv.includes("--stage-six")
 ) {
   assert(process.env.PLUMB_TEST_LIBRARY, "This test requires an explicit disposable PLUMB_TEST_LIBRARY");
   assert.notEqual(
@@ -120,6 +121,10 @@ if (
   )
 ) {
   assert(!existsSync(library), "Media scenarios require a fresh disposable library");
+}
+if (process.argv.includes("--stage-six")) {
+  assert.deepEqual(process.argv.slice(2), ["--stage-six"]);
+  assert(!existsSync(library), "Stage 6 needs a new, empty test library");
 }
 if (process.argv.includes("--workspace-preference")) {
   assert(!existsSync(join(library, "plumb.sqlite3")), "Workspace preference checks require an empty library");
@@ -1086,6 +1091,12 @@ if (systemAudio) {
   await run((page) => reopenMoved(page, moveTitle, fixture));
   assert.deepEqual(failures, []);
   assert.deepEqual(network, []);
+} else if (process.argv.includes("--stage-six")) {
+  const { localProductSmoke } = await import("./stage-six-smoke.mjs");
+  await localProductSmoke({ run, ipc, scratch, dropMedia, importFixture });
+  assert.deepEqual(failures, []);
+  assert.deepEqual(network, []);
+  console.log("Stage 6 isolated WebView2 checks passed.");
 } else if (process.argv.includes("--workspace-preference")) {
   const { defaultWorkspaceSmoke, reopenDefaultWorkspace, recoverPreferredWorkspace } = await import(
     "./workspace-smoke.mjs"

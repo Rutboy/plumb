@@ -1,3 +1,4 @@
+import { StorageSection } from "./components/settings/storage-section";
 import { DataTransferActions } from "./components/settings/data-transfer-actions";
 import { CalendarSettings } from "./components/calendar-settings";
 import { useMemo, useRef, useState } from "react";
@@ -35,6 +36,7 @@ export function SettingsDialog({
   onChange,
   onSaveDefaultWorkspace,
   transfer,
+  onCleanup,
   onBackup,
   onRestore,
   onClose,
@@ -46,8 +48,9 @@ export function SettingsDialog({
   onChange(patch: Partial<Settings>): void;
   onSaveDefaultWorkspace(id: string): Promise<void>;
   transfer?: { flush(): Promise<boolean>; refresh(): Promise<void> };
-  onBackup(preferenceDirty: boolean): void;
-  onRestore(preferenceDirty: boolean): void;
+  onCleanup?: typeof local.cleanupStorage;
+  onBackup(preferenceDirty: boolean): void | Promise<void>;
+  onRestore(preferenceDirty: boolean): void | Promise<void>;
   onClose(): void;
 }) {
   const journal = useJournalController();
@@ -75,6 +78,17 @@ export function SettingsDialog({
   const [autoDateLinks, setAutoDateLinks] = useState(readAutoDateLinksPreference);
   // Keep the draft and the pending operation above section navigation.
   const [preferenceDraft, setPreferenceDraft] = useState<string | null>(null);
+  const [storageBusy, setStorageBusy] = useState(false);
+  const [storageRevision, refreshStorage] = useState(0);
+  async function runStorage<T>(operation: () => Promise<T> | T, refresh = true) {
+    setStorageBusy(true);
+    try {
+      return await operation();
+    } finally {
+      if (refresh) refreshStorage((revision) => revision + 1);
+      setStorageBusy(false);
+    }
+  }
   const [connectionPending, setConnectionPending] = useState(false);
   const [preferenceSaving, setPreferenceSaving] = useState(false);
   const [preferenceError, setPreferenceError] = useState(false);
@@ -106,7 +120,7 @@ export function SettingsDialog({
     <Dialog
       open
       onOpenChange={(open) => {
-        if (open || connectionPending || preferenceSaving || discardPreferenceOpen) return;
+        if (open || connectionPending || preferenceSaving || storageBusy || discardPreferenceOpen) return;
         if (preferenceDirty) {
           discardReturnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
           setDiscardPreferenceOpen(true);
@@ -115,7 +129,8 @@ export function SettingsDialog({
     >
       <SettingsShell
         initialSection={initialSection}
-        closingDisabled={connectionPending || preferenceSaving}
+        navigationDisabled={storageBusy}
+        closingDisabled={connectionPending || preferenceSaving || storageBusy}
         onCloseAutoFocus={
           initialSection
             ? (event) => {
@@ -189,17 +204,46 @@ export function SettingsDialog({
               visible={section === "calendar"}
               onPendingChange={setConnectionPending}
             />
+            {section === "storage" && onCleanup && (
+              <StorageSection
+                language={settings.language}
+                refresh={storageRevision}
+                busy={storageBusy}
+                onCleanup={(token) => runStorage(() => onCleanup(token), false)}
+              />
+            )}
             {section === "storage" && transfer && (
-              <DataTransferActions {...transfer} language={settings.language} spaces={journal.spaces} workspace={ws} />
+              <DataTransferActions
+                {...transfer}
+                disabled={storageBusy}
+                refresh={async () => {
+                  try {
+                    await transfer.refresh();
+                  } finally {
+                    refreshStorage((revision) => revision + 1);
+                  }
+                }}
+                language={settings.language}
+                spaces={journal.spaces}
+                workspace={ws}
+              />
             )}
             {section === "storage" && (
               <div className="grid gap-3">
                 <h3>{t("Backups")}</h3>
                 <div className="flex flex-wrap gap-2">
-                  <Button variant="outline" disabled={preferenceSaving} onClick={() => onBackup(preferenceDirty)}>
+                  <Button
+                    variant="outline"
+                    disabled={preferenceSaving || storageBusy}
+                    onClick={() => void runStorage(() => onBackup(preferenceDirty))}
+                  >
                     {t("Create backup")}
                   </Button>
-                  <Button variant="outline" disabled={preferenceSaving} onClick={() => onRestore(preferenceDirty)}>
+                  <Button
+                    variant="outline"
+                    disabled={preferenceSaving || storageBusy}
+                    onClick={() => void runStorage(() => onRestore(preferenceDirty))}
+                  >
                     {t("Restore backup")}
                   </Button>
                 </div>

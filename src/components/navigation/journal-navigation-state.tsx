@@ -208,6 +208,7 @@ function AccountNavigation({ children }: { children: ReactNode }) {
       {value.settingsTarget && (
         <SpaceSettingsDialog
           key={value.settingsTarget.id}
+          spaces={controller.spaces}
           space={value.settingsTarget}
           onOpenChange={(open) => {
             if (!open) value.openSpaceSettings(null);

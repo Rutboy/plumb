@@ -111,7 +111,7 @@ it("keeps the file picker transient and attaches only at its matching anchor", a
   expect(editor.getMarkdown()).toMatch(/^До\n\n[\s\S]+\n\nПосле\n?$/);
 });
 
-it("keeps a local file retryable if the document rejects its completion", async () => {
+it("reuses the imported file if the document initially rejects its completion", async () => {
   const { editor, view } = await setup("");
   view.dispatch(
     view.state.tr.replaceWith(
@@ -135,9 +135,54 @@ it("keeps a local file retryable if the document rejects its completion", async 
   accept = true;
   transfer.retry();
   await vi.waitFor(() => expect(transfer.state).toBe("done"));
-  expect(send).toHaveBeenCalledTimes(2);
+  expect(send).toHaveBeenCalledOnce();
   expect(transfer.applied).toBe(true);
-  expect(collectNoteFileReferences(editor.getMarkdown())).toHaveLength(1);
+  expect(collectNoteFileReferences(editor.getMarkdown())).toEqual([
+    { href: `/api/note-files/${assetId}`, id: assetId, name: file.name },
+  ]);
+});
+
+it("retrieves only failed files on retry and keeps the selected order", async () => {
+  const { editor, view } = await setup("First paragraph");
+  const position = view.state.doc.content.size;
+  const transfer = beginMediaTransfer(view, { kind: "images", from: position, to: position })!;
+  const files = [new File(["first"], "first.png"), new File(["second"], "second.png")];
+  const send = vi.fn(async (value: File) => {
+    if (value.name === "second.png" && send.mock.calls.length === 2) throw new Error("storage offline");
+    return `/api/images/${value.name}`;
+  });
+  await transfer.start(files, send);
+  expect(transfer.state).toBe("failed");
+  expect(editor.getMarkdown()).not.toContain("/api/images/");
+  transfer.retry();
+  await vi.waitFor(() => expect(transfer.state).toBe("done"));
+  expect(send.mock.calls.map(([value]) => value.name)).toEqual(["first.png", "second.png", "second.png"]);
+  expect(editor.getMarkdown().match(/\/api\/images\/[\w.]+/g)).toEqual([
+    "/api/images/first.png",
+    "/api/images/second.png",
+  ]);
+});
+
+it("never attaches to a matching neighbour when a target block is replaced during import", async () => {
+  const { editor, view } = await setup("Before\n\nAfter");
+  const from = view.state.doc.firstChild!.nodeSize;
+  const createPicker = () => view.state.schema.nodes["note-file"].create({ uploadAnchor: "picker-a" });
+  view.dispatch(view.state.tr.insert(from, [createPicker(), createPicker()]));
+  const transfer = beginMediaTransfer(view, { kind: "file", from, to: from + 1, src: "", occurrenceId: "picker-a" })!;
+  let complete!: (value: string) => void;
+  const transport = new Promise<string>((resolve) => {
+    complete = resolve;
+  });
+  const result = transfer.start([file], () => transport);
+  view.dispatch(view.state.tr.delete(from, from + 1));
+  expect(transfer.state).toBe("cancelled");
+  expect(transfer.targetChanged).toBe(true);
+  expect(transfer.transportPending).toBe(true);
+  complete(receipt);
+  await result;
+  await vi.waitFor(() => expect(transfer.transportPending).toBe(false));
+  expect(collectNoteFileReferences(editor.getMarkdown())).toEqual([]);
+  expect(editor.getMarkdown()).toContain("After");
 });
 
 it("serializes a document containing only an empty picker as empty Markdown", async () => {

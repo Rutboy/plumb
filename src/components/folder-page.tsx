@@ -511,7 +511,7 @@ export function FolderPage({ folderId, experience }: { folderId: string; experie
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !event.defaultPrevented) {
         event.preventDefault();
-        void controller.canLeave().then((ok) => {
+        void controller.canLeave("navigation").then((ok) => {
           if (ok) setPeekId(null);
         });
       }
@@ -1173,7 +1173,7 @@ export function FolderPage({ folderId, experience }: { folderId: string; experie
     peekNavigationPending.current = true;
     clearError();
     try {
-      if (!(await controller.canLeave())) {
+      if (!(await controller.canLeave("navigation"))) {
         setError(editorText("Не удалось сохранить заметку на устройстве. Попробуйте ещё раз."));
         return;
       }
@@ -1190,7 +1190,7 @@ export function FolderPage({ folderId, experience }: { folderId: string; experie
   }
 
   async function openCard(card: KanbanCard, event: React.MouseEvent<HTMLElement>) {
-    if (peekIdRef.current !== card.id && !(await controller.canLeave())) return;
+    if (peekIdRef.current !== card.id && !(await controller.canLeave("navigation"))) return;
     if (experience === "mobile") return openMobileCard(card);
     peekReturnFocus.current = event.currentTarget;
     setPeekFocusTitle(true);
@@ -1251,7 +1251,7 @@ export function FolderPage({ folderId, experience }: { folderId: string; experie
                 <DropdownMenuContent align="end" className="kanban-action-menu" collisionPadding={8}>
                   <DropdownMenuItem
                     onSelect={async () => {
-                      if (peekIdRef.current !== card.id && !(await controller.canLeave())) return;
+                      if (peekIdRef.current !== card.id && !(await controller.canLeave("navigation"))) return;
                       peekReturnFocus.current = document.querySelector<HTMLElement>(
                         `[data-kanban-open-id="${card.id}"]`,
                       );
@@ -2070,7 +2070,7 @@ export function FolderPage({ folderId, experience }: { folderId: string; experie
                 size="icon"
                 aria-label={editorText("Закрыть")}
                 onClick={() => {
-                  void controller.canLeave().then((ok) => {
+                  void controller.canLeave("navigation").then((ok) => {
                     if (ok) setPeekId(null);
                   });
                 }}

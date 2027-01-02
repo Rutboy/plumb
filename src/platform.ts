@@ -444,7 +444,28 @@ function transferBodies(session: string, operation?: string, projected = false, 
 export const MAX_RECORDING_CHUNK_BYTES = 8 * 1024 * 1024;
 export type RecordingExtension = "webm" | "m4a" | "ogg";
 
+export type StorageReport = {
+  totalBytes: number | null;
+  freeBytes: number | null;
+  categories: Record<"database" | "media" | "chat" | "other" | "backups", number | null>;
+  workspaces: { id: string; name: string; bytes: number | null }[];
+  sharedBytes: number | null;
+  unassignedBytes: number | null;
+  partial: boolean;
+  cleanup: {
+    totalCount: number | null;
+    totalBytes: number | null;
+    token: string | null;
+    bytes: number | null;
+    fileCount: number;
+    blocked: string | null;
+  };
+};
+export type CleanupResult = { removedBytes: number; removedFiles: number; skippedFiles: number; failedFiles: number };
+
 export const local = {
+  storageReport: () => invoke<StorageReport>("storage_report"),
+  cleanupStorage: (token: string) => invoke<CleanupResult | null>("cleanup_storage", { token }),
   transferBodies,
   beginTransfer: (session: string) => invoke<number>("begin_transfer", { session }),
   endTransfer: (session: string, accept?: string) => invoke<void>("end_transfer", { session, accept }),
