@@ -75,7 +75,7 @@ export function ChatComposer({ chat }: { chat: ChatController }) {
           {chat.documents.error}
         </p>
       )}
-      {chat.error === "PROVIDER_REQUIRED" || chat.error === "PROVIDER_KEY_REQUIRED" ? (
+      {chat.error === "PROVIDER_REQUIRED" || chat.error === "PROVIDER_KEY_REQUIRED" || chat.error === "CREDENTIALS" ? (
         <AccessOffer code={chat.error} onOpenSettings={chat.openAISettings} onDismiss={() => chat.setError(null)} />
       ) : chat.error === "UNKNOWN" ? (
         <ChatRequestNotice kind="unknown" pending={chat.checking} onAction={chat.checkCurrentState} />

@@ -28,6 +28,7 @@ export function aiMessage(error: unknown) {
   const code = error instanceof Error ? error.message : error;
   if (code === "PROVIDER_REQUIRED" || code === "PROVIDER_KEY_REQUIRED")
     return { code, message: "", settings: true } as const;
+  if (code === "CREDENTIALS") return { code, message: editorText(errors.CREDENTIALS!), settings: true } as const;
   const known = typeof code === "string" && Object.hasOwn(errors, code) ? code : "INVALID_RESPONSE";
   return {
     code: undefined,

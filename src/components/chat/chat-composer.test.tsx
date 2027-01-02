@@ -66,6 +66,15 @@ it("checks an uncertain admission without resending the draft", () => {
   expect(chat.send).not.toHaveBeenCalled();
   expect(screen.getByRole("textbox")).toHaveValue("test");
 });
+it("retains a transcript and offers text settings when the credential store is unavailable", () => {
+  const chat = controller();
+  chat.error = "CREDENTIALS";
+  render(<ChatComposer chat={chat} />);
+  expect(screen.getByRole("button", { name: "Открыть настройки ИИ" })).toBeVisible();
+  expect(screen.getByText("Не удалось открыть хранилище ключей.")).toBeVisible();
+  expect(screen.getByRole("textbox")).toHaveValue("test");
+  expect(screen.queryByText("Распознавай речь без интернета")).toBeNull();
+});
 it("retries dismissal without enabling search or resubmitting the previous question", async () => {
   setLanguage("en");
   vi.mocked(chatRequest).mockRejectedValueOnce(Error()).mockResolvedValueOnce(null);

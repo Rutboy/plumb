@@ -22,7 +22,7 @@ export function useChatSpeech(chat: SpeechChat) {
   const focusAfterSpeech = useRef(false);
   const notification = useRef<string | number | undefined>(undefined);
   const [notice, setNotice] = useState("");
-  const provider = useDictationProvider(transcribeEditorSpeech);
+  const provider = useDictationProvider(transcribeEditorSpeech, true, identity);
   const speech = useSpeechRecorder(
     provider.transcribe,
     (text, destination) => {
@@ -107,11 +107,11 @@ export function useChatSpeech(chat: SpeechChat) {
     notice,
     offer: provider.offer,
     dismissOffer: provider.dismiss,
-    start: async () => {
+    start: () => {
       session.current = latest.current.identity;
       setNotice("");
       if (notification.current !== undefined) toast.dismiss(notification.current);
-      await speech.start();
+      void speech.start();
     },
   };
 }

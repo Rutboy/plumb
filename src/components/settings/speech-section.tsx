@@ -34,6 +34,7 @@ export function SpeechSection({ focus, textProvider }: { focus?: boolean; textPr
   const [settings, setSettings] = useState<SpeechSettings>();
   const [preview, setPreview] = useState(false);
   const [pending, setPending] = useState<SpeechChange["action"] | "install" | "cancel" | "remove">();
+  const [cancelRequested, setCancelRequested] = useState(false);
   const [failure, setFailure] = useState("");
   const [keyError, setKeyError] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -63,7 +64,8 @@ export function SpeechSection({ focus, textProvider }: { focus?: boolean; textPr
         const value = await aiPlatform.speechSettings();
         if (!live || running.current) return;
         setSettings(value);
-        if (value.provider === "TINYASR" && value.model.status === "installed") setPreview(false);
+        if (!installing(value.model.status)) setCancelRequested(false);
+        if (value.model.status === "installed") setPreview(false);
         if (installing(value.model.status)) timer = setTimeout(read, 500);
         else if (value.model.inUse) timer = setTimeout(read, 1200);
       } catch {
@@ -82,6 +84,7 @@ export function SpeechSection({ focus, textProvider }: { focus?: boolean; textPr
     const action = typeof change === "string" ? change : change.action;
     running.current = true;
     setPending(action);
+    if (action === "cancel") setCancelRequested(true);
     setFailure("");
     setKeyError(false);
     setSaved(false);
@@ -94,6 +97,7 @@ export function SpeechSection({ focus, textProvider }: { focus?: boolean; textPr
       if (action === "save" || action === "delete") window.dispatchEvent(new Event(speechSettingsChanged));
       return true;
     } catch (error) {
+      if (action === "cancel") setCancelRequested(false);
       if (action === "save") setKeyError(true);
       else if (typeof change === "string") setFailure(speechModelError(error));
       else setFailure(t("Не удалось сохранить настройки транскрибации. Попробуйте ещё раз."));
@@ -224,7 +228,7 @@ export function SpeechSection({ focus, textProvider }: { focus?: boolean; textPr
               <p role="status" className="flex flex-wrap items-center gap-2 text-sm">
                 <Spinner aria-hidden />
                 {t(
-                  pending === "cancel"
+                  cancelRequested
                     ? "Отменяем установку…"
                     : model.status === "downloading"
                       ? "Загрузка модели…"
@@ -250,7 +254,7 @@ export function SpeechSection({ focus, textProvider }: { focus?: boolean; textPr
               <Button
                 className="justify-self-start"
                 variant="outline"
-                disabled={!!pending}
+                disabled={!!pending || cancelRequested}
                 onClick={() => void update("cancel")}
               >
                 {t("Отменить установку")}
@@ -267,7 +271,7 @@ export function SpeechSection({ focus, textProvider }: { focus?: boolean; textPr
                 <SelectTrigger id="speech-language" className="w-full">
                   <SelectValue />
                 </SelectTrigger>
-                <SelectContent side="top">
+                <SelectContent position="popper" side="top">
                   <SelectItem value="auto">{t("Автоматически")}</SelectItem>
                   <SelectItem value="ru">
                     <span lang="ru">Русский</span>
@@ -285,6 +289,11 @@ export function SpeechSection({ focus, textProvider }: { focus?: boolean; textPr
           {failed && (
             <p role="alert" className="text-sm text-destructive">
               {speechModelError(model.error)}
+            </p>
+          )}
+          {ready && model.error === "STORAGE" && (
+            <p role="alert" className="text-sm text-destructive">
+              {t("Модель установлена. Выберите TinyASR, чтобы подключить её.")}
             </p>
           )}
           {!transferring && !ready && !failed && (

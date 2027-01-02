@@ -13,7 +13,7 @@ export function AccessOffer({
   onOpenSettings,
   onDismiss,
 }: {
-  code: "PROVIDER_REQUIRED" | "PROVIDER_KEY_REQUIRED";
+  code: "PROVIDER_REQUIRED" | "PROVIDER_KEY_REQUIRED" | "CREDENTIALS";
   onOpenSettings(): void;
   onDismiss(): void;
 }) {
@@ -22,9 +22,13 @@ export function AccessOffer({
     <Offer
       title={needsKey ? editorText("Добавьте API-ключ") : editorText("Подключите ИИ-провайдера")}
       description={
-        needsKey
-          ? editorText("Укажите API-ключ выбранного провайдера.")
-          : editorText("Выберите внешнего провайдера и добавьте его API-ключ. Стоимость запросов определяет провайдер.")
+        code === "CREDENTIALS"
+          ? editorText("Не удалось открыть хранилище ключей.")
+          : needsKey
+            ? editorText("Укажите API-ключ выбранного провайдера.")
+            : editorText(
+                "Выберите внешнего провайдера и добавьте его API-ключ. Стоимость запросов определяет провайдер.",
+              )
       }
       onDismiss={onDismiss}
     >

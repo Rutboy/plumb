@@ -158,10 +158,11 @@ export async function chatSmoke(run, ipc, scratch, fixture, library) {
     await page.screenshot({ path: join(scratch, "chat-empty.png") });
     if (process.env.PLUMB_TEST_RECORD === "1") {
       await button(page, "Start dictation").click();
-      await expect(button(page, "Convert to text")).toBeVisible();
-      await page.screenshot({ path: join(scratch, "chat-recording.png") });
-      await page.keyboard.press("Escape");
-      await expect(page.locator(".chat-page textarea")).toBeFocused();
+      await expect(page.getByRole("heading", { name: "Transcribe speech offline" })).toBeVisible();
+      await expect(button(page, "Convert to text")).toHaveCount(0);
+      await page.screenshot({ path: join(scratch, "chat-speech-offer.png") });
+      await button(page, "Dismiss offer").click();
+      await expect(button(page, "Start dictation")).toBeFocused();
     }
     assert.equal(await chat(page, { kind: "preference" }), true);
     const file = join(scratch, "Prices-" + fixture + ".csv");

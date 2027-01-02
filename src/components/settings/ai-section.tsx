@@ -177,7 +177,7 @@ function ConnectionSection({
             <AIKeyForm
               key={aiProvider}
               id="ai-api-key"
-              label={editorText("API-????")}
+              label={editorText("API-ключ")}
               hasKey={!!aiHasKey}
               pending={aiState === "saving"}
               error={aiState === "error" && aiOperation === "save"}
@@ -190,6 +190,7 @@ function ConnectionSection({
           {aiOperation !== "web-search" && status}
         </div>
       )}
+      <SpeechSection focus={focusSpeech} textProvider={aiProvider} />
       <div role="group" aria-label={editorText("Поведение Чата")} className="grid min-w-0 gap-6 border-t pt-6">
         <div className={styles.webSearchToggle}>
           <div className="grid min-w-0 gap-2">

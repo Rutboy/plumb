@@ -16,6 +16,7 @@ export const editorTranslations: Record<string, string> = {
     "This key is used for text and transcription. Removing it disconnects both.",
   "Не установлена": "Not installed",
   "TinyASR установлена": "TinyASR installed",
+  "Модель установлена. Выберите TinyASR, чтобы подключить её.": "The model is installed. Select TinyASR to use it.",
   "TinyASR уже установлена": "TinyASR is installed",
   "Открыть установку": "View installation",
   "Установить локальную модель": "Install local model",

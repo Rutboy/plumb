@@ -6,8 +6,9 @@ import { speechAccessError, speechErrorCode, speechProviderName, transcriptionMe
 import { aiPlatform } from "@/platform";
 import type { SpeechTranscriber } from "./use-speech-recorder";
 
-export function useDictationProvider(transcribe?: SpeechTranscriber, checkProvider = true) {
-  const [offer, showOffer] = useState<SpeechSettings>();
+export function useDictationProvider(transcribe?: SpeechTranscriber, checkProvider = true, owner?: string) {
+  const [access, setAccess] = useState<{ owner: string | undefined; settings: SpeechSettings }>();
+  const showOffer = (settings?: SpeechSettings) => setAccess(settings ? { owner, settings } : undefined);
   const captured = useRef<SpeechSettings>(undefined);
   const trigger = useRef<HTMLElement | null>(null);
   const dismiss = () => {
@@ -16,7 +17,7 @@ export function useDictationProvider(transcribe?: SpeechTranscriber, checkProvid
   };
 
   return {
-    offer,
+    offer: access?.owner === owner ? access?.settings : undefined,
     dismiss,
     prepare: !checkProvider
       ? undefined
