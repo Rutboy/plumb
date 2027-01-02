@@ -1,5 +1,60 @@
 # Plumb · release validation
 
+## Stage 6.1 local acceptance
+
+2 January 2027 · Plumb **0.20.0** · schema **28** · L3. Clean [main after PR 29](https://github.com/Rutboy/plumb/commit/addff7c1d969bf03e050e80a080fb35e7e646528) and [implementation 3cb69d5](https://github.com/Rutboy/plumb/commit/3cb69d519de0d04e6b5731f87aeade01cc14d0c7). The [base CI](https://github.com/Rutboy/plumb/actions/runs/53265843117) and [base CodeQL](https://github.com/Rutboy/plumb/actions/runs/53265841239) apply only to the merge. Use the stage 6.1 PR for the final documentation SHA, both workflow results and any reruns. Require successful checks on that head before approval and verify the actual merge separately. The [migration decision](migration.md#stage-61--closing-the-migration) remains conditional on independent acceptance, owner approval and merge.
+
+**Reproduction and fix.** A synthetic schema 10 library with five files upgraded to schema 28. Before the fix, the new upgrade test returned a partial report with cleanup blocked as `incomplete`. Both the pinned opening scan and the report used the same mandatory string read for a nullable column. [Inventory](../src-tauri/src/store/storage.rs) now distinguishes absent digests from malformed entries. [Removal and recovery](storage.md#managed-storage-and-cleanup) still require a matching digest. No schema, backup format, identifier or IPC change. Independent static review found no blocking issue.
+
+| Contract | Evidence on Windows x64, NT 10.0.26300, WebView2 159.0.4402.78 |
+|---|---|
+| F07 | PASS in a disposable Tauri release build. Delayed 8 MiB drop, concurrent edit and workspace switch produced one link in the original note. Tested cancel, failed read and retry, trashed destination, explicit draft copy and byte checks after restart. |
+| L04 | PASS. WebView2 rejected a compatibility-equivalent name. Native and frontend tests cover case, accents, Cyrillic, competing writers, restore of existing collisions and manual correction. |
+| D16 | PASS. [Schema 10 fixture](../src-tauri/src/store/storage/tests.rs) covered current text, history only, Trash only, shared and unreferenced media. The mixed library had 39 media bytes, split into 16 and 3 exclusive, 6 shared and 14 unassigned. After cleanup 33 remained, including 8 unassigned. All five nulls remained in SQLite and the files reopened byte-for-byte. Restoring a separate v10 backup preserved its source and all 30 copied bytes. Restore establishes a new copy baseline as documented above. |
+| D17 | PASS. Only the verified 6-byte orphan qualified in the native fixture. Removing a digest after preview invalidated that candidate. Modified content with identical length and timestamp failed verification. Missing media and a null recovery digest failed closed. Existing tests covered competing operations, link changes, disk pressure and interruption. [WebView2](../scripts/stage-six-smoke.mjs) retained the 27-byte unverified fixture, handled Escape and Cancel and removed only the verified 30-byte file after native confirmation. |
+
+The isolated executable SHA-256 was `68e908dc5b8935723ce88cacb0488cac74e24c10726ec7b7c432596d86c095cf`. The first run reached cleanup, then CDP refused the third connection. The stopped fixture passed SQLite quick check with the expected two files. A complete fresh run of `npm run test:desktop -- --stage-six` passed including the third launch, RU/EN, compact view, light/dark and focus return. Use the [isolation procedure](#stage-6-local-product). This was a test build with a separate identifier and directory. No installer, external AI generation, real calendar operation or invitation was exercised.
+
+- PASS for version consistency, TypeScript, Vite, Biome lint and formatting, rustfmt and Clippy with warnings denied. Vitest passed 1,431 with four skips. The targeted native run passed 22/22 (20 storage tests, upgrade and restore across real schemas, and the 5,000-event ICS case).
+- **Local full Rust remains red** with 349 passed, 13 failed and 23 ignored. The three vault probes failed again, including Windows error 8. The calendar failures occurred during credential setup, including two ICS file errors. Keep QA-VAULT-01 open. Hosted tests cover their own profiles.
+
+<details>
+<summary>Windows local failures on 3cb69d5</summary>
+
+```text
+ai::tests::isolated_os_credentials
+subscriptions::accounts::tests::catalog_loss_and_recovery_through_native_scheduler
+subscriptions::accounts::tests::conditional_writes_over_tls
+subscriptions::accounts::tests::direct_collection_refresh_and_snapshot_privacy
+subscriptions::accounts::tests::discovery_over_tls
+subscriptions::accounts::tests::initial_multistatus_over_tls
+subscriptions::accounts::tests::isolated_caldav_credentials
+subscriptions::accounts::tests::per_collection_denial_requires_confirmation_and_preserves_siblings
+subscriptions::accounts::tests::resource_guards_over_tls
+subscriptions::accounts::tests::retry_only_after_verified_absence_and_same_payload_over_tls
+subscriptions::isolated_subscription_credentials
+subscriptions::wire::feed_over_verified_tls
+subscriptions::wire::upgrade_legacy_url_in_place
+```
+
+</details>
+
+## Plumb stabilization
+
+This register carries open work into the independent roadmap. Close each row with the candidate SHA, OS, profile, expected and actual outcome, sanitized evidence and a regression for any defect. Preserve historical decisions. The [960 original rows](external-acceptance-5.3.csv), [evidence by scenario](#external-results-by-scenario), [memory cases](external-memory-cases.md) and [outstanding combinations](#outstanding-acceptance-matrix) remain authoritative for individual cases. Plumb has 69 PASS, 1 FAIL, 6 PARTIAL, 543 BLOCKED, 4 HISTORICAL and 6 NOT APPLICABLE entries there. Keep every unresolved combination open even when a sibling profile passed. Invitations remain outside authorization. Unknown receipts stay fenced. No automatic provider fallback.
+
+| Open item | Evidence and limitation | Closure and release impact |
+|---|---|---|
+| I07 · NOT VERIFIED · QA-VAULT-01, QA-LIVE-01 | Both endpoints authenticated. Selected OpenAI editor, speech and Chat calls worked. Windows credential writes failed, Keychain is unverified, OpenRouter inference lacks evidence and WEB_UNAVAILABLE remains unresolved. | Complete I07-01–14 per provider on both OSes with functioning vaults, including restart, rotation, failed replacement, disconnect, web, media, tools, citations, cancellation and recovery. Require separate authorization for live work. Keep provider support qualified until then. |
+| R09 · NOT VERIFIED · QA-MEM-ANSWER-01 | R06–08, R15, R18 and R22 have live observations. English R21 quoted the document. R02/R17 receipts and the translation observation remain open. | Reconcile receipts without replay. Complete matched RU/EN cases and critical repeats, false recall, permissions, correction and forgetting. Verify answer quality before claiming reliable memory. |
+| M43 · NOT VERIFIED · QA-LIVE-01 | Two HTTPS feeds and parser recovery were sampled. Desktop vault and regular scheduling remain unproven. | Complete M43-01–12 on both platforms, including sharing, scheduled polls, recurrence changes, outages, invalid feed, URL replacement, revocation, restart, restore and linked material retention. Verify ICS stays outside Chat. Avoid freshness guarantees pending proof. |
+| M44 · NOT VERIFIED · QA-LIVE-01 | Partial personal Yandex and Radicale reads and scoped Chat on Windows. Missing 360, Mac and managed permission transitions. | Complete the read and reconnect drill per provider and OS, including partial collections, ACL changes, time boundaries, restart and restore. Cover CHAT-01–08 with default denial, citations, incomplete coverage, revocation, stale evidence and no implicit regrant or leakage. Require proof before expanding access. |
+| M45 · NOT VERIFIED · QA-YA-LIFECYCLE-01 | One Yandex create had a confirmed receipt. Radicale covered conflicts and lost responses. Numeric ETags and stripped markers leave Yandex edits and deletion unconfirmed. No restricted mode was approved. | Keep unsafe writes blocked. Require conditional create, update and deletion, recurrence, conflict, loss and independent readback for each provider including 360 on both systems. Retain RP01–08 and RP10–13 across M44–45. Any narrower claim needs documented comparison and an owner decision. Leave existing test objects untouched. |
+| Windows credentials and ICS stability | [CredWriteW error 8](#verification-on-the-final-implementation) reproduced outside Plumb. The local profile still fails. An earlier macOS main run failed preparing 5,000 events. The unchanged assertion passed locally in 6.1. | Diagnose the profile and repeat vault and dependent tests on clean systems before certifying integrations. Repeat `large_native_document_and_paged_ranges` under Mac CI load and isolate any recurrence before accepting that boundary. One pass cannot establish stability. |
+| macOS interactive app | No interactive Mac in this run. Hosted compilation, bootstrap and APFS checks cover different behavior. | Before Mac release, run [desktop transfer and editor cases](build.md#final-platform-checklist) in WKWebView. Cover Command shortcuts, real clipboard, conflict and restart, Finder drop, dialogs and cancellation, offline import/export, damaged and large ZIP, pressure and restore. Generate both PDFs, check selection, search, copy and URI handlers in Preview. Repeat F07, L04 and D16–17 with mixed media, native keep/cancel/remove and restart. |
+| Native devices and credentials | Windows WASAPI and synthetic media results remain in the [earlier evidence](#media-checks-pending-for-the-next-desktop-candidate). Physical prompts and interactive Mac use remain open. | Repeat mic denial, grant, hidden prompt, device change, pause, recovery, playback and export in editor, dictation and Chat. Check Keychain and Credential Manager with independent profiles. Require target-device evidence before claiming permission and recovery behavior. |
+| Distribution and desktop regression | [Prior package checks](#remaining-checks-for-0150) include a synthetic Gatekeeper rejection and Windows with WebView2 already present. No 6.1 release package was tested. | Before distribution repeat the [Mac](#macos-browser-and-finder-acceptance) and [Windows](#windows-and-cross-platform-owner-checks) checklists on actual packages. Include browser quarantine, Finder approval, Intel and Apple Silicon at the supported floor, SmartScreen, offline NSIS without runtime, upgrade, reinstall, DPI, memory soak and signing where applicable. Record results per artifact. |
+
 ## Stage 6 local product
 
 Plumb **0.20.0**, schema **28**. Base [c13b5a6](https://github.com/Rutboy/plumb/commit/c13b5a6e915fe6c355c1bcb4579c1739e7e6e092). Windows application and WebView2 checks on [38c8442](https://github.com/Rutboy/plumb/commit/38c84427a615b95be679930dbbbdb0279f429a61). [6914e38](https://github.com/Rutboy/plumb/commit/6914e38b4305402704e21ecfa2b96467df3e0a50) adds tests only. See the [parity matrix](product-parity-audit.md), [port map](migration.md#stage-6--local-product) and [cleanup contract](storage.md#managed-storage-and-cleanup). The stage 6 PR records the exact publication head and check runs.
