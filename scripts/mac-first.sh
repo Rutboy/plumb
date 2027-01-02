@@ -80,4 +80,16 @@ check_data
 mv "$app" "$(mktemp -d)/Removed.app"
 test ! -e "$app"
 check_data
-echo 'Meeting, note, checklist task and unsent Chat draft survived restart and app removal'
+(
+  mount="$(mktemp -d)"
+  hdiutil attach candidate/installer-artifacts/*.dmg -nobrowse -readonly -mountpoint "$mount" <<< Y
+  trap 'hdiutil detach "$mount"' EXIT
+  ditto "$mount/Plumb.app" "$app"
+)
+bash scripts/verify-macos-app.sh "$app"
+open "$app"
+sleep 12
+pgrep -ix plumb
+quit_plumb
+check_data
+echo 'Meeting, note, checklist task and unsent Chat draft survived restart, app removal and reinstall'
