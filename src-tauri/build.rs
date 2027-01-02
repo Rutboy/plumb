@@ -52,6 +52,10 @@ fn main() {
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[
             "ai_speech",
+            "speech_settings",
+            "speech_configure",
+            "speech_model",
+            "speech_file",
             "chat",
             "audio_job",
             "audio_recovery",

@@ -20,6 +20,19 @@ FullCalendar React 7.2.0 is distributed with a local patch for resize scheduling
 
 When distributing installers, make the corresponding source for that build available alongside the packages and retain the source references in the notices.
 
+## Local speech recognition
+
+The desktop binary links [tinyasr 0.2.0](https://crates.io/crates/tinyasr/0.2.0).
+Its Apache License 2.0 is included in the Rust notices. The optional English,
+Russian and Ukrainian recognizer and TinyLID weights come from the same
+[upstream revision](https://github.com/dkaraush/tinyasr/tree/1aeee83863b9fd795a8b994965d379735dfdab67/models)
+under [Apache-2.0](https://github.com/dkaraush/tinyasr/blob/1aeee83863b9fd795a8b994965d379735dfdab67/LICENSE).
+See the [Telegram model card](https://huggingface.co/TelegramMessenger/TinyASR/tree/92e3cd22052e233b2eec70f91f5fafb6ceda338b)
+and [YODAS v3 training data attribution](https://huggingface.co/datasets/espnet/yodas3).
+Voice activity detection uses [Silero VAD](https://github.com/snakers4/silero-vad),
+copyright (c) 2020-present Silero Team, [MIT](public/licenses/LICENSE.silero-vad).
+Plumb downloads the three model files only on request.
+
 ## FFmpeg media tools
 
 The installer includes FFmpeg and ffprobe 8.1.4. FFmpeg is copyright the FFmpeg

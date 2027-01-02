@@ -560,7 +560,7 @@ xmlchars@2.2.0 | MIT | Development | https://registry.npmjs.org/xmlchars/-/xmlch
 zod@4.6.7 | MIT | Frontend runtime | https://registry.npmjs.org/zod/-/zod-4.6.7.tgz | node_modules/zod
 zwitch@2.0.4 | MIT | Frontend runtime | https://registry.npmjs.org/zwitch/-/zwitch-2.0.4.tgz | node_modules/zwitch
 
-# src-tauri/Cargo.lock SHA-256 d20b8d29be0c5a402deb0d70c899901b2c246fadf9c1f2691cedacaef8b12aa0
+# src-tauri/Cargo.lock SHA-256 bb096ab046125e2bf71740a3abab64b1ccf68ada4f66f61508771eb830f5a1f3
 # Package | Declared license | Scope | Source | npm lockfile location
 adler2@2.0.1 | 0BSD OR MIT OR Apache-2.0 | macOS arm64, macOS x64, Embedded document extractor | https://crates.io/api/v1/crates/adler2/2.0.1/download
 aes@0.8.4 | MIT OR Apache-2.0 | Embedded document extractor | https://crates.io/api/v1/crates/aes/0.8.4/download
@@ -983,6 +983,7 @@ tiktoken-rs@0.12.1 | MIT | Windows x64, macOS arm64, macOS x64 | https://crates.
 time-core@0.1.9 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/time-core/0.1.9/download
 time-macros@0.2.32 | MIT OR Apache-2.0 | Build, test or other target | https://crates.io/api/v1/crates/time-macros/0.2.32/download
 time@0.3.55 | MIT OR Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/time/0.3.55/download
+tinyasr@0.2.0 | Apache-2.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/tinyasr/0.2.0/download
 tinystr@0.8.5 | Unicode-3.0 | Windows x64, macOS arm64, macOS x64 | https://crates.io/api/v1/crates/tinystr/0.8.5/download
 tinyvec@1.13.3 | Zlib OR Apache-2.0 OR MIT | Windows x64, macOS arm64, macOS x64, Embedded document extractor | https://crates.io/api/v1/crates/tinyvec/1.13.3/download
 tokio-macros@2.7.2 | MIT | Build, test or other target | https://crates.io/api/v1/crates/tokio-macros/2.7.2/download

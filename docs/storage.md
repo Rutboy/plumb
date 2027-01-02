@@ -26,6 +26,7 @@ Tauri resolves the standard application data directory for identifier `app.plumb
 | `attachments` | Display name, managed filename, class, byte length and nullable SHA-256 |
 | `audio_jobs` | Selected provider and opaque connection version, asset and source identities, operation, run ticket, status, failure code, part count, final transcript or summary |
 | `audio_stages` | Input digest and text by job, reduction level and segment number |
+| `chat_speech_jobs`, `chat_speech_parts` | Direct transcription of a managed Chat file, pinned file version and speech profile, run ticket, segment digests and text |
 | `chat_files`, `chat_originals`, `chat_extracts` | Managed Chat files, original bytes and versioned structured content |
 | `chat_snapshots`, `chat_proofs` | Ordered adopted file versions and historical evidence dependencies |
 | `chat_followups`, `chat_stages` | Media instructions, confirmed routing and processing receipts |
@@ -260,11 +261,29 @@ Streaming and diff review use transient plugin state. The live document stays at
 
 ## Audio checkpoints and application receipts
 
+[Schema 29](../src-tauri/migrations/029_transcription.sql) rebuilds the two
+audio tables inside the upgrade transaction. It retains existing jobs, stages,
+superseded summaries, indexes and note triggers. Only transcription can use
+`TINYASR`. Summary jobs keep their own text provider and ticket. A direct Chat
+transcript belongs to its original file and is deleted with that file. It
+does not create an assistant reply. Older backups have no direct Chat job rows.
+
+Speech preferences and the [optional model](architecture.md#local-speech-package)
+are device resources in the application's local data directory
+(`%LOCALAPPDATA%\app.plumb.desktop` on Windows and
+`~/Library/Application Support/app.plumb.desktop` on macOS). They are outside
+the managed media directory and the backup payload. Model installation stages
+files beside the destination. After interruption, Plumb discards incomplete
+staging and waits for an explicit retry. Removing the model leaves notes,
+attachments, saved transcripts and API keys intact. Install it again on a
+new machine to resume local processing. Transcripts and partial results are
+readable library data and travel in backups.
+
 Schema 12 is additive. Upgrade leaves Markdown, attachments, revisions and task metadata untouched. Old backups restore with empty audio tables. Both tables participate in the verified database snapshot and transactional replacement. Transcripts, partial text and summaries are sensitive plaintext in the local library and its backups. Dictation blobs and API keys are excluded. The connection version is a random identifier rotated by native settings changes. It conveys no access to the vault.
 
 The partial unique indexes admit one transcript per attachment UUID and one current summary per attachment, note and occurrence UUID. In schema 13 a new summary requires an explicit start against the exact run ticket of a ready or applied result. The transaction retires the previous summary and keeps its result and receipt. Previous ready results become copy-only. Another click with the old ticket cannot purchase a second run. Reapplying an existing result only uses the insertion path. Separate imports have independent identities. A note move that preserves its ID retains the target. Trashing blocks new sends. Permanently deleting a note removes its summary jobs and their stages. Shared transcripts follow the managed attachment lifetime. The application stores no derivative audio files.
 
-A committed `sending` row represents possible provider admission. On startup it becomes `uncertain`. A successful part write and its transition back to `queued` commit together. The final summary goes directly from `sending` to `ready`. A restore rotates unfinished tickets and requires explicit repeat-spend consent for unfinished inference, even if the backup predates submission. Restored ready summaries require manual application. Cancellation invalidates the run, including any late response. Only explicitly reset failed or paused work can discard unfinished stages. An uncertain operation cannot be reset to evade consent.
+A cloud `sending` row represents possible provider admission. On startup it becomes `uncertain`. Interrupted local recognition can pause without any repeat-spend prompt. A successful part write and its transition back to `queued` commit together. The final summary goes directly from `sending` to `ready`. A restore rotates unfinished tickets and requires explicit repeat-spend consent for unfinished cloud inference, even if the backup predates submission. Restored ready summaries require manual application. Cancellation invalidates the run, including any late response. Only explicitly reset failed or paused work can discard unfinished stages. An uncertain operation cannot be reset to evade consent.
 
 Both Markdown parsers check the proposed insertion before the editor changes. The application claim changes the run ticket and marks the result for manual review if interrupted. The normal note write verifies the revision, task epoch and exact insertion in the current Markdown. SQLite commits the note change, projections, revision history and `applied` receipt together. A lost acknowledgement permits exact read-back or replay. A stale claim cannot insert again. An ordinary Markdown edit during unresolved application changes the recovery action to copy only, including after a lost response. A later Undo or user edit never rearms automatic insertion. After a conflict check the saved result in the audio block. If the source was removed, the original note offers a separate copy action for its saved summary.
 
