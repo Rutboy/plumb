@@ -1195,6 +1195,48 @@ fn restores_every_user_table_and_attachment_without_merging() {
     INSERT INTO chat_web_dismissal VALUES(1);
     INSERT INTO memory_runs(run,library,generation,writable) SELECT r.id,s.library,s.generation,1 FROM chat_runs r,memory_state s;
     ").unwrap();
+    // The unsent attachment and its direct transcript must survive together.
+    let speech_file = id();
+    let segment = crate::ai::jobs::digest("synthetic PCM");
+    let manifest = json!({"schemaVersion":1,"hasAudio":true,"hashes":[segment]}).to_string();
+    let manifest_sha = crate::ai::jobs::digest(&manifest);
+    store
+        .db
+        .execute(
+            "INSERT INTO chat_files(id,name,format,media,size,sha,status,ticket)
+         VALUES(?1,'speech.wav','WAV',1,6,?2,'READY',?1)",
+            [&speech_file, &sha],
+        )
+        .unwrap();
+    store
+        .db
+        .execute(
+            "INSERT INTO chat_originals VALUES(?,CAST('sample' AS BLOB))",
+            [&speech_file],
+        )
+        .unwrap();
+    store
+        .db
+        .execute(
+            "INSERT INTO chat_extracts VALUES(?,?,?)",
+            [&speech_file, &manifest, &manifest_sha],
+        )
+        .unwrap();
+    store
+        .db
+        .execute(
+            "INSERT INTO chat_speech_jobs(file,version,provider,connection,run,status,total,result)
+         VALUES(?,?,'TINYASR','en-ru-uk-v10:auto',?,'done',1,'words')",
+            [&speech_file, &format!("{sha}:1:{manifest_sha}"), &id()],
+        )
+        .unwrap();
+    store
+        .db
+        .execute(
+            "INSERT INTO chat_speech_parts VALUES(?,0,?,'words')",
+            [&speech_file, &segment],
+        )
+        .unwrap();
     let backup = store.backup(dir.path()).unwrap();
     let mut live = Store::open(dir.path().join("live")).unwrap();
     let old_ws = workspace(&mut live);
@@ -1228,7 +1270,7 @@ fn restores_every_user_table_and_attachment_without_merging() {
             .unwrap();
         let tables=live.db.prepare("SELECT name FROM pragma_table_list WHERE schema='expected' AND type='table' AND strict=1").unwrap()
             .query_map([],|row|row.get::<_,String>(0)).unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap();
-        assert_eq!(tables.len(), 70);
+        assert_eq!(tables.len(), 72);
         for table in tables {
             if table == "calendar_epoch" {
                 assert!(live.db.prepare("SELECT 1 FROM main.calendar_epoch a CROSS JOIN expected.calendar_epoch b WHERE a.value<>b.value").unwrap().exists([]).unwrap());
