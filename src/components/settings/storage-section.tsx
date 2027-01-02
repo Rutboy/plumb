@@ -126,7 +126,7 @@ export function StorageSection({
       return ru ? "Дождитесь завершения текущих операций." : "Wait for current operations to finish.";
     if (plan.blocked || plan.bytes === null || (plan.fileCount > 0 && !token))
       return ru ? "Безопасность очистки не подтверждена." : "Could not verify safe cleanup.";
-    if (!token) return ru ? "Файлы для очистки не найдены." : "No unused files found.";
+    if (!token) return ru ? "Нет файлов для безопасной очистки." : "No files qualify for cleanup.";
     if (plan.totalCount !== null && plan.totalCount > plan.fileCount) {
       return ru ? (
         <>
@@ -214,8 +214,8 @@ export function StorageSection({
         <h3>{ru ? "Неиспользуемые файлы" : "Unused files"}</h3>
         <p className="ui-meta text-muted-foreground">
           {ru
-            ? "Анализ учитывает историю и Корзину. Файлы текущего сеанса можно проверить после перезапуска."
-            : "Analysis includes history and Trash. Files added this session can be checked after restart."}
+            ? "Анализ учитывает историю и Корзину. Файлы без сохранённой контрольной суммы остаются на диске. Новые файлы можно проверить после перезапуска."
+            : "Analysis includes history and Trash. Files without a saved checksum stay on disk. Check new files after restarting Plumb."}
         </p>
         <div role="status" className="text-sm">
           {cleanupStatus()}

@@ -70,6 +70,19 @@ it("distinguishes all reclaimable bytes from the batch submitted for approval", 
   expect(screen.getByRole("status")).toHaveTextContent("1 KB");
 });
 
+it("explains why retained media can remain when no files qualify for cleanup", async () => {
+  vi.spyOn(local, "storageReport").mockResolvedValue({
+    ...report,
+    cleanup: { totalCount: 0, totalBytes: 0, blocked: null, token: null, fileCount: 0, bytes: 0 },
+  });
+  render(<StorageSection language="en" refresh={0} busy={false} onCleanup={vi.fn()} />);
+  await screen.findByText("Studio");
+  await click("Analyze");
+  expect(await screen.findByText(/no files qualify for cleanup/i)).toBeVisible();
+  expect(screen.getByText(/without a saved checksum/i)).toBeVisible();
+  expect(screen.queryByText("Verify and remove…")).toBeNull();
+});
+
 it("never authorizes removal with a partial report, even when it contains a token", async () => {
   vi.spyOn(local, "storageReport")
     .mockRejectedValueOnce("file")
