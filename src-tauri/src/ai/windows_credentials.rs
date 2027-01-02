@@ -15,7 +15,7 @@ use windows_sys::Win32::{
         Registry::{
             RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegGetValueW, RegOpenKeyExW,
             RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, REG_BINARY,
-            REG_OPTION_NON_VOLATILE, RRF_RT_REG_BINARY,
+            REG_OPTION_NON_VOLATILE, RRF_NOEXPAND, RRF_RT_ANY, RRF_RT_REG_BINARY,
         },
         Threading::{CreateMutexW, ReleaseMutex, WaitForSingleObject},
     },
@@ -318,13 +318,27 @@ impl Entry {
 
     pub(crate) fn delete_credential(&self) -> Result<()> {
         let _lock = Lock::acquire(&self.identity)?;
-        if self.protected()?.is_none() {
+        // Deletion needs only the existence of this exact value. Even an
+        // oversized or malformed entry must be removable without decoding it.
+        let mut length = 0;
+        let code = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                self.location.as_ptr(),
+                self.value.as_ptr(),
+                RRF_RT_ANY | RRF_NOEXPAND,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                &mut length,
+            )
+        };
+        if code == ERROR_FILE_NOT_FOUND {
             return self.primary.delete_credential();
         }
+        status(code)?;
         if self.primary_present()? {
             return Err(invalid());
         }
-        // Explicit deletion can clear an unreadable DPAPI value.
         let mut handle = ptr::null_mut();
         status(unsafe {
             RegOpenKeyExW(
@@ -427,8 +441,9 @@ mod tests {
         }
 
         fn entry(&self, name: &str) -> Entry {
-            let primary =
-                keyring::Entry::new_with_credential(Box::new(keyring::mock::Credential::default()));
+            let primary = keyring::Entry::new_with_credential(Box::new(
+                keyring::mock::MockCredential::default(),
+            ));
             Entry::at(primary, &self.0, name, &self.0)
         }
     }
@@ -507,6 +522,23 @@ mod tests {
         assert!(result.is_err());
         assert!(racing.protected().unwrap().is_none());
         assert_eq!(racing.get_secret().unwrap(), b"intervening");
+    }
+
+    #[test]
+    fn explicit_removal_does_not_require_a_readable_blob() {
+        let fixture = Fixture::new();
+        let entry = fixture.entry("damaged");
+        for size in [0, MAX_BLOB + 1] {
+            entry.publish(&vec![0; size]).unwrap();
+            assert!(entry.get_secret().is_err());
+            assert!(entry.set_secret(b"replacement").is_err());
+            entry.primary.set_secret(b"keep").unwrap();
+            assert!(entry.delete_credential().is_err());
+            assert_eq!(entry.primary.get_secret().unwrap(), b"keep");
+            entry.primary.delete_credential().unwrap();
+            entry.delete_credential().unwrap();
+            assert!(matches!(entry.get_secret(), Err(Error::NoEntry)));
+        }
     }
 
     #[test]

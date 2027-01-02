@@ -114,6 +114,16 @@ Before upgrading or uninstalling, choose **Create backup**. Keep the entire gene
 
 ### Optional online services and privacy
 
+Plumb keeps provider and calendar credentials outside library backups.
+It uses Keychain on macOS and Credential Manager on Windows. If Windows
+reports error 8 while creating a new entry, Plumb can protect that entry
+with Windows DPAPI for the current user. See [device credentials](docs/storage.md#device-credentials).
+
+Ключи ИИ и данные доступа к календарям хранятся отдельно от резервных копий
+библиотеки. В macOS используется Связка ключей, в Windows — Диспетчер учётных
+данных. Если при создании новой записи Windows возвращает код 8, Plumb защищает
+эту запись с помощью DPAPI для текущего пользователя Windows.
+
 - **Calendars.** Preview and import local ICS files, subscribe to read-only ICS links or connect Yandex Calendar and other CalDAV services. Connected calendars refresh while Plumb is open. Creating, editing and deleting external events depends on server permissions. This does not sync your whole library.
 - **AI and Chat.** Add your own provider in **Settings → AI**. Editor requests send the selection or current note. Chat stores history and drafts locally. Sending a message can share conversation history, matching content from the chosen workspace or all workspaces, extracted files and audio. Local ICS imports are searchable. URL subscriptions are excluded. External meetings require **Use meetings in Chat** for each connection. Chat sees only imported occurrences and flags incomplete coverage.
 - **Controls and costs.** In Ask mode, review changes before applying them. Auto allows changes for new requests in that conversation and offers guarded Undo. Optional web search can send earlier prompts, verified public links and selected document text for research. Multi-step searches and evidence checks can cost extra. See [Chat and data access](docs/architecture.md#chat).

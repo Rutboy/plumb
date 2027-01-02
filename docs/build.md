@@ -378,7 +378,15 @@ Stage 4.1 uses `npm run rust:test -- --lib subscriptions::accounts` for the sche
 
 On the Windows development host, a synthetic Credential Manager probe returned Win32 error 8 on a second 1,000-byte entry while a 2,048-byte entry existed. The same 1,000-byte write succeeded after the temporary entry was removed. Four 128-byte writes succeeded together. This demonstrates sensitivity to available credential storage on that host. It does not establish a universal byte limit. Use temporary namespaces, remove only the test entries and leave the prior binding intact on write failure. No plaintext fallback is available.
 
-For subscriptions run `npm run rust:test -- --lib subscriptions` and the full migration suite. The OS tests write temporary entries and require a working credential store with free capacity. Use `npm run test:desktop -- --subscriptions` with a disposable Windows executable and matching disposable library as above. It stages a generated link in the real vault, supplies a synthetic prepared document between processes, then exercises preview recovery, read-only details, audio notes, link replacement and disconnect. The test never fetches a real calendar. The separate Rust transport tests handle synthetic response codes and stream limits. The meetings smoke checks URL errors, focus return and layout in both languages and themes.
+For subscriptions run `npm run rust:test -- --lib subscriptions` and the full migration suite. The OS tests write temporary entries in a dedicated namespace. Use `npm run test:desktop -- --subscriptions` with a disposable Windows executable and matching disposable library as above. It stages a generated link in the real vault, supplies a synthetic prepared document between processes, then exercises preview recovery, read-only details, audio notes, link replacement and disconnect. The test never fetches a real calendar. The separate Rust transport tests handle synthetic response codes and stream limits. The meetings smoke checks URL errors, focus return and layout in both languages and themes.
+
+On Windows run `npm run rust:test -- --lib -- windows_credentials isolated_os_credentials isolated_subscription_credentials isolated_caldav_credentials`.
+The adapter tests inject specific primary-store errors and exercise real user-scoped
+DPAPI and temporary registry values. The three end-to-end credential tests keep
+the system store enabled. Record whether the machine can create new Credential
+Manager entries. A successful [DPAPI path](storage.md#device-credentials) verifies
+Plumb operation under error 8 but does not establish that the Windows service
+can save new credentials. Never remove unrelated entries to make room for a test.
 
 Run `npm run test:desktop -- --workspace` for the integrated calendar, series,
 Journal, workspace links, folder setting and restart checks. Run

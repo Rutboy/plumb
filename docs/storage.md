@@ -91,7 +91,7 @@ Explicit replacement of a local file rule transfers original day slots, local to
 
 [Migration 22](../src-tauri/migrations/022_calendar_subscriptions.sql) adds an optional source descriptor to calendar jobs. A row in `ics_subscriptions` identifies a read-only calendar across every workspace link. Schema 23 uses HMAC-SHA-256 of the previous normalized URL digest. A random 32-byte key lives only in the library’s ICS vault. The first native worker or subscription operation converts the legacy digest inventory and matching receipts in one transaction. This preserves existing handles without recovering links. Until the vault is available the conversion remains pending. Older ready and queued link previews lack METHOD evidence and require a new preview. A schema 22 backup receives opaque placeholders on restore. A missing secret requires the user to replace the link on that calendar. SQLite stores validators, the parsing zone, binding revision, generation, error category and retry deadline. The calendar data and note history remain ordinary local library data.
 
-The native keyring namespace uses the library path and a fresh random handle per connection attempt. Windows Credential Manager and macOS Keychain hold URL bytes. The device inventory records the handle before writing, and the worker verifies the digest after reading. A missing, incomplete or inaccessible entry prevents a GET. Replacement swaps handles in the same commit as the validated snapshot. Failed, expired, disconnected and superseded handles are collected after commit. A failed removal stays pending for the next sweep. Backup clears staging, handles, inventory and validators and compacts the copy. Restore ignores incoming device state, preserves the live cleanup inventory and unconditionally requires a fresh link. Schema 21 jobs acquire a null source.
+The [native credential store](#device-credentials) uses the library path and a fresh random handle per connection attempt. It holds the private URL bytes. The device inventory records the handle before writing, and the worker verifies the digest after reading. A missing, incomplete or inaccessible entry prevents a GET. Replacement swaps handles in the same commit as the validated snapshot. Failed, expired, disconnected and superseded handles are collected after commit. A failed removal stays pending for the next sweep. Backup clears staging, handles, inventory and validators and compacts the copy. Restore ignores incoming device state, preserves the live cleanup inventory and unconditionally requires a fresh link. Schema 21 jobs acquire a null source.
 
 The calendar UUID, UID and original occurrence key identify a slot. Floating originals stay civil during deduplication, exception matching and reconciliation. The display zone only projects endpoints. This preserves existing keys through DST gaps. A publication compares already materialized slots, retains unchanged definitions and updates matching events in place. Absent UIDs and retired occurrences remain hidden along with their mappings until they return. The transaction commits the generation and receipt or polling status together. A range page must match the generation signature. The reader records coverage only after the final page. Deleting a calendar cascades through mappings and meeting links while retaining notes and media.
 
@@ -251,9 +251,31 @@ Allow space for the database copy, transaction and incoming files. An interrupti
 
 Storage inherits the operating system account’s filesystem permissions. Its SQLite file, attachments and backups are readable as local files by that account.
 
+## Device credentials
+
+The native vault handles AI keys and selection metadata, subscription URLs,
+calendar credentials and private calendar locators. macOS uses Keychain.
+On Windows, existing Credential Manager entries stay in Credential Manager.
+For a new entry the [Windows adapter](../src-tauri/src/ai/windows_credentials.rs)
+tries Credential Manager first. Only if the write returns Win32 error 8
+and the entry is confirmed absent before and after the call does it use
+[Windows Data Protection](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata)
+under the current user. Access denial and failed replacement of an existing
+credential do not authorize a new storage location.
+
+The protected bytes use a single binary value under
+`HKCU\Software\Plumb\ProtectedCredentials\v1`. Its opaque name binds the
+library-specific service and logical entry. Decryption also requires the
+matching value type. Subsequent replacements and deletion use the same
+location. A conflict between the two stores or an unreadable value blocks
+use of the credential. Plumb does not store a plaintext copy or include
+the registry values in library backups. Windows account access still matters.
+Other programs running as the same user may be able to decrypt these values.
+No key material is sent to the WebView.
+
 ## AI connections and note revisions
 
-AI starts disconnected. Rust uses the native Windows Credential Manager or macOS Keychain through `keyring`. The service name includes a digest of the resolved app data path. The selection and the two independent credentials have separate entries. These are per OS user and app data location, shared across workspaces. Moving to a different directory uses a different namespace. A disabled selection leaves both keys intact. Delete removes only the selected entry. A failed vault access blocks AI without blocking the library. There is no plaintext fallback. Saving a key does not test it.
+AI starts disconnected. The [device credential store](#device-credentials) uses a service name containing a digest of the resolved app data path. The text selection and the two independent credentials have separate entries. These are per OS user and app data location, shared across workspaces. Moving to a different directory uses a different namespace. A disabled selection leaves both keys intact. Delete removes only the selected entry. A failed vault access blocks the affected cloud connection without blocking the library or local speech recognition. Saving a key does not test it.
 
 Only the newly entered password passes from the form to native code. The form clears it after a successful write. Stored secrets are never read back into the WebView, SQLite, the draft buffer or Plumb backups. Restoring a library in place leaves the device connection unchanged. OS account access, credential synchronization, process memory and OS crash dumps remain subject to system policy. Removing a local entry does not revoke a key at its issuer.
 

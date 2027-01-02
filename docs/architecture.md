@@ -6,7 +6,7 @@ flowchart LR
   React --> Adapter["Typed platform adapter"]
   Adapter --> IPC["Tauri IPC"]
   IPC --> AI["Native AI service"]
-  AI --> Vault["OS credential store"]
+  AI --> Vault["Device credentials"]
   AI --> Speech["Speech profile"]
   Speech --> Tiny["TinyASR + TinyLID + Silero VAD"]
   Speech --> Cloud["Selected speech endpoint"]
@@ -115,7 +115,9 @@ Typed commands belong in `src/model.ts` and `src/platform.ts`. Tauri owns user-i
 
 ## External request boundaries
 
-The editor and Chat share a text connection. Speech has a separate selection
+The editor and Chat share a text connection. Rust owns the
+[device credential store](storage.md#device-credentials) on both platforms.
+Speech has a separate selection
 and reuses the same credential if both selections name the same cloud provider.
 These are the configured external profiles for the
 [external checks](build.md#external-integration-acceptance).

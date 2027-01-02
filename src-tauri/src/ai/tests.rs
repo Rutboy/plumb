@@ -123,7 +123,8 @@ async fn credential_write_failure_keeps_previous_connection() {
 async fn isolated_os_credentials() {
     let _guard = VAULT_TEST.lock().await;
     let dir = tempfile::tempdir().unwrap();
-    let service = Service::new(dir.path());
+    let resources = tempfile::tempdir().unwrap();
+    let service = Service::with_resources(dir.path(), resources.path());
     struct Cleanup(Service);
     impl Drop for Cleanup {
         fn drop(&mut self) {
@@ -182,7 +183,7 @@ async fn isolated_os_credentials() {
             json!({"provider":provider.account(),"hasKey":true})
         );
     }
-    let fresh = Service::new(dir.path());
+    let fresh = Service::with_resources(dir.path(), resources.path());
     assert_eq!(fresh.configure(None).await.unwrap().provider, Some(second));
     assert!(fresh
         .configure(Some(Change::Select { provider: None }))
@@ -237,6 +238,19 @@ async fn isolated_os_credentials() {
         .await
         .unwrap();
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    // Saving a text key rotates the non-secret speech profile version.
+    // Only the two opaque UUIDs and the speech preferences may be on disk.
+    let speech = resources.path().join("speech");
+    assert_eq!(std::fs::read_dir(resources.path()).unwrap().count(), 1);
+    assert_eq!(std::fs::read_dir(&speech).unwrap().count(), 1);
+    let prefs: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(speech.join("preferences.json")).unwrap()).unwrap();
+    assert_eq!(prefs.as_object().unwrap().len(), 4);
+    assert!(prefs.get("provider").unwrap().is_null());
+    assert_eq!(prefs["language"], "auto");
+    for field in ["openAiVersion", "openRouterVersion"] {
+        assert!(Uuid::parse_str(prefs[field].as_str().unwrap()).is_ok());
+    }
 }
 
 async fn mock(provider: Provider, replies: Vec<(u16, &'static str)>) -> (Result<()>, String) {
