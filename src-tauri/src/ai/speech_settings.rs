@@ -175,6 +175,9 @@ impl Connections {
     fn advance_speech(&mut self) {
         self.speech.generation = self.speech.generation.wrapping_add(1);
         self.pending = None;
+        if self.active.as_ref().is_some_and(|active| active.speech) {
+            self.active.take();
+        }
     }
 
     pub(super) fn before_text_change(&mut self, change: &Change) -> Result<()> {
@@ -510,6 +513,68 @@ mod tests {
         assert!(matches!(
             service.speech_profile(),
             Err(Error::ModelUnavailable)
+        ));
+    }
+
+    #[tokio::test]
+    async fn local_selection_survives_an_unreadable_vault() {
+        let dir = tempfile::tempdir().unwrap();
+        let service = Service::fixture(dir.path());
+        service
+            .0
+            .lock()
+            .unwrap()
+            .vault
+            .set("selection", Some("invalid"))
+            .unwrap();
+        assert!(service.read_speech().unwrap().vault_error);
+        let settings = service
+            .change_speech(SpeechChange::Select {
+                provider: Some(SpeechProvider::TinyAsr),
+            })
+            .unwrap();
+        assert!(!settings.vault_error);
+        assert!(matches!(
+            service.speech_profile(),
+            Err(Error::ModelUnavailable)
+        ));
+    }
+
+    #[tokio::test]
+    async fn speech_and_text_invalidate_only_their_own_active_operation() {
+        let dir = tempfile::tempdir().unwrap();
+        let service = Service::fixture(dir.path());
+        let speech = service.prepare().unwrap();
+        let mut stop = service.begin_operation(speech, true).unwrap();
+        service
+            .configure(Some(Change::Select {
+                provider: Some(Provider::OpenAI),
+            }))
+            .await
+            .unwrap();
+        assert!(matches!(
+            stop.try_recv(),
+            Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+        ));
+        service
+            .change_speech(SpeechChange::Select {
+                provider: Some(SpeechProvider::TinyAsr),
+            })
+            .unwrap();
+        assert!(matches!(
+            stop.try_recv(),
+            Err(tokio::sync::oneshot::error::TryRecvError::Closed)
+        ));
+        let text = service.prepare().unwrap();
+        let mut stop = service.begin(text).unwrap();
+        service
+            .change_speech(SpeechChange::Language {
+                language: Language::Ru,
+            })
+            .unwrap();
+        assert!(matches!(
+            stop.try_recv(),
+            Err(tokio::sync::oneshot::error::TryRecvError::Empty)
         ));
     }
 }

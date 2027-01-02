@@ -364,7 +364,11 @@ async fn cancellation_drops_pending_work_and_prevents_reuse() {
     let service = Service::new(dir.path());
     let id = Uuid::new_v4();
     let (cancel, stop) = oneshot::channel();
-    service.0.lock().unwrap().active = Some(Active { id, cancel });
+    service.0.lock().unwrap().active = Some(Active {
+        id,
+        speech: false,
+        cancel,
+    });
     service.cancel(Uuid::new_v4());
     assert_eq!(service.prepare(), Err(Error::Busy));
     service.cancel(id);

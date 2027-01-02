@@ -242,6 +242,7 @@ async fn run_until_stopped(
 
 struct Active {
     id: Uuid,
+    speech: bool,
     cancel: oneshot::Sender<()>,
 }
 #[cfg(all(test, any(windows, target_os = "macos")))]
@@ -301,7 +302,9 @@ impl Service {
             if changed {
                 state.chat_ticket = None;
                 state.pending = None;
-                state.active.take();
+                if state.active.as_ref().is_some_and(|active| !active.speech) {
+                    state.active.take();
+                }
             }
             Ok(settings)
         })
@@ -344,6 +347,10 @@ impl Service {
         result
     }
     fn begin(&self, id: Uuid) -> Result<oneshot::Receiver<()>> {
+        self.begin_operation(id, false)
+    }
+
+    fn begin_operation(&self, id: Uuid, speech: bool) -> Result<oneshot::Receiver<()>> {
         let (cancel, stop) = oneshot::channel();
         {
             let mut state = self.0.lock().map_err(|_| Error::Credentials)?;
@@ -354,7 +361,7 @@ impl Service {
                 return Err(Error::Cancelled);
             }
             state.pending = None;
-            state.active = Some(Active { id, cancel });
+            state.active = Some(Active { id, speech, cancel });
         }
         Ok(stop)
     }

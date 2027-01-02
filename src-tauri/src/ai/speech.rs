@@ -238,7 +238,7 @@ pub async fn ai_speech(
         .get("x-speech-language")
         .map(|value| value.to_str().map_err(|_| Error::InvalidRequest))
         .transpose()?;
-    let stop = service.begin(id)?;
+    let stop = service.begin_operation(id, true)?;
     let mut result = String::new();
     let run = async {
         let profile = {
