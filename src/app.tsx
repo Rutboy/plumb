@@ -99,7 +99,7 @@ export function App() {
   const route = view.kind === "day" ? "journal" : view.kind === "regular-notes" ? "notes" : view.kind;
   const [dayDraftVersion, setDayDraftVersion] = useState(0);
 
-  const [settingsOpen, setSettingsOpen] = useState<boolean | "ai" | "calendar">(false);
+  const [settingsOpen, setSettingsOpen] = useState<boolean | "ai" | "calendar" | "speech">(false);
   const [journalMeeting, setJournalMeeting] = useState<{
     calendarId: string;
     mode: MeetingDialogMode;
@@ -774,7 +774,7 @@ export function App() {
     reload,
     openSettings: () => setSettingsOpen(true),
     openCalendarSettings: () => setSettingsOpen("calendar"),
-    openAISettings: () => setSettingsOpen("ai"),
+    openAISettings: (section) => setSettingsOpen(section === "speech" ? "speech" : "ai"),
   });
   function followInternalLink(href: string) {
     const link = resolveInternalNoteLink(href, window.location.origin);

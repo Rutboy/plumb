@@ -1,7 +1,7 @@
 import { importRecords } from "./lib/transfer";
 import { safeImageDimensions, validDimensions } from "./lib/transfer-image";
 import { taskSummary } from "./lib/tasks/summary";
-import type { AIChange, AISettingsDTO } from "./lib/ai/types";
+import type { AIChange, AISettingsDTO, SpeechChange, SpeechFileCommand, SpeechSettings } from "./lib/ai/types";
 import { beginCommit, endCommit } from "./lib/client/chat-fence";
 import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -825,7 +825,19 @@ export const aiPlatform = {
     invoke<import("./lib/editor/kakdela-editor").AudioJobs>("audio_job", { command }),
   audioRecovery: (note: string) =>
     invoke<{ asset: string; occurrence: string; status: string }[]>("audio_recovery", { note }),
-  speech: (id: string, bytes: Uint8Array) => invoke<string>("ai_speech", bytes, { headers: { "x-operation": id } }),
+  speech: (id: string, bytes: Uint8Array, expected?: Pick<SpeechSettings, "provider" | "language">) =>
+    invoke<string>("ai_speech", bytes, {
+      headers: {
+        "x-operation": id,
+        ...(expected?.provider && { "x-speech-provider": expected.provider }),
+        ...(expected?.provider === "TINYASR" && { "x-speech-language": expected.language }),
+      },
+    }),
+  speechSettings: () => invoke<SpeechSettings>("speech_settings"),
+  speechConfigure: (change: SpeechChange) => invoke<SpeechSettings>("speech_configure", { change }),
+  speechModel: (action: "install" | "cancel" | "remove") => invoke<SpeechSettings>("speech_model", { action }),
+  speechFile: (command: SpeechFileCommand) =>
+    invoke<import("./lib/editor/kakdela-editor").AudioJob | null>("speech_file", { command }),
   prepare: () => invoke<string>("ai_prepare"),
   settings: () => invoke<AISettingsDTO>("ai_settings"),
   configure: (change: AIChange) => invoke<AISettingsDTO>("ai_configure", { change }),

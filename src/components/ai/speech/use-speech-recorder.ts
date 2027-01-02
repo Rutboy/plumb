@@ -3,13 +3,19 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { SPEECH_MAX_SECONDS } from "@/lib/ai/speech";
 import { CAPTURE_MIME_TYPES, reserveMicrophone } from "@/lib/client/microphone";
+import type { SpeechSettings } from "@/lib/ai/types";
 
 export type SpeechDestination = "text" | "send";
-export type SpeechTranscriber = (audio: Blob, signal: AbortSignal) => Promise<string>;
+export type SpeechTranscriber = (
+  audio: Blob,
+  signal: AbortSignal,
+  expected?: Pick<SpeechSettings, "provider" | "language">,
+) => Promise<string>;
 export type SpeechRecorderOptions = {
   interruption?: "transcribe";
   errorView?: boolean;
   onInterrupted?: () => void;
+  prepare?(retry: boolean): Promise<boolean>;
 };
 type State =
   | { phase: "idle"; message?: string }
@@ -52,6 +58,7 @@ export function useSpeechRecorder(
     stop?: (destination: SpeechDestination, message?: string, interrupted?: boolean) => void;
   }>({});
   const generation = useRef(0);
+  const preparing = useRef(false);
   const transition = (next: State) => {
     current.current = next;
     render(next);
@@ -146,6 +153,7 @@ export function useSpeechRecorder(
   const start = async () => {
     if (
       document.hidden ||
+      preparing.current ||
       (current.current.phase !== "idle" && !(current.current.phase === "error" && !current.current.audio))
     )
       return;
@@ -157,6 +165,19 @@ export function useSpeechRecorder(
     if (!mimeType) {
       captureError("Браузер не поддерживает формат записи. Используйте текстовый ввод.");
       return;
+    }
+    if (callbacks.current.options.prepare) {
+      preparing.current = true;
+      const request = generation.current;
+      try {
+        if (!(await callbacks.current.options.prepare(false)) || generation.current !== request || document.hidden)
+          return;
+      } catch {
+        if (generation.current === request) captureError("Не удалось загрузить настройки транскрибации.");
+        return;
+      } finally {
+        preparing.current = false;
+      }
     }
     dispose();
     const microphone = reserveMicrophone();
@@ -314,9 +335,23 @@ export function useSpeechRecorder(
     const limit = Date.now() - current.current.started >= SPEECH_MAX_SECONDS * 1000;
     resources.current.stop?.(limit ? "text" : destination, limit ? RECORDING_LIMIT_MESSAGE : undefined);
   };
-  const retry = () => {
+  const retry = async () => {
     const failed = current.current;
-    if (failed.phase === "error" && failed.audio) void convert(failed.audio, failed.destination);
+    if (preparing.current || failed.phase !== "error" || !failed.audio) return;
+    if (callbacks.current.options.prepare) {
+      preparing.current = true;
+      const request = generation.current;
+      try {
+        if (!(await callbacks.current.options.prepare(true)) || generation.current !== request) return;
+      } catch {
+        if (generation.current === request)
+          transition({ ...failed, message: "Не удалось загрузить настройки транскрибации." });
+        return;
+      } finally {
+        preparing.current = false;
+      }
+    }
+    void convert(failed.audio, callbacks.current.options.prepare ? "text" : failed.destination);
   };
   return { state, start, cancel, finish, retry };
 }

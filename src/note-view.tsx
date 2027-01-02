@@ -729,6 +729,7 @@ export function NoteView(props: Props) {
         ? undefined
         : {
             transcribe: transcribeEditorSpeech,
+            openSpeechSettings: () => journal.openAISettings("speech"),
             async *provider(context, signal, operation) {
               if (
                 importingDrop.current ||
@@ -817,6 +818,8 @@ export function NoteView(props: Props) {
             : {
                 noteId: () => savedId.current ?? note.id,
                 settings: openAISettings,
+                speechSettings: aiPlatform.speechSettings,
+                openSpeechSettings: () => journal.openAISettings("speech"),
                 async checkConnection() {
                   const settings = await aiPlatform.settings();
                   if (!settings.hasKey) throw Error("PROVIDER_KEY_REQUIRED");

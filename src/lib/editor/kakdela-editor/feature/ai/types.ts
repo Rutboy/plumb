@@ -45,6 +45,7 @@ export type EditorAIProvider = (
 export interface AIFeatureConfig {
   provider: EditorAIProvider;
   transcribe?: import("@/components/ai/speech/use-speech-recorder").SpeechTranscriber;
+  openSpeechSettings?: () => void;
   onError?: (error: unknown) => void;
   /** The host owns access offers; the editor only publishes its own UI state. */
   onComposerChange?: (

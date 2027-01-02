@@ -13,7 +13,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Check, ChevronDown, Layers, Globe2, Mic } from "lucide-react";
 import { AIComposerBody, AIComposerSubmit, AIComposerSurface, AIComposerTextarea } from "@/components/ai/composer";
-import { AccessOffer } from "@/components/ai/access-offer";
+import { AccessOffer, SpeechAccessOffer } from "@/components/ai/access-offer";
 import { SpeechRecorder } from "@/components/ai/speech/speech-recorder";
 import { Button } from "@/components/ui/button";
 import { editorText as t } from "@/i18n";
@@ -89,6 +89,13 @@ export function ChatComposer({ chat }: { chat: ChatController }) {
           </Button>
         </div>
       ) : null}
+      {voice.offer && (
+        <SpeechAccessOffer
+          settings={voice.offer}
+          onOpenSettings={() => chat.openAISettings("speech")}
+          onDismiss={voice.dismissOffer}
+        />
+      )}
       <AIComposerSurface
         className={"has-[textarea:focus-visible]:-outline-offset-1 " + (voice.active ? "chat-speech-surface" : "")}
       >

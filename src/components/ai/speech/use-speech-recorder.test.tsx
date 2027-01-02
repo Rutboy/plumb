@@ -6,6 +6,8 @@ import * as editorSpeech from "@/lib/client/editor-ai";
 import { render, screen, fireEvent, act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useSpeechRecorder } from "./use-speech-recorder";
+import { aiPlatform } from "@/platform";
+import type { SpeechSettings } from "@/lib/ai/types";
 
 class Recorder {
   static current: Recorder;
@@ -30,6 +32,14 @@ class Recorder {
   }
 }
 let audio: Blob;
+const tinyasr: SpeechSettings = {
+  provider: "TINYASR",
+  language: "auto",
+  hasKey: false,
+  ready: true,
+  vaultError: false,
+  model: { status: "installed", downloadedBytes: 39_215_808, totalBytes: 39_215_808, error: null },
+};
 const track = { stop: vi.fn(), onended: null as (() => void) | null };
 const transcribe = vi.fn(),
   transcript = vi.fn(),
@@ -39,6 +49,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   audio = new Blob(["audio"]);
   transcribe.mockResolvedValue("Результат.");
+  vi.spyOn(aiPlatform, "speechSettings").mockResolvedValue(tinyasr);
   vi.stubGlobal("MediaRecorder", Recorder);
   vi.stubGlobal(
     "AudioContext",
@@ -55,6 +66,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
 const setup = () =>

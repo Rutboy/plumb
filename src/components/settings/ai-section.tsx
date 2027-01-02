@@ -1,29 +1,36 @@
 import { editorText } from "@/i18n";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useEffect, useState } from "react";
 import { Switch } from "@/components/ui/switch";
 import { aiPlatform, chatRequest } from "@/platform";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { aiProviderIds, type AIProviderId, type AISettingsDTO, type AIChange } from "@/lib/ai/types";
-import { KeyRound, LoaderCircle } from "lucide-react";
+import { speechSettingsChanged } from "@/lib/client/speech";
+import { AIKeyForm } from "./ai-key-form";
+import { SpeechSection } from "./speech-section";
 
 import styles from "./settings.module.css";
 
 import { MemorySection } from "./memory-section";
 import { useMemorySettings } from "./use-memory-settings";
 
-export function AiSection() {
+export function AiSection({ focusSpeech }: { focusSpeech?: boolean } = {}) {
   const memory = useMemorySettings();
   return (
     <div className="grid gap-6">
-      <ConnectionSection memory={memory} />
+      <ConnectionSection memory={memory} focusSpeech={focusSpeech} />
     </div>
   );
 }
 
-function ConnectionSection({ memory }: { memory: ReturnType<typeof useMemorySettings> }) {
+function ConnectionSection({
+  memory,
+  focusSpeech,
+}: {
+  memory: ReturnType<typeof useMemorySettings>;
+  focusSpeech?: boolean;
+}) {
   const [attempt, setAttempt] = useState(0);
   const [settings, setSettings] = useState<AISettingsDTO>();
   const [web, setWeb] = useState<boolean>();
@@ -54,7 +61,6 @@ function ConnectionSection({ memory }: { memory: ReturnType<typeof useMemorySett
       setAIState("error");
     }
   }
-  const [aiKey, setAIKey] = useState("");
   const [aiOperation, setAIOperation] = useState<AIChange["action"] | "web-search">();
   const [aiState, setAIState] = useState<"idle" | "saving" | "saved" | "error">("idle");
 
@@ -72,17 +78,25 @@ function ConnectionSection({ memory }: { memory: ReturnType<typeof useMemorySett
       live = false;
     };
   }, [attempt]);
+  useEffect(() => {
+    const changed = () => setAttempt((value) => value + 1);
+    window.addEventListener(speechSettingsChanged, changed);
+    return () => window.removeEventListener(speechSettingsChanged, changed);
+  }, []);
+
   async function updateAI(change: AIChange) {
-    if (aiState === "saving") return;
+    if (aiState === "saving") return false;
     setAIOperation(change.action);
     setAIState("saving");
     try {
       const next = await aiPlatform.configure(change);
       setSettings(next);
-      setAIKey("");
       setAIState("saved");
+      window.dispatchEvent(new Event(speechSettingsChanged));
+      return true;
     } catch {
       setAIState("error");
+      return false;
     }
   }
   const connection = !settings ? (
@@ -107,11 +121,9 @@ function ConnectionSection({ memory }: { memory: ReturnType<typeof useMemorySett
     aiHasKey = settings?.hasKey;
   const status = (
     <>
-      {aiState === "error" && (
+      {aiState === "error" && aiOperation !== "save" && (
         <p className="text-sm text-destructive" role="alert">
-          {aiOperation === "save"
-            ? editorText("Не удалось сохранить ключ. Он остался в поле — попробуйте ещё раз.")
-            : editorText("Не удалось сохранить настройки ИИ. Попробуйте ещё раз.")}
+          {editorText("Не удалось сохранить настройки ИИ. Попробуйте ещё раз.")}
         </p>
       )}
       {aiState === "saving" && aiOperation !== "save" && (
@@ -162,66 +174,17 @@ function ConnectionSection({ memory }: { memory: ReturnType<typeof useMemorySett
             </p>
           )}
           {aiProvider && (
-            <form
-              className="grid gap-3"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void updateAI({ action: "save", provider: aiProvider, key: aiKey });
-              }}
-            >
-              <div className="grid gap-2">
-                <div className="flex items-center justify-between gap-2">
-                  <Label htmlFor="ai-api-key">{editorText("API-ключ")}</Label>
-                  {aiHasKey && aiState === "saved" && aiOperation === "save" && (
-                    <span role="status" className="ui-meta text-muted-foreground">
-                      {editorText("Сохранён")}
-                    </span>
-                  )}
-                </div>
-                <Input
-                  id="ai-api-key"
-                  className={styles.apiKey}
-                  type="password"
-                  autoComplete="off"
-                  value={aiKey}
-                  disabled={aiState === "saving"}
-                  placeholder={aiHasKey ? editorText("Новый ключ для замены") : editorText("Вставьте API-ключ")}
-                  onChange={(event) => {
-                    setAIKey(event.target.value);
-                    setAIState("idle");
-                    setAIOperation(undefined);
-                  }}
-                />
-                <p className="text-sm leading-normal text-muted-foreground">
-                  {editorText("Запросы выполняются через ваш аккаунт у провайдера по его тарифам.")}
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  type="submit"
-                  aria-busy={(aiState === "saving" && aiOperation === "save") || undefined}
-                  disabled={!aiKey.trim() || aiState === "saving"}
-                >
-                  {aiState === "saving" ? (
-                    <LoaderCircle className="save-icon-spinning" aria-hidden="true" />
-                  ) : (
-                    <KeyRound aria-hidden="true" />
-                  )}
-                  {aiHasKey ? editorText("Заменить ключ") : editorText("Сохранить ключ")}
-                </Button>
-                {aiHasKey && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    className="text-destructive-action-foreground hover:text-destructive-action-foreground"
-                    disabled={aiState === "saving"}
-                    onClick={() => void updateAI({ action: "delete", provider: aiProvider })}
-                  >
-                    {editorText("Удалить ключ")}
-                  </Button>
-                )}
-              </div>
-            </form>
+            <AIKeyForm
+              key={aiProvider}
+              id="ai-api-key"
+              label={editorText("API-????")}
+              hasKey={!!aiHasKey}
+              pending={aiState === "saving"}
+              error={aiState === "error" && aiOperation === "save"}
+              saved={aiState === "saved" && aiOperation === "save"}
+              onSave={(key) => updateAI({ action: "save", provider: aiProvider, key })}
+              onDelete={() => void updateAI({ action: "delete", provider: aiProvider })}
+            />
           )}
 
           {aiOperation !== "web-search" && status}

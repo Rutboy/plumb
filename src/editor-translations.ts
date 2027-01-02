@@ -1,4 +1,77 @@
 export const editorTranslations: Record<string, string> = {
+  Транскрибация: "Transcription",
+  "Провайдер транскрибации": "Transcription provider",
+  "Локальная модель — TinyASR": "Local model — TinyASR",
+  "Английский, русский, украинский": "English, Russian, Ukrainian",
+  "Размер загрузки": "Download size",
+  "для загрузки": "download",
+  "на устройстве": "on this device",
+  "После установки аудио обрабатывается на этом устройстве без интернета.":
+    "After installation, audio is processed on this device, offline.",
+  "Выберите TinyASR для обработки аудио на этом устройстве без интернета.":
+    "Select TinyASR to process audio offline on this device.",
+  "При транскрибации аудио отправляется выбранному провайдеру. Действуют его тарифы.":
+    "Transcription sends audio to the selected provider at its rates.",
+  "Этот ключ используется для текста и транскрибации. Удаление отключит оба подключения.":
+    "This key is used for text and transcription. Removing it disconnects both.",
+  "Не установлена": "Not installed",
+  "TinyASR установлена": "TinyASR installed",
+  "TinyASR уже установлена": "TinyASR is installed",
+  "Открыть установку": "View installation",
+  "Установить локальную модель": "Install local model",
+  "Подключить TinyASR": "Use TinyASR",
+  "Настроить другого провайдера": "Set up another provider",
+  "Распознавай речь без интернета": "Transcribe speech offline",
+  "Установите TinyASR для расшифровки на английском, русском и украинском. После установки она работает без интернета и ключа.":
+    "Install TinyASR to transcribe English, Russian and Ukrainian. It works offline without an API key after installation.",
+  "Подключите TinyASR для голосового ввода и расшифровки. Аудио будет обрабатываться на этом устройстве.":
+    "Use TinyASR for dictation and transcription. Audio is processed on this device.",
+  "Загрузка модели": "Model download",
+  "Загрузка модели…": "Downloading model…",
+  "Подготовка модели…": "Preparing model…",
+  "Проверяем файлы и совместимость модели.": "Checking files and model compatibility.",
+  "Отменить установку": "Cancel installation",
+  "Отменяем установку…": "Canceling installation…",
+  "Установка прервана. Попробуйте снова.": "Installation interrupted. Try again.",
+  "Подключитесь к интернету для загрузки TinyASR. После установки она работает офлайн.":
+    "Connect to the internet to download TinyASR. Once installed, it works offline.",
+  "Не удалось скачать модель. Проверьте подключение и повторите.":
+    "Could not download the model. Check your connection and try again.",
+  "Файлы модели повреждены. Переустановите TinyASR для распознавания.":
+    "Model files are damaged. Reinstall TinyASR to transcribe.",
+  "Не удалось установить модель. Проверьте свободное место и повторите.":
+    "Could not install the model. Check available disk space and try again.",
+  "Удалить модель TinyASR?": "Remove the TinyASR model?",
+  Переустановить: "Reinstall",
+  "Удалить модель": "Remove model",
+  "Удалить файлы": "Remove files",
+  "Сохранённые расшифровки останутся доступны. Для нового распознавания модель можно загрузить снова.":
+    "Saved transcripts will remain available. Download the model again to transcribe new audio.",
+  "Дождитесь окончания распознавания или отмените задачу.": "Wait for transcription to finish or cancel it.",
+  "Язык распознавания": "Recognition language",
+  Автоматически: "Automatic",
+  "Не удалось определить язык. Выберите язык распознавания и повторите.":
+    "Could not detect the language. Select a recognition language and try again.",
+  "Речь не обнаружена.": "No speech detected.",
+  "В видео нет аудиодорожки.": "This video has no audio track.",
+  "Расшифровать аудио": "Transcribe audio",
+  "Расшифровать аудиодорожку": "Transcribe audio track",
+  "Расшифровываем на этом устройстве…": "Transcribing on this device…",
+  "Расшифровка приостановлена.": "Transcription paused.",
+  "Расшифровка сохранена. Для сводки подключите ИИ-провайдера.":
+    "Transcript saved. Connect an AI provider to create a summary.",
+  "Сохранённые этапы будут удалены. Исходная запись останется.":
+    "Saved steps will be deleted. The original recording will remain available.",
+  "Отправить аудио внешнему провайдеру?": "Send audio to an external provider?",
+  "Не удалось прочитать состояние расшифровки.": "Could not read the transcription status.",
+  "Не удалось загрузить настройки транскрибации.": "Could not load transcription settings.",
+  "Не удалось сохранить настройки транскрибации. Попробуйте ещё раз.":
+    "Could not save transcription settings. Try again.",
+  "Настройки транскрибации изменились. Проверьте провайдера и повторите.":
+    "Transcription settings changed. Check the provider and try again.",
+  "TinyASR недоступна. Проверьте состояние модели в настройках.":
+    "TinyASR is unavailable. Check the model status in Settings.",
+  "Подключите провайдера транскрибации.": "Connect a transcription provider.",
   "Сохранённые этапы будут удалены. Новая обработка может потребовать оплаты.":
     "Saved steps will be deleted. Processing again may incur charges.",
   Сбросить: "Reset",

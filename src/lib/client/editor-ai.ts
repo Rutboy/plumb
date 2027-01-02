@@ -1,6 +1,8 @@
 import type { EditorAIProvider } from "@/lib/editor/kakdela-editor";
 import { aiPlatform } from "@/platform";
 import { editorText } from "@/i18n";
+import type { SpeechSettings } from "@/lib/ai/types";
+import { speechErrorCode, transcriptionMessage } from "./speech";
 
 const errors: Record<string, string> = {
   MEDIA: "Не удалось прочитать аудиозапись. Проверьте формат и длительность.",
@@ -79,7 +81,11 @@ export const streamEditorAIOperation: EditorAIProvider = async function* (contex
   }
 };
 
-export async function transcribeEditorSpeech(audio: Blob, signal: AbortSignal) {
+export async function transcribeEditorSpeech(
+  audio: Blob,
+  signal: AbortSignal,
+  expected?: Pick<SpeechSettings, "provider" | "language">,
+) {
   let id: string | undefined;
   const cancel = () => {
     if (id) void aiPlatform.cancel(id).catch(() => undefined);
@@ -92,11 +98,15 @@ export async function transcribeEditorSpeech(audio: Blob, signal: AbortSignal) {
     signal.throwIfAborted();
     const bytes = new Uint8Array(await audio.arrayBuffer());
     signal.throwIfAborted();
-    return await aiPlatform.speech(id, bytes);
+    return await (expected ? aiPlatform.speech(id, bytes, expected) : aiPlatform.speech(id, bytes));
   } catch (error) {
     cancel();
     signal.throwIfAborted();
-    throw new Error(aiMessage(error).message || editorText("Подключите провайдера в настройках ИИ."));
+    const message =
+      transcriptionMessage(error, expected?.provider === "TINYASR") ||
+      aiMessage(error).message ||
+      editorText("Подключите провайдера транскрибации.");
+    throw new Error(message, { cause: speechErrorCode(error) });
   } finally {
     signal.removeEventListener("abort", cancel);
   }

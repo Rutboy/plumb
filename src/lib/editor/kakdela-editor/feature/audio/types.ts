@@ -28,6 +28,7 @@ export interface AudioBlockSession {
 export type AudioJob = {
   id: string;
   run: string;
+  provider?: import("@/lib/ai/types").SpeechProvider;
   status: "queued" | "sending" | "paused" | "uncertain" | "failed" | "done" | "ready" | "applied";
   error?: string | null;
   total: number;
@@ -42,11 +43,14 @@ export type AudioCommand = {
   summary: boolean;
   run?: string;
   acceptRepeatSpend?: boolean;
+  expectedProvider?: import("@/lib/ai/types").SpeechProvider;
   proposed?: string;
 };
 export interface AudioHost {
   noteId(): string;
   checkConnection(): Promise<void>;
+  speechSettings?(): Promise<import("@/lib/ai/types").SpeechSettings>;
+  openSpeechSettings?(): void;
   run(command: AudioCommand): Promise<AudioJobs>;
   apply(target: AudioTarget, job: AudioJob, manual: boolean): Promise<"busy" | "saved" | "recover">;
   settings(): void;

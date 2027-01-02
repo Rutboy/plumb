@@ -1,6 +1,8 @@
 import { editorText } from "@/i18n";
 
 import { SpeechRecorder } from "@/components/ai/speech/speech-recorder";
+import { SpeechAccessOffer } from "@/components/ai/access-offer";
+import { useDictationProvider } from "@/components/ai/speech/use-dictation-provider";
 import { useSpeechRecorder, type SpeechTranscriber } from "@/components/ai/speech/use-speech-recorder";
 import { Mic, ArrowLeft, Check, ChevronDown, ChevronRight, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -21,6 +23,7 @@ interface Props {
   onClose(): void;
   onConfirm(instruction: string, label: string | undefined, kind: AIOperationKind): void;
   transcribe?: SpeechTranscriber;
+  openSpeechSettings?: () => void;
   initialPrompt?: string;
 }
 
@@ -33,6 +36,7 @@ export function ComposerPanel({
   onClose,
   onConfirm,
   transcribe,
+  openSpeechSettings,
   initialPrompt = "",
 }: Props) {
   const [prompt, setPrompt] = useState(initialPrompt);
@@ -46,10 +50,15 @@ export function ComposerPanel({
     if (value.trim() && value.trim().length <= AI_MAX_INSTRUCTION_CHARS)
       onConfirm(value.trim(), editorText("Выполняю инструкцию"), kind);
   };
-  const speech = useSpeechRecorder(transcribe, (text, destination) => {
-    setPrompt(text);
-    if (destination === "send") submit(text);
-  });
+  const provider = useDictationProvider(transcribe, Boolean(openSpeechSettings));
+  const speech = useSpeechRecorder(
+    provider.transcribe,
+    (text, destination) => {
+      setPrompt(text);
+      if (destination === "send") submit(text);
+    },
+    { prepare: provider.prepare },
+  );
   const recordingMode = speech.state.phase !== "idle";
   const showCommands = !recordingMode && prompt.trim().length === 0;
   const tooLong = prompt.trim().length > AI_MAX_INSTRUCTION_CHARS;
@@ -194,6 +203,9 @@ export function ComposerPanel({
           <X aria-hidden="true" />
         </Button>
       </div>
+      {provider.offer && openSpeechSettings && (
+        <SpeechAccessOffer settings={provider.offer} onOpenSettings={openSpeechSettings} onDismiss={provider.dismiss} />
+      )}
       {recordingMode ? (
         <SpeechRecorder speech={speech} />
       ) : (

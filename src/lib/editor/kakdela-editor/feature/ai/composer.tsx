@@ -343,6 +343,7 @@ class AIComposerProvider implements PluginView {
           composing ? (
             <ComposerPanel
               transcribe={this.ctx.get(aiConfigCtx.key).transcribe}
+              openSpeechSettings={this.ctx.get(aiConfigCtx.key).openSpeechSettings}
               scope={state.range.type}
               scopeId={this.#scopeId}
               initialPrompt={

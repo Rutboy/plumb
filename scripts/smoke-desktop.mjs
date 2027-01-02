@@ -45,6 +45,7 @@ if (
   process.argv.includes("--media-notes") ||
   process.argv.includes("--media-files") ||
   process.argv.includes("--chat-video") ||
+  process.argv.includes("--tinyasr") ||
   process.argv.includes("--chat-search-seed") ||
   process.argv.includes("--chat-search") ||
   process.argv.includes("--chat") ||
@@ -789,6 +790,12 @@ if (systemAudio) {
   assert.deepEqual(network, []);
   assert.deepEqual(failures, []);
   console.log("Windows Chat search smoke passed");
+} else if (process.argv.includes("--tinyasr")) {
+  const { tinyAsrSmoke } = await import("./tinyasr-smoke.mjs");
+  await tinyAsrSmoke({ run, ipc, scratch, fixture, dropMedia, library });
+  assert.deepEqual(network, []);
+  assert.deepEqual(failures, []);
+  console.log("Windows TinyASR smoke passed");
 } else if (process.argv.includes("--chat-video")) {
   const { chatVideoSmoke } = await import("./chat-smoke.mjs");
   await chatVideoSmoke(run, ipc, scratch, fixture, library);

@@ -46,16 +46,11 @@ export async function aiSmoke(run, ipc, scratch, fixture) {
     );
     if (process.env.PLUMB_TEST_RECORD === "1") {
       await button(page, "Start dictation").click();
-      await expect(button(page, "Convert to text")).toBeVisible();
-      await page.waitForTimeout(1250);
+      await expect(page.getByRole("heading", { name: "Transcribe speech offline" })).toBeVisible();
       await page.screenshot({ path: join(scratch, "dictation-light.png") });
-      await button(page, "Convert to text").click();
-      await expect(
-        page.getByRole("group", { name: "Dictation" }).getByText("Connect a provider in AI settings."),
-      ).toBeVisible();
-      await expect(button(page, "Retry transcription")).toBeVisible();
-      await button(page, "Cancel recording").click();
-      await expect(prompt).toBeFocused();
+      await expect(button(page, "Convert to text")).toHaveCount(0);
+      await button(page, "Dismiss offer").click();
+      await expect(button(page, "Start dictation")).toBeFocused();
     }
     await prompt.fill("Sample instruction");
     await prompt.press("Enter");

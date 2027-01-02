@@ -37,3 +37,22 @@
 @container (min-width: 400px) {
   .actions { flex-direction: row; justify-content: flex-end; }
 }
+
+.offer[data-speech-access-offer] {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+}
+
+.offer[data-speech-access-offer] .actions {
+  flex-wrap: wrap;
+}
+
+.offer[data-speech-access-offer] .actions > button {
+  max-width: 100%;
+  min-width: 0;
+  height: auto;
+  min-height: var(--control-height);
+  white-space: normal;
+  padding-block: var(--space-2);
+}

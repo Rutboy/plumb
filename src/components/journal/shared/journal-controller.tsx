@@ -34,7 +34,7 @@ type Host = {
   router: { push(path: string): void; replace(path: string): void };
   openSettings(): void;
   openCalendarSettings(): void;
-  openAISettings(): void;
+  openAISettings(section?: "speech"): void;
   canLeave(purpose?: "navigation"): Promise<boolean>;
   report(e: unknown): void;
   reload(): Promise<void>;

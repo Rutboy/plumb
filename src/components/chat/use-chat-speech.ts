@@ -5,6 +5,7 @@ import { toast } from "sonner";
 
 import { useSpeechRecorder } from "@/components/ai/speech/use-speech-recorder";
 import { recorderCancelCopy } from "@/components/ai/speech/speech-recorder";
+import { useDictationProvider } from "@/components/ai/speech/use-dictation-provider";
 import { transcribeEditorSpeech } from "@/lib/client/editor-ai";
 import { CHAT_MAX_MESSAGE_CHARS } from "@/lib/client/ai-chat";
 import type { ChatController } from "./use-chat-controller";
@@ -21,10 +22,9 @@ export function useChatSpeech(chat: SpeechChat) {
   const focusAfterSpeech = useRef(false);
   const notification = useRef<string | number | undefined>(undefined);
   const [notice, setNotice] = useState("");
+  const provider = useDictationProvider(transcribeEditorSpeech);
   const speech = useSpeechRecorder(
-    (recording, signal) => {
-      return transcribeEditorSpeech(recording, signal);
-    },
+    provider.transcribe,
     (text, destination) => {
       const current = latest.current;
       if (session.current !== current.identity) return;
@@ -49,6 +49,7 @@ export function useChatSpeech(chat: SpeechChat) {
       }
     },
     {
+      prepare: provider.prepare,
       interruption: "transcribe",
       errorView: true,
       onInterrupted: () => {
@@ -87,7 +88,10 @@ export function useChatSpeech(chat: SpeechChat) {
   useEffect(() => {
     if (!active) return;
     const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (
+        event.key === "Escape" &&
+        !(event.target as Element | null)?.closest?.('[role="dialog"], [role="alertdialog"]')
+      ) {
         event.preventDefault();
         event.stopPropagation();
         cancel();
@@ -101,11 +105,13 @@ export function useChatSpeech(chat: SpeechChat) {
     speech: { ...speech, cancel },
     active,
     notice,
-    start: () => {
+    offer: provider.offer,
+    dismissOffer: provider.dismiss,
+    start: async () => {
       session.current = latest.current.identity;
       setNotice("");
       if (notification.current !== undefined) toast.dismiss(notification.current);
-      void speech.start();
+      await speech.start();
     },
   };
 }
