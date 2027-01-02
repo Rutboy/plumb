@@ -9,7 +9,7 @@ const words = (value) =>
     .toLowerCase()
     .match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
 
-function microphoneSample(root, scratch, fixture) {
+export function microphoneSample(root, scratch, fixture) {
   const wav = readFileSync(resolve(root, "ru.wav"));
   const expected = words(readFileSync(resolve(root, "ru.txt"), "utf8"));
   assert(expected.length > 0, "ru.txt must contain the entire spoken phrase");
@@ -21,7 +21,7 @@ function microphoneSample(root, scratch, fixture) {
     const size = wav.readUInt32LE(offset + 4);
     const end = offset + 8 + size;
     assert(end <= wav.length, "Truncated WAV chunk");
-    if (tag === "fmt ") format = wav.subarray(offset, end);
+    if (tag === "fmt ") format = wav.subarray(offset + 8, end);
     if (tag === "data") pcm = wav.subarray(offset + 8, end);
     offset = end + (size % 2);
   }
@@ -29,6 +29,8 @@ function microphoneSample(root, scratch, fixture) {
   assert.equal(format.readUInt16LE(0), 1, "ru.wav must use PCM");
   assert.equal(format.readUInt16LE(2), 1, "ru.wav must be mono");
   assert.equal(format.readUInt32LE(4), 16000, "ru.wav must use 16 kHz");
+  assert.equal(format.readUInt32LE(8), 32000, "Unexpected PCM byte rate");
+  assert.equal(format.readUInt16LE(12), 2, "Unexpected PCM sample size");
   assert.equal(format.readUInt16LE(14), 16, "ru.wav must be PCM16");
   const bytesPerSecond = 32000;
   assert(
