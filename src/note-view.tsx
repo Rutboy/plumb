@@ -774,7 +774,12 @@ export function NoteView(props: Props) {
             const label = transfer.files.length === 1 ? transfer.files[0]?.name : undefined;
             const replacement = Boolean(transfer.placement.src);
             if (transfer.state === "uploading")
-              update ??= media?.begin({ phase: "importing", label, cancel: transfer.cancel });
+              update ??= media?.begin({
+                phase: "importing",
+                inline: transfer.placement.kind === "file",
+                label,
+                cancel: transfer.cancel,
+              });
             if (transfer.transportPending || ["idle", "uploading", "ready"].includes(transfer.state)) {
               transfers.current.add(transfer);
               update?.({
@@ -913,7 +918,7 @@ export function NoteView(props: Props) {
             audioImports.current.add(audioSession);
             applied = undefined;
             cancelled = false;
-            const update = media?.begin();
+            const update = media?.begin({ phase: "importing", inline: true });
             cancelActive = () => {
               if (native.getSnapshot().phase !== "importing") return;
               cancelled = true;
@@ -1164,7 +1169,7 @@ export function NoteView(props: Props) {
     }
     current.retireAI();
     importingDrop.current = true;
-    const update = media?.begin();
+    const update = media?.begin({ phase: "importing", inline: Boolean(targets.widget) });
     try {
       trackNativeDrop(view, targets);
       const attachments = await local.importDrop(drop.ticket, false);
