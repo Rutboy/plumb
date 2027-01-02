@@ -188,6 +188,13 @@ Set `PLUMB_TEST_SPEECH` to this directory. With `PLUMB_TEST_INSTALL` and
 automatic and manual dictation through IPC, an unsent Chat video, two restarts
 and removal with the transcript preserved. Never put keys in this profile.
 
+Add `PLUMB_TEST_RECORD=1` to exercise dictation in both the editor and Chat
+through WebView2's virtual microphone. In the same fixture directory, include a
+short `ru.wav` in mono 16 kHz PCM16 and its complete UTF-8 reference text in
+`ru.txt`. The harness adds silence around the speech, sets one-pass playback,
+and stops capture based on the fixture duration. The phrase must match in both
+editable fields word for word, ignoring case and punctuation.
+
 The harness blocks external WebView requests. To verify native offline behavior
 separately, install the model in Settings or from the microphone offer on an
 isolated test machine, then take that machine offline and restart. Exercise the

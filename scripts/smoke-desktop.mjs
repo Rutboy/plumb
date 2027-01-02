@@ -204,7 +204,8 @@ async function requestClose(pid) {
   );
 }
 
-async function run(perform, profile, crash = false, onImportClose) {
+async function run(perform, profile, crash = false, onImportClose, microphoneFile) {
+  assert(!microphoneFile || (testRecording && process.argv.includes("--tinyasr")));
   const port = await getPort();
   const endpoint = `http://127.0.0.1:${port}`;
   // The test WebView has a loopback-only reject proxy even before CDP attaches.
@@ -228,6 +229,7 @@ async function run(perform, profile, crash = false, onImportClose) {
         ...(scale ? ["--force-device-scale-factor=" + scale] : []),
         ...(testRecording ? ["--use-fake-device-for-media-stream"] : []),
         ...(testRecording && !testConsent ? ["--use-fake-ui-for-media-stream"] : []),
+        ...(microphoneFile ? [`--use-file-for-fake-audio-capture="${microphoneFile}%noloop"`] : []),
       ].join(" "),
     },
   });
