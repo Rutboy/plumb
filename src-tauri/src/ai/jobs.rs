@@ -503,10 +503,7 @@ pub fn wake(app: &AppHandle) {
             };
             let service = app.state::<Service>();
             while rx.recv().is_ok() {
-                loop {
-                    let Ok(did_file) = super::chat::speech_files::queued(store, &service) else {
-                        break;
-                    };
+                while let Ok(did_file) = super::chat::speech_files::queued(store, &service) {
                     let Ok(job) = lock(store).and_then(|s| next(&s)) else {
                         break;
                     };
@@ -643,7 +640,7 @@ impl Worker<'_> {
                 return Ok(out);
             }
             let label = if self.job.russian {
-                "РљСЂР°С‚РєРѕРµ СЃРѕРґРµСЂР¶Р°РЅРёРµ"
+                "Краткое содержание"
             } else {
                 "Summary"
             };
@@ -766,12 +763,12 @@ impl Worker<'_> {
                     let mut instruction = include_str!("summary.txt").to_owned();
                     if chunks.len() == 1 {
                         if level > 0 {
-                            instruction.push_str("\nР­С‚Рѕ РёС‚РѕРіРѕРІР°СЏ СЃРІРѕРґРєР° РґР»РёРЅРЅРѕР№ Р·Р°РїРёСЃРё. РћР±СЉРµРґРёРЅРё РїСЂРѕРјРµР¶СѓС‚РѕС‡РЅС‹Рµ СЃРІРѕРґРєРё РІ СЃРІСЏР·РЅС‹Р№ СЂРµР·СѓР»СЊС‚Р°С‚ Р±РµР· РїРѕРІС‚РѕСЂРѕРІ. РЎРѕС…СЂР°РЅРё РєРѕРЅРєСЂРµС‚РЅС‹Рµ СЂРµС€РµРЅРёСЏ Рё СЃР»РµРґСѓСЋС‰РёРµ С€Р°РіРё.")
+                            instruction.push_str("\nЭто итоговая сводка длинной записи. Объедини промежуточные сводки в связный результат без повторов. Сохрани конкретные решения и следующие шаги.")
                         }
                         let value = send(Payload::Summary(instruction, chunk, 240000))?;
                         return self.publish(None, &value);
                     }
-                    instruction.push_str("\nР­С‚Рѕ С‡Р°СЃС‚СЊ РґР»РёРЅРЅРѕР№ Р·Р°РїРёСЃРё РёР»Рё РїСЂРѕРјРµР¶СѓС‚РѕС‡РЅС‹Рµ СЃРІРѕРґРєРё. РћС‚РІРµС‚ вЂ” РЅРµ Р±РѕР»РµРµ 3500 СЃРёРјРІРѕР»РѕРІ. РЎРѕС…СЂР°РЅРё РєРѕРЅРєСЂРµС‚РЅС‹Рµ СЂРµС€РµРЅРёСЏ Рё СЃР»РµРґСѓСЋС‰РёРµ С€Р°РіРё.");
+                    instruction.push_str("\nЭто часть длинной записи или промежуточные сводки. Ответ — не более 3500 символов. Сохрани конкретные решения и следующие шаги.");
                     let hash = digest(chunk.as_bytes());
                     let value = if let Some(value) = self.cached(level, index, &hash)? {
                         value
