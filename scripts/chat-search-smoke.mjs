@@ -79,7 +79,7 @@ export async function chatSearchSmoke(run, ipc, scratch, fixture, library, seed)
   const dates = () => read("SELECT created_at,modified_at FROM notes WHERE id=?", id);
   let saved;
   await run(async (page) => {
-    assert.equal(read("PRAGMA user_version").user_version, 28);
+    assert.equal(read("PRAGMA user_version").user_version, 29);
     const row = read("SELECT * FROM notes WHERE id=?", old.id);
     assert.equal(row.created_at, null);
     assert.equal(row.modified_at, null);

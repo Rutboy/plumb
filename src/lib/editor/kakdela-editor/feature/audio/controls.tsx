@@ -8,6 +8,9 @@ import { confirmAction } from "@/confirm-action";
 import { editorText as t } from "@/i18n";
 import { parseManagedAudioHref } from "@/lib/audio/markdown";
 import { aiMessage } from "@/lib/client/editor-ai";
+import { speechAccessError, transcriptionMessage } from "@/lib/client/speech";
+import type { SpeechSettings } from "@/lib/ai/types";
+import { AccessOffer, SpeechAccessOffer } from "@/components/ai/access-offer";
 import type { AudioHost, AudioJob, AudioJobs, AudioCommand } from "./types";
 
 type Props = {
@@ -20,7 +23,10 @@ type Props = {
   canEdit(): boolean;
 };
 const active = (job?: AudioJob | null) => job?.status === "queued" || job?.status === "sending";
-const errorMessage = (error: unknown) => aiMessage(error).message || t("Подключите провайдера в настройках ИИ.");
+const errorMessage = (error: unknown, job?: AudioJob) =>
+  transcriptionMessage(error, job?.provider === "TINYASR") ||
+  aiMessage(error).message ||
+  t("Подключите провайдера в настройках ИИ.");
 
 // The host owns the durable queue. Unmount stops observation only.
 export function AudioControls({ host, src, occurrence, ensureOccurrence, replace, editable, canEdit }: Props) {
@@ -29,6 +35,9 @@ export function AudioControls({ host, src, occurrence, ensureOccurrence, replace
   const [open, setOpen] = useState(false);
   const [show, setShow] = useState(false);
   const [error, setError] = useState("");
+  const [offer, showSpeechOffer] = useState<SpeechSettings>();
+  const [summaryNeedsProvider, setSummaryNeedsProvider] = useState(false);
+  const returnFocus = useRef<HTMLElement | null>(null);
   const [busy, setBusy] = useState(false);
   const generation = useRef(0);
   const acting = useRef(false);
@@ -99,8 +108,31 @@ export function AudioControls({ host, src, occurrence, ensureOccurrence, replace
     generation.current++;
     setBusy(true);
     setError("");
+    showSpeechOffer(undefined);
+    setSummaryNeedsProvider(false);
+    returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    let speech: SpeechSettings | undefined;
     try {
-      const acceptRepeatSpend = job?.status === "uncertain";
+      const admit = action === "start" || action === "resume";
+      const needsSpeech = admit && (!isSummary || transcript?.status !== "done");
+      if (needsSpeech && host.speechSettings) {
+        speech = await host.speechSettings();
+        if (!speech.ready || !speech.provider) {
+          showSpeechOffer(speech);
+          return;
+        }
+      }
+      let summaryAction = isSummary;
+      if (isSummary && admit) {
+        try {
+          await host.checkConnection();
+        } catch {
+          setSummaryNeedsProvider(true);
+          if (action !== "start" || transcript) return;
+          summaryAction = false;
+        }
+      }
+      const acceptRepeatSpend = job?.status === "uncertain" && job.provider !== "TINYASR";
       if (
         acceptRepeatSpend &&
         !(await confirmAction(
@@ -115,21 +147,35 @@ export function AudioControls({ host, src, occurrence, ensureOccurrence, replace
         !(await confirmAction(
           t("Сбросить задание?"),
           t("Сбросить"),
-          t("Сохранённые этапы будут удалены. Новая обработка может потребовать оплаты."),
+          t(
+            job?.provider === "TINYASR"
+              ? "Сохранённые этапы будут удалены. Исходная запись останется."
+              : "Сохранённые этапы будут удалены. Новая обработка может потребовать оплаты.",
+          ),
         ))
       )
         return;
-      if (isSummary && !occurrence) await host.checkConnection();
-      const id = isSummary ? ensureOccurrence() : occurrence;
-      if (isSummary && !id) throw Error("CHANGED");
+      const id = summaryAction ? ensureOccurrence() : occurrence;
+      if (summaryAction && !id) throw Error("CHANGED");
       const target = { asset, occurrence: id, note: host.noteId() };
       if (action === "claim" && job) {
         attempted.current = job.id;
         if ((await host.apply(target, job, true)) !== "saved")
           setError(t("Не удалось добавить сводку. Текст можно скопировать."));
-      } else update(await host.run({ target, action, summary: isSummary, run: job?.run, acceptRepeatSpend }));
+      } else
+        update(
+          await host.run({
+            target,
+            action,
+            summary: summaryAction,
+            run: summaryAction === isSummary ? job?.run : undefined,
+            acceptRepeatSpend,
+            expectedProvider: speech?.provider ?? undefined,
+          }),
+        );
     } catch (e) {
-      setError(errorMessage(e));
+      if (speech && speechAccessError(e)) showSpeechOffer(speech);
+      setError(errorMessage(e, job));
     } finally {
       acting.current = false;
       setBusy(false);
@@ -147,6 +193,11 @@ export function AudioControls({ host, src, occurrence, ensureOccurrence, replace
   };
   const progress = waiting || active(transcript) ? transcript : summary;
   const running = active(progress);
+  const dismiss = () => {
+    showSpeechOffer(undefined);
+    setSummaryNeedsProvider(false);
+    if (returnFocus.current?.isConnected) returnFocus.current.focus({ preventScroll: true });
+  };
   const summaryButton = editable && (!summary || !!summary.result) && !problem && !running && (
     <Button
       type="button"
@@ -162,6 +213,19 @@ export function AudioControls({ host, src, occurrence, ensureOccurrence, replace
   );
   return (
     <>
+      {offer && host.openSpeechSettings && (
+        <SpeechAccessOffer settings={offer} onOpenSettings={host.openSpeechSettings} onDismiss={dismiss} />
+      )}
+      {summaryNeedsProvider && !running && (
+        <>
+          {transcript?.status === "done" && (
+            <p className="kakdela-audio-actions" role="status">
+              {t("Расшифровка сохранена. Для сводки подключите ИИ-провайдера.")}
+            </p>
+          )}
+          <AccessOffer code="PROVIDER_REQUIRED" onOpenSettings={host.settings} onDismiss={dismiss} />
+        </>
+      )}
       {error && (
         <div className="kakdela-audio-actions kakdela-audio-failure" role="alert">
           {error}
@@ -175,7 +239,11 @@ export function AudioControls({ host, src, occurrence, ensureOccurrence, replace
           <span className="kakdela-audio-progress">
             <Spinner aria-hidden />
             <span>
-              {progress === summary ? t("Создаём сводку…") : t("Расшифровываем аудио…")}{" "}
+              {progress === summary
+                ? t("Создаём сводку…")
+                : t(
+                    progress.provider === "TINYASR" ? "Расшифровываем на этом устройстве…" : "Расшифровываем аудио…",
+                  )}{" "}
               {progress.total ? progress.completed + " / " + progress.total : progress.completed || ""}
             </span>
           </span>
@@ -196,11 +264,11 @@ export function AudioControls({ host, src, occurrence, ensureOccurrence, replace
         <div className="kakdela-audio-actions kakdela-audio-recovery-actions" role="status">
           <span>
             {problem.status === "paused"
-              ? t("Приостановлено")
-              : problem.status === "uncertain"
+              ? t(problem.provider === "TINYASR" ? "Расшифровка приостановлена." : "Приостановлено")
+              : problem.status === "uncertain" && problem.provider !== "TINYASR"
                 ? t("Провайдер мог списать средства. Повторный запрос может привести к новым расходам.")
-                : errorMessage(problem.error)}
-            {problem.status === "uncertain" && problem.error && " " + errorMessage(problem.error)}{" "}
+                : errorMessage(problem.error, problem)}
+            {problem.status === "uncertain" && problem.error && " " + errorMessage(problem.error, problem)}{" "}
             {problem.completed > 0 && [t("Сохранено этапов"), problem.completed].join(" ")}
           </span>
           {editable && (
@@ -225,7 +293,12 @@ export function AudioControls({ host, src, occurrence, ensureOccurrence, replace
                   {t("Сбросить")}
                 </Button>
               )}
-              <Button type="button" variant="link" size="compact" onClick={host.settings}>
+              <Button
+                type="button"
+                variant="link"
+                size="compact"
+                onClick={problem !== summary ? (host.openSpeechSettings ?? host.settings) : host.settings}
+              >
                 {t("Настройки ИИ")}
               </Button>
             </>

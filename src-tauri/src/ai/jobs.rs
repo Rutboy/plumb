@@ -50,6 +50,7 @@ pub struct Command {
     run: Option<String>,
     accept_repeat_spend: Option<bool>,
     proposed: Option<String>,
+    expected_provider: Option<String>,
 }
 
 pub(super) struct Profile {
@@ -182,7 +183,7 @@ pub(crate) fn matches_insertion(
 
 fn state(db: &Connection, t: &Target, summary: bool) -> Result<Option<Value>> {
     let sql = "SELECT id,run,status,error,total,result,
-                (SELECT count(*) FROM audio_stages WHERE job=j.id)
+                (SELECT count(*) FROM audio_stages WHERE job=j.id),provider
                FROM audio_jobs j WHERE superseded=0 AND asset=? AND summary=?
                AND (summary=0 OR (note=? AND occurrence=?))";
     let args = params![
@@ -211,13 +212,24 @@ fn state(db: &Connection, t: &Target, summary: bool) -> Result<Option<Value>> {
             Ok(json!({
                 "id":id,"run":row.get::<_,String>(1)?,"status":status,
                 "error":row.get::<_,Option<String>>(3)?,"total":row.get::<_,i64>(4)?,
-                "result":result,"completed":completed
+                "result":result,"completed":completed,"provider":row.get::<_,String>(7)?
             }))
         })
         .optional()?)
 }
 
-fn change(db: &Connection, cmd: &Command, p: Option<&Profile>) -> Result<Value> {
+#[derive(Clone, Copy)]
+struct Admission<'a> {
+    provider: &'static str,
+    version: &'a str,
+}
+
+fn change_with(
+    db: &Connection,
+    cmd: &Command,
+    speech: Result<Admission<'_>>,
+    text: Result<Admission<'_>>,
+) -> Result<Value> {
     let t = &cmd.target;
     let asset = t.asset.to_string();
     let note = t.note.to_string();
@@ -269,7 +281,7 @@ fn change(db: &Connection, cmd: &Command, p: Option<&Profile>) -> Result<Value> 
             let run = cmd.run.as_deref().ok_or(Error::InvalidRequest)?;
             tx.execute(
                 "UPDATE audio_jobs
-                 SET status=CASE status WHEN 'sending' THEN 'uncertain' ELSE 'paused' END,run=?
+                 SET status=CASE WHEN status='sending' AND provider<>'TINYASR' THEN 'uncertain' ELSE 'paused' END,run=?
                  WHERE asset=?
                  AND run=?
                  AND summary=?
@@ -278,9 +290,11 @@ fn change(db: &Connection, cmd: &Command, p: Option<&Profile>) -> Result<Value> 
             )?;
         }
         Action::Start | Action::Resume => {
-            let p = p.ok_or(Error::ProviderRequired)?;
             if cmd.summary && occ.is_empty() {
                 return Err(Error::InvalidRequest);
+            }
+            if !cmd.summary && state(&tx, t, false)?.is_none() {
+                speech?;
             }
             source(&tx, &asset, &note, &occ)?;
             for summary in [false, true] {
@@ -288,6 +302,15 @@ fn change(db: &Connection, cmd: &Command, p: Option<&Profile>) -> Result<Value> 
                     break;
                 }
                 let current = state(&tx, t, summary)?;
+                // Resuming a summary always uses the existing transcript job.
+                if !summary
+                    && cmd.summary
+                    && matches!(cmd.action, Action::Resume)
+                    && current.is_none()
+                {
+                    return Err(Error::Changed);
+                }
+                let admission = if summary { text } else { speech };
                 // Only an explicit start against the exact completed ticket
                 // can replace it. Replaying a start cannot purchase another run.
                 if summary && matches!(cmd.action, Action::Start) && cmd.run.is_some() {
@@ -316,11 +339,27 @@ fn change(db: &Connection, cmd: &Command, p: Option<&Profile>) -> Result<Value> 
                         {
                             return Err(Error::Changed);
                         }
+                        let p = admission?;
+                        let (provider, version): (String, String) = tx.query_row(
+                            "SELECT provider,connection FROM audio_jobs WHERE id=?",
+                            [job["id"].as_str()],
+                            |r| Ok((r.get(0)?, r.get(1)?)),
+                        )?;
+                        if !summary
+                            && (p.provider != provider
+                                || (provider == "TINYASR" && p.version != version)
+                                || cmd
+                                    .expected_provider
+                                    .as_deref()
+                                    .is_some_and(|expected| expected != provider))
+                        {
+                            return Err(Error::Changed);
+                        }
                         tx.execute(
                             "UPDATE audio_jobs
                              SET status='queued',run=?,note=?,occurrence=?,provider=?,connection=?,error=NULL
                              WHERE id=?",
-                            params![Uuid::new_v4().to_string(),note,occ,p.provider.account(),p.version,job["id"].as_str()],
+                            params![Uuid::new_v4().to_string(),note,occ,p.provider,p.version,job["id"].as_str()],
                         )?;
                     }
                     continue;
@@ -328,10 +367,19 @@ fn change(db: &Connection, cmd: &Command, p: Option<&Profile>) -> Result<Value> 
                 if matches!(cmd.action, Action::Resume) {
                     return Err(Error::Changed);
                 }
+                let p = admission?;
+                if !summary
+                    && cmd
+                        .expected_provider
+                        .as_deref()
+                        .is_some_and(|expected| expected != p.provider)
+                {
+                    return Err(Error::Changed);
+                }
                 tx.execute(
                     "INSERT INTO audio_jobs(id,asset,note,occurrence,summary,provider,connection,run,status)
                      VALUES(?,?,?,?,?,?,?,?,'queued')",
-                    params![Uuid::new_v4().to_string(),asset,note,occ,summary,p.provider.account(),p.version,Uuid::new_v4().to_string()],
+                    params![Uuid::new_v4().to_string(),asset,note,occ,summary,p.provider,p.version,Uuid::new_v4().to_string()],
                 )?;
             }
         }
@@ -347,24 +395,51 @@ fn change(db: &Connection, cmd: &Command, p: Option<&Profile>) -> Result<Value> 
     Ok(result)
 }
 
+#[cfg(test)]
+fn change(db: &Connection, cmd: &Command, profile: Option<&Profile>) -> Result<Value> {
+    let admission = profile
+        .map(|p| Admission {
+            provider: p.provider.account(),
+            version: &p.version,
+        })
+        .ok_or(Error::ProviderRequired);
+    change_with(db, cmd, admission, admission)
+}
+
 #[tauri::command]
 pub async fn audio_job(app: AppHandle, window: WebviewWindow, command: Command) -> Result<Value> {
     main_window(&window)?;
     tokio::task::spawn_blocking(move || {
-        let profile = if matches!(
-            command.action,
-            Action::Read | Action::Cancel | Action::Claim | Action::Reset
-        ) {
-            None
+        let admit = matches!(command.action, Action::Start | Action::Resume);
+        let service = app.state::<Service>();
+        let speech = if admit {
+            service.speech_profile()
         } else {
-            Some(app.state::<Service>().profile()?)
+            Err(Error::ProviderRequired)
         };
-        let response = change(
+        let text = if admit && command.summary {
+            service.profile()
+        } else {
+            Err(Error::ProviderRequired)
+        };
+        let response = change_with(
             &app.state::<AppState>().store().map_err(|_| DB)?.db,
             &command,
-            profile.as_ref(),
+            speech
+                .as_ref()
+                .map(|p| Admission {
+                    provider: p.provider,
+                    version: &p.version,
+                })
+                .map_err(|e| *e),
+            text.as_ref()
+                .map(|p| Admission {
+                    provider: p.provider.account(),
+                    version: &p.version,
+                })
+                .map_err(|e| *e),
         )?;
-        if profile.is_some() {
+        if admit {
             wake(&app)
         }
         Ok(response)
@@ -428,10 +503,30 @@ pub fn wake(app: &AppHandle) {
             };
             let service = app.state::<Service>();
             while rx.recv().is_ok() {
-                while let Ok(Some(job)) = lock(store).and_then(|s| next(&s)) {
+                while let Ok(did_file) = super::chat::speech_files::queued(store, &service) {
+                    let Ok(job) = lock(store).and_then(|s| next(&s)) else {
+                        break;
+                    };
+                    let Some(job) = job else {
+                        if did_file {
+                            continue;
+                        }
+                        break;
+                    };
                     let worker = Worker { job, store };
                     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        worker.process(|payload| worker.infer(&service, payload))
+                        let profile = if worker.job.summary {
+                            None
+                        } else {
+                            let profile = service.speech_profile()?;
+                            if profile.provider != worker.job.provider
+                                || profile.version != worker.job.version
+                            {
+                                return Err(Error::Changed);
+                            }
+                            Some(profile)
+                        };
+                        worker.process(|payload| worker.infer(&service, profile.as_ref(), payload))
                     }))
                     .unwrap_or(Err(Error::Media));
                     if let Err(e) = result {
@@ -472,7 +567,7 @@ impl Worker<'_> {
         let error = serde_json::to_value(e).map_err(|_| DB)?;
         lock(self.store)?.db.execute(
             "UPDATE audio_jobs
-             SET status=CASE WHEN status='sending' THEN 'uncertain' ELSE 'failed' END,error=?
+             SET status=CASE WHEN status='sending' AND provider<>'TINYASR' THEN 'uncertain' ELSE 'failed' END,error=?
              WHERE run=?
              AND status IN ('queued','sending')",
             params![error.as_str(), self.job.run],
@@ -492,31 +587,47 @@ impl Worker<'_> {
         }
         Ok(())
     }
-    fn infer(&self, service: &Service, payload: Payload) -> Result<String> {
+    fn infer(
+        &self,
+        service: &Service,
+        speech_profile: Option<&speech::SpeechProfile>,
+        payload: Payload,
+    ) -> Result<String> {
+        let (instruction, text, limit) = match payload {
+            Payload::Speech(wav) => {
+                let profile = speech_profile.ok_or(Error::Changed)?;
+                service.check_speech(profile, None)?;
+                self.dispatch()?;
+                self.current("sending")?;
+                return tauri::async_runtime::block_on(async {
+                    tokio::select! {
+                        biased;
+                        stopped = self.wait_stopped() => stopped,
+                        result = tokio::time::timeout(Duration::from_secs(180), speech::transcribe(service, profile, wav.to_vec())) =>
+                            result.unwrap_or(Err(Error::Timeout)),
+                    }
+                });
+            }
+            Payload::Summary(instruction, text, limit) => (instruction, text, limit),
+        };
         let generation = service.0.lock().map_err(|_| Error::Credentials)?.generation;
-        let profile = service.profile()?;
         let Profile {
             provider,
             version,
             key,
-        } = profile;
+        } = service.profile()?;
         if provider.account() != self.job.provider || version != self.job.version {
             return Err(Error::Changed);
         }
-        let (request, limit) = match payload {
-            Payload::Speech(wav) => (speech::request(provider, &key, wav)?, 0),
-            Payload::Summary(instruction, text, limit) => {
-                let body = transport::request(
-                    provider,
-                    Operation {
-                        id: Uuid::new_v4(),
-                        instruction,
-                        text: text.into(),
-                    },
-                )?;
-                (transport::editor_request(provider, &key, &body)?, limit)
-            }
-        };
+        let body = transport::request(
+            provider,
+            Operation {
+                id: Uuid::new_v4(),
+                instruction,
+                text: text.into(),
+            },
+        )?;
+        let request = transport::editor_request(provider, &key, &body)?;
         self.dispatch()?;
         let current = service.profile()?;
         if current.version != version || current.provider != provider || *current.key != *key {
@@ -551,6 +662,13 @@ impl Worker<'_> {
             }
         })
     }
+    async fn wait_stopped(&self) -> Result<String> {
+        loop {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            self.current("sending")?;
+        }
+    }
+
     fn cached(&self, level: usize, part: usize, digest: &str) -> Result<Option<String>> {
         let saved: Option<(String, String)> = lock(self.store)?
             .db
@@ -735,8 +853,15 @@ impl Worker<'_> {
             }
             Ok(())
         })?;
-        if part != hashes.len() || transcript.is_empty() {
+        if part != hashes.len() {
             return Err(Error::InvalidResponse);
+        }
+        if transcript.is_empty() {
+            return Err(if j.provider == "TINYASR" {
+                Error::NoSpeech
+            } else {
+                Error::InvalidResponse
+            });
         }
         self.publish(None, &transcript)
     }

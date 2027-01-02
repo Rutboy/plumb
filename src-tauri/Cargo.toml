@@ -1,6 +1,6 @@
 [package]
 name = "plumb"
-version = "0.20.0"
+version = "0.21.2"
 edition = "2021"
 publish = false
 license = "AGPL-3.0-only"
@@ -22,6 +22,8 @@ wasmi = { version = "2", default-features = false, features = ["auto-dispatch", 
 base64 = "0.23"
 pulldown-cmark = { version = "0.13", default-features = false }
 opus-decoder = "0.1.1"
+tinyasr = "=0.2.0"
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 symphonia = { version = "0.6.1", features = ["aac", "isomp4", "mp3", "alac"] }
 keyring = { version = "3.6.3", features = ["windows-native", "apple-native"] }
 reqwest = { version = "0.13", default-features = false, features = ["native-tls", "json"] }
@@ -55,7 +57,7 @@ tempfile = "3"
 [target.'cfg(windows)'.dependencies]
 webview2-com = "=0.39.1"
 windows-core = "0.62"
-windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_Registry", "Win32_System_Threading"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "=0.2.191"
@@ -67,3 +69,7 @@ opt-level = 2
 # Keep the embedded iCalendar interpreter within the same debug/release deadline.
 [profile.dev.package.rquickjs-sys]
 opt-level = 2
+
+# Keep CPU inference usable in the desktop development and test profiles.
+[profile.dev.package.tinyasr]
+opt-level = 3

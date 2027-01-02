@@ -181,6 +181,7 @@ async fn recording_reuses_confirmed_speech_and_publishes_files_once() {
             service: &service,
             id: id.to_string(),
             profile: service.profile().unwrap(),
+            speech_profile: service.speech_profile(),
             generation,
             mock: Some(address),
             events: None,
@@ -285,6 +286,62 @@ async fn retry_after_reopen_only_submits_the_unconfirmed_minute() {
 }
 
 #[tokio::test]
+async fn summarize_direct_local_transcript_after_switching_to_cloud_never_uploads_audio() {
+    let (dir, store) = library();
+    let service = configured(&dir, Provider::OpenAI).await;
+    let bytes = crate::ai::decode::wav(&[1; 16_000]);
+    let key = attach(&store.db, "local.wav", &bytes, 6);
+    let file = key.id.to_string();
+    let meta = files::speech_binding(&store.db, None, &file, &key.version).unwrap();
+    store
+        .db
+        .execute(
+            "INSERT INTO chat_speech_jobs(file,version,provider,connection,run,status,total,result)
+         VALUES(?,?,'TINYASR','en-ru-uk-v10:ru',?,'done',1,'meeting decision')",
+            params![file, key.version, Uuid::new_v4().to_string()],
+        )
+        .unwrap();
+    store
+        .db
+        .execute(
+            "INSERT INTO chat_speech_parts VALUES(?,0,?,'meeting decision')",
+            params![file, meta["hashes"][0].as_str().unwrap()],
+        )
+        .unwrap();
+    let run = Uuid::new_v4();
+    let mut cmd = send(run, false);
+    if let Command::Send { files, text, .. } = &mut cmd {
+        files.push(key);
+        *text = "Summarize".into();
+    }
+    admit(&store.db, cmd, Provider::OpenAI).unwrap();
+    let store = std::sync::Mutex::new(store);
+    // Stop at the deliberately failed text response. No STT call is authorized.
+    let wire = scripted_run(
+        &store,
+        &service,
+        run,
+        vec![
+            tool_call(
+                "summarize_media",
+                json!({"attachmentId":file,"version":"v1"}),
+            ),
+            json!([]),
+        ],
+    )
+    .await;
+    assert_eq!(wire.len(), 2);
+    assert_eq!(wire[1]["stage"], "text");
+    let guard = store.lock().unwrap();
+    assert!(!guard
+        .db
+        .prepare("SELECT 1 FROM chat_stages WHERE step LIKE 'stt:%'")
+        .unwrap()
+        .exists([])
+        .unwrap());
+}
+
+#[tokio::test]
 async fn summary_failure_preserves_transcript_and_retry_reuses_confirmed_steps() {
     let (dir, store) = library();
     let provider = Provider::OpenAI;
@@ -361,6 +418,7 @@ async fn summary_failure_preserves_transcript_and_retry_reuses_confirmed_steps()
             service: &service,
             id: current.to_string(),
             profile: service.profile().unwrap(),
+            speech_profile: service.speech_profile(),
             generation,
             mock: Some(address),
             events: None,
@@ -495,7 +553,7 @@ pub(super) fn assistant(text: &str) -> Value {
     json!([{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":text}]}])
 }
 pub(super) async fn configured(dir: &tempfile::TempDir, provider: Provider) -> Service {
-    use crate::ai::Change;
+    use crate::ai::{speech_settings::SpeechChange, Change};
     let service = Service::fixture(dir.path());
     service
         .configure(Some(Change::Select {
@@ -509,6 +567,11 @@ pub(super) async fn configured(dir: &tempfile::TempDir, provider: Provider) -> S
             key: "fixture-only-test-key".into(),
         }))
         .await
+        .unwrap();
+    service
+        .change_speech(SpeechChange::Select {
+            provider: Some(provider.into()),
+        })
         .unwrap();
     service
 }
@@ -526,6 +589,7 @@ pub(super) async fn scripted_run(
         service,
         id: run.to_string(),
         profile,
+        speech_profile: service.speech_profile(),
         generation,
         mock: Some(address),
         events: None,
@@ -848,6 +912,7 @@ async fn summary_over_interval(long: bool) {
         service: &service,
         id: id.clone(),
         profile: service.profile().unwrap(),
+        speech_profile: service.speech_profile(),
         generation,
         mock: Some(address),
         events: None,
@@ -947,6 +1012,7 @@ async fn stopping_or_deleting_during_speech_never_publishes_late_data() {
             service: &service,
             id: id.clone(),
             profile: service.profile().unwrap(),
+            speech_profile: service.speech_profile(),
             generation,
             mock: Some(address),
             events: None,

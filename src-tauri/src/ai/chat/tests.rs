@@ -463,6 +463,7 @@ async fn selected_connection_executes_exactly_once_and_keeps_reasoning_native() 
             service: &service,
             id: id.clone(),
             profile: service.profile().unwrap(),
+            speech_profile: service.speech_profile(),
             generation: service.0.lock().unwrap().generation,
             mock: Some(addr),
             events: None,
@@ -731,6 +732,7 @@ async fn mixed_search_rechecks_claims_and_never_uses_private_web_input() {
             id: id.clone(),
             generation,
             profile: service.profile().unwrap(),
+            speech_profile: service.speech_profile(),
             mock: Some(address),
             events: None,
         }
@@ -1116,6 +1118,7 @@ async fn proposals_through_real_orchestration_and_channel() {
             id: id.clone(),
             generation,
             profile: service.profile().unwrap(),
+            speech_profile: service.speech_profile(),
             mock: Some(address),
             events: Some(channel),
         }
@@ -1422,6 +1425,7 @@ async fn ordinary_conversation_or_meeting_to_linked_tasks_and_exact_total() {
             id: id.clone(),
             generation,
             profile: service.profile().unwrap(),
+            speech_profile: service.speech_profile(),
             mock: Some(address),
             events: None,
         }
@@ -1678,6 +1682,7 @@ async fn both_providers_prepare_all_four_operations_before_any_write() {
                 id: id.clone(),
                 generation,
                 profile: service.profile().unwrap(),
+                speech_profile: service.speech_profile(),
                 mock: Some(address),
                 events: Some(channel),
             }

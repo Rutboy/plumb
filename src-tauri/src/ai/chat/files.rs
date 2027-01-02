@@ -43,7 +43,8 @@ fn format(name: &str) -> Result<usize> {
         .ok_or(INVALID)
 }
 pub(super) fn expire(db: &Connection) -> Result<()> {
-    db.execute("DELETE FROM chat_files WHERE turn IS NULL AND generated IS NULL AND created<=unixepoch()-86400",[])?;
+    db.execute("DELETE FROM chat_files WHERE turn IS NULL AND generated IS NULL AND created<=unixepoch()-86400
+        AND NOT EXISTS(SELECT 1 FROM chat_speech_jobs WHERE file=chat_files.id)",[])?;
     Ok(())
 }
 const SELECT:&str="SELECT f.id,name,format,size,status,error,sha||':1:'||coalesce((SELECT sha FROM chat_extracts WHERE file=f.id),''),media,generated FROM chat_files f ";
@@ -263,6 +264,42 @@ pub(super) fn resolve(db: &Connection, conversation: &str, key: &Key) -> Result<
     Ok((row, data))
 }
 
+pub(super) fn speech_binding(
+    db: &Connection,
+    owner: Option<&str>,
+    file: &str,
+    version: &str,
+) -> Result<Value> {
+    let (turn, raw, hash, original): (Option<String>, String, String, String) = db
+        .query_row(
+            "SELECT f.turn,e.data,e.sha,f.sha FROM chat_files f JOIN chat_extracts e ON e.file=f.id
+         WHERE f.id=? AND f.owner IS ? AND f.status='READY' AND f.media=1 AND f.generated IS NULL",
+            params![file, owner],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()?
+        .ok_or(STALE)?;
+    if turn.is_some() {
+        return binding(
+            db,
+            owner.ok_or(STALE)?,
+            &Key {
+                id: file.parse().map_err(|_| STALE)?,
+                version: version.to_owned(),
+            },
+        )
+        .map(|(_, manifest)| manifest);
+    }
+    if version != format!("{original}:1:{hash}") || digest(&raw) != hash {
+        return Err(STALE);
+    }
+    let manifest: Value = serde_json::from_str(&raw).map_err(|_| STALE)?;
+    if manifest["schemaVersion"] != 1 {
+        return Err(STALE);
+    }
+    Ok(manifest)
+}
+
 // A streaming decoder pins verified bytes. Between parts recheck the binding
 // and manifest without copying the entire recording back out of SQLite.
 pub(super) fn binding(db: &Connection, conversation: &str, key: &Key) -> Result<(Value, Value)> {
@@ -353,6 +390,7 @@ pub(crate) fn validate(db: &Connection) -> Result<()> {
             return Err(STALE);
         }
     }
+    super::speech_files::validate(db)?;
     Ok(())
 }
 pub(super) fn register(
@@ -371,7 +409,7 @@ pub(super) fn register(
         return Err(Error::ContextLimit);
     }
     let file = Uuid::new_v4().to_string();
-    db.execute("INSERT INTO chat_files(id,owner,name,format,media,size,sha,status,ticket,created) VALUES(?1,?2,?3,?4,?5,?6,?7,'PROCESSING',?1,coalesce((SELECT min(created) FROM chat_files WHERE owner IS ?2 AND turn IS NULL AND generated IS NULL),unixepoch()))",params![file,id.map(|v|v.to_string()),name,FORMATS[kind].to_uppercase(),media,bytes.len() as i64,digest(bytes)])?;
+    db.execute("INSERT INTO chat_files(id,owner,name,format,media,size,sha,status,ticket,created) VALUES(?1,?2,?3,?4,?5,?6,?7,'PROCESSING',?1,coalesce((SELECT min(created) FROM chat_files WHERE owner IS ?2 AND turn IS NULL AND generated IS NULL AND NOT EXISTS(SELECT 1 FROM chat_speech_jobs WHERE file=chat_files.id)),unixepoch()))",params![file,id.map(|v|v.to_string()),name,FORMATS[kind].to_uppercase(),media,bytes.len() as i64,digest(bytes)])?;
     db.execute(
         "INSERT INTO chat_originals VALUES(?,?)",
         params![file, bytes],

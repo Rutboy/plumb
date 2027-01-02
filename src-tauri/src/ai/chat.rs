@@ -8,6 +8,7 @@ mod memory;
 mod provider;
 mod recordings;
 mod sandbox;
+pub(crate) mod speech_files;
 mod structured_proof;
 #[cfg(test)]
 mod tests;
@@ -561,6 +562,7 @@ struct Run<'a> {
     generation: u64,
     events: Option<tauri::ipc::Channel<Value>>,
     profile: Profile,
+    speech_profile: Result<super::speech::SpeechProfile>,
 }
 
 impl Run<'_> {
@@ -639,6 +641,15 @@ impl Run<'_> {
 }
 
 #[tauri::command]
+pub async fn speech_file(app: AppHandle, window: WebviewWindow, command: Value) -> Result<Value> {
+    main_window(&window)?;
+    let command = serde_json::from_value(command).map_err(|_| Error::InvalidRequest)?;
+    tokio::task::spawn_blocking(move || speech_files::command(&app, command))
+        .await
+        .map_err(|_| Error::Storage)?
+}
+
+#[tauri::command]
 pub async fn chat(
     app: AppHandle,
     window: WebviewWindow,
@@ -691,6 +702,7 @@ pub async fn chat(
             return Ok(json!(conversation));
         }
         let profile = service.profile()?;
+        let speech_profile = service.speech_profile();
         let (conversation, generation) = {
             let mut connection = service.0.lock().map_err(|_| Error::Credentials)?;
             let store = state.store().map_err(|_| Error::Storage)?;
@@ -717,6 +729,7 @@ pub async fn chat(
                     generation,
                     events,
                     profile,
+                    speech_profile,
                     #[cfg(test)]
                     mock: None,
                 }

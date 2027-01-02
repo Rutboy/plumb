@@ -30,7 +30,8 @@ export type NoteMediaStatus = {
   recover?: () => void;
   discard?: () => void;
 };
-type Task = NoteMediaStatus & { id: string; source: NoteMediaSource; entry?: Entry };
+type MediaStart = NoteMediaStatus & { inline?: boolean };
+type Task = MediaStart & { id: string; source: NoteMediaSource; entry?: Entry };
 type EditorContent = (paused: boolean) => ReactNode;
 type Entry = {
   key: string;
@@ -105,13 +106,15 @@ function createStage() {
         publish();
       });
     },
-    begin(entry: Entry, initial: NoteMediaStatus = startPhase) {
+    begin(entry: Entry, initial: MediaStart = startPhase) {
       const id = crypto.randomUUID();
       const update = (status: NoteMediaStatus) => {
         const previous = tasks.get(id);
         if (!previous) return;
-        const task = { ...status, label: status.label ?? previous.label, id, source: entry.source, entry };
-        tasks.set(id, task);
+        const { inline } = previous;
+        const task = { ...status, inline, label: status.label ?? previous.label, id, source: entry.source, entry };
+        if (inline && (status.phase === "cancelled" || (entry.slot && status.phase === "done"))) tasks.delete(id);
+        else tasks.set(id, task);
         publish();
         if (!active(task))
           queueMicrotask(() => {
@@ -186,7 +189,7 @@ export function useNoteMedia() {
   const entry = useContext(EntryContext);
   return stage && entry
     ? {
-        begin: (status?: NoteMediaStatus) => stage.begin(entry, status),
+        begin: (status?: MediaStart) => stage.begin(entry, status),
         paused: () => !entry.slot,
       }
     : null;
@@ -238,16 +241,19 @@ function MediaStatusList({
   canNavigate?: (source: NoteMediaSource) => boolean;
 }) {
   const { tasks } = useSyncExternalStore(stage.subscribe, stage.snapshot);
+  const visible = tasks.filter(
+    (task) => !(task.inline && task.entry?.slot && (task.phase === "importing" || task.phase === "saving")),
+  );
   const t = tFor(language);
   const label = (key: keyof typeof labels) => labels[key][language === "en" ? 0 : 1];
-  if (!tasks.length) return null;
+  if (!visible.length) return null;
   return (
     <section
       aria-label={label("area")}
       className="shrink-0 overflow-auto max-h-48 border-b border-border bg-surface px-3"
     >
       <ul className="divide-y divide-border">
-        {tasks.map((task) => {
+        {visible.map((task) => {
           const source = task.entry?.source ?? task.source;
           const title = source.title || source.day || t("Untitled");
           const dismissible = !unresolved(task);

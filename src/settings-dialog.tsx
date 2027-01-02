@@ -41,7 +41,7 @@ export function SettingsDialog({
   onRestore,
   onClose,
 }: {
-  initialSection?: "ai" | "calendar";
+  initialSection?: "ai" | "calendar" | "speech";
   settings: Settings;
   defaultWorkspaceId: string;
   t: Translate;
@@ -128,14 +128,14 @@ export function SettingsDialog({
       }}
     >
       <SettingsShell
-        initialSection={initialSection}
+        initialSection={initialSection === "speech" ? "ai" : initialSection}
         navigationDisabled={storageBusy}
         closingDisabled={connectionPending || preferenceSaving || storageBusy}
         onCloseAutoFocus={
           initialSection
             ? (event) => {
                 const target =
-                  initialSection === "calendar"
+                  initialSection === "calendar" || initialSection === "speech"
                     ? opener
                     : document.querySelector<HTMLTextAreaElement>(".kakdela-ai-prompt-input");
                 if (target?.isConnected) {
@@ -196,7 +196,7 @@ export function SettingsDialog({
                 />
               </>
             )}
-            {section === "ai" && <AiSection />}
+            {section === "ai" && <AiSection focusSpeech={initialSection === "speech"} />}
             <MeetingFolderSettings key={ws} spaceId={ws} visible={section === "calendar"} services={services} />
             <CalendarSettings
               key={"calendar-" + ws}

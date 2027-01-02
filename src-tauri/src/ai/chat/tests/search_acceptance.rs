@@ -289,6 +289,7 @@ async fn execute(
         id: run.to_string(),
         generation,
         profile: service.profile().unwrap(),
+        speech_profile: service.speech_profile(),
         mock: Some(address),
         events: None,
     }

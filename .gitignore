@@ -46,3 +46,11 @@ test-results/
 *.msi
 *.dmg
 *.app/
+
+# Downloaded TinyASR resources belong in application data only.
+*.tzf
+*.tzf.gz
+tinylid.bin
+tinylid.bin.gz
+silero_vad.onnx
+silero_vad.onnx.gz

@@ -19,6 +19,18 @@ Available in English and Russian for Windows and macOS.
 
 ## What you can do
 
+**Local transcription in the 0.21.0 source build.** The downloads above are the
+published 0.20.0 release. In **Settings → AI → Transcription**, select **Local
+model — TinyASR** and install the 39.2 MB package. Once installed, dictation
+and transcription work offline without an API key on your computer. Use automatic
+English/Russian detection or select English, Russian or Ukrainian. Choose a language
+for short clips and recordings with several languages.
+
+Dictate into Chat or the editor, transcribe a recording in a note, or open an audio
+or video attachment in Chat and transcribe its audio directly. You can copy the
+text without sending a message. Switching providers keeps the model. Remove it
+from the same settings to free 44.9 MB. Reinstalling requires internet access.
+
 - **Keep a daily journal.** Start typing to create today’s entry. Open the day’s meetings and move unfinished tasks to another date with their nested items.
 - **Build a knowledge base.** Write Markdown in a rich editor, link related notes with wiki links and find them with search, tags and filters. Organize workspaces with folders and templates, choose a startup workspace and recover earlier versions or items in Trash.
 - **Plan a project.** Switch a folder to Kanban and move cards between columns. Each card opens the original note. Checklist items also appear in Tasks, where you can schedule them and set repeats.
@@ -82,6 +94,10 @@ Download your package and **SHA256SUMS** into the same folder and run the comman
 - **Первый запуск на macOS.** У Plumb есть ad-hoc подпись. Подписи Developer ID и нотаризации Apple нет. Если Gatekeeper не может проверить разработчика, вы доверяете источнику и хеш совпал, выберите **Системные настройки → Конфиденциальность и безопасность → Всё равно открыть**, если кнопка доступна. При сообщении о повреждении или вредоносном ПО остановитесь. [Инструкция Apple](https://support.apple.com/ru-ru/102445)
 - **Запись на macOS.** Нажмите «Записать» и разрешите доступ к микрофону по запросу. Изменить разрешение можно в разделе **Системные настройки → Конфиденциальность и безопасность → Микрофон**.
 
+**Локальная транскрибация в сборке из исходников 0.21.0.** Ссылки в начале страницы ведут на опубликованную версию 0.20.0. В новой сборке откройте **Настройки → ИИ → Транскрибация**, выберите **Локальная модель — TinyASR** и установите комплект на 39,2 МБ. После этого для распознавания не нужны интернет и API-ключ. Автоматический режим различает русский и английский. Вручную можно выбрать и украинский. Для короткой записи лучше указать язык. На записи с несколькими языками возможны ошибки.
+
+Диктуйте в Чате и редакторе, расшифровывайте запись в заметке или откройте аудио- или видеофайл в Чате и запустите расшифровку прямо из карточки. Текст можно скопировать без отправки сообщения. Отдельно выбранный облачный провайдер речи получает аудио и может взимать плату. Отправка сообщения и создание сводки передают текст внешнему ИИ. Смена провайдера сохраняет модель. Чтобы освободить 44,9 МБ, удалите её в настройках. Для повторной установки понадобится интернет. Сохранённые расшифровки останутся в библиотеке.
+
 **Встречи.** Планируйте день, неделю или месяц, ищите встречи в расписании, меняйте время и длительность, настраивайте повторы и исключения. Из Журнала можно открыть связанные заметки и аудиозаписи. Импортируйте файл ICS с предпросмотром, подпишитесь на календарь по ссылке или подключите Яндекс Календарь и другие сервисы CalDAV. Подключённые календари обновляются автоматически, пока Plumb открыт. Подписки доступны только для чтения. Создание, правка и удаление встреч CalDAV зависят от прав на сервере.
 
 Чат учитывает встречи из файлов как локальные. Подписки по ссылке исключены. Для Яндекса и CalDAV доступ по умолчанию выключен. Включайте «Использовать встречи в Чате» только для тех подключений, данные которых вы готовы передать выбранному ИИ-провайдеру. Чат читает уже загруженные встречи и не меняет их на сервере.
@@ -98,10 +114,20 @@ Before upgrading or uninstalling, choose **Create backup**. Keep the entire gene
 
 ### Optional online services and privacy
 
+Plumb keeps provider and calendar credentials outside library backups.
+It uses Keychain on macOS and Credential Manager on Windows. If Windows
+reports error 8 while creating a new entry, Plumb can protect that entry
+with Windows DPAPI for the current user. See [device credentials](docs/storage.md#device-credentials).
+
+Ключи ИИ и данные доступа к календарям хранятся отдельно от резервных копий
+библиотеки. В macOS используется Связка ключей, в Windows — Диспетчер учётных
+данных. Если при создании новой записи Windows возвращает код 8, Plumb защищает
+эту запись с помощью DPAPI для текущего пользователя Windows.
+
 - **Calendars.** Preview and import local ICS files, subscribe to read-only ICS links or connect Yandex Calendar and other CalDAV services. Connected calendars refresh while Plumb is open. Creating, editing and deleting external events depends on server permissions. This does not sync your whole library.
 - **AI and Chat.** Add your own provider in **Settings → AI**. Editor requests send the selection or current note. Chat stores history and drafts locally. Sending a message can share conversation history, matching content from the chosen workspace or all workspaces, extracted files and audio. Local ICS imports are searchable. URL subscriptions are excluded. External meetings require **Use meetings in Chat** for each connection. Chat sees only imported occurrences and flags incomplete coverage.
 - **Controls and costs.** In Ask mode, review changes before applying them. Auto allows changes for new requests in that conversation and offers guarded Undo. Optional web search can send earlier prompts, verified public links and selected document text for research. Multi-step searches and evidence checks can cost extra. See [Chat and data access](docs/architecture.md#chat).
-- **Voice and recordings.** Dictate for up to ten minutes, choose **To text** to edit or send explicitly. Transcription sends audio in parts. Summaries send the transcript, including when you request a new summary. Each operation can incur charges. See [audio processing and recovery](docs/architecture.md#audio-ai).
+- **Voice and recordings.** Dictate for up to ten minutes and convert to editable text. Choose the speech provider separately from Chat. TinyASR processes audio locally. OpenAI and OpenRouter receive audio in parts when selected for transcription. Sending a message or requesting a summary shares text with the text provider. Cloud operations may incur charges. See [audio processing and recovery](docs/architecture.md#audio-ai).
 
 ### Known limits
 

@@ -39,7 +39,7 @@ it("preserves the original editor through note and workspace changes, with activ
         <button
           type="button"
           onClick={() => {
-            const update = media.begin({ phase: "importing", label: "source.png" });
+            const update = media.begin({ phase: "importing", inline: true, label: "source.pdf" });
             save = () => update({ phase: "saving" });
             done = () => update({ phase: "done" });
           }}
@@ -67,6 +67,7 @@ it("preserves the original editor through note and workspace changes, with activ
   input.value = "Edited while importing";
   await act(async () => original.querySelector("button")!.click());
   expect(mediaSourcesActive()).toBe(true);
+  expect(host.querySelector("section")).toBeNull();
 
   await act(async () => root.render(panel(second, "journal")));
   expect(original.isConnected).toBe(false);
@@ -74,6 +75,7 @@ it("preserves the original editor through note and workspace changes, with activ
   expect(original.dataset.paused).toBe("true");
   expect(host.querySelector<HTMLInputElement>('[data-editor="personal"] input')?.value).toBe("Initial text");
   expect(host.textContent).toContain("Original");
+  expect(host.textContent).toContain("source.pdf");
   await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Open note: Original"]')!.click());
   expect(navigate).toHaveBeenCalledWith(first);
 
@@ -81,6 +83,7 @@ it("preserves the original editor through note and workspace changes, with activ
   expect(host.querySelector('[data-editor="work"]')).toBe(original);
   expect(input.value).toBe("Edited while importing");
   expect(original.dataset.paused).toBe("false");
+  expect(host.querySelector("section")).toBeNull();
   await act(async () => root.render(panel(second, "peek")));
   await act(async () => save());
   expect(mediaSourcesActive()).toBe(true);

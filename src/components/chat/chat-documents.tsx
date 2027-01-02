@@ -15,6 +15,7 @@ import { chatRequest } from "@/platform";
 import { ChatDocumentCard, type DocumentCardState } from "./chat-document-card";
 import { ChatDocumentStrip } from "./chat-document-strip";
 import type { ChatController } from "./use-chat-controller";
+import { useChatFileSpeech } from "./chat-file-speech";
 import styles from "./chat-documents.module.css";
 
 function documentSize(bytes: number) {
@@ -63,16 +64,7 @@ export function documentDescription(row: ChatDocumentDTO, historical = false) {
           : problem(row))
   );
 }
-export function ChatDocumentDetails({
-  document: row,
-  conversationId,
-  onClose,
-  opener,
-  onRemove,
-  onRetry,
-  retryLabel,
-  mode,
-}: {
+type DocumentDetailsProps = {
   document: ChatDocumentDTO | null;
   conversationId?: string;
   onClose: () => void;
@@ -81,7 +73,25 @@ export function ChatDocumentDetails({
   onRetry?: () => void;
   retryLabel?: string;
   mode?: "draft" | "sent";
-}) {
+  openSpeechSettings?: () => void;
+};
+
+export function ChatDocumentDetails(props: DocumentDetailsProps) {
+  const identity = JSON.stringify([props.conversationId, props.document?.id, props.document?.version]);
+  return <DocumentDetails key={identity} {...props} />;
+}
+
+function DocumentDetails({
+  document: row,
+  conversationId,
+  onClose,
+  opener,
+  onRemove,
+  onRetry,
+  retryLabel,
+  mode,
+  openSpeechSettings,
+}: DocumentDetailsProps) {
   const download = useRef<AbortController | null>(null);
   const [downloadState, setDownloadState] = useState<{ id: string; pending: boolean; error: string | null }>({
     id: "",
@@ -113,6 +123,8 @@ export function ChatDocumentDetails({
     if (!controller.signal.aborted) setDownloadState({ id: row.id, pending: false, error: null });
   }
   const historical = mode ? mode === "sent" : Boolean(conversationId && !onRemove);
+  const canTranscribe = row?.media && row.status === "READY" && !row.generated && (!historical || row.canDownload);
+  const speech = useChatFileSpeech(canTranscribe ? row : null, conversationId ?? null);
   return (
     <Dialog
       open={Boolean(row)}
@@ -159,7 +171,7 @@ export function ChatDocumentDetails({
                 {downloadState.error}
               </p>
             )}
-            {historical && (
+            {historical && !canTranscribe && (
               <p>
                 {row.canDownload
                   ? t("Оригинал можно скачать. Для работы с содержимым задайте вопрос в этом диалоге.")
@@ -169,12 +181,17 @@ export function ChatDocumentDetails({
             {!historical && row.status === "FAILED" && (
               <p>{t("Сообщение не будет отправлено, пока проблема не решена или файл не удалён.")}</p>
             )}
+            {canTranscribe && openSpeechSettings && speech.body(openSpeechSettings)}
           </div>
         )}
         <DialogFooter>
           {row &&
             (historical ? (
-              <Button disabled={!row.canDownload || downloading} onClick={() => void downloadOriginal()}>
+              <Button
+                variant={canTranscribe ? "outline" : "default"}
+                disabled={!row.canDownload || downloading}
+                onClick={() => void downloadOriginal()}
+              >
                 <Download aria-hidden="true" />
                 {downloading ? t("Скачиваем…") : t("Скачать оригинал")}
               </Button>
@@ -194,6 +211,7 @@ export function ChatDocumentDetails({
                 )}
               </>
             ))}
+          {canTranscribe && speech.actions}
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -202,9 +220,11 @@ export function ChatDocumentDetails({
 export function ChatSentDocuments({
   documents,
   conversationId,
+  openSpeechSettings,
 }: {
   documents: ChatDocumentDTO[];
   conversationId?: string;
+  openSpeechSettings?: () => void;
 }) {
   const [selected, setSelected] = useState<ChatDocumentDTO | null>(null),
     opener = useRef<HTMLElement | null>(null),
@@ -250,6 +270,7 @@ export function ChatSentDocuments({
         document={selected}
         conversationId={conversationId}
         mode="sent"
+        openSpeechSettings={openSpeechSettings}
         opener={opener}
         onClose={() => {
           revision.current++;
@@ -368,8 +389,10 @@ export function DraftDocuments({
       </ChatDocumentStrip>
       <ChatDocumentDetails
         document={row}
+        conversationId={chat.conversationId || undefined}
         opener={opener}
         mode="draft"
+        openSpeechSettings={() => chat.openAISettings("speech")}
         onClose={() => setSelected(null)}
         onRemove={locked || !row ? undefined : () => remove(row.id)}
         onRetry={

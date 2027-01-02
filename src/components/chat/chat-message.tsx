@@ -58,7 +58,7 @@ export function ChatMessage({
   selectionActive: boolean;
   onSave?: (opener: HTMLElement) => void;
   onRetry?: () => void;
-  settings(): void;
+  settings(section?: "speech"): void;
 }) {
   const { openSource, conversationId, spaces, openCalendarSettings } = useChatSession();
   const text = user ? row.text : row.answer;
@@ -87,7 +87,11 @@ export function ChatMessage({
       <Message align={user ? "end" : "start"}>
         <MessageContent className={user ? "gap-2" : "gap-1"}>
           {user && !!originalFiles?.length && (
-            <ChatSentDocuments documents={originalFiles} conversationId={conversationId} />
+            <ChatSentDocuments
+              documents={originalFiles}
+              conversationId={conversationId}
+              openSpeechSettings={() => settings("speech")}
+            />
           )}
           {searching && <ChatActivity kind="search" />}
           {hasText ? (
@@ -117,7 +121,13 @@ export function ChatMessage({
               const attached = row.documents?.filter((d) => d.followup === i);
               return (
                 <Fragment key={i}>
-                  {!!attached?.length && <ChatSentDocuments documents={attached} conversationId={conversationId} />}
+                  {!!attached?.length && (
+                    <ChatSentDocuments
+                      documents={attached}
+                      conversationId={conversationId}
+                      openSpeechSettings={() => settings("speech")}
+                    />
+                  )}
                   {!!message.trim() && (
                     <Bubble variant="muted" align="end">
                       <BubbleContent>{message}</BubbleContent>
@@ -151,7 +161,7 @@ export function ChatMessage({
               )}
               {row.error &&
                 ["AUTH", "CHANGED", "CREDENTIALS", "PAYMENT_REQUIRED", "MODEL_UNAVAILABLE"].includes(row.error) && (
-                  <Button variant="ghost" onClick={settings}>
+                  <Button variant="ghost" onClick={() => settings()}>
                     {t("Настройки ИИ")}
                   </Button>
                 )}

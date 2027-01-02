@@ -30,6 +30,7 @@ interface AIConfigValue {
   onError(error: unknown): void;
   showFloatingTrigger: boolean;
   transcribe?: AIFeatureConfig["transcribe"];
+  openSpeechSettings?: AIFeatureConfig["openSpeechSettings"];
   onComposerChange?: AIFeatureConfig["onComposerChange"];
 }
 
@@ -273,6 +274,7 @@ export function configureAI(config: AIFeatureConfig) {
       onError: config.onError ?? current.onError,
       onComposerChange: config.onComposerChange,
       transcribe: config.transcribe,
+      openSpeechSettings: config.openSpeechSettings,
       showFloatingTrigger: config.showFloatingTrigger ?? current.showFloatingTrigger,
     }));
   };

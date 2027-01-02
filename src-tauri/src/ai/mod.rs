@@ -1,5 +1,11 @@
 //! Native-only credentials, selection and request lifetime. No provider URLs in IPC.
 pub mod chat;
+#[cfg(windows)]
+mod windows_credentials;
+#[cfg(windows)]
+pub(crate) use windows_credentials::Entry as VaultEntry;
+#[cfg(not(windows))]
+pub(crate) type VaultEntry = keyring::Entry;
 mod decode;
 
 /// Reuse the local streaming decoder without producing a recording or AI job.
@@ -24,6 +30,8 @@ pub(crate) fn valid_m4a(file: std::fs::File, cancelled: impl Fn() -> bool) -> bo
 pub mod jobs;
 mod response;
 pub mod speech;
+mod speech_model;
+mod speech_settings;
 #[cfg(test)]
 mod tests;
 mod transport;
@@ -53,6 +61,8 @@ pub enum Error {
     Unavailable,
     Timeout,
     ModelUnavailable,
+    NoAudio,
+    NoSpeech,
     ContextLimit,
     OutputLimit,
     InvalidRequest,
@@ -68,7 +78,7 @@ type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "UPPERCASE")]
-enum Provider {
+pub(crate) enum Provider {
     OpenAI,
     OpenRouter,
 }
@@ -80,6 +90,10 @@ impl Provider {
             Self::OpenRouter => "OPENROUTER",
         }
     }
+}
+
+fn valid_key(key: &str) -> bool {
+    !key.is_empty() && key.len() <= 1200 && key.bytes().all(|b| b.is_ascii_graphic())
 }
 
 #[derive(Serialize)]
@@ -123,11 +137,11 @@ impl Vault {
             reject_fixture_write: None,
         }
     }
-    pub(crate) fn entry(&self, name: &str) -> Result<keyring::Entry> {
+    pub(crate) fn entry(&self, name: &str) -> Result<VaultEntry> {
         if !cfg!(any(windows, target_os = "macos")) {
             return Err(Error::Credentials);
         }
-        keyring::Entry::new(&self.service, name).map_err(|_| Error::Credentials)
+        VaultEntry::new(&self.service, name).map_err(|_| Error::Credentials)
     }
     pub(crate) fn read(&self, name: &str) -> Result<Option<Zeroizing<String>>> {
         #[cfg(test)]
@@ -190,8 +204,7 @@ impl Vault {
                     return Err(Error::Changed);
                 }
                 let key = key.trim();
-                if key.is_empty() || key.len() > 1200 || !key.bytes().all(|b| b.is_ascii_graphic())
-                {
+                if !valid_key(key) {
                     return Err(Error::InvalidRequest);
                 }
                 self.set(p.account(), Some(key))?;
@@ -235,6 +248,7 @@ async fn run_until_stopped(
 
 struct Active {
     id: Uuid,
+    speech: bool,
     cancel: oneshot::Sender<()>,
 }
 #[cfg(all(test, any(windows, target_os = "macos")))]
@@ -242,6 +256,7 @@ pub(crate) static VAULT_TEST: tokio::sync::Mutex<()> = tokio::sync::Mutex::const
 struct Connections {
     generation: u64,
     vault: Vault,
+    speech: speech_settings::SpeechSettingsStore,
     pending: Option<Uuid>,
     chat_ticket: Option<Uuid>,
     projections: std::collections::HashMap<Uuid, oneshot::Sender<serde_json::Value>>,
@@ -259,10 +274,16 @@ impl Service {
         service.0.lock().unwrap().vault.fixture = Some(Default::default());
         service
     }
+    #[cfg(test)]
     pub fn new(root: &Path) -> Self {
+        Self::with_resources(root, root)
+    }
+
+    pub fn with_resources(root: &Path, resources: &Path) -> Self {
         Self(Arc::new(Mutex::new(Connections {
             generation: 0,
             vault: Vault::scoped(root, "AI"),
+            speech: speech_settings::SpeechSettingsStore::new(resources),
             pending: None,
             chat_ticket: None,
             projections: Default::default(),
@@ -274,6 +295,9 @@ impl Service {
         tokio::task::spawn_blocking(move || {
             let mut state = service.0.lock().map_err(|_| Error::Credentials)?;
             let changed = change.is_some();
+            if let Some(change) = change.as_ref() {
+                state.before_text_change(change)?;
+            }
             if changed {
                 state.generation = state.generation.wrapping_add(1);
                 state
@@ -284,7 +308,9 @@ impl Service {
             if changed {
                 state.chat_ticket = None;
                 state.pending = None;
-                state.active.take();
+                if state.active.as_ref().is_some_and(|active| !active.speech) {
+                    state.active.take();
+                }
             }
             Ok(settings)
         })
@@ -327,6 +353,10 @@ impl Service {
         result
     }
     fn begin(&self, id: Uuid) -> Result<oneshot::Receiver<()>> {
+        self.begin_operation(id, false)
+    }
+
+    fn begin_operation(&self, id: Uuid, speech: bool) -> Result<oneshot::Receiver<()>> {
         let (cancel, stop) = oneshot::channel();
         {
             let mut state = self.0.lock().map_err(|_| Error::Credentials)?;
@@ -337,7 +367,7 @@ impl Service {
                 return Err(Error::Cancelled);
             }
             state.pending = None;
-            state.active = Some(Active { id, cancel });
+            state.active = Some(Active { id, speech, cancel });
         }
         Ok(stop)
     }
@@ -354,7 +384,7 @@ impl Service {
                 .vault
                 .read(provider.account())?
                 .ok_or(Error::ProviderKeyRequired)?;
-            if key.is_empty() || key.len() > 1200 || !key.bytes().all(|b| b.is_ascii_graphic()) {
+            if !valid_key(&key) {
                 return Err(Error::Credentials);
             }
             Ok((provider, key))

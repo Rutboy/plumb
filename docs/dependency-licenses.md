@@ -17,6 +17,21 @@ MIT, BSD, ISC, Zlib, Unicode and Apache notices are carried forward where applic
 
 Keep installer resources and the corresponding source of the same revision available to recipients. CI opens the NSIS installer and the macOS APP and DMG and compares their notice files to the checkout.
 
+## TinyASR
+
+The [0.2.0 crate](https://crates.io/api/v1/crates/tinyasr/0.2.0/download)
+identifies [1aeee83](https://github.com/dkaraush/tinyasr/tree/1aeee83863b9fd795a8b994965d379735dfdab67)
+in its packaged VCS metadata. Its manifest, packaged LICENSE and README agree on
+Apache-2.0. The crate contains Rust source and headers, with no external runtime
+or bundled model files. The generated Rust notices include its license on all
+three desktop targets. Recheck these terms on any version change.
+
+The [model terms](https://huggingface.co/TelegramMessenger/TinyASR/blob/92e3cd22052e233b2eec70f91f5fafb6ceda338b/README.md)
+and the upstream README cover the optional recognition and identification weights.
+Retain the separate [Silero MIT notice](https://github.com/snakers4/silero-vad/blob/446da2ad95fc90d67a3b12e12ea3f5410b9b3ec4/LICENSE)
+in the installer even though its ONNX file is downloaded afterwards.
+See the [package and validation contract](architecture.md#local-speech-package).
+
 ## Review of the 39 Rust crates previously missing a root notice
 
 The table groups exact versions by the materials reviewed and their presence in the Windows and macOS runtime trees. For build-only or other-target packages, the source inventory retains their versions and terms. Reassess notices and embedded components before bringing any of them into a binary distribution.

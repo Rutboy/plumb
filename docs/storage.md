@@ -26,6 +26,7 @@ Tauri resolves the standard application data directory for identifier `app.plumb
 | `attachments` | Display name, managed filename, class, byte length and nullable SHA-256 |
 | `audio_jobs` | Selected provider and opaque connection version, asset and source identities, operation, run ticket, status, failure code, part count, final transcript or summary |
 | `audio_stages` | Input digest and text by job, reduction level and segment number |
+| `chat_speech_jobs`, `chat_speech_parts` | Direct transcription of a managed Chat file, pinned file version and speech profile, run ticket, segment digests and text |
 | `chat_files`, `chat_originals`, `chat_extracts` | Managed Chat files, original bytes and versioned structured content |
 | `chat_snapshots`, `chat_proofs` | Ordered adopted file versions and historical evidence dependencies |
 | `chat_followups`, `chat_stages` | Media instructions, confirmed routing and processing receipts |
@@ -90,7 +91,7 @@ Explicit replacement of a local file rule transfers original day slots, local to
 
 [Migration 22](../src-tauri/migrations/022_calendar_subscriptions.sql) adds an optional source descriptor to calendar jobs. A row in `ics_subscriptions` identifies a read-only calendar across every workspace link. Schema 23 uses HMAC-SHA-256 of the previous normalized URL digest. A random 32-byte key lives only in the library’s ICS vault. The first native worker or subscription operation converts the legacy digest inventory and matching receipts in one transaction. This preserves existing handles without recovering links. Until the vault is available the conversion remains pending. Older ready and queued link previews lack METHOD evidence and require a new preview. A schema 22 backup receives opaque placeholders on restore. A missing secret requires the user to replace the link on that calendar. SQLite stores validators, the parsing zone, binding revision, generation, error category and retry deadline. The calendar data and note history remain ordinary local library data.
 
-The native keyring namespace uses the library path and a fresh random handle per connection attempt. Windows Credential Manager and macOS Keychain hold URL bytes. The device inventory records the handle before writing, and the worker verifies the digest after reading. A missing, incomplete or inaccessible entry prevents a GET. Replacement swaps handles in the same commit as the validated snapshot. Failed, expired, disconnected and superseded handles are collected after commit. A failed removal stays pending for the next sweep. Backup clears staging, handles, inventory and validators and compacts the copy. Restore ignores incoming device state, preserves the live cleanup inventory and unconditionally requires a fresh link. Schema 21 jobs acquire a null source.
+The [native credential store](#device-credentials) uses the library path and a fresh random handle per connection attempt. It holds the private URL bytes. The device inventory records the handle before writing, and the worker verifies the digest after reading. A missing, incomplete or inaccessible entry prevents a GET. Replacement swaps handles in the same commit as the validated snapshot. Failed, expired, disconnected and superseded handles are collected after commit. A failed removal stays pending for the next sweep. Backup clears staging, handles, inventory and validators and compacts the copy. Restore ignores incoming device state, preserves the live cleanup inventory and unconditionally requires a fresh link. Schema 21 jobs acquire a null source.
 
 The calendar UUID, UID and original occurrence key identify a slot. Floating originals stay civil during deduplication, exception matching and reconciliation. The display zone only projects endpoints. This preserves existing keys through DST gaps. A publication compares already materialized slots, retains unchanged definitions and updates matching events in place. Absent UIDs and retired occurrences remain hidden along with their mappings until they return. The transaction commits the generation and receipt or polling status together. A range page must match the generation signature. The reader records coverage only after the final page. Deleting a calendar cascades through mappings and meeting links while retaining notes and media.
 
@@ -250,9 +251,31 @@ Allow space for the database copy, transaction and incoming files. An interrupti
 
 Storage inherits the operating system account’s filesystem permissions. Its SQLite file, attachments and backups are readable as local files by that account.
 
+## Device credentials
+
+The native vault handles AI keys and selection metadata, subscription URLs,
+calendar credentials and private calendar locators. macOS uses Keychain.
+On Windows, existing Credential Manager entries stay in Credential Manager.
+For a new entry the [Windows adapter](../src-tauri/src/ai/windows_credentials.rs)
+tries Credential Manager first. Only if the write returns Win32 error 8
+and the entry is confirmed absent before and after the call does it use
+[Windows Data Protection](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata)
+under the current user. Access denial and failed replacement of an existing
+credential do not authorize a new storage location.
+
+The protected bytes use a single binary value under
+`HKCU\Software\Plumb\ProtectedCredentials\v1`. Its opaque name binds the
+library-specific service and logical entry. Decryption also requires the
+matching value type. Subsequent replacements and deletion use the same
+location. A conflict between the two stores or an unreadable value blocks
+use of the credential. Plumb does not store a plaintext copy or include
+the registry values in library backups. Windows account access still matters.
+Other programs running as the same user may be able to decrypt these values.
+No key material is sent to the WebView.
+
 ## AI connections and note revisions
 
-AI starts disconnected. Rust uses the native Windows Credential Manager or macOS Keychain through `keyring`. The service name includes a digest of the resolved app data path. The selection and the two independent credentials have separate entries. These are per OS user and app data location, shared across workspaces. Moving to a different directory uses a different namespace. A disabled selection leaves both keys intact. Delete removes only the selected entry. A failed vault access blocks AI without blocking the library. There is no plaintext fallback. Saving a key does not test it.
+AI starts disconnected. The [device credential store](#device-credentials) uses a service name containing a digest of the resolved app data path. The text selection and the two independent credentials have separate entries. These are per OS user and app data location, shared across workspaces. Moving to a different directory uses a different namespace. A disabled selection leaves both keys intact. Delete removes only the selected entry. A failed vault access blocks the affected cloud connection without blocking the library or local speech recognition. Saving a key does not test it.
 
 Only the newly entered password passes from the form to native code. The form clears it after a successful write. Stored secrets are never read back into the WebView, SQLite, the draft buffer or Plumb backups. Restoring a library in place leaves the device connection unchanged. OS account access, credential synchronization, process memory and OS crash dumps remain subject to system policy. Removing a local entry does not revoke a key at its issuer.
 
@@ -260,11 +283,29 @@ Streaming and diff review use transient plugin state. The live document stays at
 
 ## Audio checkpoints and application receipts
 
+[Schema 29](../src-tauri/migrations/029_transcription.sql) rebuilds the two
+audio tables inside the upgrade transaction. It retains existing jobs, stages,
+superseded summaries, indexes and note triggers. Only transcription can use
+`TINYASR`. Summary jobs keep their own text provider and ticket. A direct Chat
+transcript belongs to its original file and is deleted with that file. It
+does not create an assistant reply. Older backups have no direct Chat job rows.
+
+Speech preferences and the [optional model](architecture.md#local-speech-package)
+are device resources in the application's local data directory
+(`%LOCALAPPDATA%\app.plumb.desktop` on Windows and
+`~/Library/Application Support/app.plumb.desktop` on macOS). They are outside
+the managed media directory and the backup payload. Model installation stages
+files beside the destination. After interruption, Plumb discards incomplete
+staging and waits for an explicit retry. Removing the model leaves notes,
+attachments, saved transcripts and API keys intact. Install it again on a
+new machine to resume local processing. Transcripts and partial results are
+readable library data and travel in backups.
+
 Schema 12 is additive. Upgrade leaves Markdown, attachments, revisions and task metadata untouched. Old backups restore with empty audio tables. Both tables participate in the verified database snapshot and transactional replacement. Transcripts, partial text and summaries are sensitive plaintext in the local library and its backups. Dictation blobs and API keys are excluded. The connection version is a random identifier rotated by native settings changes. It conveys no access to the vault.
 
 The partial unique indexes admit one transcript per attachment UUID and one current summary per attachment, note and occurrence UUID. In schema 13 a new summary requires an explicit start against the exact run ticket of a ready or applied result. The transaction retires the previous summary and keeps its result and receipt. Previous ready results become copy-only. Another click with the old ticket cannot purchase a second run. Reapplying an existing result only uses the insertion path. Separate imports have independent identities. A note move that preserves its ID retains the target. Trashing blocks new sends. Permanently deleting a note removes its summary jobs and their stages. Shared transcripts follow the managed attachment lifetime. The application stores no derivative audio files.
 
-A committed `sending` row represents possible provider admission. On startup it becomes `uncertain`. A successful part write and its transition back to `queued` commit together. The final summary goes directly from `sending` to `ready`. A restore rotates unfinished tickets and requires explicit repeat-spend consent for unfinished inference, even if the backup predates submission. Restored ready summaries require manual application. Cancellation invalidates the run, including any late response. Only explicitly reset failed or paused work can discard unfinished stages. An uncertain operation cannot be reset to evade consent.
+A cloud `sending` row represents possible provider admission. On startup it becomes `uncertain`. Interrupted local recognition can pause without any repeat-spend prompt. A successful part write and its transition back to `queued` commit together. The final summary goes directly from `sending` to `ready`. A restore rotates unfinished tickets and requires explicit repeat-spend consent for unfinished cloud inference, even if the backup predates submission. Restored ready summaries require manual application. Cancellation invalidates the run, including any late response. Only explicitly reset failed or paused work can discard unfinished stages. An uncertain operation cannot be reset to evade consent.
 
 Both Markdown parsers check the proposed insertion before the editor changes. The application claim changes the run ticket and marks the result for manual review if interrupted. The normal note write verifies the revision, task epoch and exact insertion in the current Markdown. SQLite commits the note change, projections, revision history and `applied` receipt together. A lost acknowledgement permits exact read-back or replay. A stale claim cannot insert again. An ordinary Markdown edit during unresolved application changes the recovery action to copy only, including after a lost response. A later Undo or user edit never rearms automatic insertion. After a conflict check the saved result in the audio block. If the source was removed, the original note offers a separate copy action for its saved summary.
 

@@ -6,7 +6,10 @@ flowchart LR
   React --> Adapter["Typed platform adapter"]
   Adapter --> IPC["Tauri IPC"]
   IPC --> AI["Native AI service"]
-  AI --> Vault["OS credential store"]
+  AI --> Vault["Device credentials"]
+  AI --> Speech["Speech profile"]
+  Speech --> Tiny["TinyASR + TinyLID + Silero VAD"]
+  Speech --> Cloud["Selected speech endpoint"]
   AI --> Provider["Selected HTTPS provider"]
   IPC --> Store["Rust store"]
   IPC --> Native["Native dialogs, window and browser"]
@@ -112,8 +115,11 @@ Typed commands belong in `src/model.ts` and `src/platform.ts`. Tauri owns user-i
 
 ## External request boundaries
 
-The editor, Chat and speech use the same selected connection, with distinct
-request formats. These are the configured profiles for the
+The editor and Chat share a text connection. Rust owns the
+[device credential store](storage.md#device-credentials) on both platforms.
+Speech has a separate selection
+and reuses the same credential if both selections name the same cloud provider.
+These are the configured external profiles for the
 [external checks](build.md#external-integration-acceptance).
 
 | Connection | Editor | Chat and isolated web search | Speech |
@@ -150,6 +156,21 @@ The instruction limit is 32,000 UTF-16 units. The encoded user message is bounde
 
 ## Audio AI
 
+The main window reads `speech_settings`, writes a separate provider and
+language through `speech_configure` and controls installation with
+`speech_model`. A new profile starts with no speech provider. An existing
+selection is captured before a change to the text provider can affect it.
+Explicitly disabling speech survives subsequent changes to text settings.
+Neither selecting a provider nor opening Settings sends a recording.
+
+Dictation, background audio jobs, Chat media tools and the standalone
+`speech_file` command use the [speech service](../src-tauri/src/ai/speech.rs).
+Local recognition consumes the same bounded 16 kHz mono PCM segments as the
+cloud paths. TinyASR is absent from the text provider enum. A missing model,
+stale profile, failed request or cancellation never authorizes switching
+providers. The user can keep an editable prompt without configuring text AI.
+Sending it to Chat or requesting a summary is a separate cloud operation.
+
 The common `components/ai/speech` hook owns recording, timer, real analyser samples, interruption, cancellation and explicit retry while the composer is open. The ten-minute cutoff always returns editable text. Only a separate Send action also runs an editor instruction. The raw `ai_speech` command uses the native single-use operation ID and never receives note text. A lost response can mean a charge. An explicit dictation retry reprocesses the retained blob.
 
 | Speech profile | HTTPS POST | Request |
@@ -157,7 +178,7 @@ The common `components/ai/speech` hook owns recording, timer, real analyser samp
 | [OpenAI](https://developers.openai.com/api/docs/guides/speech-to-text) | `api.openai.com/v1/audio/transcriptions` | `gpt-transcribe`, multipart WAV file, JSON response |
 | [OpenRouter](https://openrouter.ai/docs/guides/overview/multimodal/stt) | `openrouter.ai/api/v1/audio/transcriptions` | [`openai/gpt-transcribe`](https://openrouter.ai/openai/gpt-transcribe), JSON base64 WAV in `input_audio`, fallbacks disabled |
 
-Rust uses the same fixed HTTPS client and credential store as editor AI. Neither operation retries automatically. Provider language detection is left enabled. Unsupported codecs, corrupt media or excessive duration stop processing. [Dictation](../src-tauri/src/ai/decode.rs) copies the compressed request (at most 24 MiB) to an anonymous temporary file for the bundled decoder. It checks the container and audio track, rejects video and allows 120 seconds for local processing. It retains up to ten minutes of mono 16 kHz PCM16, tolerates one extra second for packet alignment and splits at the quietest 100 ms window between 45 and 60 seconds. Closing the handle removes the temporary input.
+External speech uses the same fixed HTTPS client and credential store as editor AI. Neither operation retries automatically. Provider language detection is left enabled. Unsupported codecs, corrupt media or excessive duration stop processing. [Dictation](../src-tauri/src/ai/decode.rs) copies the compressed request (at most 24 MiB) to an anonymous temporary file for the bundled decoder. It checks the container and audio track, rejects video and allows 120 seconds for local processing. It retains up to ten minutes of mono 16 kHz PCM16, tolerates one extra second for packet alignment and splits at the quietest 100 ms window between 45 and 60 seconds. Closing the handle removes the temporary input.
 
 [Audio jobs](../src-tauri/src/ai/jobs.rs) read the immutable source twice. The first pass checks duration and hashes each minute of WAV. The second verifies each segment before use. Both passes have a 720-second local processing budget each, excluding provider waits. Symphonia and opus-decoder preserve existing checkpoint hashes. When the initial decode of a WebM recording fails, the worker can retry locally with the bundled decoder for audio-only Opus. The chosen decoder stays fixed for the second pass. A mismatch with any saved transcript checkpoint stops the job before provider submission and preserves earlier results.
 
@@ -166,6 +187,37 @@ The `audio_job` command reads or changes a job. One process-local worker wakes o
 Summary reduction uses up to five levels, 18,000 UTF-16 units per input, 4,000 per intermediate answer and 240,000 for the final answer. Checkpoints verify the input digest. The final result is durable before insertion. See [storage and recovery](storage.md#audio-checkpoints-and-application-receipts).
 
 The current editor drains pending input, resolves the unique block using the Markdown AST and checks the surrounding tree. While the editor is busy the result stays ready. A closed note waits until reopened. A native claim arbitrates competing views. The host checks for new edits again after the claim. An ambiguous copy, nested block, unsafe Markdown, conflict or interrupted claim keeps the result for viewing and copying. After moving a nested block to the top level, retry insertion without another provider call. `audio_recovery` lists result identities for the original note when an audio block has gone away. No release, account, cloud worker, chat or memory service is required.
+
+### Local speech package
+
+Plumb links the Rust crate `tinyasr =0.2.0` (API 11) on Windows x64 and the
+macOS arm64 and x64 build targets. The [pinned catalogue](https://github.com/dkaraush/tinyasr/blob/1aeee83863b9fd795a8b994965d379735dfdab67/models.json)
+marks each file below as requiring API 10. Plumb intentionally uses the
+multilingual pack for all three languages. The newer standalone English
+variants are outside this package. The application does not resolve a moving
+catalogue on startup or download updates in the background.
+
+| File in the [pinned directory](https://github.com/dkaraush/tinyasr/tree/1aeee83863b9fd795a8b994965d379735dfdab67/models) | Download bytes | Installed bytes |
+|---|---:|---:|
+| en-ru-uk.tzf.gz | 33,400,935 | 38,257,705 |
+| tinylid.bin.gz | 3,878,012 | 4,443,098 |
+| silero_vad.onnx.gz | 1,936,861 | 2,204,103 |
+| Total | 39,215,808 | 44,904,906 |
+
+Only an explicit Install action downloads these resources. Rust owns the fixed
+HTTPS sources, size limits, SHA-256 checks and temporary files. It verifies
+the unpacked files and opens the models before publishing the directory.
+The [Telegram copy](https://huggingface.co/TelegramMessenger/TinyASR/tree/92e3cd22052e233b2eec70f91f5fafb6ceda338b/models)
+has a different gzip wrapper for TinyLID with identical unpacked bytes.
+Do not substitute compressed hashes across hosts. See [license review](dependency-licenses.md#tinyasr).
+
+Inference runs off the WebView thread. Silero VAD filters non-speech for
+TinyLID. Automatic recognition compares Russian and English. Choose Ukrainian
+explicitly. A manual selection fixes the recognition language independently
+of the interface locale. A short sample can have low confidence even for a
+correct guess. Use a manual selection for ambiguous speech. The recognizer
+takes one language per pass, so a change of language within a recording
+can introduce errors.
 
 ## Chat
 
@@ -298,7 +350,13 @@ For a sum or sum of products the model selects a complete table citation, one or
 
 [Recording tools](../src-tauri/src/ai/chat/recordings.rs) accept MP3, M4A, WAV, OGG, WEBM, AAC, FLAC, MP4 and MOV with a supported audio codec. Up to three recordings of 64 MiB and three hours each share the ten-file limit. Video contributes sound only. The [native media pipeline](#native-audio-import) shared with the editor checks the container, picks the audio track and decodes bounded 16 kHz mono WAV chunks in both passes. Inspection stores the decoder version and per-minute WAV hashes. Existing manifests without a decoder version keep the original Symphonia and Opus path to preserve their checkpoint hashes. A decoder change must preserve the byte contract for recorded manifests or retain the versioned decoder.
 
-Chat reuses the editor STT transport, response reader, 18,000-unit splitting and five-level reduction with the current question. Each paid media stage uses a submitted receipt, a profile check and a guarded result. Up to 240 media calls per run, 180 seconds per STT part and 600 seconds per text step are further constrained by the run deadline. Confirmed parts survive a different question. The text stage also keys on the question and input. Only explicit retry may reuse a confirmed initial media tool choice with the same input, policy and connection. Startup never resubmits an interrupted operation. The original conversation still shows saved results and files.
+Open a ready audio or video attachment in a draft or earlier turn to transcribe
+it directly. The command checks the owner, immutable file version and inspected
+audio manifest. It reads the managed original, records verified parts and
+returns text in attachment details. No Chat turn, tool selection, assistant
+message or text provider is involved. Copying is local. A later Send is explicit.
+
+During an explicitly requested Chat operation, Chat reuses the selected speech profile, 18,000-unit splitting and five-level reduction with the current question. Each paid media stage uses a submitted receipt, a profile check and a guarded result. Up to 240 media calls per run, 180 seconds per STT part and 600 seconds per text step are further constrained by the run deadline. Confirmed parts survive a different question. The text stage also keys on the question and input. Only explicit retry may reuse a confirmed initial media tool choice with the same input, policy and connection. Startup never resubmits an interrupted operation. The original conversation still shows saved results and files.
 
 The Chat decoder has a 20-minute budget for local work. It pauses accounting while sending a WAV part to the single-slot channel. Backpressure from sequential STT calls still counts against request and overall run deadlines. Closing the receiver releases a blocked sender. An early end propagates the decoder's error so timeout, cancellation, unreadable media and connection failure remain distinct. An unknown submission still requires an explicit retry.
 

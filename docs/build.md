@@ -175,6 +175,38 @@ The script uses a temporary WebView2 profile, a loopback proxy that rejects outb
 
 Set `PLUMB_TEST_DOWNLOADS` to the Windows Downloads folder to exercise the Markdown menu action and verify the bytes and distinct filenames. The script uses a unique synthetic title and removes the two verified exports.
 
+### TinyASR on Windows
+
+Use the isolated desktop build and a fresh disposable library described above.
+Prepare a directory containing two clear synthetic recordings, `ru.webm` and
+`en.webm` (Opus, one language each), and a short `speech.mp4` with spoken
+audio. Use multi-sentence speech with a known reference and no music.
+Set `PLUMB_TEST_SPEECH` to this directory. With `PLUMB_TEST_INSTALL` and
+`PLUMB_TEST_LIBRARY` pointing to the matching disposable installation, run
+`npm run test:desktop -- --tinyasr`. This opt-in test downloads the real
+39.2 MB package. It exercises cancellation, installation, provider selection,
+automatic and manual dictation through IPC, an unsent Chat video, two restarts
+and removal with the transcript preserved. Never put keys in this profile.
+
+Add `PLUMB_TEST_RECORD=1` to exercise dictation in both the editor and Chat
+through WebView2's virtual microphone. In the same fixture directory, include a
+short `ru.wav` in mono 16 kHz PCM16 and its complete UTF-8 reference text in
+`ru.txt`. The harness adds silence around the speech, sets one-pass playback,
+and stops capture based on the fixture duration. The phrase must match in both
+editable fields word for word, ignoring case and punctuation.
+
+The harness blocks external WebView requests. To verify native offline behavior
+separately, install the model in Settings or from the microphone offer on an
+isolated test machine, then take that machine offline and restart. Exercise the
+microphone in both composers, a note audio block, and audio and video in Chat.
+Record network attempts from the native process and its children, inspect the
+saved results after reopening and check that cancelling a long file preserves
+its completed parts. Record time to first load, input duration, inference time,
+peak working set and UI interaction latency. For each language report total
+word edits over reference words on the same fixtures, with the normalization
+rules. Repeat on each supported macOS architecture. WebView traffic alone
+cannot establish the native network result.
+
 ### Stage 2 transfer
 
 Use a fresh disposable library and the Windows smoke setup below with `PLUMB_TEST_DOWNLOADS` set to the actual Downloads directory. Run `npm run test:desktop -- --transfer`. The test uses WebView2 file drag events, the real Rust commands, the supplied synthetic KakDela ZIP and a restart. It leaves synthetic documents in Downloads and copies them into .tooling/desktop-smoke. To test the exported file, set `PLUMB_TEST_REIMPORT` to the absolute path of that ZIP and rerun with a second empty test library. This second pass also exercises transfer-media.zip and a folder drop. Use the same binary revision. See [the manual protocol](transfer.md#manual-acceptance) for native picker, media, PDF and interrupted-operation checks that need additional evidence.
@@ -346,7 +378,15 @@ Stage 4.1 uses `npm run rust:test -- --lib subscriptions::accounts` for the sche
 
 On the Windows development host, a synthetic Credential Manager probe returned Win32 error 8 on a second 1,000-byte entry while a 2,048-byte entry existed. The same 1,000-byte write succeeded after the temporary entry was removed. Four 128-byte writes succeeded together. This demonstrates sensitivity to available credential storage on that host. It does not establish a universal byte limit. Use temporary namespaces, remove only the test entries and leave the prior binding intact on write failure. No plaintext fallback is available.
 
-For subscriptions run `npm run rust:test -- --lib subscriptions` and the full migration suite. The OS tests write temporary entries and require a working credential store with free capacity. Use `npm run test:desktop -- --subscriptions` with a disposable Windows executable and matching disposable library as above. It stages a generated link in the real vault, supplies a synthetic prepared document between processes, then exercises preview recovery, read-only details, audio notes, link replacement and disconnect. The test never fetches a real calendar. The separate Rust transport tests handle synthetic response codes and stream limits. The meetings smoke checks URL errors, focus return and layout in both languages and themes.
+For subscriptions run `npm run rust:test -- --lib subscriptions` and the full migration suite. The OS tests write temporary entries in a dedicated namespace. Use `npm run test:desktop -- --subscriptions` with a disposable Windows executable and matching disposable library as above. It stages a generated link in the real vault, supplies a synthetic prepared document between processes, then exercises preview recovery, read-only details, audio notes, link replacement and disconnect. The test never fetches a real calendar. The separate Rust transport tests handle synthetic response codes and stream limits. The meetings smoke checks URL errors, focus return and layout in both languages and themes.
+
+On Windows run `npm run rust:test -- --lib -- windows_credentials isolated_os_credentials isolated_subscription_credentials isolated_caldav_credentials`.
+The adapter tests inject specific primary-store errors and exercise real user-scoped
+DPAPI and temporary registry values. The three end-to-end credential tests keep
+the system store enabled. Record whether the machine can create new Credential
+Manager entries. A successful [DPAPI path](storage.md#device-credentials) verifies
+Plumb operation under error 8 but does not establish that the Windows service
+can save new credentials. Never remove unrelated entries to make room for a test.
 
 Run `npm run test:desktop -- --workspace` for the integrated calendar, series,
 Journal, workspace links, folder setting and restart checks. Run

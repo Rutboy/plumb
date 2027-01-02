@@ -66,6 +66,8 @@ const TABLES: &[&str] = &[
     "chat_followups",
     "chat_followup_files",
     "chat_stages",
+    "chat_speech_jobs",
+    "chat_speech_parts",
     "memory_state",
     "memory_suppression",
     "memory_facts",
@@ -77,6 +79,7 @@ const TABLES: &[&str] = &[
 
 fn backup_has_table(version: i64, table: &str) -> bool {
     match table {
+        "chat_speech_jobs" | "chat_speech_parts" => version >= 29,
         "note_imports" => version >= 27,
         "dav_candidates" => version >= 24,
         "dav_accounts" | "dav_calendars" | "dav_resources" => version >= 23,
@@ -906,9 +909,12 @@ impl Store {
             // Retire all old worker tickets and never dispatch from a backup.
             tx.execute_batch(
                 "UPDATE audio_jobs SET run=lower(hex(randomblob(16))),
-                status=CASE WHEN status='ready' THEN 'ready' ELSE 'uncertain' END,
+                status=CASE WHEN status='ready' THEN 'ready' WHEN provider='TINYASR' THEN 'paused' ELSE 'uncertain' END,
                 error=CASE WHEN error IN ('REVIEW','COPY_ONLY') THEN 'COPY_ONLY' WHEN status='ready' THEN 'RESTORED' ELSE error END
-                WHERE status NOT IN ('done','applied');",
+                WHERE status NOT IN ('done','applied');
+                UPDATE chat_speech_jobs SET run=lower(hex(randomblob(16))),
+                status=CASE WHEN provider='TINYASR' THEN 'paused' ELSE 'uncertain' END
+                WHERE status<>'done';",
             )?;
             if version < 13 {
                 tx.execute("INSERT INTO chat_settings(id) VALUES(1)", [])?;

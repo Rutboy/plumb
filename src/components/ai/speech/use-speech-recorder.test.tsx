@@ -6,6 +6,8 @@ import * as editorSpeech from "@/lib/client/editor-ai";
 import { render, screen, fireEvent, act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useSpeechRecorder } from "./use-speech-recorder";
+import { aiPlatform } from "@/platform";
+import type { SpeechSettings } from "@/lib/ai/types";
 
 class Recorder {
   static current: Recorder;
@@ -30,6 +32,14 @@ class Recorder {
   }
 }
 let audio: Blob;
+const tinyasr: SpeechSettings = {
+  provider: "TINYASR",
+  language: "auto",
+  hasKey: false,
+  ready: true,
+  vaultError: false,
+  model: { status: "installed", downloadedBytes: 39_215_808, totalBytes: 39_215_808, error: null },
+};
 const track = { stop: vi.fn(), onended: null as (() => void) | null };
 const transcribe = vi.fn(),
   transcript = vi.fn(),
@@ -39,6 +49,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   audio = new Blob(["audio"]);
   transcribe.mockResolvedValue("Результат.");
+  vi.spyOn(aiPlatform, "speechSettings").mockResolvedValue(tinyasr);
   vi.stubGlobal("MediaRecorder", Recorder);
   vi.stubGlobal(
     "AudioContext",
@@ -55,6 +66,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
 const setup = () =>
@@ -283,6 +295,56 @@ it("keeps the existing Chat draft when a hidden capture races Send before visibi
     hidden.mockRestore();
     convert.mockRestore();
   }
+});
+
+it("offers installation on the first dictation gesture without opening the microphone", async () => {
+  const unavailable: SpeechSettings = {
+    ...tinyasr,
+    provider: null,
+    ready: false,
+    model: { ...tinyasr.model, status: "absent", downloadedBytes: 0 },
+  };
+  vi.mocked(aiPlatform.speechSettings).mockResolvedValue(unavailable);
+  const convert = vi.spyOn(editorSpeech, "transcribeEditorSpeech");
+  const chat = { conversationId: "chat", spaceId: "space", scope: "space", draft: "" } as unknown as ChatController;
+  const { result } = renderHook(() => useChatSpeech(chat));
+  await act(async () => {
+    result.current.start();
+  });
+  expect(result.current.offer).toEqual(unavailable);
+  expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
+  expect(convert).not.toHaveBeenCalled();
+});
+
+it("retains a capture if the speech profile changes and only transcribes on explicit retry", async () => {
+  const convert = vi.spyOn(editorSpeech, "transcribeEditorSpeech").mockResolvedValue("Результат.");
+  const chat = {
+    conversationId: "chat",
+    spaceId: "space",
+    scope: "space",
+    draft: "",
+    setDraft: vi.fn(),
+    send: vi.fn(),
+  } as unknown as ChatController;
+  const { result } = renderHook(() => useChatSpeech(chat));
+  await act(async () => {
+    result.current.start();
+  });
+  expect(result.current.speech.state.phase).toBe("recording");
+  vi.mocked(aiPlatform.speechSettings).mockResolvedValue({ ...tinyasr, provider: "OPENROUTER", hasKey: true });
+  await act(async () => {
+    result.current.speech.finish("send");
+  });
+  expect(convert).not.toHaveBeenCalled();
+  expect(result.current.speech.state).toMatchObject({ phase: "error", audio });
+  const manual = { ...tinyasr, language: "ru" as const };
+  vi.mocked(aiPlatform.speechSettings).mockResolvedValue(manual);
+  await act(async () => {
+    await result.current.speech.retry();
+  });
+  expect(convert).toHaveBeenCalledExactlyOnceWith(audio, expect.any(AbortSignal), manual);
+  expect(chat.setDraft).toHaveBeenCalledExactlyOnceWith("Результат.");
+  expect(chat.send).not.toHaveBeenCalled();
 });
 
 it("salvages buffered Chat audio once if the recorder throws during interruption", async () => {

@@ -45,6 +45,7 @@ if (
   process.argv.includes("--media-notes") ||
   process.argv.includes("--media-files") ||
   process.argv.includes("--chat-video") ||
+  process.argv.includes("--tinyasr") ||
   process.argv.includes("--chat-search-seed") ||
   process.argv.includes("--chat-search") ||
   process.argv.includes("--chat") ||
@@ -203,7 +204,8 @@ async function requestClose(pid) {
   );
 }
 
-async function run(perform, profile, crash = false, onImportClose) {
+async function run(perform, profile, crash = false, onImportClose, microphoneFile) {
+  assert(!microphoneFile || (testRecording && process.argv.includes("--tinyasr")));
   const port = await getPort();
   const endpoint = `http://127.0.0.1:${port}`;
   // The test WebView has a loopback-only reject proxy even before CDP attaches.
@@ -227,6 +229,7 @@ async function run(perform, profile, crash = false, onImportClose) {
         ...(scale ? ["--force-device-scale-factor=" + scale] : []),
         ...(testRecording ? ["--use-fake-device-for-media-stream"] : []),
         ...(testRecording && !testConsent ? ["--use-fake-ui-for-media-stream"] : []),
+        ...(microphoneFile ? [`--use-file-for-fake-audio-capture="${microphoneFile}%noloop"`] : []),
       ].join(" "),
     },
   });
@@ -789,6 +792,12 @@ if (systemAudio) {
   assert.deepEqual(network, []);
   assert.deepEqual(failures, []);
   console.log("Windows Chat search smoke passed");
+} else if (process.argv.includes("--tinyasr")) {
+  const { tinyAsrSmoke } = await import("./tinyasr-smoke.mjs");
+  await tinyAsrSmoke({ run, ipc, scratch, fixture, dropMedia, library });
+  assert.deepEqual(network, []);
+  assert.deepEqual(failures, []);
+  console.log("Windows TinyASR smoke passed");
 } else if (process.argv.includes("--chat-video")) {
   const { chatVideoSmoke } = await import("./chat-smoke.mjs");
   await chatVideoSmoke(run, ipc, scratch, fixture, library);

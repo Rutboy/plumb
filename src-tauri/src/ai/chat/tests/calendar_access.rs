@@ -268,6 +268,7 @@ async fn outgoing_calendar_data_and_late_revocation() {
             id: id.clone(),
             generation,
             profile: service.profile().unwrap(),
+            speech_profile: service.speech_profile(),
             mock: Some(address),
             events: None,
         }

@@ -825,7 +825,10 @@ pub fn run() {
                 .build(),
         )
         .setup(|app| {
-            app.manage(ai::Service::new(&app.path().app_data_dir()?));
+            app.manage(ai::Service::with_resources(
+                &app.path().app_data_dir()?,
+                &app.path().app_local_data_dir()?,
+            ));
             app.manage(transfer::Pending::default());
             app.manage(transfer::Sessions::default());
             app.manage(AudioImports::default());
@@ -875,6 +878,10 @@ pub fn run() {
             ai::jobs::audio_recovery,
             ai::jobs::audio_job,
             ai::speech::ai_speech,
+            ai::speech::speech_settings,
+            ai::speech::speech_configure,
+            ai::speech::speech_model,
+            ai::chat::speech_file,
             ai::ai_prepare,
             ai::ai_settings,
             ai::ai_configure,
