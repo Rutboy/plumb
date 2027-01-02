@@ -46,13 +46,16 @@ export function useChatFileSpeech(row: ChatDocumentDTO | null, owner: string | n
   useEffect(() => {
     if (!id || !version) return;
     let live = true;
+    let request = 0;
     const load = () => {
+      const ticket = ++request;
+      setSettings(undefined);
       void aiPlatform.speechSettings().then(
         (result) => {
-          if (live) setSettings(result);
+          if (live && request === ticket) setSettings(result);
         },
         () => {
-          if (live) setError(t("Не удалось загрузить настройки транскрибации."));
+          if (live && request === ticket) setError(t("Не удалось загрузить настройки транскрибации."));
         },
       );
     };
@@ -62,7 +65,7 @@ export function useChatFileSpeech(row: ChatDocumentDTO | null, owner: string | n
       live = false;
       window.removeEventListener(speechSettingsChanged, load);
     };
-  }, [id, version]);
+  }, [id, version, revision]);
 
   useEffect(() => {
     if (!id || !version || busy) return;
@@ -152,7 +155,6 @@ export function useChatFileSpeech(row: ChatDocumentDTO | null, owner: string | n
       if (ticket === current.current) {
         acting.current = false;
         setBusy(false);
-        refresh((value) => value + 1);
       }
     }
   }
@@ -171,13 +173,13 @@ export function useChatFileSpeech(row: ChatDocumentDTO | null, owner: string | n
                 {t("Сбросить")}
               </Button>
             )}
-            <Button type="button" disabled={busy} onClick={() => void run("resume")}>
+            <Button type="button" disabled={busy || !settings} onClick={() => void run("resume")}>
               {t("Продолжить расшифровку")}
             </Button>
           </>
         ) : (
           job === null && (
-            <Button type="button" disabled={busy} onClick={() => void run("start")}>
+            <Button type="button" disabled={busy || !settings} onClick={() => void run("start")}>
               {t(row && ["MP4", "MOV"].includes(row.format) ? "Расшифровать аудиодорожку" : "Расшифровать аудио")}
             </Button>
           )
@@ -212,7 +214,7 @@ export function useChatFileSpeech(row: ChatDocumentDTO | null, owner: string | n
               {error}
             </p>
           )}
-          {error && job === undefined && (
+          {error && (job === undefined || !settings) && (
             <Button
               className="justify-self-start"
               variant="outline"

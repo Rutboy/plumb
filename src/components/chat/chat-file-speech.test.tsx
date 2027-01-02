@@ -42,6 +42,42 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it("waits for the visible speech provider before allowing a file to be sent", async () => {
+  setLanguage("en");
+  let resolveSettings!: (value: SpeechSettings) => void;
+  vi.spyOn(aiPlatform, "speechSettings")
+    .mockResolvedValue(ready)
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveSettings = resolve;
+        }),
+    );
+  const file = vi.spyOn(aiPlatform, "speechFile").mockResolvedValue(null);
+  render(<ChatDocumentDetails {...props} document={clip} />);
+  const button = await screen.findByRole("button", { name: "Transcribe audio track" });
+  expect(button).toBeDisabled();
+  fireEvent.click(button);
+  expect(file.mock.calls.every(([command]) => command.action === "read")).toBe(true);
+  await act(async () => resolveSettings(ready));
+  expect(button).toBeEnabled();
+  fireEvent.click(button);
+  await waitFor(() => expect(file).toHaveBeenCalledWith(expect.objectContaining({ action: "start" })));
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("retries unavailable settings without losing access to an existing job", async () => {
+  setLanguage("en");
+  vi.spyOn(aiPlatform, "speechSettings").mockRejectedValueOnce("STORAGE").mockResolvedValue(ready);
+  vi.spyOn(aiPlatform, "speechFile").mockResolvedValue({ ...result, status: "paused" });
+  render(<ChatDocumentDetails {...props} document={clip} />);
+  expect(await screen.findByText("The caption")).toBeVisible();
+  const resume = screen.getByRole("button", { name: "Resume transcription" });
+  expect(resume).toBeDisabled();
+  fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+  await waitFor(() => expect(resume).toBeEnabled());
+});
+
 it("starts video transcription through the file action and keeps the text after reopening", async () => {
   setLanguage("en");
   vi.spyOn(aiPlatform, "speechSettings").mockResolvedValue(ready);
