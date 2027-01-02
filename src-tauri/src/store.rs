@@ -17,11 +17,16 @@ pub(crate) mod tree;
 pub(crate) mod work;
 pub(crate) const INTERRUPT_CHAT: &str = "
     UPDATE memory_operations SET status='FAILED',code='NOT_COMMITTED' WHERE status='PENDING';
-    DELETE FROM chat_files WHERE turn IS NULL AND generated IS NULL AND created<=unixepoch()-86400;
+    DELETE FROM chat_files WHERE turn IS NULL AND generated IS NULL AND created<=unixepoch()-86400
+      AND NOT EXISTS(SELECT 1 FROM chat_speech_jobs WHERE file=chat_files.id);
     UPDATE chat_files SET status='FAILED',error='INTERRUPTED' WHERE status='PROCESSING';
     UPDATE chat_stages SET state='unknown' WHERE state='submitted';
     UPDATE chat_runs SET status='interrupted' WHERE status IN ('pending','streaming','searching');
-    UPDATE chat_receipts SET outcome='unknown' WHERE outcome='submitted';";
+    UPDATE chat_receipts SET outcome='unknown' WHERE outcome='submitted';
+    UPDATE chat_speech_jobs
+       SET status=CASE WHEN provider='TINYASR' OR status='queued' THEN 'paused' ELSE 'uncertain' END,
+           run=lower(hex(randomblob(16)))
+       WHERE status IN ('queued','sending');";
 
 pub const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/001_initial.sql"),
@@ -52,6 +57,7 @@ pub const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/026_calendar_chat.sql"),
     include_str!("../migrations/027_note_imports.sql"),
     include_str!("../migrations/028_note_dates.sql"),
+    include_str!("../migrations/029_transcription.sql"),
 ];
 const HISTORY_PAGE_SIZE: usize = 50;
 
@@ -144,7 +150,9 @@ impl Store {
             return Err(Error::Database);
         }
         db.execute(
-            "UPDATE audio_jobs SET status='uncertain' WHERE status='sending'",
+            "UPDATE audio_jobs
+             SET status=CASE WHEN provider='TINYASR' THEN 'paused' ELSE 'uncertain' END
+             WHERE status='sending' OR (provider='TINYASR' AND status='queued')",
             [],
         )?;
         repair_search(&mut db)?;

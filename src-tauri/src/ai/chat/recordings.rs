@@ -3,7 +3,8 @@ use super::{context::Evidence, documents, files::*, *};
 use crate::ai::{
     decode,
     jobs::{self, digest},
-    speech, transport, Operation as TextOperation,
+    speech::{self, SpeechProfile},
+    transport, Operation as TextOperation,
 };
 use crate::{audio_media, model::Error as MediaError};
 use std::{
@@ -16,6 +17,7 @@ const LIMIT: Error = Error::ContextLimit;
 const BAD: Error = Error::InvalidRequest;
 const CLOSED: Error = Error::Changed;
 const MAX_STEPS: i64 = 240;
+pub(super) static SLOT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
 pub(super) fn inspect(
     bytes: Vec<u8>,
     ext: &str,
@@ -211,6 +213,15 @@ pub(super) fn instructions(db: &Connection, run: &str) -> Result<String> {
     Ok(messages.join("\n\n"))
 }
 fn cached(db: &Connection, file: &str, step: &str) -> Result<Option<String>> {
+    cached_provider(db, file, step, None)
+}
+
+fn cached_provider(
+    db: &Connection,
+    file: &str,
+    step: &str,
+    provider: Option<&str>,
+) -> Result<Option<String>> {
     let row: Option<(String, String)> = db
         .query_row(
             "SELECT s.result,s.sha FROM chat_stages s JOIN chat_files f ON f.id=s.file
@@ -218,8 +229,9 @@ fn cached(db: &Connection, file: &str, step: &str) -> Result<Option<String>> {
          JOIN chat_turns origin ON origin.id=f.turn
          WHERE s.file=? AND s.step=? AND s.state='completed' AND f.media=1
            AND t.conversation=f.owner AND origin.conversation=f.owner AND origin.seq<=t.seq
+           AND (?3 IS NULL OR r.provider=?3)
          ORDER BY s.rowid DESC LIMIT 1",
-            [file, step],
+            params![file, step, provider],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?;
@@ -229,7 +241,34 @@ fn cached(db: &Connection, file: &str, step: &str) -> Result<Option<String>> {
         None => Ok(None),
     }
 }
-fn account_text(total: &mut usize, text: &str) -> Result<()> {
+pub(super) fn cached_speech(
+    db: &Connection,
+    file: &str,
+    step: &str,
+    legacy: &str,
+    profile: &SpeechProfile,
+) -> Result<Option<String>> {
+    let value = cached(db, file, step)?;
+    if value.is_some() || profile.provider == "TINYASR" {
+        Ok(value)
+    } else {
+        // Older cloud receipts used the text provider for speech.
+        cached_provider(db, file, legacy, Some(profile.provider))
+    }
+}
+
+pub(super) fn speech_step(
+    version: &str,
+    index: usize,
+    hash: &str,
+    profile: &SpeechProfile,
+) -> (String, String) {
+    let profile_id = digest(format!("{}:{}", profile.provider, profile.version));
+    let legacy = format!("stt:{version}:{index}:{hash}");
+    (format!("{legacy}:{profile_id}"), legacy)
+}
+
+pub(super) fn account_text(total: &mut usize, text: &str) -> Result<()> {
     if !text.is_empty() {
         *total += usize::from(*total != 0) + text.encode_utf16().count();
         if *total > jobs::MAX_TRANSCRIPT {
@@ -241,7 +280,7 @@ fn account_text(total: &mut usize, text: &str) -> Result<()> {
 
 // The consumer waits for STT before taking another part. Time blocked on
 // the bounded channel belongs to the request and run deadlines, not decoding.
-fn stream_parts(
+pub(super) fn stream_parts(
     bytes: Vec<u8>,
     ext: Option<&str>,
     closed: impl Fn() -> bool,
@@ -308,54 +347,119 @@ impl Recording<'_, '_> {
         if live.provider != p.provider || live.version != p.version || *live.key != *p.key {
             return Err(CLOSED);
         }
+        self.claim_paid(step, step, false)?;
+        #[cfg(test)]
+        let request = {
+            let _ = request;
+            self.mock_request("text")?
+        };
+        let value = tokio::time::timeout(
+            Duration::from_secs(600),
+            jobs::infer_part(request, p.provider, &p.key, limit),
+        )
+        .await
+        .map_err(|_| Error::Timeout)??;
+        self.complete(step, &value, true)?;
+        Ok(value)
+    }
+
+    fn claim_paid(&self, step: &str, legacy_step: &str, stt: bool) -> Result<()> {
+        let run = self.run;
         run.guarded(|db| {
             self.evidence.check(db)?;
             binding(db, self.conversation, self.key)?;
             self.budget(db, 1)?;
             // Consent to retry this turn cannot authorize a different
             // turn's outstanding submission for the same recording.
-            let blocked = db
-                .prepare(
-                    "SELECT 1 FROM chat_stages s JOIN chat_runs old ON old.id=s.run
-                JOIN chat_runs current ON current.id=? WHERE s.file=? AND s.step=?
-                AND s.state<>'completed' AND (s.state='submitted' OR old.turn<>current.turn
-                OR old.id=current.id OR old.status NOT IN ('interrupted','stopped','failed'))",
-                )?
-                .exists(params![run.id, self.file, step])?;
-            if blocked {
+            if db.prepare(
+                "SELECT 1 FROM chat_stages s JOIN chat_runs old ON old.id=s.run
+                 JOIN chat_runs current ON current.id=? WHERE s.file=?
+                 AND (s.step IN (?,?) OR (? AND substr(s.step,1,length(?)+1)=?||':'))
+                 AND s.state<>'completed' AND (s.state='submitted' OR old.turn<>current.turn
+                 OR old.id=current.id OR old.status NOT IN ('interrupted','stopped','failed'))",
+            )?.exists(params![run.id,self.file,step,legacy_step,stt,legacy_step,legacy_step])? {
+                return Err(CLOSED);
+            }
+            if stt && db.prepare(
+                "SELECT 1 FROM chat_speech_jobs WHERE file=? AND provider<>'TINYASR' AND status IN ('queued','sending','uncertain')",
+            )?.exists([&self.file])? {
                 return Err(CLOSED);
             }
             db.execute(
                 "INSERT INTO chat_stages(run,file,step,state) VALUES(?,?,?,'submitted')",
-                params![run.id, self.file, step],
+                params![run.id,self.file,step],
             )?;
             Ok(())
-        })?;
-        #[cfg(test)]
-        let request = {
-            let _ = request;
-            let address = run.mock.ok_or(Error::Unavailable)?;
-            assert!(address.ip().is_loopback());
-            reqwest::Client::builder()
-                .no_proxy()
-                .build()
-                .unwrap()
-                .post(format!("http://{address}/media"))
-                .json(&json!({"stage":if limit==0{"speech"}else{"text"}}))
+        })
+    }
+
+    fn complete(&self, step: &str, value: &str, paid: bool) -> Result<()> {
+        self.run.guarded(|db| {
+            self.evidence.check(db)?;
+            binding(db, self.conversation, self.key)?;
+            let changed = if paid {
+                db.execute(
+                    "UPDATE chat_stages SET state='completed',result=?,sha=? WHERE run=? AND file=? AND step=? AND state='submitted'",
+                    params![value,digest(value),self.run.id,self.file,step],
+                )?
+            } else {
+                db.execute(
+                    "INSERT INTO chat_stages VALUES(?,?,?,'completed',?,?)",
+                    params![self.run.id,self.file,step,value,digest(value)],
+                )?
+            };
+            if changed != 1 { return Err(CLOSED); }
+            Ok(())
+        })
+    }
+
+    #[cfg(test)]
+    fn mock_request(&self, stage: &str) -> Result<reqwest::RequestBuilder> {
+        let address = self.run.mock.ok_or(Error::Unavailable)?;
+        assert!(address.ip().is_loopback());
+        Ok(reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .unwrap()
+            .post(format!("http://{address}/media"))
+            .json(&json!({"stage":stage})))
+    }
+
+    async fn speech(
+        &self,
+        profile: &SpeechProfile,
+        step: &str,
+        legacy_step: &str,
+        wav: Vec<u8>,
+    ) -> Result<String> {
+        let paid = profile.provider != "TINYASR";
+        let live = self.run.service.speech_profile()?;
+        if live.provider != profile.provider || live.version != profile.version {
+            return Err(CLOSED);
+        }
+        if paid {
+            self.claim_paid(step, legacy_step, true)?;
+        } else {
+            self.run.guarded(|db| {
+                self.evidence.check(db)?;
+                binding(db, self.conversation, self.key)?;
+                self.budget(db, 1)
+            })?;
+        }
+        let infer = async {
+            #[cfg(test)]
+            if let Some((_, key)) = &profile.cloud {
+                return speech::submit(self.mock_request("speech")?, key).await;
+            }
+            speech::transcribe(self.run.service, profile, wav).await
         };
-        let value = tokio::time::timeout(
-            Duration::from_secs(if limit == 0 { 180 } else { 600 }),
-            jobs::infer_part(request, p.provider, &p.key, limit),
-        )
-        .await
-        .map_err(|_| Error::Timeout)??;
-        run.guarded(|db|{
- self.evidence.check(db)?;
- if db.execute("UPDATE chat_stages SET state='completed',result=?,sha=? WHERE run=? AND file=? AND step=? AND state='submitted'",params![value,digest(&value),run.id,self.file,step])?!=1{return Err(CLOSED)}
- Ok(())
- })?;
+        let value = tokio::time::timeout(Duration::from_secs(180), infer)
+            .await
+            .map_err(|_| Error::Timeout)??;
+        self.complete(step, &value, paid)?;
         Ok(value)
     }
+
     async fn transcript(&self, meta: &Value) -> Result<String> {
         let run = self.run;
         let hashes: Vec<String> =
@@ -363,15 +467,21 @@ impl Recording<'_, '_> {
         if hashes.is_empty() || hashes.len() > 180 {
             return Err(Error::Media);
         }
+        let profile = run.speech_profile.as_ref().map_err(|error| *error)?;
+        if let Some(value) =
+            run.guarded(|db| super::speech_files::confirmed(db, &self.file, self.version, profile))?
+        {
+            return Ok(value);
+        }
         let steps = hashes
             .iter()
             .enumerate()
-            .map(|(i, h)| format!("stt:{}:{i}:{h}", self.version))
+            .map(|(i, h)| speech_step(self.version, i, h, profile))
             .collect::<Vec<_>>();
         let mut parts = run.guarded(|db| {
             steps
                 .iter()
-                .map(|s| cached(db, &self.file, s))
+                .map(|(step, legacy)| cached_speech(db, &self.file, step, legacy, profile))
                 .collect::<Result<Vec<_>>>()
         })?;
         let mut total = 0;
@@ -401,7 +511,7 @@ impl Recording<'_, '_> {
                     Instant::now,
                 )
             });
-            for (i, step) in steps.iter().enumerate() {
+            for (i, (step, legacy)) in steps.iter().enumerate() {
                 let Some(wav) = rx.recv().await else {
                     // Forward the actual worker failure before reporting a
                     // mismatch between the inspected and decoded part count.
@@ -412,8 +522,7 @@ impl Recording<'_, '_> {
                     return Err(CLOSED);
                 }
                 if parts[i].is_none() {
-                    let request = speech::request(run.profile.provider, &run.profile.key, &wav)?;
-                    let text = self.infer(step, request, 0).await?;
+                    let text = self.speech(profile, step, legacy, wav).await?;
                     account_text(&mut total, &text)?;
                     parts[i] = Some(text);
                 }
@@ -430,7 +539,11 @@ impl Recording<'_, '_> {
             .collect::<Vec<_>>()
             .join(" ");
         if text.is_empty() {
-            return Err(Error::InvalidResponse);
+            return Err(if profile.provider == "TINYASR" {
+                Error::NoSpeech
+            } else {
+                Error::InvalidResponse
+            });
         }
         if text.encode_utf16().count() > jobs::MAX_TRANSCRIPT {
             return Err(Error::OutputLimit);
@@ -584,7 +697,6 @@ pub(super) async fn handle(
     name: &str,
     args: &Value,
 ) -> Result<Value> {
-    static SLOT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
     let _permit = SLOT.acquire().await.map_err(|_| CLOSED)?;
     let key = documents::key(args)?;
     let (row, meta) = run.guarded(|db| {

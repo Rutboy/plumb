@@ -48,6 +48,7 @@ async fn memory_commit_survives_lost_delivery_without_another_generation() {
             service: &service,
             id: run.to_string(),
             profile: service.profile().unwrap(),
+            speech_profile: service.speech_profile(),
             generation,
             mock: Some(address),
             events: Some(channel),

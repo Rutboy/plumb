@@ -34,6 +34,7 @@ fn fixture(seconds: usize, summary: bool) -> (TempDir, Mutex<Store>, Command, St
         run: None,
         accept_repeat_spend: None,
         proposed: None,
+        expected_provider: None,
     };
     let first = change(&store.db, &cmd, Some(&profile())).unwrap();
     assert_eq!(change(&store.db, &cmd, Some(&profile())).unwrap(), first);
@@ -49,6 +50,89 @@ fn profile() -> Profile {
 fn worker(store: &Mutex<Store>) -> Worker<'_> {
     let job = next(&store.lock().unwrap()).unwrap().unwrap();
     Worker { store, job }
+}
+#[test]
+fn local_transcript_uses_an_independent_profile_and_resumes_without_repeat_spend() {
+    let (dir, store, mut cmd, _) = fixture(61, true);
+    let local = Admission {
+        provider: "TINYASR",
+        version: "pinned:ru",
+    };
+    let external = Admission {
+        provider: "OPENROUTER",
+        version: "cloud",
+    };
+    {
+        let locked = store.lock().unwrap();
+        locked.db.execute("DELETE FROM audio_jobs", []).unwrap();
+        let jobs = change_with(&locked.db, &cmd, Ok(local), Ok(external)).unwrap();
+        assert_eq!(jobs["summary"]["provider"], external.provider);
+        assert_eq!(jobs["transcript"]["provider"], local.provider);
+    }
+    let first = worker(&store);
+    let mut sends = 0;
+    assert_eq!(
+        first.process(|_| {
+            first.dispatch()?;
+            sends += 1;
+            if sends == 1 {
+                Ok("часть".into())
+            } else {
+                Err(Error::Timeout)
+            }
+        }),
+        Err(Error::Timeout)
+    );
+    drop(store);
+    let store = Mutex::new(Store::open(dir.path().join("live")).unwrap());
+    {
+        let locked = store.lock().unwrap();
+        let checkpoint = state(&locked.db, &cmd.target, false).unwrap().unwrap();
+        assert_eq!(checkpoint["status"], "paused");
+        assert_eq!(checkpoint["result"], "часть");
+        cmd.summary = false;
+        cmd.action = Action::Resume;
+        cmd.run = checkpoint["run"].as_str().map(str::to_owned);
+        assert_eq!(
+            change_with(&locked.db, &cmd, Ok(external), Ok(external)),
+            Err(Error::Changed)
+        );
+        assert_eq!(
+            change_with(
+                &locked.db,
+                &cmd,
+                Ok(Admission {
+                    version: "pinned:en",
+                    ..local
+                }),
+                Ok(external)
+            ),
+            Err(Error::Changed)
+        );
+        cmd.expected_provider = Some("OPENAI".into());
+        assert_eq!(
+            change_with(&locked.db, &cmd, Ok(local), Err(Error::ProviderRequired)),
+            Err(Error::Changed)
+        );
+        cmd.expected_provider = Some("TINYASR".into());
+        change_with(&locked.db, &cmd, Ok(local), Err(Error::ProviderRequired)).unwrap();
+    }
+    let retry = worker(&store);
+    let mut sends = 0;
+    retry
+        .process(|_| {
+            retry.dispatch()?;
+            sends += 1;
+            Ok("готова".into())
+        })
+        .unwrap();
+    assert_eq!(sends, 1);
+    let locked = store.lock().unwrap();
+    assert_eq!(
+        state(&locked.db, &cmd.target, false).unwrap().unwrap()["result"],
+        "часть готова"
+    );
+    assert!(next(&locked).unwrap().unwrap().summary);
 }
 #[test]
 fn resume_uncertain_requires_explicit_consent_and_reuses_parts() {
