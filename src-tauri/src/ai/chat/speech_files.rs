@@ -29,6 +29,7 @@ pub(super) struct Command {
 
 const STALE: Error = Error::Changed;
 const DB: Error = Error::Storage;
+const MAX_PARTS: usize = 180;
 
 #[derive(Debug)]
 struct Job {
@@ -39,12 +40,12 @@ struct Job {
     run: String,
     status: String,
     error: Option<String>,
-    total: usize,
+    total: i64,
     result: Option<String>,
 }
 impl Job {
     fn read(db: &Connection, file: &str) -> Result<Option<Self>> {
-        Ok(db
+        let job = db
             .query_row(
                 "SELECT file,version,provider,connection,run,status,error,total,result
              FROM chat_speech_jobs WHERE file=?",
@@ -63,7 +64,14 @@ impl Job {
                     })
                 },
             )
-            .optional()?)
+            .optional()?;
+        if job
+            .as_ref()
+            .is_some_and(|job| !(1..=MAX_PARTS as i64).contains(&job.total))
+        {
+            return Err(STALE);
+        }
+        Ok(job)
     }
 
     fn state(&self, db: &Connection) -> Result<Value> {
@@ -135,7 +143,7 @@ fn manifest(meta: &Value) -> Result<(Vec<String>, Option<String>)> {
         return Err(Error::NoAudio);
     }
     let hashes: Vec<String> = serde_json::from_value(meta["hashes"].clone()).map_err(|_| STALE)?;
-    if hashes.is_empty() || hashes.len() > 180 || !hashes.iter().all(|h| valid_hash(h)) {
+    if hashes.is_empty() || hashes.len() > MAX_PARTS || !hashes.iter().all(|h| valid_hash(h)) {
         return Err(Error::Media);
     }
     let ext = match &meta["decoder"] {
@@ -190,12 +198,12 @@ fn change(db: &Connection, cmd: Command, profile: Result<SpeechProfile>) -> Resu
                 transaction.execute(
                     "INSERT INTO chat_speech_jobs(file,version,provider,connection,run,status,total)
                      VALUES(?,?,?,?,?,'queued',?)",
-                    params![file,cmd.version,profile.provider,profile.version,Uuid::new_v4().to_string(),hashes.len()],
+                    params![file,cmd.version,profile.provider,profile.version,Uuid::new_v4().to_string(),hashes.len() as i64],
                 )?;
             } else {
                 let job = previous.ok_or(STALE)?;
                 if run.as_deref() != Some(job.run.as_str())
-                    || job.total != hashes.len()
+                    || job.total != hashes.len() as i64
                     || !matches!(job.status.as_str(), "paused" | "failed" | "uncertain")
                     || (job.status == "uncertain" && cmd.accept_repeat_spend != Some(true))
                     || job.provider != profile.provider
@@ -309,7 +317,7 @@ async fn process(store: &Mutex<Store>, service: &Service, job: &Job) -> Result<(
         )
     };
     let (hashes, ext) = manifest(&meta)?;
-    if hashes.len() != job.total {
+    if hashes.len() as i64 != job.total {
         return Err(STALE);
     }
     let (sender, mut receiver) = tokio::sync::mpsc::channel(1);
@@ -325,6 +333,7 @@ async fn process(store: &Mutex<Store>, service: &Service, job: &Job) -> Result<(
     let mut parts = Vec::with_capacity(hashes.len());
     let mut units = 0;
     for (index, hash) in hashes.iter().enumerate() {
+        let part = index as i64;
         let next = tokio::select! {
             biased;
             result = job.wait_stopped(store,"queued") => return result.map(|_| ()),
@@ -344,7 +353,7 @@ async fn process(store: &Mutex<Store>, service: &Service, job: &Job) -> Result<(
             if let Some((saved, text)) = db
                 .query_row(
                     "SELECT digest,text FROM chat_speech_parts WHERE file=? AND part=?",
-                    params![job.file, index],
+                    params![job.file, part],
                     |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
                 )
                 .optional()?
@@ -362,7 +371,7 @@ async fn process(store: &Mutex<Store>, service: &Service, job: &Job) -> Result<(
                 recordings::account_text(&mut units, &text)?;
                 db.execute(
                     "INSERT INTO chat_speech_parts VALUES(?,?,?,?)",
-                    params![job.file, index, hash, text],
+                    params![job.file, part, hash, text],
                 )?;
                 parts.push(text);
                 continue;
@@ -390,7 +399,7 @@ async fn process(store: &Mutex<Store>, service: &Service, job: &Job) -> Result<(
             job.current(&tx, "sending")?;
             tx.execute(
                 "INSERT INTO chat_speech_parts VALUES(?,?,?,?)",
-                params![job.file, index, hash, text],
+                params![job.file, part, hash, text],
             )?;
             tx.execute(
                 "UPDATE chat_speech_jobs SET status='queued' WHERE run=?",
@@ -439,7 +448,7 @@ pub(super) fn validate(db: &Connection) -> Result<()> {
         }
         let meta = files::speech_binding(db, owner.as_deref(), &file, &job.version)?;
         let (hashes, _) = manifest(&meta)?;
-        if hashes.len() != job.total {
+        if hashes.len() as i64 != job.total {
             return Err(STALE);
         }
         let mut query = db
@@ -451,7 +460,7 @@ pub(super) fn validate(db: &Connection) -> Result<()> {
         while let Some(part) = parts.next()? {
             let hash: String = part.get(1)?;
             let value: String = part.get(2)?;
-            if part.get::<_, usize>(0)? != index || hashes.get(index) != Some(&hash) {
+            if part.get::<_, i64>(0)? != index as i64 || hashes.get(index) != Some(&hash) {
                 return Err(STALE);
             }
             index += 1;
